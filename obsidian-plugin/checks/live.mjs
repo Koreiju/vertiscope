@@ -16894,7 +16894,8 @@ export function makeChecks(env) {
             if (!c) return { error: "no editor" };
             const lines = [...c.querySelectorAll(".cm-line:not(.HyperMD-codeblock)")].filter((l) => l.textContent.trim().length > 30);
             const over = lines.filter((l) => l.getBoundingClientRect().width > c.clientWidth + 2 || l.scrollWidth > l.clientWidth + 2);
-            const nb = !!root.querySelector(".domvec-nb-slate") || root.classList.contains("domvec-nb-slate");
+            // The class sits on the LEAF's container, an ancestor of the view's.
+            const nb = !!c.closest(".domvec-nb-slate");
             return { planted: ${planted}, surface: "${surface}", nb, prose: lines.length, over: over.length, content_w: c.clientWidth, scroll_w: c.scrollWidth };
           } finally {
             document.body.toggleClass("domvec-plant-nb-nowrap", false);
@@ -16903,7 +16904,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 30000 });
         const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        const ok = (x) => !!x && !x.error && x.prose > 0 && x.over === 0 && x.scroll_w <= x.content_w + 4;
+        const ok = (x) => !!x && !x.error && x.nb && x.prose > 0 && x.over === 0 && x.scroll_w <= x.content_w + 4;
         return { pass: ok(plane) && ok(tab) && !!planted && !planted.error && planted.scroll_w > planted.content_w + 100, evidence: { plane, tab, planted } };
       },
     },
