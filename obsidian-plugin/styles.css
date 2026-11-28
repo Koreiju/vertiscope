@@ -168,6 +168,10 @@
    answers in. Without it the panels escape to the nearest
    positioned ancestor and land a caption-bar below their nodes. */
 .domvec-graph-canvas { flex: 1; min-height: 0; position: relative; background: #000; }
+/* Item 215: the 3D canvas fills its tab to the bottom edge -- Obsidian's view
+   padding (12px top, 32px bottom) and a 12px horizontal scrollbar (overflow:
+   auto with a slightly wider child) left a dark band under it. */
+.view-content.domvec-graph-root:not(.domvec-plant-graph-pad) { padding: 0; overflow: hidden; }
 
 /* --- the distilled HTML form ----------------------------------------------
    The other form a chunk has. `htmlform.py` emits a closed set of elements

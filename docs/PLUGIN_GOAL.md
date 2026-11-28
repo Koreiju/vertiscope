@@ -7331,6 +7331,12 @@ verifying clean + planted arms across all checks.*
 
 *Read as (214), mine: a link on the 2D editor appears and follows a card on the next frame. Measured before: edit -> link 243 ms (the 250 ms poll), and 37 link layers on the plane, 36 of them drawn by dead desks left by reloads (`G-464`).*
 
+### 215. The 3D graph fills its tab at any size (2026-11-28)
+
+> we can also adapt our graph editor window size without warping the 3D display in its obsidian tab window, just a btw
+
+*Read as (215), mine: resizing the graph's Obsidian tab keeps the 3D canvas filling it to the bottom edge, with the camera aspect matching the canvas (no stretch). Measured before: a 56px dark band under the canvas -- Obsidian's view padding (12px top, 32px bottom) plus a 12px horizontal scrollbar (`G-471`).*
+
 ### Recovered verbatim (2026-11-22 inventory)
 
 *Every prompt in this session's own transcript (2026-09-12 to 2026-11-23 UTC,

@@ -16739,6 +16739,36 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-471",
+      asks: "the 3D graph fills its Obsidian tab at any size without warping (Item 215): the canvas reaches the tab's bottom edge, and after shrinking the tab to 500px and restoring it the camera aspect equals the canvas's own width/height; planted domvec-plant-graph-pad: Obsidian's view padding comes back and a band shows under the canvas",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const lf = app.workspace.getLeavesOfType("domvec-graph-view")[0];
+          if (!lf) return { error: "no graph view" };
+          const v = lf.view, c = v.contentEl, gc = c.querySelector(".domvec-graph-canvas");
+          c.toggleClass("domvec-plant-graph-pad", ${planted});
+          await sleep(400);
+          const cam = v.graph && v.graph.camera && v.graph.camera();
+          // The gap counts a scrollbar too: clientHeight is what the content area shows.
+          const gapOf = () => Math.round(c.getBoundingClientRect().bottom - gc.getBoundingClientRect().bottom) + (c.offsetHeight - c.clientHeight);
+          const out = { planted: ${planted}, gap: gapOf() };
+          try {
+          if (!cam) return { ...out, error: "no camera" };
+          c.style.height = "500px"; await sleep(600);
+          out.small = { gap: gapOf(), aspect: +cam.aspect.toFixed(3), want: +(gc.clientWidth / gc.clientHeight).toFixed(3) };
+          c.style.height = ""; await sleep(600);
+          out.back = { gap: gapOf(), aspect: +cam.aspect.toFixed(3), want: +(gc.clientWidth / gc.clientHeight).toFixed(3) };
+          return out;
+          } finally { c.style.height = ""; c.toggleClass("domvec-plant-graph-pad", false); }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const fits = (x) => Math.abs(x.aspect - x.want) < 0.01;
+        const ok = !!clean && !clean.error && clean.gap <= 1 && clean.back.gap <= 1 && fits(clean.small) && fits(clean.back);
+        return { pass: ok && !!planted && !planted.error && planted.gap >= 20, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {
