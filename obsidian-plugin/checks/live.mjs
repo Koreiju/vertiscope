@@ -3078,13 +3078,13 @@ export function makeChecks(env) {
         // and inspection frames cut the frame rate from 197 to 57 fps and put
         // stalls into what they measured.
         const fixtures = await serveFixtures();
-        const arm = (flags, tag) => evaluate(`(async () => {
+        const arm = (flags, tag, seed) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const flags = ${JSON.stringify(flags)};
           Object.assign(v, flags);
           try {
-            const url = ${JSON.stringify(fixtures.origin)} + "/busy_feed.html?every=120&rounds=40&g108=" + ${JSON.stringify(tag)} + Date.now() + "&seed=s" + ${JSON.stringify(tag)} + Date.now().toString(36);
+            const url = ${JSON.stringify(fixtures.origin)} + "/busy_feed.html?every=120&rounds=40&g108=" + ${JSON.stringify(tag)} + Date.now() + "&seed=" + (${JSON.stringify(seed || "")} || ("s" + ${JSON.stringify(tag)} + Date.now().toString(36)));
             b.go(url);
             await land(url, 25000);
             await sleep(800);
@@ -3108,6 +3108,11 @@ export function makeChecks(env) {
         const noCalm = await arm({ plantNoCalm: true }, "n");
         const noGovernor = await arm({ plantNoGovernor: true }, "g");
         const teleport = await arm({ plantTeleport: true }, "t");
+        // A REVISIT: the clean arm's page again, same text -- the store holds
+        // every chunk already. Measured, not yet bound to pass (runs 5/6 saw
+        // the page root jump 145-264 units on each drain of a stored page).
+        const seedOf = (x) => { const m = /[&]seed=([^&]+)/.exec((x && x.url) || ""); return m ? m[1] : ""; };
+        const revisit = await arm({}, "r", seedOf(clean));
         const still = (x) => !x.error && x.teleports.off === 0 && x.vibrating.off === 0 && x.drifting.off === 0;
         const smooth = (x) => !x.error && x.counts.teleports <= 5 && x.counts.vibrating <= 2;
         const streamed = (x) => !x.error && (x.events.drain || 0) >= 5;
@@ -3123,7 +3128,7 @@ export function makeChecks(env) {
           pass: streamed(clean) && still(clean) && smooth(clean)
             && streamed(noCalm) && streamed(noGovernor) && streamed(teleport)
             && !(still(noCalm) && smooth(noCalm)) && !smooth(noGovernor) && !smooth(teleport),
-          evidence: { clean, no_calm: noCalm, no_governor: noGovernor, teleport },
+          evidence: { clean, no_calm: noCalm, no_governor: noGovernor, teleport, revisit },
         };
       },
     },
