@@ -3084,7 +3084,7 @@ export function makeChecks(env) {
           const flags = ${JSON.stringify(flags)};
           Object.assign(v, flags);
           try {
-            const url = ${JSON.stringify(fixtures.origin)} + "/busy_feed.html?every=120&rounds=40&g108=" + ${JSON.stringify(tag)} + Date.now();
+            const url = ${JSON.stringify(fixtures.origin)} + "/busy_feed.html?every=120&rounds=40&g108=" + ${JSON.stringify(tag)} + Date.now() + "&seed=s" + ${JSON.stringify(tag)} + Date.now().toString(36);
             b.go(url);
             await land(url, 25000);
             await sleep(800);
@@ -3114,7 +3114,14 @@ export function makeChecks(env) {
         return {
           // Each fix answerable for its own bar: calm for "nothing elsewhere",
           // the governor and the glide for "no jumps" on the page.
+          // 2026-11-28: every arm must have STREAMED. Runs 5 and 6 recorded no
+          // events at all in the planted arms (zero drains, zero graphData),
+          // so "not smooth" there was nothing measured, and the planted
+          // teleport arm reported 0 teleports -- the check could not catch
+          // its own defect.
+          vacuous: [["no_calm", noCalm], ["no_governor", noGovernor], ["teleport", teleport]].filter(([, x]) => !streamed(x)).map(([k]) => k),
           pass: streamed(clean) && still(clean) && smooth(clean)
+            && streamed(noCalm) && streamed(noGovernor) && streamed(teleport)
             && !(still(noCalm) && smooth(noCalm)) && !smooth(noGovernor) && !smooth(teleport),
           evidence: { clean, no_calm: noCalm, no_governor: noGovernor, teleport },
         };

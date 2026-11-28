@@ -52,8 +52,12 @@ infinite-scrolling forum looks like from inside the page.</p>
     for (var j = 0; j < 2; j++) {
       k++;
       var a = document.createElement("article");
-      a.innerHTML = "<h3>Topic " + k + ": " + sentence(k, 4) + "</h3>" +
-        "<p>" + sentence(k, perArticle) + ".</p>" +
+      // `?seed=` (G-108): text unique to one run, so a second arm streams
+      // NEW content -- the store dedups by content, and a repeat of the same
+      // feed drained nothing (three of four arms measured nothing).
+      var sd = new URLSearchParams(location.search).get("seed");
+      a.innerHTML = "<h3>Topic " + k + ": " + (sd ? sd + " " : "") + sentence(k, 4) + "</h3>" +
+        "<p>" + (sd ? sd + " " : "") + sentence(k, perArticle) + ".</p>" +
         "<a href=\"#topic-" + k + "\">" + (3 + k % 9) + " replies</a>";
       // `?prepend=1` (G-109): each batch goes in at the TOP, so every chunk
       // already on the page shifts one article down and its positional
