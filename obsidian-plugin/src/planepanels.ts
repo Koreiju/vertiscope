@@ -381,6 +381,7 @@ export class PlaneDesk {
         // The node's I/O toggle (item 79): its inputs and outputs linked to
         // the ego or to the web -- the note's own `maps` frontmatter.
         const chip = head.createSpan({ cls: "domvec-plane-maps" });
+        if (!(window as any).__domvecPlantNoHeadTitles) chip.title = "this note's inputs and outputs link to the web or to the ego (click to switch)";
         const paint = () => {
           const m = String(this.app.metadataCache.getFileCache(file)?.frontmatter?.maps || "web");
           chip.setText(m === "ego" ? "ego" : "web"); chip.toggleClass("is-ego", m === "ego");
@@ -388,8 +389,20 @@ export class PlaneDesk {
         paint();
         // The cell's tools (item 90): the ego's cells before / after it,
         // fanned out; similar -- the halo; a soft-link field.
+        // Every header control says what it does (none did: "web", "sooner",
+        // "similar" were bare words). Planted `plantNoHeadTitles`: bare again.
+        const TITLES: Record<string, string> = {
+          "is-sooner": "fan out the ego's cells BEFORE this one",
+          "is-later": "fan out the ego's cells AFTER this one",
+          "is-similar": "show what is similar to this note (the halo)",
+          "is-ask": "ask the chat this note holds",
+          "is-minimize": "minimise this card to its header",
+          "is-exit": "close this card",
+        };
+        const titled = !(window as any).__domvecPlantNoHeadTitles;
         const tool = (text: string, cls: string, act: () => void) => {
           const b = head!.createSpan({ cls: "domvec-plane-cell-tool " + cls, text });
+          if (titled && TITLES[cls]) b.title = TITLES[cls];
           b.onmousedown = (e) => e.stopPropagation();
           b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); act(); };
         };

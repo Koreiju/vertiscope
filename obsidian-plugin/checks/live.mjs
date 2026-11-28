@@ -16847,6 +16847,35 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-473",
+      asks: "every control on a 2D editor card's header says what it does (the goal's 'ambiguous behavior'): web/ego, sooner, later, similar, minimise and close each carry a tooltip naming its action; planted __domvecPlantNoHeadTitles: bare words, as before",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, NL = String.fromCharCode(10);
+          window.__domvecPlantNoHeadTitles = ${planted};
+          const path = "domvec-checks/g473 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const f = await app.vault.create(path, "# g473" + NL + NL + "text" + NL);
+            await d.open(f); await sleep(1500);
+            const head = d.panelOf(path)?.card?.querySelector(".domvec-plane-head");
+            if (!head) return { error: "no header" };
+            const ctl = [...head.querySelectorAll(".domvec-plane-maps, .domvec-plane-cell-tool")].filter((e) => e.offsetParent !== null);
+            return { planted: ${planted}, shown: ctl.length, titled: ctl.filter((e) => (e.title || "").length > 8).length, bare: ctl.filter((e) => !e.title).map((e) => e.textContent.trim()) };
+          } finally {
+            window.__domvecPlantNoHeadTitles = false;
+            try { d.closePath(path); } catch {}
+            await sleep(400);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.error && clean.shown >= 6 && clean.titled === clean.shown;
+        return { pass: ok && !!planted && !planted.error && planted.titled === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {
