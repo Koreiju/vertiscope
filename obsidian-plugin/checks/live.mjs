@@ -16909,6 +16909,41 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-475",
+      asks: "a chunk fence whose cid the store does not hold says so -- not 'sidecar unreachable' while the sidecar is serving (the goal's 'ambiguous behavior'; screenshot pass): a stored page's note whose cid is absent reads 'not in the store' on the 2D editor card AND in a tab, with /health answering; planted __domvecPlantOfflineAmbiguous: 'sidecar unreachable', as before",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantOfflineAmbiguous = ${planted};
+          const pl = app.plugins.getPlugin("domvec-bridge");
+          const alive = await pl.sidecarAlive();
+          const path = "domvec-checks/g475 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
+          let leaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            // A cid no store holds: 16 hex digits of zeros and a tag.
+            const cid = "00000000" + ("00000000" + Date.now().toString(16)).slice(-8);
+            const f = await app.vault.create(path, "# g475" + NL + NL + F + "domvec" + NL + "cid: " + cid + NL + F + NL);
+            let root;
+            if ("${surface}" === "plane") { await d.open(f); await sleep(2000); root = d.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); await sleep(2000); root = leaf.view.containerEl; }
+            const off = root && root.querySelector(".domvec-offline");
+            return { planted: ${planted}, surface: "${surface}", alive, text: off ? off.textContent : null };
+          } finally {
+            window.__domvecPlantOfflineAmbiguous = false;
+            try { d.closePath(path); } catch {}
+            if (leaf) { try { leaf.detach(); } catch {} }
+            await sleep(400);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 30000 });
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        const said = (x) => !!x && x.alive && /not in the store/.test(x.text || "");
+        return { pass: said(plane) && said(tab) && !!planted && /sidecar unreachable/.test(planted.text || ""), evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {

@@ -121,6 +121,8 @@ const LINK = /^\[([^\]]*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)\)/;
 export interface SurfaceHost {
   settings: DomvecSettings;
   fetchChunk(cid: string): Promise<ChunkPayload | null>;
+  /** Is the sidecar answering at all (its `/health`)? */
+  sidecarAlive?(): Promise<boolean>;
   /** Whether the SERVER will drive the live page. Not a plugin setting. */
   canEnact(): boolean;
   enact(address: string, action?: string,
@@ -170,8 +172,18 @@ export class ChunkSurface extends MarkdownRenderChild {
     return this.notePath;
   }
 
+  /** No payload: was the sidecar down, or does the store not hold this cid? */
+  private sidecarUp: boolean | null = null;
+
   async onload() {
     this.payload = await this.host.fetchChunk(this.cid);
+    // A 404 (the store has no such cid) and a dead sidecar both came back as
+    // null and both read "sidecar unreachable" -- seen on a stored page's note
+    // while the sidecar served 81/81 nodes. Asked, not assumed. Planted
+    // `__domvecPlantOfflineAmbiguous`: never asked, as before.
+    if (!this.payload && !(window as any).__domvecPlantOfflineAmbiguous) {
+      try { this.sidecarUp = (await this.host.sidecarAlive?.()) ?? null; } catch { this.sidecarUp = null; }
+    }
     this.draw();
   }
 
@@ -427,7 +439,8 @@ export class ChunkSurface extends MarkdownRenderChild {
       // pipeline for as long as nobody happens to check.
       bar.createSpan({
         cls: "domvec-offline",
-        text: "offline — sidecar unreachable",
+        text: this.sidecarUp ? "not in the store — the sidecar has no chunk " + this.cid
+                             : "offline — sidecar unreachable",
       });
     }
     // A switch showing BOTH states, not a button labelled with the other

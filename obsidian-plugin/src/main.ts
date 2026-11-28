@@ -2843,6 +2843,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     return this.sidecar.chunk(cid);
   }
 
+  sidecarAlive(): Promise<boolean> {
+    return this.sidecar.alive();
+  }
+
   canEnact(): boolean {
     return this.serverEnact;
   }
