@@ -16876,6 +16876,38 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-474",
+      asks: "a notebook's prose wraps to its card (Items 131-132 keep the slate's type and tabs; the goal's flaws pass): domvec/ego.md on the 2D editor AND in a tab holds no prose line wider than its editor; planted body.domvec-plant-nb-nowrap: the old no-wrap, a paragraph runs off the card",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, path = "domvec/ego.md";
+          document.body.toggleClass("domvec-plant-nb-nowrap", ${planted});
+          let leaf = null, opened = false;
+          try {
+            const f = app.vault.getAbstractFileByPath(path);
+            if (!f) return { error: "no ego.md" };
+            let root;
+            if ("${surface}" === "plane") { opened = !d.panelOf(path); await d.open(f); await sleep(1800); root = d.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1800); root = leaf.view.containerEl; }
+            const c = root && root.querySelector(".cm-content");
+            if (!c) return { error: "no editor" };
+            const lines = [...c.querySelectorAll(".cm-line:not(.HyperMD-codeblock)")].filter((l) => l.textContent.trim().length > 30);
+            const over = lines.filter((l) => l.getBoundingClientRect().width > c.clientWidth + 2 || l.scrollWidth > l.clientWidth + 2);
+            const nb = !!root.querySelector(".domvec-nb-slate") || root.classList.contains("domvec-nb-slate");
+            return { planted: ${planted}, surface: "${surface}", nb, prose: lines.length, over: over.length, content_w: c.clientWidth, scroll_w: c.scrollWidth };
+          } finally {
+            document.body.toggleClass("domvec-plant-nb-nowrap", false);
+            if (opened) { try { d.closePath(path); } catch {} }
+            if (leaf) { try { leaf.detach(); } catch {} }
+          }
+        })()`, { timeout: 30000 });
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        const ok = (x) => !!x && !x.error && x.prose > 0 && x.over === 0 && x.scroll_w <= x.content_w + 4;
+        return { pass: ok(plane) && ok(tab) && !!planted && !planted.error && planted.scroll_w > planted.content_w + 100, evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {

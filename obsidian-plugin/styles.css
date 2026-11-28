@@ -1344,7 +1344,11 @@ body.domvec-plant-slate-chips .domvec-slate-error { text-decoration: underline w
 /* PLUGIN_GOAL 131-132: a notebook's markdown is a slate -- its lines outside the
    code fences in the slate's type and tab fields; the fences stay code cells. */
 .domvec-nb-slate .cm-line:not(.HyperMD-codeblock) {
-  font-family: Georgia, "Times New Roman", serif; tab-size: 3; -moz-tab-size: 3; white-space: pre; }
+  font-family: Georgia, "Times New Roman", serif; tab-size: 3; -moz-tab-size: 3; white-space: pre-wrap; }
+/* G-474: a notebook's PROSE wraps (tabs kept): `pre` ran a paragraph 1,542px
+   wide in a 379px card. A pure slate (.domvec-slate) keeps `pre` -- its
+   key/value tree must not break apart. Planted: body.domvec-plant-nb-nowrap. */
+body.domvec-plant-nb-nowrap .domvec-nb-slate .cm-line:not(.HyperMD-codeblock) { white-space: pre; }
 
 /* PLUGIN_GOAL 133: the plane's retrieval bar */
 .domvec-plane-retrieve { width: 220px; font-size: 12px; background: #000; color: #fff; border: 1px solid #555; padding: 2px 6px; }
