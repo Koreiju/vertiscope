@@ -3089,13 +3089,30 @@ export function makeChecks(env) {
             await land(url, 25000);
             await sleep(800);
             v.motion.start({ seconds: 14 });
+            // Planted (Item 141 era): something moves a page NOBODY is
+            // streaming -- one of its nodes shoved 60 units every 400 ms.
+            let shove = 0;
+            if (flags.plantMoveElsewhere) {
+              shove = setInterval(() => {
+                const other = v.graph.graphData().nodes.filter((n) => Number.isFinite(n.x) && String(n.url || "").split("#")[0] !== url);
+                const n = other[Math.floor(Math.random() * other.length)];
+                if (n) { n.x += 60; if (n.fx != null) n.fx = n.x; }
+              }, 400);
+            }
             await sleep(14500);
+            if (shove) clearInterval(shove);
             let r = null;
             for (let i = 0; i < 20 && !r; i++) { r = v.motion.state().result; if (!r) await sleep(500); }
             if (!r) return { error: "the recorder returned nothing" };
             const here = (u) => String(u).split("#")[0] === url;
             const split = (k) => { let on = 0, off = 0; for (const [u, n] of (r.by_url && r.by_url[k]) || []) { if (here(u)) on += n; else off += n; } return { on, off }; };
-            return { flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"),
+            // Item 141 (2026-11-08) supersedes the GLIDE half of this row for
+            // MAPPED nodes: "umap is the central authority" -- a chunk is put
+            // at its fit once, no glide. So a jump counts only for an
+            // unmapped (force) node; "nothing elsewhere moves" stands whole.
+            const forceJumps = (r.teleports || []).filter((a) => a.force && here(a.url || url)).length;
+            const mappedJumps = (r.teleports || []).filter((a) => !a.force).length;
+            return { flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"), forceJumps, mappedJumps,
                      vibrating: split("vibrating"), drifting: split("drifting"), stalls: { n: r.stalls.n, worst_ms: r.stalls.worst_ms },
                      events: (r.events || []).reduce((m, e) => (m[e.kind] = (m[e.kind] || 0) + 1, m), {}),
                      worst: (r.teleports || []).slice(0, 3).map((a) => ({ id: a.id.slice(0, 40), force: a.force, world_jump: a.world_jump,
@@ -3105,8 +3122,11 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const clean = await arm({}, "c");
-        const noCalm = await arm({ plantNoCalm: true }, "n");
-        const noGovernor = await arm({ plantNoGovernor: true }, "g");
+        // Item 141 (2026-11-08, "umap is the central authority") retired the
+        // calm/governor arms: run 9 gave them counts identical to clean --
+        // with mapped nodes placed by the fit there is little left for them
+        // to smooth. The defect that still matters is motion ELSEWHERE.
+        const elsewhere = await arm({ plantMoveElsewhere: true }, "e");
         const teleport = await arm({ plantTeleport: true }, "t");
         // A REVISIT: the clean arm's page again, same text -- the store holds
         // every chunk already. Measured, not yet bound to pass (runs 5/6 saw
@@ -3114,7 +3134,7 @@ export function makeChecks(env) {
         const seedOf = (x) => { const m = /[&]seed=([^&]+)/.exec((x && x.url) || ""); return m ? m[1] : ""; };
         const revisit = await arm({}, "r", seedOf(clean));
         const still = (x) => !x.error && x.teleports.off === 0 && x.vibrating.off === 0 && x.drifting.off === 0;
-        const smooth = (x) => !x.error && x.counts.teleports <= 5 && x.counts.vibrating <= 2;
+        const smooth = (x) => !x.error && x.forceJumps <= 5 && x.counts.vibrating <= 2;
         const streamed = (x) => !x.error && (x.events.drain || 0) >= 5;
         return {
           // Each fix answerable for its own bar: calm for "nothing elsewhere",
@@ -3124,11 +3144,10 @@ export function makeChecks(env) {
           // so "not smooth" there was nothing measured, and the planted
           // teleport arm reported 0 teleports -- the check could not catch
           // its own defect.
-          vacuous: [["no_calm", noCalm], ["no_governor", noGovernor], ["teleport", teleport]].filter(([, x]) => !streamed(x)).map(([k]) => k),
+          vacuous: [["elsewhere", elsewhere]].filter(([, x]) => !streamed(x)).map(([k]) => k),
           pass: streamed(clean) && still(clean) && smooth(clean)
-            && streamed(noCalm) && streamed(noGovernor) && streamed(teleport)
-            && !(still(noCalm) && smooth(noCalm)) && !smooth(noGovernor) && !smooth(teleport),
-          evidence: { clean, no_calm: noCalm, no_governor: noGovernor, teleport, revisit },
+            && streamed(elsewhere) && !still(elsewhere),
+          evidence: { clean, elsewhere, teleport, revisit },
         };
       },
     },
