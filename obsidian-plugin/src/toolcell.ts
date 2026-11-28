@@ -214,22 +214,27 @@ export function toolBlockProcessor(app: App, host: ToolCellHost) {
       // Controls row (`search` / `query` / `run` + browser `prev chunk` / `next chunk` / `click`)
       if (res.mode === "call") {
         const ctlRow = card.createDiv({ cls: "domvec-tool-controls" });
-        const fieldKey = curTool === "search" ? "query" : curTool === "terminal" ? "run" : "search";
+        // One query key per cell: search writes `search` and clears `query`
+        // (the sidecar reads query first, so a stale one would win silently).
+        // Planted `__domvecPlantTwoQueryKeys`: the old `query` field.
+        const twoKeys = !!(window as any).__domvecPlantTwoQueryKeys;
+        const fieldKey = curTool === "search" ? (twoKeys ? "query" : "search") : curTool === "terminal" ? "run" : "search";
+        const clear = curTool === "search" && !twoKeys ? { query: "" } : {};
         const inp = ctlRow.createEl("input", {
           cls: "domvec-tool-input",
-          attr: { type: "text", placeholder: `${curTool} ${fieldKey}…`, value: String(curArgs[fieldKey] || "") },
+          attr: { type: "text", placeholder: `${curTool} ${fieldKey}…`, value: String((curTool === "search" ? curArgs.query || curArgs.search : curArgs[fieldKey]) || "") },
         });
         inp.addEventListener("keydown", (e) => {
           e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
-            void runInteractive({ [curTool]: { ...curArgs, [fieldKey]: inp.value, back: false, forward: false } });
+            void runInteractive({ [curTool]: { ...curArgs, ...clear, [fieldKey]: inp.value, back: false, forward: false } });
           }
         });
         const goBtn = ctlRow.createEl("button", { cls: "domvec-tool-go", text: "call" });
         goBtn.onclick = (e) => {
           e.preventDefault(); e.stopPropagation();
-          void runInteractive({ [curTool]: { ...curArgs, [fieldKey]: inp.value, back: false, forward: false } });
+          void runInteractive({ [curTool]: { ...curArgs, ...clear, [fieldKey]: inp.value, back: false, forward: false } });
         };
 
         if (curTool === "browser") {
@@ -264,6 +269,12 @@ export function toolBlockProcessor(app: App, host: ToolCellHost) {
         if (f instanceof TFile) {
           await writeToolStepToNote(app, f, openLine, res.fence || null, res.history_line || null);
         }
+      } else if (payload.call && res.navigated && res.fence && !(window as any).__domvecPlantNavKeepsFence) {
+        // back/forward: the fence IS the frame shown (the note and the view agree;
+        // leaving the fence re-calls what is on screen). No history line -- a
+        // step through the stack is not a new call.
+        const f = ctx.sourcePath ? app.vault.getAbstractFileByPath(ctx.sourcePath) : null;
+        if (f instanceof TFile) await writeToolStepToNote(app, f, openLine, res.fence, null);
       }
     };
 

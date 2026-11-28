@@ -16769,6 +16769,53 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-472",
+      asks: "back/forward in a tool cell move the NOTE with the view (Item 201: the cell's stack is navigable; the fence is the call): after two searches, back shows the first and the fence holds the first, forward the second; one query key in the fence, not a stale search beside a new query -- on the 2D editor card AND in a tab; planted __domvecPlantNavKeepsFence + __domvecPlantTwoQueryKeys: the fence keeps the last call after back",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantNavKeepsFence = ${planted}; window.__domvecPlantTwoQueryKeys = ${planted};
+          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
+          const path = "domvec-checks/g472 " + tag + ".md";
+          const out = { planted: ${planted}, surface: "${surface}" };
+          let leaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const f = await app.vault.create(path, "# g472" + NL + NL + F + "tool" + NL + JSON.stringify({ search: { search: "trie" } }) + NL + F + NL);
+            let root;
+            if ("${surface}" === "plane") { await d.open(f); root = () => d.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); root = () => leaf.view.containerEl; }
+            await sleep(2500);
+            const cell = () => root() && root().querySelector(".domvec-tool-cell");
+            const btn = (re) => [...cell().querySelectorAll("button")].find((b) => re.test(b.textContent));
+            const fence = async () => { const t = await app.vault.read(f); const m = t.match(/[{]"search".*[}]/); return m ? JSON.parse(m[0]).search : null; };
+            for (const q of ["radix", "shadow dom"]) {
+              const inp = cell().querySelector("input"); inp.value = q; inp.dispatchEvent(new Event("input", { bubbles: true }));
+              btn(/call/).click(); await sleep(2500);
+            }
+            const said = (a) => a ? (a.query || a.search) : null;
+            out.top = said(await fence());
+            btn(/back/).click(); await sleep(2500);
+            const fb = await fence();
+            out.back = { said: said(fb), query: fb && fb.query, search: fb && fb.search, step: cell()?.querySelector(".domvec-tool-step")?.textContent };
+            btn(/forward/).click(); await sleep(2500);
+            out.fwd = said(await fence());
+            return out;
+          } finally {
+            window.__domvecPlantNavKeepsFence = false; window.__domvecPlantTwoQueryKeys = false;
+            try { d.closePath(path); } catch {}
+            if (leaf) { try { leaf.detach(); } catch {} }
+            await sleep(500);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        const good = (c) => !!c && !c.error && c.top === "shadow dom" && c.back.said === "radix" && !c.back.query && c.back.step === "1/2" && c.fwd === "shadow dom";
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        return { pass: good(plane) && good(tab) && !!planted && !planted.error && planted.back.said === "shadow dom", evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {
