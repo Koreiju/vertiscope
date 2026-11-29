@@ -26559,7 +26559,7 @@ export function makeChecks(env) {
     if (!SUPERSEDED_BY_133.has(c.id)) continue;
     const orig = c.run.bind(c);
     c.asks = "[superseded by PLUGIN_GOAL 133 b (G-78/G-82); run on the retained side-card plant] " + c.asks;
-    const side = (on) => env.evaluate(`(() => { const l = app.workspace.getLeavesOfType("domvec-browser-view")[0]; if (!l) return false; if (${on}) l.view.plant.add("side-card"); else l.view.plant.delete("side-card"); /* and the static card PLUGIN_GOAL 131/132 replaced with the slate note */ l.view.plantStaticSide = ${on}; return true; })()`, { timeout: 10000 }).catch(() => false);
+    const side = (on) => env.evaluate(`(() => { const l = app.workspace.getLeavesOfType("domvec-browser-view")[0]; if (!l) return false; if (${on}) l.view.plant.add("side-card"); else l.view.plant.delete("side-card"); /* and the static card PLUGIN_GOAL 131/132 replaced with the slate note */ l.view.plantStaticSide = ${on}; /* and the pre-133 x: it closes the board and keeps the pin (G-78's own plant) */ const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]; if (g && g.view) g.view.plantStuckXKeepsPin = ${on}; return true; })()`, { timeout: 10000 }).catch(() => false);
     c.run = async () => {
       await side(true);
       try {
