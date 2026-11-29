@@ -427,6 +427,22 @@ export class GraphView extends ItemView {
   private egoBoard: HTMLElement | null = null;
   egoHover(x: number, y: number): void {
     let cn: any = x < 0 || this.plantNoEgoBillboard ? null : (this.craft?.nodeAt(x, y) || null);
+    // 227: the ego's orbs are named on hover -- the nearest orb within 16 px.
+    // Planted `__domvecPlantOrbsUnnamed`.
+    if (!cn && x >= 0 && !this.plantNoEgoBillboard && !(window as any).__domvecPlantOrbsUnnamed && this.graph) {
+      const body: any = (this.craft as any)?.body;
+      if (body && body.visible && (this.craft as any)?.bodyStats?.shown) {
+        const r = this.graph.renderer().domElement.getBoundingClientRect(), cam = this.graph.camera();
+        let best: any = null, bd = 16;
+        for (const s of body.children) {
+          const v = new THREE.Vector3(); s.getWorldPosition(v); v.project(cam);
+          if (v.z > 1) continue;
+          const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y);
+          if (d < bd) { bd = d; best = (s as any).__orbOf; }
+        }
+        if (best) cn = best;
+      }
+    }
     if (!cn && x >= 0 && !this.plantNoEgoBillboard) {
       const w = this.egoWorldAt(x, y);
       if (w) {
@@ -2773,6 +2789,8 @@ export class GraphView extends ItemView {
       }
       for (const [url, got] of Object.entries<any>(d.pages || {})) {
         if (!got?.pos) continue;
+        // 222 on the stream too: an own-doc page never enters the world.
+        if (!this.plantOwnDocs && this.isOwnDoc(url)) { this.ownDocsDropped++; continue; }
         const node = byId.get("page:" + url);
         if (node) {
           this.applyPageFit(node, got.pos);
