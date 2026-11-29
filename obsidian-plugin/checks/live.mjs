@@ -20896,10 +20896,22 @@ export function makeChecks(env) {
           const b = v.batch; if (!b) return { error: "no batch" };
           await sleep(800);
           const g = v.graph, cv = (v.canvasEl || v.contentEl).getBoundingClientRect();
-          const cand = g.graphData().links.filter((l) => l.source && l.target && typeof l.source === "object" && !l.__long && Number.isFinite(l.source.x)).map((l) => {
+          const cands = () => g.graphData().links.filter((l) => l.source && l.target && typeof l.source === "object" && !l.__long && Number.isFinite(l.source.x)).map((l) => {
             const a = g.graph2ScreenCoords(l.source.x, l.source.y, l.source.z || 0), c = g.graph2ScreenCoords(l.target.x, l.target.y, l.target.z || 0);
             return { l, x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, len: Math.hypot(c.x - a.x, c.y - a.y) };
           }).filter((o) => o.len > 30 && o.x > 20 && o.y > 20 && o.x < cv.width - 20 && o.y < cv.height - 20);
+          let cand = cands();
+          // Zoomed out, every link is under 30 px (run 92): the camera brought to one, as a reader zooms in.
+          if (!cand.length) {
+            const l0 = g.graphData().links.find((l) => l.source && l.target && typeof l.source === "object" && !l.__long && Number.isFinite(l.source.x) && Number.isFinite(l.target.x));
+            if (l0) {
+              try { v.agent && v.agent.release(); } catch (e) {}
+              const m = { x: (l0.source.x + l0.target.x) / 2, y: (l0.source.y + l0.target.y) / 2, z: ((l0.source.z || 0) + (l0.target.z || 0)) / 2 };
+              const d = Math.hypot(l0.target.x - l0.source.x, l0.target.y - l0.source.y, (l0.target.z || 0) - (l0.source.z || 0));
+              g.cameraPosition({ x: m.x, y: m.y, z: m.z + Math.max(40, d * 1.5) }, m, 0); await sleep(700);
+              cand = cands();
+            }
+          }
           if (!cand.length) return { error: "no clickable link on screen" };
           const o = cand[0], l = o.l; delete l.memory;
           const click = () => v.canvasEl.dispatchEvent(new MouseEvent("contextmenu", { clientX: cv.left + o.x, clientY: cv.top + o.y, bubbles: true, cancelable: true, button: 2 }));
