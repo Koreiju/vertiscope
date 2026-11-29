@@ -2642,7 +2642,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-94",
-      asks: "an OPEN page's billboard is not buried under its own chunks (planted big chunks bury it and are caught); REPORTED, not judged, for want of a plant that can move them under the projector: overlap on screen and in the world (PLUGIN_GOAL 162: keep the layout, retire the overlap bar), whether each chunk's nearest page is its own, and whether the open page is a simple tree",
+      asks: "an OPEN page's chunks leave a hole for it (Item 165, 'Hole in the room'): in the world, no chunk of the open page drawn inside the page's disc about its fit (page radius + its own); planted big chunks WITHOUT the hole put them inside and are caught. Screen overlap, edges on the billboard, nearest-page and tree shape are REPORTED: a 3D shell has a front half over its billboard from any camera",
       async run() {
         // Two pages: Wikipedia's Radix_tree (a deep tree) and the Julia
         // forum's /latest -- 229 topic rows under one page, a flat star, where
@@ -2831,6 +2831,20 @@ export function makeChecks(env) {
             await sleep(6000);
             await recentre(); await sleep(2500);
             const onPage = v.seenLayout();
+            // Item 165's own bar, in the WORLD where the ruling put it: no chunk of
+            // the open page drawn inside the page's disc (page radius + its own).
+            const disc = (() => {
+              const ns = v.graph.graphData().nodes, pg = ns.find((n) => n.level === "page" && n.url === PAGE);
+              if (!pg) return null;
+              const rp = v.drawnRadiusOf(pg);
+              const ch = ns.filter((n) => !n.force && n.level !== "page" && n.url === PAGE && Number.isFinite(n.x));
+              // About the page's FIT, where holeRoom cuts the hole (a pinned page can be
+              // drawn elsewhere: 39.5 units off its chunks, run 5).
+              const P = [pg.fitX ?? pg.x, pg.fitY ?? pg.y, pg.fitZ ?? pg.z ?? 0];
+              const inside = ch.filter((c) => Math.hypot(c.x - P[0], c.y - P[1], (c.z || 0) - P[2]) < (rp + v.drawnRadiusOf(c)) * (1 - 1e-6)).length;
+              return { chunks: ch.length, inside, page_r: Math.round(rp * 100) / 100, page_drawn_off_fit: Math.round(Math.hypot(pg.x - P[0], pg.y - P[1], (pg.z || 0) - P[2]) * 10) / 10 };
+            })();
+            if (onPage) onPage.disc = disc;
             onPage.world = v.overlapCensus();
             onPage.near_page = nearPage();
             try {
@@ -2925,10 +2939,16 @@ export function makeChecks(env) {
         // chunk from upstream, so plantWeb -- which skips only the pane's
         // pruning -- has nothing to undo (multi_parent 0 when planted). A bar
         // no plant can move is not measuring (CLAUDE.md).
-        const ok = (r) => planar(r.on_page);
+        // JUDGED (2026-11-29, Item 165 "Hole in the room"): in the world, no chunk of
+        // the open page inside the page's disc; planted big chunks without the hole
+        // put them inside. The SCREEN bar (edges on the billboard) is reported: a
+        // 3D shell around the page has a front half over its billboard from any
+        // camera, so no layout under 165 can meet it (clean read 38 of 45).
+        const clear = (x) => !!x && !!x.disc && x.disc.chunks >= 10 && x.disc.inside === 0;
         const np = clean.on_page && clean.on_page.near_page;
-        return { pass: ok(clean) && !planar(plantedBig.on_page),
-                 evidence: { judged: { planar_clean: planar(clean.on_page), planar_planted_big: planar(plantedBig.on_page) },
+        return { pass: clear(clean.on_page) && !!plantedBig.on_page && !!plantedBig.on_page.disc && plantedBig.on_page.disc.inside > 0,
+                 evidence: { judged: { disc_clean: clean.on_page && clean.on_page.disc, disc_planted_big: plantedBig.on_page && plantedBig.on_page.disc,
+                                       planar_clean: planar(clean.on_page), planar_planted_big: planar(plantedBig.on_page) },
                              reported: { near_d2_bar: near(clean.on_page), own_nearest: np ? np.own_nearest + "/" + np.chunks : null,
                                          simple_tree: treeBoth(clean), planar_after_orbit: planar(clean.after_orbit),
                                          overlap: { on_page: overlapSeen(clean.on_page), after_orbit: overlapSeen(clean.after_orbit), collapsed: overlapSeen(clean.collapsed) } },
