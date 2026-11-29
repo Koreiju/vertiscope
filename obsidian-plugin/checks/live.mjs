@@ -2377,7 +2377,7 @@ export function makeChecks(env) {
             const at = await b.webview.executeJavaScript(
               "(function(){var r=document.getElementById('more-results').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()");
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
+            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
             b.webview.sendInputEvent({ type: "mouseDown", x: at[0], y: at[1], button: "left", clickCount: 1 });
             b.webview.sendInputEvent({ type: "mouseUp", x: at[0], y: at[1], button: "left", clickCount: 1 });
             // The new results arrive below the button; the store saves them.
@@ -2450,7 +2450,7 @@ export function makeChecks(env) {
               "(function(){var r=document.querySelector('article[data-testid=\\\"result\\\"] [data-result=\\\"snippet\\\"] b').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()");
             b.lastGesture = "";
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
+            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
             for (let i = 0; i < 2; i++) {
               b.webview.sendInputEvent({ type: "mouseDown", x: at[0], y: at[1], button: "right", clickCount: 1 });
               b.webview.sendInputEvent({ type: "mouseUp", x: at[0], y: at[1], button: "right", clickCount: 1 });
@@ -3454,7 +3454,7 @@ export function makeChecks(env) {
             // CSS px -> the pane's px (the cell is zoomed to fit): sent
             // unscaled, (30,70) landed at CSS (105,245) at zoom 0.286 -- the
             // "#1 named while the pointer was in #2" of run 61 was this.
-            const zf = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+            const zf = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
             out.zoom = Math.round(zf * 1000) / 1000;
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * zf), y: Math.round(pick.y * zf) });
             await sleep(40);
@@ -3618,7 +3618,7 @@ export function makeChecks(env) {
               // CSS px -> the pane's px: the cell is zoomed to fit (0.286 on a
               // 366 px pane showing a 1,280 px layout), and sendInputEvent
               // takes the pane's (run 93: (300,284) hovered only <html>).
-              const z = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
               out.zoom = Math.round(z * 1000) / 1000;
               pick.sx = Math.round(pick.x * z); pick.sy = Math.round(pick.y * z);
               wc2.sendInputEvent({ type: "mouseMove", x: pick.sx, y: pick.sy });
@@ -3756,7 +3756,7 @@ export function makeChecks(env) {
               await sleep(400);
               b.pipebox.hover = null;
               // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const gz = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              const gz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
               wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz), y: Math.round(geo.cy * gz) });
               await sleep(40);
               wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz) + 1, y: Math.round(geo.cy * gz) });
@@ -4021,7 +4021,7 @@ export function makeChecks(env) {
             pb.plantNoStructure = ${planted};
             pb.plantHoverById = ${!!byId};
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            const pz = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+            const pz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz), y: Math.round(pick.y * pz) });
             await sleep(40);
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz) + 1, y: Math.round(pick.y * pz) + 1 });
@@ -5102,7 +5102,7 @@ export function makeChecks(env) {
               // in-page chunk's, so it is read from the hover, not predicted from
               // the id. B is the first point whose hover resolves elsewhere.
               // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const hz = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              const hz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
               const hoverAt = async (q) => { wc.sendInputEvent({ type: "mouseMove", x: Math.round(q.x * hz), y: Math.round(q.y * hz) }); await sleep(30); wc.sendInputEvent({ type: "mouseMove", x: Math.round(q.x * hz) + 1, y: Math.round(q.y * hz) }); await sleep(250);
                                              return (b.pipebox.hover && b.pipebox.hover.stored) || q.st; };
               A = { ...A, st: await hoverAt(A) };
@@ -5186,7 +5186,7 @@ export function makeChecks(env) {
                 return dNode(); };
               const f0 = { ...v.focusStats }, z0 = ag.stats.zoomed_in || 0;
               // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const az = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              const az = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
               try {
                 // Far out first, so a zoom-in is visible as one.
                 const c00 = g.camera().position, t00 = g.controls().target;
@@ -6081,7 +6081,7 @@ export function makeChecks(env) {
           // the browser's own menu). The single arm must open the menu with
           // the link's items and pin nothing.
           // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-          const z39 = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+          const z39 = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
           const rclick = () => {
             const X = Math.round(at.x * z39), Y = Math.round(at.y * z39);
             b.webview.sendInputEvent({ type: "mouseDown", x: X, y: Y, button: "right", clickCount: 1 });
@@ -25495,7 +25495,7 @@ export function makeChecks(env) {
             // Across the page, as G-38 moves: the first moves after a page
             // lands are not always pushed (seen: 2 of 3 points silent).
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(view.webview)); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 97) % 500) * z), y: Math.round((at.y + (i % 4) * 45) * z) }); }
+            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(view.webview)); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 97) % 500) * z), y: Math.round((at.y + (i % 4) * 45) * z) }); }
             await sleep(250);
             hover = view.lastHovered;
           }
