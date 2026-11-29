@@ -14158,7 +14158,7 @@ export function makeChecks(env) {
       asks: "search covers every code artifact (PLUGIN_GOAL 159: 'the completeness of results to be for all code artifacts in our db'): every module the codebase ingest selects (the sidecar's own iter_sources, GET /code/sources) has its chunks in the store after a sync, and a query scoped to the chat backend's module finds it (before the sync, 18 of 145 modules -- chat.py among them -- had none, because a module was indexed only when saved through the plugin); planted (sync with plant) nothing is indexed and whatever was missing stays missing; on a store already in sync both arms forget chat.py's LEDGER entry (never its chunks), so the planted arm re-indexes 0 and the clean arm the delta. Empty modules (no text) are not in the denominator",
       async run() {
         const got = await evaluate(`(async () => {
-          const S = "http://127.0.0.1:8788";
+          const S = String(app.plugins.getPlugin("domvec-bridge").settings.sidecar || "http://127.0.0.1:8795").split("/").slice(0, 3).join("/"); // the sidecar in use, not the old fixed port (8788 refused: "Failed to fetch", run 44)
           const cy = async (q) => (await (await fetch(S + "/cypher", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) })).json()).rows || [];
           const src = await (await fetch(S + "/code/sources")).json();
           const empty = new Set(src.empty || []);
@@ -14206,10 +14206,10 @@ export function makeChecks(env) {
       asks: "one chat generation at a time on the shared model (PLUGIN_GOAL 159, chat cells; 2026-11-14 two turns at once crashed the worker with an access violation in gpt4all): two chat-cell turns sent together through the running sidecar never run at once -- the second WAITS (waited_ms near the first's length) and neither is refused; planted (plant_unlocked) both run together (in_flight 2). Both arms use dry_ms, a turn without the model, so the planted arm cannot take the worker down",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const turn = () => fetch("http://127.0.0.1:8788/chat_stream", { method: "POST", headers: { "Content-Type": "application/json" },
+          const turn = () => fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar || "http://127.0.0.1:8795").split("/").slice(0, 3).join("/") + "/chat_stream", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ prompt: "G-354", dry_ms: 1500, plant_unlocked: ${planted} }) }).then(async (r) => ({ status: r.status, n: (await r.text()).length }));
           const got = await Promise.all([turn(), turn()]);
-          const p = await (await fetch("http://127.0.0.1:8788/profile")).json();
+          const p = await (await fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar || "http://127.0.0.1:8795").split("/").slice(0, 3).join("/") + "/profile")).json();
           const recs = (p.chat_stream || []).filter((x) => x.dry).slice(-2).map((x) => ({ in_flight: x.in_flight, waited_ms: x.waited_ms, ms: x.ms, unlocked: x.unlocked }));
           return { planted: ${planted}, got, recs };
         })()`, { timeout: 30000 });
