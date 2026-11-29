@@ -1378,13 +1378,16 @@ export function makeChecks(env) {
             return { planted: ${planted}, chunks: cids.length, lines: lines.length,
                      ld_name: has("Brown butter sugar cookies") && lines.filter((l) => l.includes("Brown butter sugar cookies")).length >= 2,
                      ld_description: has("nutty browned butter"),
-                     ld_image: has("Fronalpstock_big.jpg"),
+                     // The offline media cache (offline.py) draws a stored picture as
+                     // /media/<sha1(url)>; either form means the image reached the store.
+                     ld_image: has("Fronalpstock_big.jpg") || has("/media/" + [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode("https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Fronalpstock_big.jpg/330px-Fronalpstock_big.jpg")))].map((x) => x.toString(16).padStart(2, "0")).join("")),
                      ld_video: has("brown-butter.mp4"),
                      ld_video_thumb: has("brown-butter-thumb.jpg"),
                      app_hero: has("hero-cookies.webp"),
                      leaked: ["a1b2c3d4e5f6", "9f8e7d", "UA-0000-1", "rcp-7f3a9c", "window.analytics"].filter(has),
                      body_text: has("crisp at the edge") && has("smells like toffee"),
-                     sample: lines.filter((l) => /cookies|butter|mp4|webp/i.test(l)).slice(0, 8) };
+                     sample: lines.filter((l) => /cookies|butter|mp4|webp/i.test(l)).slice(0, 8),
+                     rest: lines.filter((l) => !/cookies|butter|mp4|webp/i.test(l)).map((l) => l.slice(0, 200)) };
           } finally { b.plant.delete("nojson"); }
         })()`, { timeout: 120000 });
         try {
