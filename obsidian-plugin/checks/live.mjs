@@ -2602,6 +2602,13 @@ export function makeChecks(env) {
                 nn_p50_in_radii: Math.round((nn[Math.floor(nn.length * 0.5)] / r) * 10) / 10,
                 overlapping: nn.filter((d) => d < 2 * r).length,
                 translucent: ns.filter((n) => { const a = v.drawnAs(n); return a.translucent && a.alpha < 0.6; }).length };
+              // Where the collapse comes from (2026-11-29): parent links, distance to parent, pins.
+              { const par = new Map(); for (const l of v.graph.graphData().links) { const t = typeof l.target === "object" ? l.target.id : l.target; if (typeof l.source === "object") par.set(t, l.source); }
+                const pd = ns.filter((n) => par.get(n.id)).map((n) => { const s = par.get(n.id); return Math.hypot(n.x - s.x, n.y - s.y, (n.z || 0) - (s.z || 0)) / r; }).sort((x, y) => x - y);
+                snap.no_parent = ns.filter((n) => !par.get(n.id)).length;
+                snap.parent_dist_p50_in_radii = pd.length ? Math.round(pd[pd.length >> 1] * 10) / 10 : null;
+                snap.pinned = ns.filter((n) => Number.isFinite(n.fx)).length;
+                snap.distinct_parents = new Set(ns.map((n) => par.get(n.id) && par.get(n.id).id).filter(Boolean)).size; }
               if (!best || snap.nodes >= best.nodes) best = snap;
             }
             // How far the already-drawn streaming nodes moved between updates.
