@@ -1224,6 +1224,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    *  browsers, a notebook's browser fence. Every 3D feature follows it.
    *  Planted `plantFirstBrowser`: the workspace's first browser, always. */
   plantFirstBrowser = false;
+  /** Planted (G-313): the workspace's active browser outranks one pressed since. */
+  plantActiveOutranksUse = false;
   private browserUsedAt = new Map<any, number>();
   browserStats = { touched: 0, active: "" };
   touchBrowser(v: any): void {
@@ -1231,9 +1233,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.browserStats.touched++;
   }
   activeBrowser(): any {
-    const all = this.app.workspace.getLeavesOfType(BROWSER_VIEW).map((l) => l.view as any).filter(Boolean);
-    const first = all[0] || null;
+    const leaves = this.app.workspace.getLeavesOfType(BROWSER_VIEW).map((l) => l.view as any).filter(Boolean);
+    const first = leaves[0] || null;
     if (this.plantFirstBrowser) return first;
+    // A plane card's browser is NO workspace leaf (live, 2026-11-29: two plane
+    // browsers, 1 leaf, neither among them), so only the views it was pressed in
+    // could ever name it. Those join, while still in the document.
+    const all = [...leaves];
+    if (!this.plantActiveOutranksUse) for (const v of this.browserUsedAt.keys()) if (v?.containerEl?.isConnected && !all.includes(v)) all.push(v);
     // A browser ON SCREEN outranks one behind another tab (PLUGIN_GOAL 157:
     // "I had music playing on the other browser tab ... just focus on the
     // browser panel that I was actively having open and was actually showing
@@ -1243,8 +1250,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     for (const v of [...this.browserUsedAt.keys()]) if (!v?.containerEl?.isConnected) this.browserUsedAt.delete(v);
     const pick = (vs: any[]) => vs.reduce((b: any, v: any) => (b === null || used(v) > used(b) ? v : b), null);
     const active = this.app.workspace.getActiveViewOfType?.(BrowserView as any) as any;
-    if (active && shown(active)) return active;
-    return pick(all.filter(shown)) || pick(all) || first;
+    // The active leaf, unless a shown browser was PRESSED since it was last used:
+    // a browser card on the plane is no workspace leaf of its own, so the side
+    // pane stayed "active" and the graph never followed the card the reader was
+    // in (G-313 run 64: after_A == after_B == the side pane's page). Planted
+    // `plantActiveOutranksUse`: the active leaf always, as before.
+    const recent = pick(all.filter(shown));
+    if (active && shown(active) && (this.plantActiveOutranksUse || !recent || used(recent) <= used(active))) return active;
+    return recent || pick(all) || first;
   }
 
   /** Planted: a graph click reveals in EVERY browser leaf, as before 2026-11-14. */
