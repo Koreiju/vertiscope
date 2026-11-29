@@ -16944,6 +16944,59 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-476",
+      asks: "clicking a card's header node compiles its note over its pulled-out cells (Item 201: 'clicking on the node compiles the markdown in sequence over the node containment'): a note with two code cells, one pulled out (its line now [title](path)), on the 2D editor -- a plain click on the pill shows the note in sequence with the pulled cell's code back in its place; a second click restores the editor; planted __domvecPlantNoCompile: the click does nothing",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantNoCompile = ${planted};
+          const tag = (${planted} ? "p" : "c") + Date.now().toString(36);
+          const path = "domvec-checks/g476 " + tag + ".md";
+          const made = [];
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const f = await app.vault.create(path, "# g476 " + tag + NL + NL + "first" + NL + NL + F + "python" + NL + "a = 1" + NL + F + NL + NL + "middle" + NL + NL + F + "python" + NL + "b = 4100 + " + tag.length + NL + F + NL + NL + "last" + NL);
+            const before = new Set(app.vault.getMarkdownFiles().map((x) => x.path));
+            await d.open(f); await sleep(1800);
+            const card = () => d.panelOf(path)?.card;
+            // Pull the SECOND cell out, the way the reader does: its own button.
+            const pulls = [...card().querySelectorAll("button")].filter((b) => /pull out/.test(b.textContent));
+            if (pulls.length < 2) return { error: "pull buttons: " + pulls.length };
+            pulls[1].click(); await sleep(2500);
+            for (const x of app.vault.getMarkdownFiles()) if (!before.has(x.path)) made.push(x.path);
+            const src = await app.vault.read(f);
+            // Whichever cell the button took: a new cell note exists and the
+            // source holds a [title](path) line where that cell was.
+            const pulledOut = made.length >= 1 && src.split(NL).some((l) => l.trim().startsWith("[") && l.includes("](") && l.trim().endsWith(")"));
+            const lost = /4100/.test(src) ? "a = 1" : "4100";
+            const pill = card().querySelector(".domvec-plane-head-node");
+            const r = pill.getBoundingClientRect();
+            const opts = { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 };
+            pill.dispatchEvent(new PointerEvent("pointerdown", opts)); pill.dispatchEvent(new MouseEvent("click", opts));
+            await sleep(1500);
+            const box = card().querySelector(".domvec-compiled");
+            const txt = box ? box.innerText : "";
+            const order = ["first", "a = 1", "middle", "4100", "last"].map((w) => txt.indexOf(w));
+            const inSequence = order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1]));
+            pill.dispatchEvent(new PointerEvent("pointerdown", opts)); pill.dispatchEvent(new MouseEvent("click", opts));
+            await sleep(600);
+            const restored = !card().querySelector(".domvec-compiled") && card().querySelector(".markdown-source-view, .markdown-reading-view, .cm-editor") !== null;
+            return { planted: ${planted}, pulledOut, pulled: lost, made: made.length, compiled: !!box, inlined: box ? +box.dataset.inlined : 0, inSequence, restored };
+          } finally {
+            window.__domvecPlantNoCompile = false;
+            try { d.closePath(path); } catch {}
+            for (const m of made) { try { d.closePath(m); } catch {} }
+            await sleep(400);
+            for (const q of [path, ...made]) { const x = app.vault.getAbstractFileByPath(q); if (x) await app.vault.delete(x).catch(() => 0); }
+          }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.error && clean.pulledOut && clean.compiled && clean.inlined >= 1 && clean.inSequence && clean.restored;
+        return { pass: ok && !!planted && !planted.error && planted.pulledOut && !planted.compiled, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-431",
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {

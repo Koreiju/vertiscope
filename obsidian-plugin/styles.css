@@ -1744,3 +1744,7 @@ body.domvec-field-holding, body.domvec-field-holding * { cursor: grabbing !impor
 /* A browser cell embedded in a note: Obsidian's edit-block button and the
    cell's pop-out sit in its top-right corner -- the bar leaves them room. */
 .cm-embed-block .domvec-browser-bar, .block-language-browser .domvec-browser-bar { padding-right: 60px; }
+
+/* G-476 (Item 201): a card's note compiled over its pulled-out cells, in place of its editor. */
+.domvec-plane-card .domvec-compiled { padding: 8px 14px; overflow: auto; flex: 1 1 auto; min-height: 0; }
+.domvec-plane-card.is-compiled .domvec-plane-head-node { outline: 1px dashed var(--interactive-accent); }

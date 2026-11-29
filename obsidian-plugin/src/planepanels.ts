@@ -28,7 +28,8 @@ import { TERMINAL_VIEW } from "./terminal";
  * it (mortegon N.13) -- the note to Obsidian's trash, recoverable -- and a
  * click on the craft's node closes the panel back into the node.
  */
-import { App, MarkdownView, TFile } from "obsidian";
+import { App, Component, MarkdownRenderer, MarkdownView, TFile } from "obsidian";
+import { compileNote } from "./compilenote";
 import { chunkNoteState, clampToPlane, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
 import { isSlate, COCKPIT_PATH } from "./cockpit";
@@ -1548,6 +1549,31 @@ export class PlaneDesk {
     return now;
   }
 
+  /** Item 201: the note compiled over its pulled-out cells, shown in place of
+   *  its editor; a second click puts the editor back. */
+  compileStats = { shown: 0, inlined: 0 };
+  async toggleCompiled(p: PlanePanel): Promise<void> {
+    const old = p.card.querySelector(":scope > .domvec-compiled") as HTMLElement | null;
+    const ed = p.leaf.containerEl as HTMLElement;
+    if (old) { old.remove(); ed.style.display = ""; p.card.removeClass("is-compiled"); return; }
+    const f = this.app.vault.getAbstractFileByPath(p.path);
+    if (!(f instanceof TFile)) return;
+    const texts = new Map<string, string>();
+    for (const c of this.app.vault.getMarkdownFiles()) {
+      if (String(this.app.metadataCache.getFileCache(c)?.frontmatter?.domvec || "") === "cell") texts.set(c.path, await this.app.vault.cachedRead(c));
+    }
+    const r = compileNote(await this.app.vault.cachedRead(f), { cellText: (q) => texts.get(q) ?? null });
+    const box = createDiv({ cls: "domvec-compiled markdown-rendered" });
+    box.dataset.inlined = String(r.inlined);
+    ed.insertAdjacentElement("beforebegin", box);
+    ed.style.display = "none";
+    p.card.addClass("is-compiled");
+    const comp = new Component(); comp.load();
+    p.card.addEventListener("domvec-closed", () => comp.unload(), { once: true });
+    await MarkdownRenderer.render(this.app, r.text, box, p.path, comp);
+    this.compileStats.shown++; this.compileStats.inlined += r.inlined;
+  }
+
   /** The header node's gestures: right-click minimizes, a double right-click deletes. */
   private hook(p: PlanePanel): void {
     let rightAt = 0;
@@ -1582,6 +1608,21 @@ export class PlaneDesk {
       this.contain(p.path);
     }, true);
     p.card.addEventListener("pointerdown", (e: PointerEvent) => { if (e.altKey) this.altAt = performance.now(); }, true);
+    // Item 201: "clicking on the node compiles the markdown in sequence over
+    // the node containment". A plain click on the pill (no drag, no Alt)
+    // toggles the COMPILED note: each pulled-out cell's [title](path) line
+    // replaced by that cell's body, in order. Planted `__domvecPlantNoCompile`:
+    // the click does nothing, as before.
+    let downAt: [number, number] | null = null;
+    p.card.addEventListener("pointerdown", (e: PointerEvent) => { downAt = [e.clientX, e.clientY]; }, true);
+    p.card.addEventListener("click", (e: MouseEvent) => {
+      if (e.altKey || (window as any).__domvecPlantNoCompile) return;
+      const t = e.target as HTMLElement;
+      if (!t?.closest?.(".domvec-plane-head-node") || t.closest(".domvec-plane-card") !== p.card) return;
+      if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;   // a drag, not a click
+      e.preventDefault(); e.stopPropagation();
+      void this.toggleCompiled(p);
+    }, true);
     // The resize corner pressed and the size changed: the READER sized it (G-326).
     p.card.addEventListener("pointerdown", (e: PointerEvent) => {
       const r = p.card.getBoundingClientRect();
