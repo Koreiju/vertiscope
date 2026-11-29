@@ -2580,7 +2580,7 @@ export function makeChecks(env) {
             const jitter0 = v.forceStats.jitter.length;
             const held0 = v.forceStats.jitterHeld.length, glide0 = v.forceStats.glide.length;
             // Sample while the page streams under rapid scrolling: force nodes of THIS page only.
-            let best = null;
+            let best = null; const writers = {};
             const t0 = performance.now();
             let step = 0;
             while (performance.now() - t0 < 9000) {
@@ -2589,7 +2589,24 @@ export function makeChecks(env) {
                 await sleep(250);
               }
               step++;
-              const ns = v.graph.graphData().nodes.filter((n) => n.force && n.url === target && n.level !== "page");
+              let ns = v.graph.graphData().nodes.filter((n) => n.force && n.url === target && n.level !== "page");
+              // x-write trap (2026-11-29): who moves a new force node > 5 units in one write.
+              if (${JSON.stringify(plant)} === "") for (const n of ns) {
+                if (n.__g93trap) continue; n.__g93trap = true; let xv = n.x;
+                Object.defineProperty(n, "x", { configurable: true, enumerable: true, get() { return xv; }, set(val) {
+                  if (Number.isFinite(xv) && Number.isFinite(val) && Math.abs(val - xv) > 5) {
+                    const st = String(new Error().stack || "").split(String.fromCharCode(10)).slice(2, 5).map((l) => { l = l.trim(); const k = l.indexOf(" ("); return (k > 0 ? l.slice(0, k) : l).slice(0, 60); }).join(" < ");
+                    writers[st] = (writers[st] || 0) + 1; }
+                  xv = val; } });
+              }
+              // STREAMING nodes only (2026-11-29, run 13): a chunk saved and folding
+              // into its stored node collapses onto it by design (G-91), and every
+              // clumped sample was such a fold -- clean 25 of 25, nohold 32 of 35.
+              // ...and one whose fold has FINISHED stays pinned on its target (run 14:
+              // 31 of 35 at 0.3 radii, none in the fold map): read from the lifecycle.
+              const folded = (n) => (v.folding && v.folding.has(n.id)) || !!(v.life && v.life.nodes && v.life.nodes.get(n.id) && v.life.nodes.get(n.id).foldedAt);
+              const folds = ns.filter(folded).length;
+              const all_ns = ns; ns = ns.filter((n) => !folded(n));
               if (ns.length < 20) continue;
               const nn = ns.map((a) => {
                 let m = Infinity;
@@ -2606,6 +2623,8 @@ export function makeChecks(env) {
               { const gd = v.graph.graphData(), byId = new Map(gd.nodes.map((n) => [n.id, n])), par = new Map(); let unresolved = 0;
                 for (const l of gd.links) { const t = typeof l.target === "object" ? l.target.id : l.target; const src = typeof l.source === "object" ? l.source : byId.get(l.source); if (typeof l.source !== "object") unresolved++; if (src) par.set(t, src); }
                 snap.unresolved_links = unresolved;
+                // Nodes saved and folding into their stored node are not streaming (G-91).
+                snap.folding_excluded = folds; snap.all_nodes = all_ns.length;
                 const pd = ns.filter((n) => par.get(n.id)).map((n) => { const s = par.get(n.id); return Math.hypot(n.x - s.x, n.y - s.y, (n.z || 0) - (s.z || 0)) / r; }).sort((x, y) => x - y);
                 snap.no_parent = ns.filter((n) => !par.get(n.id)).length;
                 snap.parent_dist_p50_in_radii = pd.length ? Math.round(pd[pd.length >> 1] * 10) / 10 : null;
@@ -2625,7 +2644,7 @@ export function makeChecks(env) {
             return { planted: ${JSON.stringify(plant)} || false, best,
                      calm: { updates: jit.length, move_p50_in_radii: q(jit, 0.5), move_p90_in_radii: q(jit, 0.9),
                              all_moves_p90_in_radii: q(all, 0.9), glides: gl.length, glide_max_in_radii: q(gl, 1),
-                             roots_placed: v.projectStats.roots_placed }, spring: { ...v.springSeen } };
+                             roots_placed: v.projectStats.roots_placed }, spring: { ...v.springSeen }, x_writers: Object.entries(writers).sort((p, q) => q[1] - p[1]).slice(0, 6) };
           } finally {
             Object.assign(P, saved);
             v.plantNoHold = false;
