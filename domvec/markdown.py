@@ -1047,6 +1047,25 @@ def _dedupe(units: List[Tuple[ContentAddress, str, str]],
     return [u for i, u in enumerate(units) if i not in dropped]
 
 
+#: Planted (223): encoded payloads drawn as text, as before.
+PLANT_DRAW_BLOBS = [False]
+_BLOB_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-")
+
+
+def _is_encoded_blob(value: object) -> bool:
+    """A run of 64+ characters with no whitespace, all base64/base64url, with
+    both letters and digits -- a token or payload, not words. A long URL or a
+    path has ``:`` or ``.`` and is not caught; nor is a long English word."""
+    if PLANT_DRAW_BLOBS[0] or not isinstance(value, str):
+        return False
+    s = value.strip()
+    if len(s) < 64 or any(c.isspace() for c in s):
+        return False
+    if not all(c in _BLOB_CHARS for c in s):
+        return False
+    return any(c.isdigit() for c in s) and any(c.isupper() for c in s) and any(c.islower() for c in s)
+
+
 def _collect(node: TrieNode, url_depth: int) -> List[Tuple[ContentAddress, str, str, int]]:
     """Every content unit under ``node`` as (address, value, label, depth).
 
@@ -1059,6 +1078,12 @@ def _collect(node: TrieNode, url_depth: int) -> List[Tuple[ContentAddress, str, 
         if n.is_leaf and n.address is not None:
             # A cell's rowspan/colspan is layout for `_tabulate`, not a line.
             if _is_span(n.address):
+                return
+            # An encoded payload is not content (PLUGIN_GOAL 223: a hidden
+            # node in transcanadahighway.com's search form held a 160-char
+            # base64 token, which became a chunk's whole markdown). The trie
+            # keeps the address; the projection does not draw it.
+            if _is_encoded_blob(n.value):
                 return
             out.append((n.address, n.value, label, depth))
             return
