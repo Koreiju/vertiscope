@@ -53,6 +53,8 @@ export interface ChunkAffordanceTool {
 
 export const chunkCellStats = {
   rendered_page: 0,
+  head_drawn: 0,
+  head_clicks: 0,
   hydrated: 0,
   inline_tools_drawn: 0,
   enacted: 0,
@@ -308,6 +310,28 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
       cls: "domvec-chunk-cell-hint",
       text: `page view · click inside fence for markdown${toolsCount ? ` + ${toolsCount} tool cell${toolsCount === 1 ? "" : "s"}` : ""}`,
     });
+    // 228 / batch 5: the chunk panel's header controls (chat, + ego, triples)
+    // live in the fence card's own slot, calling the 3D view's same functions.
+    // Planted `__domvecPlantFenceNoHead`: the fence has none.
+    if (!(window as any).__domvecPlantFenceNoHead) {
+      const gv = (): any => app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+      const mk = (cls: string, text: string, title: string, go: (b: HTMLElement) => any) => {
+        const b = foot.createEl("button", { cls: "domvec-chunk-cell-act " + cls, text });
+        b.title = title;
+        b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); chunkCellStats.head_clicks++; void go(b); };
+        return b;
+      };
+      mk("is-chat", "chat", "pull this chunk into the notebook's chat", () => gv()?.onPullToChat?.(cid));
+      const ego = mk("is-ego", "+ ego", "tag this chunk into the ego", async (b) => {
+        const v = gv(); if (!v) return;
+        const on = !(v.egoTags?.has(cid));
+        await v.tagEgo(cid, on); b.setText(v.egoTags?.has(cid) ? "ego ✓" : "+ ego");
+      });
+      if (gv()?.egoTags?.has(cid)) ego.setText("ego ✓");
+      mk("is-kg", "triples", "extract this chunk's knowledge-graph triples", (b) =>
+        gv()?.chunkTriples?.({ id: cid, url: payload?.url || parsed.url, level: "chunk" }, b));
+      chunkCellStats.head_drawn++;
+    }
     if (host.focusChunkIn3D && (payload?.url || parsed.url)) {
       const btn3d = foot.createEl("button", { cls: "domvec-chunk-cell-3d", text: "⌖ 3D" });
       btn3d.title = "Focus this chunk in the 3D patricia-trie graph";

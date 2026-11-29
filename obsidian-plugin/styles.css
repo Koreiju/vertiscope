@@ -1764,7 +1764,7 @@ body.domvec-field-holding, body.domvec-field-holding * { cursor: grabbing !impor
 .domvec-chunk-cell { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); overflow: hidden; margin: 4px 0; }
 .domvec-chunk-cell-page .domvec-bar .domvec-switch { display: none; }
 .domvec-chunk-cell-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 10px; border-top: 1px dashed var(--background-modifier-border); background: color-mix(in srgb, var(--background-secondary) 70%, transparent); font-size: 11px; color: var(--text-muted); }
-.domvec-chunk-cell-3d { font-size: 10px; height: 20px; padding: 1px 7px; cursor: pointer; }
+.domvec-chunk-cell-3d, .domvec-chunk-cell-act { font-size: 10px; height: 20px; padding: 1px 7px; cursor: pointer; }
 .domvec-chunk-inline-tool { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 1px 7px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); background: var(--background-secondary); font-size: 11px; vertical-align: middle; }
 .domvec-chunk-inline-badge { font-family: var(--font-monospace); font-size: 10px; color: var(--text-accent); font-weight: 600; text-transform: uppercase; }
 .domvec-chunk-inline-input { width: 120px; height: 20px; font-size: 11px; padding: 1px 5px; }

@@ -26865,6 +26865,44 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-5",
+      asks: "a ```chunk fence card carries the chunk panel's header controls (chat, + ego, triples) in its own slot, on the plane card AND in a tab, and + ego really tags the chunk (228, batch 5/61); planted __domvecPlantFenceNoHead it has none",
+      async run() {
+        const arm = (planted, surface) => env.evaluate(`(async () => { ${GV}
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
+          window.__domvecPlantFenceNoHead = ${planted};
+          // A web chunk the 3D world draws (the store's own cid, not a unit).
+          const wn = v.graph.graphData().nodes.find((x) => x.level === "chunk" && /^https?:/.test(String(x.url || "")) && !String(x.id).includes("|") && !String(x.id).startsWith("page:"));
+          let cid = wn ? String(v.storedCidOf ? v.storedCidOf(String(wn.id)) : wn.id) : "";
+          if (!cid) { window.__domvecPlantFenceNoHead = false; return { error: "no web chunk" }; }
+          const path = "domvec-checks/b5 ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const f = await app.vault.create(path, "# b5" + NL + NL + F + "chunk" + NL + "cid: " + cid + NL + F + NL + NL + "tail" + NL);
+          let leaf = null, out = { surface: "${surface}" };
+          try {
+            let root = null;
+            if ("${surface}" === "plane") { await desk.open(f); await sleep(800); root = desk.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(800); root = leaf.view.containerEl; }
+            let cell = null; for (let k = 0; k < 25 && !cell; k++) { await sleep(200); cell = root?.querySelector(".domvec-chunk-cell .domvec-chunk-cell-foot") ? root.querySelector(".domvec-chunk-cell") : null; }
+            const acts = cell ? Array.from(cell.querySelectorAll(".domvec-chunk-cell-act")).map((b) => b.textContent) : [];
+            out.cell = !!cell; out.acts = acts;
+            const ego = cell?.querySelector(".domvec-chunk-cell-act.is-ego");
+            if (ego) { const was = v.egoTags.has(cid); ego.click(); await sleep(1500); out.tagged = v.egoTags.has(cid) !== was;
+              if (v.egoTags.has(cid) !== was) { await v.tagEgo(cid, was); } }
+          } finally {
+            window.__domvecPlantFenceNoHead = false;
+            try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
+            await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+          return out;
+        })()`, { timeout: 40000 });
+        const ev = {};
+        for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
+        const ok = (s) => ev[s].clean?.cell && ev[s].clean.acts.length === 3 && ev[s].clean.tagged === true && ev[s].planted?.cell && ev[s].planted.acts.length === 0;
+        return { pass: ok("plane") && ok("tab"), evidence: ev };
+      },
+    },
+    {
       id: "B-229",
       asks: "a stray ego hover preview is cleared when the 3D view opens (229, batch 23); planted, a stray left on the page survives a clear-less path",
       async run() {
