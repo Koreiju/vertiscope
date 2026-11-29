@@ -6440,6 +6440,8 @@ export class GraphView extends ItemView {
    * a drag on empty space grabbed a node near the camera (2026-10-12).
    */
   private fitProxyAt = 0;
+  /** Planted (G-174): a proxy's world matrix follows its size only, not its position. */
+  plantProxyStaleAtMove = false;
   private fitProxies(nodes: any[], rs: number, media: boolean): void {
     if (this.plantPerNode) return;
     // At most once a second: a second look pass over every node on every
@@ -6452,7 +6454,17 @@ export class GraphView extends ItemView {
       const o = n.__threeObj;
       if (!o || !o.__proxy) continue;
       const want = this.lookOf(n, rs, media).half * this.zoomScale;
-      if (Math.abs(o.scale.x - want) <= 1e-6 * Math.max(1, want)) continue;
+      // A proxy's world matrix is written only here (its updateMatrixWorld is a
+      // no-op, above), so one that MOVED without changing size kept a stale one:
+      // in chunk view every proxy sat at the origin and 0 of 10 aimed picks
+      // landed (G-174 run 76). Resynced on a move too. Planted `plantProxyStaleAtMove`.
+      // ...and placed AT its node: in the static chunk view the force engine never
+      // ticks, so nothing else moves a proxy off the origin (live: position 0,0,0
+      // for a node at 46,-102,-101).
+      const x = Number.isFinite(n.x) ? n.x : o.position.x, y = Number.isFinite(n.y) ? n.y : o.position.y, z = Number.isFinite(n.z) ? n.z : (o.position.z || 0);
+      const moved = !this.plantProxyStaleAtMove && (o.__sx !== x || o.__sy !== y || o.__sz !== z);
+      if (!moved && Math.abs(o.scale.x - want) <= 1e-6 * Math.max(1, want)) continue;
+      if (moved) { o.position.set(x, y, z); o.__sx = x; o.__sy = y; o.__sz = z; }
       o.scale.setScalar(want);
       o.updateMatrix();
       if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
@@ -8114,6 +8126,8 @@ export class GraphView extends ItemView {
   /** Pointer move -> its glow written, ms, last 300 (item 104). */
   glowLatency: number[] = [];
   private pointerAt = 0;
+  /** Planted (G-174): the pointer glow runs only with remote media on, as before. */
+  plantGlowNeedsMedia = false;
   plantAllPictures = false;
   detailStats = { computes: 0, last_ms: 0, size: 0, candidates: 0 };
   private pointerNdc: [number, number] = [0, 0];
@@ -8508,7 +8522,11 @@ export class GraphView extends ItemView {
       if (this.plantPerNode) return;
       this.idleDrift(g, t);
       this.zoomTick(g);
-      if (media && !this.plantAllPictures) this.refreshDetail(g);
+      // The pointer's glow (item 112) is not a picture: it runs with remote media
+      // OFF too, where no picture is drawn anyway (lookOf gets media=false). Gated
+      // on media, the glow never ran for a reader with media off -- G-174 run 72:
+      // 0 latencies, detail computes stuck at 2. Planted `plantGlowNeedsMedia`.
+      if ((media || !this.plantGlowNeedsMedia) && !this.plantAllPictures) this.refreshDetail(g);
       // Only when something drawn has changed (2026-10-11, measured in chunk
       // view: 4.7 s of every 5 s of script at 22.8k nodes, with nothing on
       // screen moving -- the batch rewrote and re-uploaded every node every
