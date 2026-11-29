@@ -25481,21 +25481,31 @@ export function makeChecks(env) {
           // A chunk already focused is not focused again: start clean.
           if (view.pipebox && view.pipebox.focused) view.pipebox.focused.clear();
           const at = await view.webview.executeJavaScript(\`(function(){
+            // A paragraph brought ON screen, and its visible top aimed at: in a narrow
+            // cell at native width (Item 216) a paragraph is taller than the viewport,
+            // and the old 'wholly on screen' test found none (2026-11-29).
             var ps = document.querySelectorAll('#mw-content-text p');
             for (var i = 0; i < ps.length; i++) {
+              if (ps[i].getBoundingClientRect().height <= 20) continue;
+              ps[i].scrollIntoView({block: 'start', behavior: 'instant'});
               var b = ps[i].getBoundingClientRect();
-              if (b.height > 20 && b.top > 60 && b.bottom < innerHeight - 40)
-                return {x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2)};
+              var top = Math.max(b.top, 60), bot = Math.min(b.bottom, innerHeight - 40);
+              if (bot - top > 20) return {x: Math.round(b.left + Math.min(40, b.width / 3)), y: Math.round(top + Math.min(40, (bot - top) / 2))};
             }
             return null; })()\`);
           if (!at) return { error: "no paragraph on screen" };
           let hover = null;
+          // Revealed and active first, as G-39 learned: a hidden or inactive
+          // webview raises no pointer events at all.
+          { const bl = app.workspace.getLeavesOfType("domvec-browser-view")[0];
+            try { app.workspace.revealLeaf(bl); app.workspace.setActiveLeaf(bl, { focus: true }); } catch (e) {}
+            await sleep(300); view.webview.focus(); await sleep(200); }
           const f0 = view.pipebox ? view.pipebox.focusCalls : 0;
           for (let i = 0; i < 12 && !hover; i++) {
             // Across the page, as G-38 moves: the first moves after a page
             // lands are not always pushed (seen: 2 of 3 points silent).
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(view.webview)); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 97) % 500) * z), y: Math.round((at.y + (i % 4) * 45) * z) }); }
+            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(view.webview)); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 37) % 150) * z), y: Math.round((at.y + (i % 4) * 12) * z) }); }
             await sleep(250);
             hover = view.lastHovered;
           }
