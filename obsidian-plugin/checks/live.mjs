@@ -4258,6 +4258,9 @@ export function makeChecks(env) {
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          // A flight left by an earlier check owns the camera and holds the drift off
+          // (run 69: 5,200 units out at 32 u/s, 0 arrivals in 11k frames). Released, as a reader's hand would.
+          try { (app.workspace.getLeavesOfType("domvec-graph-view")[0].view.agent || {}).release?.(); } catch (e) {}
           for (let i = 0; i < 60 && !(v.graph && v.batch && v.searchField); i++) await sleep(500);
           const f = v.searchField, g = v.graph;
           const stamp0 = window.__domvecReaderAt, after0 = v.idleDriftAfterMs;
@@ -4270,6 +4273,9 @@ export function makeChecks(env) {
             f.input.value = "wikipedia history"; await f.run();
             await sleep(400);
             const standing = !!v.searchState;
+            // The search flies to its results; the drift waits for a flight to end,
+            // and from 5,000 units out it does not end inside this check. Ended here.
+            const flew = !!(v.agent && v.agent.target); try { v.agent && v.agent.release(); } catch (e) {}
             window.__domvecReaderAt = mine[0];
             await sleep(400);
             const a0 = az(), h0 = v.batch.hue;
@@ -4299,6 +4305,9 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          // A flight left by an earlier check owns the camera and holds the drift off
+          // (run 69: 5,200 units out at 32 u/s, 0 arrivals in 11k frames). Released, as a reader's hand would.
+          try { (app.workspace.getLeavesOfType("domvec-graph-view")[0].view.agent || {}).release?.(); } catch (e) {}
           for (let i = 0; i < 60 && !(v.graph && v.batch); i++) await sleep(500);
           const stamp0 = window.__domvecReaderAt;
           const after0 = v.idleDriftAfterMs;
