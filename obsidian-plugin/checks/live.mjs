@@ -17105,6 +17105,48 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-493",
+      asks: "a pin's address line is not prose (screenshot pass 2026-11-29: the clipboard card drew '<!-- cid:... -->' as three wrapped lines per pin): a note of pins, on the 2D editor AND in a tab, draws no cid line while the cursor is elsewhere, still draws the pinned text, and draws the line again when the cursor is on it; planted __domvecPlantCidMarkersVisible: both drawn",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantCidMarkersVisible = ${planted};
+          const path = "domvec-checks/g493 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
+          let leaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const body = ["clipboard", "<!-- cid:c0d27553c56a9200 -->", "*https://example.org/a*", "g493 first pin", "", "<!-- cid:3e7c13ea04a52095 -->", "*https://example.org/b*", "g493out", "", "tail"].join(NL);
+            const f = await app.vault.create(path, body);
+            let root;
+            if ("${surface}" === "plane") { await d.open(f); await sleep(1800); root = d.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1800); root = leaf.view.containerEl; }
+            const c = root && root.querySelector(".cm-content");
+            if (!c) return { error: "no editor" };
+            const cm = c.cmView ? c.cmView.view : (root.querySelector(".cm-editor") || {}).cmView?.view;
+            const pv = d.panelOf(path)?.leaf?.view?.editor?.cm; const view = pv && pv.contentDOM === c ? pv : cm || app.workspace.getLeavesOfType("markdown").map((l) => l.view.editor && l.view.editor.cm).find((v) => v && v.contentDOM === c);
+            const drawn = () => [...c.querySelectorAll(".cm-line")].filter((l) => l.textContent.includes("cid:") && l.offsetParent !== null).length;
+            const out = () => c.textContent.includes("g493out");
+            if (view) view.dispatch({ selection: { anchor: view.state.doc.length } });
+            await sleep(300);
+            const off = drawn(), outShown = out();
+            let onDrawn = null;
+            if (view) { view.dispatch({ selection: { anchor: view.state.doc.line(6).from } }); await sleep(300); onDrawn = drawn(); }
+            return { planted: ${planted}, surface: "${surface}", has_view: !!view, off_drawn: off, output_shown: outShown, on_drawn: onDrawn };
+          } finally {
+            window.__domvecPlantCidMarkersVisible = false;
+            try { d.closePath(path); } catch {}
+            if (leaf) { try { leaf.detach(); } catch {} }
+            await sleep(400);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 30000 });
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        const ok = (x) => !!x && !x.error && x.has_view && x.off_drawn === 0 && x.output_shown && x.on_drawn === 1;
+        return { pass: ok(plane) && ok(tab) && !!planted && !planted.error && planted.off_drawn === 2, evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-492",
       asks: "opening a notebook writes nothing to the vault until someone chats (2026-11-29: an empty chat panel wrote 'domvec/chunks/chat <note>.md' for every notebook drawn -- 3,744 files): a fresh notebook opened on the 2D editor AND in a tab adds no file under domvec/chunks; planted __domvecPlantChatNoteAlways: the placeholder note is written, as before",
       async run() {

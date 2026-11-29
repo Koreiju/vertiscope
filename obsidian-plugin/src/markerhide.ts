@@ -9,18 +9,25 @@ import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@
 import { RangeSetBuilder } from "@codemirror/state";
 
 const MARKER = /^\s*<!--\s*\/?nb-output(\s[^>]*)?\s*-->\s*$/;
+// A pin's address line (`<!-- cid:... -->`, browser.ts / the clipboard note):
+// the clipboard card drew three wrapped lines of it per pin (screenshot,
+// 2026-11-29). Plant: window.__domvecPlantCidMarkersVisible.
+const CID = /^\s*<!--\s*cid:[0-9a-zA-Z:_-]+\s*-->\s*$/;
 const hide = Decoration.line({ class: "domvec-nb-marker" });
 
 function build(view: EditorView): DecorationSet {
   const b = new RangeSetBuilder<Decoration>();
-  if ((window as any).__domvecPlantMarkersVisible) return b.finish();
+  const w = window as any;
+  if (w.__domvecPlantMarkersVisible && w.__domvecPlantCidMarkersVisible) return b.finish();
+  const isMarker = (t: string) => (!w.__domvecPlantMarkersVisible && MARKER.test(t))
+    || (!w.__domvecPlantCidMarkersVisible && CID.test(t));
   const doc = view.state.doc;
   const cursorLines = new Set(view.state.selection.ranges.map((r) => doc.lineAt(r.head).number));
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     while (pos <= to) {
       const line = doc.lineAt(pos);
-      if (!cursorLines.has(line.number) && MARKER.test(line.text)) b.add(line.from, line.from, hide);
+      if (!cursorLines.has(line.number) && isMarker(line.text)) b.add(line.from, line.from, hide);
       pos = line.to + 1;
     }
   }
