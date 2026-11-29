@@ -8893,6 +8893,7 @@ export class GraphView extends ItemView {
       frame_gap_p50: q(this.frameGaps, 0.5), frame_gap_p95: q(this.frameGaps, 0.95),
       frames: this.frameGaps.length,
       render_ms_p50: q(this.renderMs, 0.5), render_ms_p95: q(this.renderMs, 0.95), renders: this.renderMs.length,
+      loop_revives: this.loopRevives, orb_clicks: this.orbClicks, hover_reopen_held: this.flickerStats.held_back, own_docs_dropped: this.ownDocsDropped,
       hidden: document.hidden,
       textures: info.memory.textures, geometries: info.memory.geometries,
       batch: this.batch ? { ...this.batch.lastStats } : null,
