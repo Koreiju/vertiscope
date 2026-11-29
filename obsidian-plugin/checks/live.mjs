@@ -12670,7 +12670,7 @@ export function makeChecks(env) {
             rg.setStart(sn, so); rg.setEnd(en, eo);
             const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
             out.selected = sel.toString() === want;
-            const pr0 = d.host.plane().getBoundingClientRect(), cr0 = el.getBoundingClientRect(); const drop = { x: cr0.left - pr0.left > 340 ? cr0.left - 320 : cr0.right + 20, y: r0.top + 40 }; out.drop_on_plane = drop.x > pr0.left && drop.x + 300 < pr0.right;
+            const pr0 = d.host.plane().getBoundingClientRect(), cr0 = el.getBoundingClientRect(); const cardR = (el.closest(".domvec-plane-card") || el).getBoundingClientRect(); /* Beside the card where the plane has room, else BELOW it: a 445 px pane holds no 300 px beside a conversation card (run 58: drop_on_plane false). */ const side = cr0.left - pr0.left > 340 ? cr0.left - 320 : (cr0.right + 320 < pr0.right ? cr0.right + 20 : null); const drop = side != null ? { x: side, y: r0.top + 40 } : { x: pr0.left + 20, y: cardR.bottom + 40 }; out.drop_on_plane = drop.x > pr0.left && drop.x + 300 <= pr0.right + 40 && drop.y < pr0.bottom - 60 && !(drop.x >= cardR.left && drop.x <= cardR.right && drop.y >= cardR.top && drop.y <= cardR.bottom);
             pe("pointerdown", cx, cy); await sleep(ChatUI.HOLD_MS + 150); pe("pointermove", cx + 20, cy); pe("pointermove", drop.x, drop.y); pe("pointerup", drop.x, drop.y);
             for (let i = 0; i < 40 && d.pullStats.pulled === pulledBefore + out.click_and_drag_pulled; i++) await sleep(100);
             const last = d.pullStats.last;
