@@ -3460,6 +3460,7 @@ export class GraphView extends ItemView {
       if (id === this.hoverBb) continue;
       if (now - (e.hoverAt ?? e.openedAt ?? now) > this.hoverPanelTtlMs) {
         this.closeBillboard(id);
+        this.expiredAt.set(id, Date.now());
         this.panelTimes.close.push(now - (e.hoverAt ?? now));
         if (this.panelTimes.close.length > 200) this.panelTimes.close.shift();
       }
@@ -3996,8 +3997,19 @@ export class GraphView extends ItemView {
    * a reader says "keep this where I can see it", and a panel that snapped
    * back would be arguing with them.
    */
+  /** 231: when the expiry sweep last closed each hover panel. */
+  expiredAt = new Map<string, number>();
+  flickerStats = { held_back: 0 };
   async openBillboard(node: any, fromBrowser = false, fromHover = false): Promise<void> {
     if (!node || !node.id || !this.graph) return;
+    // No reopen loop (PLUGIN_GOAL 231: "the clipboard also keeps flickering
+    // open and closed"): a hover panel the sweep closed stays closed for 4 s
+    // unless the READER has moved since (the agent's fly-to re-hovered it each
+    // pass). Planted `__domvecPlantHoverReopen`.
+    if (fromHover && !fromBrowser && !(window as any).__domvecPlantHoverReopen) {
+      const shut = this.expiredAt.get(String(node.id));
+      if (shut && Date.now() - shut < 4000 && ((window as any).__domvecReaderAt || 0) < shut) { this.flickerStats.held_back++; return; }
+    }
     this.batchDirty = true;
     const existing = this.billboards.get(node.id);
     if (existing) {
