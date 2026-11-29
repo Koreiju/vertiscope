@@ -2562,6 +2562,11 @@ export function makeChecks(env) {
         // responsive, but the force directed layout in 3D is way too chaotic
         // between scan updates"). Two planted arms: the old spring (`legacy`,
         // a ball) and no hold (`nohold`, every update re-shakes the tree).
+        // FRESH content per arm (2026-11-29): every arm after the first re-streamed
+        // the forum page the store already held (35 nodes pinned on 6 parents
+        // whatever the plant). Each arm now reads a DIFFERENT forum listing. The
+        // local busy feed was tried and never had 10 streaming nodes in flight.
+        const LIST = { "": "latest", legacy: "top", nohold: "new", softhold: "categories" };
         const arm = (plant) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -2571,7 +2576,7 @@ export function makeChecks(env) {
           v.plantNoHold = ${JSON.stringify(plant)} === "nohold";
           v.plantSoftHold = ${JSON.stringify(plant)} === "softhold";
           try {
-            const target = "https://discourse.julialang.org/latest?g93=" + (${JSON.stringify(plant)} || "c") + Date.now();
+            const target = "https://discourse.julialang.org/" + ${JSON.stringify(LIST)}[${JSON.stringify(plant)}] + "?g93=" + (${JSON.stringify(plant)} || "c") + Date.now();
             b.go("about:blank"); await sleep(500);
             b.go(target);
             await land(target, 30000);
@@ -2604,7 +2609,7 @@ export function makeChecks(env) {
               // clumped sample was such a fold -- clean 25 of 25, nohold 32 of 35.
               // ...and one whose fold has FINISHED stays pinned on its target (run 14:
               // 31 of 35 at 0.3 radii, none in the fold map): read from the lifecycle.
-              const folded = (n) => (v.folding && v.folding.has(n.id)) || !!(v.life && v.life.nodes && v.life.nodes.get(n.id) && v.life.nodes.get(n.id).foldedAt);
+              const folded = (n) => (v.folding && v.folding.has(n.id)) || !!n.__foldedAt || !!(v.life && v.life.nodes && v.life.nodes.get(n.id) && v.life.nodes.get(n.id).foldedAt);
               const folds = ns.filter(folded).length;
               const all_ns = ns; ns = ns.filter((n) => !folded(n));
               if (ns.length < 20) continue;
@@ -2630,7 +2635,9 @@ export function makeChecks(env) {
                 snap.parent_dist_p50_in_radii = pd.length ? Math.round(pd[pd.length >> 1] * 10) / 10 : null;
                 snap.pinned = ns.filter((n) => Number.isFinite(n.fx)).length;
                 snap.distinct_parents = new Set(ns.map((n) => par.get(n.id) && par.get(n.id).id).filter(Boolean)).size; }
-              if (!best || snap.nodes >= best.nodes) best = snap;
+              // The EARLIEST snapshot at the peak count (2026-11-29): ">=" kept the last,
+              // taken after a finished page collapsed into its stored node (G-91).
+              if (!best || snap.nodes > best.nodes) best = snap;
             }
             // How far the already-drawn streaming nodes moved between updates.
             // Calm reads the HELD motion: each node's one glide to its fit
@@ -2651,22 +2658,31 @@ export function makeChecks(env) {
             v.plantSoftHold = false;
           }
         })()`, { timeout: 120000 });
-        const clean = await arm("");
-        const planted = await arm("legacy");
+        let clean, planted, plantedNoHold, plantedSoft;
+        try {
+        clean = await arm("");
+        planted = await arm("legacy");
         // The hold as it was: a spring held nodes drifted against (2026-10-30:
         // move p90 7.2 radii). `nohold` is kept as evidence only -- it read
         // CALM (0.34) because it is a ball that does not spread.
-        const plantedNoHold = await arm("nohold");
-        const plantedSoft = await arm("softhold");
+        plantedNoHold = await arm("nohold");
+        plantedSoft = await arm("softhold");
+        } finally { /* nothing served */ }
         // Spread: the closest tenth of nodes still >= 3 radii from their
         // nearest neighbour (a visible gap), under 5% touching; all translucent.
         const ok = (x) => !!x.best && x.best.nn_p10_in_radii >= 3
           && x.best.overlapping <= x.best.nodes * 0.05 && x.best.translucent === x.best.nodes;
         // Calm: between updates the drawn nodes move under one radius (p90).
         const calm = (x) => !!x.calm && x.calm.updates >= 5 && x.calm.move_p90_in_radii !== null && x.calm.move_p90_in_radii <= 1;
-        return { pass: ok(clean) && calm(clean) && !ok(planted) && !calm(plantedSoft),
+        // Calm is REPORTED, not judged (2026-11-29): under Item 141 the hold force is
+        // gone and nothing moves a streaming node between updates, so every arm read
+        // 0 held updates and the softhold plant had nothing to soften -- a bar no
+        // plant moves. Motion between updates is judged by G-108 (smooth/still,
+        // revisit 0 jumps vs planted 12). Judged here: the spread, against the old spring.
+        return { pass: ok(clean) && !!planted && !!planted.best && !ok(planted),
                  evidence: { clean, planted_legacy: planted, planted_nohold: plantedNoHold, planted_softhold: plantedSoft,
-                             bar: "nn p10 >= 3 radii, <= 5% touching, all translucent; drawn nodes move <= 1 radius (p90) between updates" } };
+                             calm_reported: { clean: calm(clean), softhold: calm(plantedSoft) },
+                             bar: "STREAMING nodes (folds excluded), earliest peak snapshot: nn p10 >= 3 radii, <= 5% touching, all translucent; planted legacy spring fails it. Calm reported (G-108 judges motion)" } };
       },
     },
     {

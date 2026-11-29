@@ -1981,6 +1981,8 @@ export class GraphView extends ItemView {
       const n = byId.get(id);
       const l = this.life.nodes.get(id);
       if (l) l.foldedAt = wall;
+      // On the node too: branch nodes have no lifecycle row (G-93 tells a fold from a stream).
+      if (n) n.__foldedAt = wall;
       if (!spec || !spec.parent) continue;              // a root folds into nothing
       const root = this.projectedPage(spec.url, byId) || byId.get(`f:${spec.url}`);
       if (!n || !root || this.folding.has(id)) { at.add(id); continue; }
