@@ -12794,11 +12794,15 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const plugin = app.plugins.getPlugin("domvec-bridge"), base = plugin.settings.sidecar.replace(/[/]+$/, "");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const hit = ((await (await fetch(base + "/search?q=" + encodeURIComponent("radix tree patricia trie") + "&k=3")).json()).hits || [])[0];
+          // A WEB chunk with relations in it: the top hit had become a check's own
+          // leftover note ("g309 a ..."), from which triplex drew 5 entities and 0
+          // triples (run 58).
+          const hits = ((await (await fetch(base + "/search?q=" + encodeURIComponent("radix tree patricia trie") + "&k=20")).json()).hits || []);
+          const hit = hits.find((h) => String(h.url || "").startsWith("https://en.wikipedia.org/")) || hits.find((h) => /^https?:/.test(String(h.url || ""))) || hits[0];
           if (!hit) return { error: "no chunk" };
           const tok = Date.now().toString(36), driver = "domvec/graph/g393 driver " + tok + ".md";
           const code = ["import json",
-            "r = run_role('triplex', cid=" + JSON.stringify(hit.cid) + ")",
+            "r = run_role('triplex', cid=" + JSON.stringify(hit.cid) + ", max_tokens=300)",
             "v = r['value'] or {}",
             "try:", "    run_role('nonesuch', prompt='x'); jev = None", "except ValueError as e:", "    jev = str(e)",
             "print('G393' + json.dumps({'ok': r['ok'], 'error': r['error'], 'entities': len(v.get('entities') or {}), 'triples': len(v.get('triples') or []), 'jev': jev}) + 'G393END')"].join(NL);

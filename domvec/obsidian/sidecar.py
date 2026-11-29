@@ -552,7 +552,10 @@ def _model_job(workspace, jid: str, body: Dict) -> None:
             if not text:
                 raise ValueError("no text for chunk %r" % cid)
             res = models.run_triplex(text[:4000], list(body.get("entity_types") or ["PERSON", "ORGANIZATION", "LOCATION", "DATE", "CONCEPT", "PRODUCT"]),
-                                     list(body.get("predicates") or ["IS_A", "PART_OF", "LOCATED_IN", "CREATED_BY", "USED_FOR", "RELATED_TO"]))
+                                     list(body.get("predicates") or ["IS_A", "PART_OF", "LOCATED_IN", "CREATED_BY", "USED_FOR", "RELATED_TO"]),
+                                     # A cell's run is capped at the kernel's 60 s; 800 tokens on CPU
+                                     # passes it on a 195-token chunk (G-393 run 62), so a caller may ask for fewer.
+                                     max_tokens=max(16, min(800, int(body.get("max_tokens") or 800))))
             job["source"] = {"cid": cid, "url": rows[0][1] if rows else ""}
         elif job["role"] == "jev":
             res = models.run_jev(body.get("state") or "", body.get("questions") or {})
