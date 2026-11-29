@@ -5451,7 +5451,12 @@ export function makeChecks(env) {
                 const V3 = n.__threeObj.position.constructor;
                 const p = new V3(n.x, n.y, n.z || 0).project(cam);
                 if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9 || p.z > 1) continue;
-                cands.push({ n, sx: box.left + (p.x + 1) / 2 * box.width, sy: box.top + (1 - p.y) / 2 * box.height, z: p.z });
+                const sx = box.left + (p.x + 1) / 2 * box.width, sy = box.top + (1 - p.y) / 2 * box.height;
+                // Only a node the reader can REACH: the plane's cards lie over the canvas, and
+                // a point under the ego card hovers the card (run 92: 0 of 10, every miss there).
+                const top = document.elementFromPoint(sx, sy);
+                if (top !== el && !(top && el.parentElement && el.parentElement.contains(top) && !top.closest(".domvec-plane-card"))) continue;
+                cands.push({ n, sx, sy, z: p.z });
               }
               cands.sort((a, c) => a.z - c.z);
               let asked = 0, hit = 0;
