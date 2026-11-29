@@ -113,6 +113,19 @@ function fib(k: number, n: number): V3 {
   const t = k * Math.PI * (3 - Math.sqrt(5));
   return { x: Math.cos(t) * r, y, z: Math.sin(t) * r };
 }
+/** A soft white radial glow (227), tinted per orb by its material colour. */
+let GLOW_TEX: any = null;
+function glowTexture(): any {
+  if (GLOW_TEX) return GLOW_TEX;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.85)");
+  g.addColorStop(0.6, "rgba(255,255,255,0.25)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  GLOW_TEX = new THREE.CanvasTexture(c);
+  return GLOW_TEX;
+}
 function norm(v: V3): V3 { const d = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / d, y: v.y / d, z: v.z / d }; }
 
 /** A note's markdown trees outside its fences: an unindented line followed by
@@ -1130,6 +1143,29 @@ export class Craft {
       this.group.add(m);
       if (n.kind !== "cell" && n.kind !== "tree") this.labels.push(this.label(n, R));
     }
+    // THE BODY (PLUGIN_GOAL 227, 2026-11-29: "Glowing world nodes"): each ego
+    // note one glowing orb in the world's style and its OWN colour (its world
+    // node's, else the craft's), at its place in the craft -- so the orbs
+    // travel and turn with the vehicle. Drawn while the node graph is retired
+    // (G-405); nothing else of the craft shows. Planted `plantNoBody`.
+    this.body = new THREE.Group();
+    this.body.name = "domvec-craft-body";
+    this.bodyStats.orbs = 0;
+    if (!this.plantNoBody) {
+      const vault = this.host.app.vault.getName();
+      for (const n of this.nodes) {
+        if (n.kind !== "note") continue;
+        const w: any = this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(w?.color || CRAFT_COLOUR),
+          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        s.scale.setScalar(R * 0.22);
+        (s as any).__craft = n.id;
+        (s as any).__orbOf = n;
+        this.body.add(s);
+        this.bodyStats.orbs++;
+      }
+    }
+    this.group.add(this.body);
     this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: CRAFT_COLOUR, transparent: true, opacity: 0.75 }));
     this.ioLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: IO_COLOUR, transparent: true, opacity: 0.4 }));
     this.rings = new THREE.Group();
@@ -1152,6 +1188,11 @@ export class Craft {
       if (!this.plantStaleMatrices && this.group) this.group.updateMatrixWorld(true);
     } catch { /* placed on next frame */ }
   }
+
+  /** 227: the glowing orbs of the ego's notes, and whether they show. */
+  body: any = null;
+  plantNoBody = false;
+  bodyStats = { orbs: 0, shown: false };
 
   private label(n: CraftNode, R: number): any {
     const c = document.createElement("canvas");
@@ -1211,7 +1252,12 @@ export class Craft {
     // ego as world nodes. Planted `__domvecPlantCraft`: drawn, as before.
     const retired = !(window as any).__domvecPlantCraft;
     const show = !retired && (this.plantAlwaysDrawn || !this.plantHiddenInEgo || !egoView);
-    this.group.visible = show;
+    // Retired, the group still carries the BODY (227): visible, with every
+    // other child hidden, so the orbs move with the vehicle.
+    const bodyOn = retired && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    this.group.visible = show || bodyOn;
+    for (const c of this.group.children) c.visible = c === this.body ? (bodyOn || show) : show;
+    this.bodyStats.shown = bodyOn;
     this.stats.visible = show;
     // Placed and counted drawn or not: hidden in the ego view, its I/O still
     // counts (a count taken only when drawn read 0 in the ego view, G-306).

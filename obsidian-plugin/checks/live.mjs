@@ -14985,13 +14985,18 @@ export function makeChecks(env) {
           window.__domvecPlantCraft = ${planted};
           try {
             await sleep(1500);
-            return { planted: ${planted}, group_visible: !!g.craft.group?.visible, tethers: g.tetherStats.drawn,
+            // The node graph is its children OTHER than the 227 body (the ego's
+            // glowing note orbs, which travel with the vehicle).
+            const gr = g.craft.group, body = g.craft.body;
+            const graphShown = !!gr?.visible && (gr.children || []).some((c) => c !== body && c.visible);
+            return { planted: ${planted}, graph_visible: graphShown, body_orbs: g.craft.bodyStats?.orbs || 0, body_shown: !!g.craft.bodyStats?.shown,
+                     tethers: g.tetherStats.drawn,
                      tether_lines: document.querySelectorAll(".domvec-tethers line, .domvec-tethers path").length };
           } finally { window.__domvecPlantCraft = false; }
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
-        const ok = !!clean && !clean.error && !clean.group_visible && clean.tethers === 0;
-        return { pass: ok && !!planted && !planted.error && planted.group_visible, evidence: { clean, planted } };
+        const ok = !!clean && !clean.error && !clean.graph_visible && clean.tethers === 0 && clean.body_shown && clean.body_orbs > 0;
+        return { pass: ok && !!planted && !planted.error && planted.graph_visible, evidence: { clean, planted } };
       },
     },
     {
