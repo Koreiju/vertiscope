@@ -58,7 +58,9 @@ _MEDIA = re.compile(r"^!\[([^\]]*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))
 #: line -- so a form that only matched `![alt](src)` sent every one of them
 #: down the prose path and drew a picture as a sentence.
 _MEDIA_BARE = re.compile(r"^!\[([^\]]*)\](?!\()\s*(.*)$")
-_LINK = re.compile(r"^\[([^\]]*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)\)\s*(.*)$")
+# Link words may hold one level of brackets: Wikipedia's citations distil to
+# `[[ 6 ]](#cite_note-6)`, which the flat `[^\]]*` left as raw text on screen.
+_LINK = re.compile(r"^\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)\)\s*(.*)$")
 _BARE_URL = re.compile(r"^<([^>\s]+)>$")
 _FORM = re.compile(r"^===\s*(.*?)\s*===$")
 _BUTTON = re.compile(r"^\(\s*(.*?)\s*\)$")
