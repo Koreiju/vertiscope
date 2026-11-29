@@ -509,9 +509,12 @@ export async function watchHang({ seconds = 300, beatMs = 1500, hangMs = 4000, s
     const m = JSON.parse(ev.data);
     if (m.method === "Debugger.paused") paused.push(m.params);
   });
-  await s.send("Debugger.enable");
+  // Bounded: on a renderer already busy, Debugger.enable queues behind the task
+  // and an unbounded await hung the WATCH itself (2026-11-29). A late enable is
+  // still useful -- the pauses below land by interrupt -- so it is not fatal.
+  const enabled = await Promise.race([s.send("Debugger.enable").then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))]);
   const end = Date.now() + seconds * 1000;
-  const out = { hung: false, samples: [] };
+  const out = { hung: false, samples: [], enabled_in_time: enabled };
   try {
     while (Date.now() < end) {
       const t0 = Date.now();
@@ -535,7 +538,13 @@ export async function watchHang({ seconds = 300, beatMs = 1500, hangMs = 4000, s
     }
     return out;
   } finally {
+    // ALWAYS resume before leaving: a watch cancelled between a pause and its
+    // resume left the renderer stopped at a breakpoint -- the app frozen at 0 %
+    // CPU and every later tool timing out (2026-11-29). Resume is a no-op when
+    // not paused; disable alone does not guarantee the page runs again.
+    try { s.ws.send(JSON.stringify({ id: 9299, method: "Debugger.resume", params: {} })); } catch {}
     try { s.ws.send(JSON.stringify({ id: 9300, method: "Debugger.disable", params: {} })); } catch {}
+    await new Promise((r) => setTimeout(r, 150));
     s.close();
   }
 }
@@ -560,6 +569,9 @@ export async function stack(ms = 8000, samples = 3) {
       if (m.method === "Debugger.paused") paused.push(m.params);
     });
     s.ws.send(JSON.stringify({ id: 9001, method: "Debugger.enable", params: {} }));
+    // Async call stacks: a sample inside fs.open/readFileHandle is ONE native frame
+    // deep; who awaited it lives only in the async chain (2026-11-29 startup).
+    s.ws.send(JSON.stringify({ id: 9002, method: "Debugger.setAsyncCallStackDepth", params: { maxDepth: 24 } }));
     for (let i = 0; i < samples; i++) {
       const t0 = Date.now();
       paused.length = 0;
@@ -567,15 +579,22 @@ export async function stack(ms = 8000, samples = 3) {
       while (!paused.length && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 25));
       if (!paused.length) { out.push({ sample: i, landed: false, waited_ms: Date.now() - t0 }); break; }
       const p = paused[0];
+      const asyncFrames = [];
+      for (let st = p.asyncStackTrace; st && asyncFrames.length < 24; st = st.parent)
+        for (const f of st.callFrames || []) asyncFrames.push(`${st.description || "async"}: ${f.functionName || "(anon)"} @ ${String(f.url).split("/").pop()}:${f.lineNumber + 1}`);
       out.push({ sample: i, landed: true, waited_ms: Date.now() - t0, reason: p.reason,
                  frames: p.callFrames.slice(0, 18).map((f) =>
-                   `${f.functionName || "(anon)"} @ ${String(f.url).split("/").pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`) });
+                   `${f.functionName || "(anon)"} @ ${String(f.url).split("/").pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`),
+                 async: asyncFrames.slice(0, 24) });
       s.ws.send(JSON.stringify({ id: 9200 + i, method: "Debugger.resume", params: {} }));
       await new Promise((r) => setTimeout(r, 400));
     }
-    s.ws.send(JSON.stringify({ id: 9300, method: "Debugger.disable", params: {} }));
     return out;
   } finally {
+    // Same guarantee as watchHang: never leave the renderer paused.
+    try { s.ws.send(JSON.stringify({ id: 9299, method: "Debugger.resume", params: {} })); } catch {}
+    try { s.ws.send(JSON.stringify({ id: 9300, method: "Debugger.disable", params: {} })); } catch {}
+    await new Promise((r) => setTimeout(r, 150));
     s.close();
   }
 }

@@ -126,6 +126,12 @@ const ctx = await esbuild.context({
   target: "es2018",
   logLevel: "info",
   sourcemap: production ? false : "inline",
+  // Minified in production (2026-11-29, Obsidian's "Slow startup time
+  // detected"): the renderer parses the whole bundle before any onload runs,
+  // and unminified it was 7.0 MB. `keepNames` because the harness and checks
+  // read constructor names. `DOMVEC_NO_MINIFY=1` builds it readable.
+  minify: production && !process.env.DOMVEC_NO_MINIFY,
+  keepNames: true,
   treeShaking: true,
   outfile: "main.js",
   plugins: [{

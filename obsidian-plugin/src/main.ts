@@ -147,6 +147,34 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   private surfaces = new Set<ChunkSurface>();
 
   async onload() {
+    // Startup phases, in ms since the renderer started: where a slow start
+    // goes (Obsidian's "Slow startup time detected", 2026-11-29).
+    const boot: any = ((window as any).__domvecBoot = { onloadAt: Math.round(performance.now()) });
+    this.app.workspace.onLayoutReady(() => { boot.layoutReadyAt = Math.round(performance.now()); });
+    this.registerEvent(this.app.metadataCache.on("resolved", () => { boot.resolvedAt = boot.resolvedAt || Math.round(performance.now()); }));
+    // Each leaf the layout restore opens before layoutReady, and how long its
+    // setViewState took: the restore waits on every one.
+    try {
+      boot.leaves = [];
+      const proto: any = (require("obsidian") as any).WorkspaceLeaf?.prototype;
+      const orig = proto?.setViewState;
+      if (orig && !this.app.workspace.layoutReady) {
+        proto.setViewState = async function (vs: any, ...rest: any[]) {
+          const t = performance.now();
+          try { return await orig.call(this, vs, ...rest); }
+          finally { if (boot.leaves.length < 100) boot.leaves.push([vs?.type, vs?.state?.file || vs?.state?.url || "", Math.round(t), Math.round(performance.now() - t)]); }
+        };
+        this.app.workspace.onLayoutReady(() => { proto.setViewState = orig; });
+        this.register(() => { if (proto.setViewState !== orig) proto.setViewState = orig; });
+      }
+    } catch { /* timing only */ }
+    // Every main-thread block over 50 ms since the renderer began (buffered).
+    try {
+      boot.longTasks = [];
+      const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (boot.longTasks.length < 400) boot.longTasks.push([Math.round(e.startTime), Math.round(e.duration)]); });
+      po.observe({ type: "longtask", buffered: true } as any);
+      this.register(() => po.disconnect());
+    } catch { /* no longtask support */ }
     // The plugin-scope require, for the harness to ask which CodeMirror
     // modules Obsidian hands a plugin (codecell.ts uses the same ones).
     (window as any).__domvecRequire = (m: string) => require(m);
@@ -992,6 +1020,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.sidecar.health().then((h) => { this.serverEnact = !!(h && h.enact); });
 
     this.addSettingTab(new DomvecSettingTab(this.app, this));
+    boot.onloadDone = Math.round(performance.now());
   }
 
   /** Pending chunk-mark refresh, so typing does not ask once per keystroke. */

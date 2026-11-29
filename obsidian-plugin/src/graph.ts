@@ -1061,7 +1061,14 @@ export class GraphView extends ItemView {
       return `${n} streamed nodes from ${this.forceStats.drains} drains`;
     };
     this.forceCaption = () => status.setText(`${forceText()} · fitting UMAP`);
-    await load();
+    // NOT awaited (2026-11-29): Obsidian's layout restore waits on every
+    // view's onOpen, and at a cold start this load waits on a sidecar still
+    // starting -- layoutReady came at 47.8 s with the main thread idle all
+    // but 1.2 s of it, and Obsidian said "Slow startup time detected". The
+    // pane says "fitting…" until the load lands. Planted
+    // `__domvecPlantAwaitLoad`: awaited, as before.
+    if ((window as any).__domvecPlantAwaitLoad) await load();
+    else void load();
     // The stream. Once a second: what the projector placed since the last
     // sequence number this pane applied. O(delta) -- a quiet corpus costs
     // one empty reply.
