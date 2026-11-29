@@ -26559,7 +26559,7 @@ export function makeChecks(env) {
 
   // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
   // cross-notebook variables replace fence-line {ref} and {code://...} braces).
-  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-403", "PG-136-run-links"]);
+  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-402", "G-403", "PG-136-run-links"]);
   for (const c of CHECKS) {
     if (!SUPERSEDED_BY_213.has(c.id)) continue;
     const orig = c.run.bind(c);
