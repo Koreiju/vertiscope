@@ -19425,10 +19425,17 @@ export function makeChecks(env) {
               if (pg) { const r = await v.togglePage(pg); if (r && r.action === "expand") opened = pg; }
               for (let i = 0; i < 20 && chunks().length < 2; i++) await sleep(500);
             }
-            const n = chunks()[1] || chunks()[0]; if (!n) return { error: "no chunk" };
+            // A chunk whose note is not yet written: a note is written ONCE and is the
+            // reader's after, so an old one holds an older renderer's text (run 85: the
+            // note's image the remote url, the renderer's now the stored /media copy).
+            const noted = (c) => !!app.vault.getAbstractFileByPath("domvec/chunks/" + String(c.id).replace(/[^A-Za-z0-9_.-]+/g, "_") + ".md");
+            const n = chunks().find((c) => !noted(c)) || chunks()[1] || chunks()[0]; if (!n) return { error: "no chunk" };
             pinned = String(n.id); await v.pinChunk(pinned); await sleep(800);
             const e = v.billboards.get(pinned); if (!e) return { error: "no billboard" };
-            await v.renderForm(e, "markdown"); await sleep(1500);
+            await v.renderForm(e, "markdown");
+            // A NEW note's editor mounts later than a cached one's (run 86: none at 1.5 s).
+            for (let w = 0; w < 30 && !e.el.querySelector(".domvec-bb-cell .cm-editor, .domvec-bb-md"); w++) await sleep(200);
+            await sleep(400);
             const editor = e.el.querySelector(".domvec-bb-cell .cm-editor");
             const staticMd = e.el.querySelector(".domvec-bb-md");
             const text = editor ? (editor.querySelector(".cm-content") || {}).textContent || "" : (staticMd ? staticMd.textContent : "");
