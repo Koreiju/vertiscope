@@ -17105,6 +17105,52 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-494",
+      asks: "a chunk added to the clipboard note keeps its links and pictures pointing at the PAGE (screenshot pass 2026-11-29: DuckDuckGo's ![](/i/....jpg) drew 'could not be found' on the clipboard card): through the real clipboardAdd, a stored chunk with a relative target is written with that target absolute against its url; planted __domvecPlantClipRelative: written as-is",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const pl = app.plugins.getPlugin("domvec-bridge");
+          const path = "domvec/clipboard.md";
+          const f0 = app.vault.getAbstractFileByPath(path);
+          const prev = f0 ? await app.vault.read(f0) : null;
+          // A root-relative target, "](/...)": found without a regex (no escapes through the template).
+          const rel = { exec: (t) => { const i = t.indexOf("](/"); if (i < 0) return null; const j = t.indexOf(")", i + 2); const tg = j > 0 ? t.slice(i + 2, j) : ""; return tg && tg.indexOf(" ") < 0 ? [null, tg] : null; } };
+          let cid = "", url = "", target = "";
+          for (const q of ["images", "duckduckgo", "wiki", "the", "a"]) {
+            const sr = await pl.sidecar.search(q, { k: 40 }).catch(() => null);
+            for (const h of (sr && sr.hits) || []) {
+              if (!h.cid || !String(h.url || "").startsWith("http")) continue;
+              if (prev && prev.includes("<!-- cid:" + h.cid + " -->")) continue;
+              const p = await pl.sidecar.chunk(h.cid).catch(() => null);
+              for (const ln of (p && p.lines) || []) { const m = rel.exec(String(ln.text || "")); if (m) { cid = h.cid; url = p.url || h.url; target = m[1]; break; } }
+              if (cid) break;
+            }
+            if (cid) break;
+          }
+          if (!cid) return { error: "no stored chunk with a relative target" };
+          window.__domvecPlantClipRelative = ${planted};
+          try {
+            const added = await pl.clipboardAdd(cid, url);
+            const f = app.vault.getAbstractFileByPath(path);
+            const text = f ? await app.vault.read(f) : "";
+            const at = text.indexOf("<!-- cid:" + cid + " -->");
+            const mine = at >= 0 ? text.slice(at, at + 4000) : "";
+            const abs = new URL(target, url).href;
+            return { planted: ${planted}, cid, url: url.slice(0, 80), target, added,
+                     absolute_written: mine.includes("](" + abs), relative_written: mine.includes("](" + target + ")") || mine.includes("](" + target + " ") };
+          } finally {
+            window.__domvecPlantClipRelative = false;
+            const f = app.vault.getAbstractFileByPath(path);
+            if (f && prev !== null) await app.vault.modify(f, prev);
+          }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !!clean && !clean.error && clean.added && clean.absolute_written && !clean.relative_written
+                   && !!planted && !planted.error && planted.relative_written && !planted.absolute_written,
+                 evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-493",
       asks: "a pin's address line is not prose (screenshot pass 2026-11-29: the clipboard card drew '<!-- cid:... -->' as three wrapped lines per pin): a note of pins, on the 2D editor AND in a tab, draws no cid line while the cursor is elsewhere, still draws the pinned text, and draws the line again when the cursor is on it; planted __domvecPlantCidMarkersVisible: both drawn",
       async run() {

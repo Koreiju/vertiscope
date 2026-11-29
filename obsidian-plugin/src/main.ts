@@ -2550,6 +2550,21 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     return "pasted";
   }
 
+  /**
+   * Relative link and picture targets resolved against the PAGE they came
+   * from, as a pin's card does (browser.ts readPin). Copied as-is into the
+   * clipboard note, DuckDuckGo's `![](/i/ab2d....jpg)` asked the vault for
+   * that file and drew "could not be found" (screenshot pass, 2026-11-29).
+   * Planted `__domvecPlantClipRelative`: left as written.
+   */
+  absLinks(md: string, base: string): string {
+    if (!base || (window as any).__domvecPlantClipRelative) return md;
+    return md.replace(/(!?\[[^\]]*\]\()([^)\s]+)/g, (whole: string, head: string, target: string) => {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#")) return whole;
+      try { return head + new URL(target, base).href; } catch { return whole; }
+    });
+  }
+
   clipStats = { added: 0, repeats: 0 };
   async clipboardAdd(cid: string, url: string): Promise<boolean> {
     if ((window as any).__domvecPlantNoClipboard || !cid) return false;
@@ -2561,8 +2576,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (text.includes("<!-- cid:" + cid + " -->")) { this.clipStats.repeats++; return false; }
     const gv: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const pay: any = gv ? await gv.chunkPayload(cid).catch(() => null) : null;
-    const md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join(NL).trim();
+    let md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join(NL).trim();
     if (!md) return false;
+    md = this.absLinks(md, String((pay && pay.url) || url || ""));
     await this.app.vault.process(f, (t: string) => t.replace(/\s*$/, "") + NL + NL + "<!-- cid:" + cid + " -->" + NL + "*" + url + "*" + NL + md + NL);
     this.clipStats.added++;
     if (!this.desk.panelOf(path)) await this.desk.open(f).catch(() => null);
