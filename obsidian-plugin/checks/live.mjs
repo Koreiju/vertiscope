@@ -4373,6 +4373,10 @@ export function makeChecks(env) {
             for (const n of d.nodes) {
               const base = v.baseLook(n, rs, v.drawnMedia), l = v.lookOf(n, rs, v.drawnMedia);
               if (n.hovered) continue;
+              // An ego note glows in the EGO's colour by design (G-400, 183) -- or is
+              // hidden while on the plane: neither is a world node's material (run 72:
+              // 61 such nodes read as 'own_colour' misses and 1 as old material).
+              if (v.egoUrls && v.egoUrls.has(String(n.url))) continue;
               // Item 99: no node keeps the old material -- a picture is held in
               // an orb, a streaming node is a dimmer orb.
               if (base.picture) { pictures++; if (l.glass) pictureGlass++; if (l.orb !== undefined) pictureOrbs++; continue; }
@@ -4783,11 +4787,18 @@ export function makeChecks(env) {
             // was whatever the scene left there (0.38), and "top === 1" -- a
             // node under the pointer glows fullest -- asked about no node.
             const W = v.canvasEl.clientWidth, H = v.canvasEl.clientHeight;
-            const onScreen = v.graph.graphData().nodes.filter((n) => Number.isFinite(n.x) && !n.force)
+            // Aimed at a WORLD node: an ego note glows in the ego's colour anyway (G-400),
+            // and aimed at one the planted arm read 2 orbs glowing (run 73).
+            const isEgo = (n) => !!(v.egoUrls && v.egoUrls.has(String(n.url)));
+            const onScreen = v.graph.graphData().nodes.filter((n) => Number.isFinite(n.x) && !n.force && !isEgo(n))
               .map((n) => ({ n, s: v.graph.graph2ScreenCoords(n.x, n.y, n.z || 0) }))
               .filter((o) => o.s.x > 0.2 * W && o.s.x < 0.8 * W && o.s.y > 0.2 * H && o.s.y < 0.8 * H)
               .sort((a, c) => Math.hypot(a.s.x - W / 2, a.s.y - H / 2) - Math.hypot(c.s.x - W / 2, c.s.y - H / 2));
-            const aim = onScreen[0] ? onScreen[0].s : { x: W / 2, y: H / 2 };
+            // A node WITH a near neighbour: "graded by nearness" needs two in the region,
+            // and the nearest-to-centre node stood alone after a fit (run 74: region 1).
+            const gap = (o) => Math.min(Infinity, ...onScreen.filter((q) => q !== o).map((q) => Math.hypot(q.s.x - o.s.x, q.s.y - o.s.y)));
+            const pick = onScreen.slice(0, 40).sort((a, c) => gap(a) - gap(c))[0];
+            const aim = pick ? pick.s : { x: W / 2, y: H / 2 };
             v.pointerNdc = [aim.x / W * 2 - 1, -(aim.y / H * 2 - 1)]; v.detailDirty = true; v.detailAt = 0;
             v.refreshDetail(v.graph);
             v.batchSync();
@@ -4795,12 +4806,13 @@ export function makeChecks(env) {
             const near = [...v.glowNear.entries()].sort((a, b) => b[1] - a[1]);
             let orbGlow = 0, picGlow = 0, picKept = 0;
             for (const [n] of near) {
+              if (isEgo(n)) continue;
               const l = v.lookOf(n, rs, v.drawnMedia);
               if (l.glass && l.alpha > 1) orbGlow++;
               if (l.picture) { picKept++; if ((l.glow || 0) > 0) picGlow++; }
             }
             const far = v.graph.graphData().nodes.filter((n) => !v.glowNear.has(n) && !n.hovered).slice(0, 2000)
-              .filter((n) => { const l = v.lookOf(n, rs, v.drawnMedia); return (l.glass && l.alpha > 1) || (l.glow || 0) > 0; }).length;
+              .filter((n) => { if (v.egoUrls && v.egoUrls.has(String(n.url))) return false; /* the ego's own glow (G-400), not the pointer's */ const l = v.lookOf(n, rs, v.drawnMedia); return (l.glass && l.alpha > 1) || (l.glow || 0) > 0; }).length;
             return { planted: ${planted}, aimed_at_node: !!onScreen[0], region: near.length, top: near[0] ? Math.round(near[0][1] * 100) / 100 : null,
                      edge: near.length ? Math.round(near[near.length - 1][1] * 100) / 100 : null,
                      orbs_glowing: orbGlow, pictures: picKept, pictures_glowing: picGlow, glowing_outside: far };
