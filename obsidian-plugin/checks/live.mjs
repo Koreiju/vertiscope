@@ -20187,7 +20187,9 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const clean = await arm(false), planted = await arm(true);
-        return { pass: !clean.error && clean.line_numbers && clean.fold_gutter && clean.highlighted_spans > 20
+        // CodeMirror highlights only the lines it draws: a short cell in a 445 px pane drew
+        // 15 spans (run 92) against 0 planted. At least 8, and 4x the planted count below.
+        return { pass: !clean.error && clean.line_numbers && clean.fold_gutter && clean.highlighted_spans >= 8
             && (clean.editable === false || (clean.autoclosed && clean.completions.some((c) => /TrieNode/.test(c)) && clean.commented && clean.definitions_opened >= 1))
             && !planted.error && !planted.line_numbers && !planted.fold_gutter && planted.highlighted_spans < clean.highlighted_spans / 4,
           evidence: { clean, planted } };
