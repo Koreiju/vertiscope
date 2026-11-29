@@ -2576,6 +2576,7 @@ export function makeChecks(env) {
             b.go(target);
             await land(target, 30000);
             await sleep(1500);
+            v.springSeen = { calls: 0, alphaMax: 0, alphaLast: 0 };
             const jitter0 = v.forceStats.jitter.length;
             const held0 = v.forceStats.jitterHeld.length, glide0 = v.forceStats.glide.length;
             // Sample while the page streams under rapid scrolling: force nodes of THIS page only.
@@ -2615,7 +2616,7 @@ export function makeChecks(env) {
             return { planted: ${JSON.stringify(plant)} || false, best,
                      calm: { updates: jit.length, move_p50_in_radii: q(jit, 0.5), move_p90_in_radii: q(jit, 0.9),
                              all_moves_p90_in_radii: q(all, 0.9), glides: gl.length, glide_max_in_radii: q(gl, 1),
-                             roots_placed: v.projectStats.roots_placed } };
+                             roots_placed: v.projectStats.roots_placed }, spring: { ...v.springSeen } };
           } finally {
             Object.assign(P, saved);
             v.plantNoHold = false;

@@ -1533,6 +1533,7 @@ export class GraphView extends ItemView {
    * acts on force nodes only: each is pulled to a rest distance from its
    * parent, and nothing the projector placed moves.
    */
+  springSeen = { calls: 0, alphaMax: 0, alphaLast: 0 };
   private treeSpring(): void {
     const g: any = this.graph;
     if (!g) return;
@@ -1542,6 +1543,8 @@ export class GraphView extends ItemView {
     let below = new Map<string, number>();
     let siblings = new Map<string, number>();
     const spring: any = (alpha: number) => {
+      // G-93 evidence: the alpha the spring runs at, and how many force links it acts on.
+      this.springSeen.calls++; this.springSeen.alphaMax = Math.max(this.springSeen.alphaMax, alpha); this.springSeen.alphaLast = alpha;
       const bySource = new Map<string, Set<any>>();
       for (const l of links) {
         const s = l.source, t = l.target;
