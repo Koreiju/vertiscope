@@ -19362,10 +19362,13 @@ export function makeChecks(env) {
           const general = [...document.querySelectorAll(".domvec-plane-retrieve-hit")].map((h) => h.textContent.trim());
           input.value = "trie"; input.dispatchEvent(new Event("input"));
           let hits = [];
-          for (let i = 0; i < 20; i++) { await sleep(300); hits = [...document.querySelectorAll(".domvec-plane-retrieve-hit")]; if (hits.length) break; }
+          // The "browse" row (G-205) is shown AT ONCE and the code nodes follow: waiting for
+          // any hit read the browse row alone and picked it (run 92: kinds ["browse"]).
+          const isNode = (h) => !["cell", "browse"].includes((h.querySelector(".domvec-plane-retrieve-kind") || {}).textContent);
+          for (let i = 0; i < 40; i++) { await sleep(300); hits = [...document.querySelectorAll(".domvec-plane-retrieve-hit")]; if (hits.some(isNode)) break; }
           const kinds = [...new Set(hits.map((h) => (h.querySelector(".domvec-plane-retrieve-kind") || {}).textContent))];
           const before = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
-          const nodeHit = hits.find((h) => (h.querySelector(".domvec-plane-retrieve-kind") || {}).textContent !== "cell");
+          const nodeHit = hits.find(isNode);
           let opened = "";
           if (nodeHit) { nodeHit.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); await sleep(1500);
             const made = app.vault.getMarkdownFiles().find((f) => !before.has(f.path));
