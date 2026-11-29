@@ -7979,3 +7979,19 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > (offered: "The ego's notes drawn as normal glowing world-style orbs (their own colours, labels on hover) grouped at the vehicle, no flat disc and no cell nodes.")
 
 *Read as (227), mine: at the vehicle, each ego note is one glowing orb in the world's style and in its own colour, named on hover. No cell or tree nodes, no flat disc, no circle-and-edge graph (G-405 stays). The orbs travel and turn with the vehicle.*
+
+
+### 228. A chunk panel is a ```chunk fence card (2026-11-29)
+
+> [Q: For 220: when you open a web chunk's panel (from 3D or search), should it become a notebook card whose note is one ```chunk fence (cid on top, the chunk's markdown inside), so you see the live page when the cursor is outside the fence and the markdown when it's inside, with the page's clickable parts as linked tool cells? This replaces the current panel (url header + chat / + ego / triples / page buttons) and changes the format of the 2,265 stored chunk notes in domvec/chunks/.] Yes, as a fence (Recommended)
+> (offered: "Chunk panel = a card holding one ```chunk fence. Stored chunk notes are rewritten into that form on open (old ones converted lazily). The header buttons move to the card's slot like other cells'.")
+
+*Read as (228), mine: answers 220. Not yet built.*
+
+### 229. The ego hover preview sticks (2026-11-29)
+
+> this "notebook 6" thing is stuck and can't be interacted with. it's not clear what the intent of this specific panel is.
+
+(Image: a "notebook 6" box of raw markdown lines over the 3D graph beside the ego card.)
+
+*Read as (229), mine: a defect. The box is the ego hover preview (`showEgoBoard`: an ego note's title and first lines while the pointer is over it); it is attached to the page body and was never removed when the pointer left the canvas or the view closed/reloaded. Its intent is unclear to the reader, which is itself a finding: it shows raw markdown, not the note as the 2D card would.*

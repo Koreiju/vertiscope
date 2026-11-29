@@ -464,6 +464,14 @@ export class GraphView extends ItemView {
     const from = Math.max(0, (cn.line ?? 0) - (text.split("\n").length - ls.length));
     return { level: 1, title: cn.label, lines: ls.slice(from, from + 6).map((l) => l.replace(/\s+$/, "")) };
   }
+  plantStickyEgoBoard = false;
+  /** Remove the hover preview, and any a closed or reloaded view left on the body. */
+  clearEgoBoard(): void {
+    window.clearTimeout(this.egoHoverTimer);
+    this.egoHoverId = "";
+    this.egoBoard?.remove(); this.egoBoard = null;
+    for (const b of Array.from(document.querySelectorAll(".domvec-ego-billboard"))) b.remove();
+  }
   private async showEgoBoard(cn: any, x: number, y: number): Promise<void> {
     if (this.egoHoverId !== cn.id) return;
     const { level, title, lines } = await this.egoCanvasOf(cn);
@@ -518,6 +526,7 @@ export class GraphView extends ItemView {
   getIcon() { return "git-fork"; }
 
   async onOpen() {
+    for (const b of Array.from(document.querySelectorAll(".domvec-ego-billboard"))) b.remove();
     // The craft (the ego set "similar" and ego search rank over) is made
     // whether or not this view is drawing: a 3D view in a background tab
     // ticks rarely, and after a reload no ego list reached the sidecar
@@ -773,6 +782,10 @@ export class GraphView extends ItemView {
       if (took) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, { passive: false, capture: true });
     canvas.addEventListener("pointermove", (e) => { if (e.buttons) moved(); else this.egoHover(e.clientX, e.clientY); }, { passive: true, capture: true });
+    // The ego hover preview goes when the pointer leaves the canvas (2026-11-29:
+    // a "notebook 6" preview stayed on screen, stuck and not interactive).
+    // Planted `plantStickyEgoBoard`.
+    canvas.addEventListener("pointerleave", () => { if (!this.plantStickyEgoBoard) this.clearEgoBoard(); }, { passive: true });
     canvas.addEventListener("pointerleave", () => this.egoHover(-1, -1), { passive: true });
     const planeChanged = () => { if (this.egoUrls.size) { this.batchDirty = true; this.graph?.nodeColor(this.graph.nodeColor()); } };
     window.addEventListener("domvec-plane-changed", planeChanged);
@@ -2851,6 +2864,7 @@ export class GraphView extends ItemView {
     // Planted (G-175): the view is never closed -- nothing torn down -- as a
     // view the workspace dropped without closing it.
     if ((window as any).__domvecPlantSkipClose) return;
+    this.clearEgoBoard();
     // `_destructor` releases the WebGL context. Without it, reopening the
     // pane a few times exhausts the browser's context limit and every graph
     // after that renders black.
