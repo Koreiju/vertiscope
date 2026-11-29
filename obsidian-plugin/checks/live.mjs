@@ -2669,6 +2669,10 @@ export function makeChecks(env) {
           // page's distance (2026-09-27).
           v.plantNoCollide = ${JSON.stringify(planted)} === "overlap";
           v.plantBigChunks = ${JSON.stringify(planted)} === "big";
+          // Item 165's hole moves an open page's chunks clear of it, so big chunks
+          // alone no longer bury the billboard (2026-11-29: planted read planar,
+          // the plant could not bite). The defect planted is big chunks WITHOUT the hole.
+          v.plantNoHole = ${JSON.stringify(planted)} === "big";
           v.plantWeb = ${JSON.stringify(planted)} === "web";
 
           recollide();
@@ -2861,7 +2865,7 @@ export function makeChecks(env) {
             return { planted: ${JSON.stringify(planted)}, page: PAGE, on_page: onPage, after_orbit: afterOrbit, collapsed };
           } finally {
             v.plantNoCollide = false;
-            v.plantBigChunks = false;
+            v.plantBigChunks = false; v.plantNoHole = false;
             v.plantWeb = false;
 
             recollide();
