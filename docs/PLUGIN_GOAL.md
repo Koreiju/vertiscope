@@ -4269,6 +4269,14 @@ Answers to two questions put in the session. The questions are quoted so the ans
 
 *Read as (216), mine: (a) below the width where desktop scaling would draw the page under half size (pane < 640px), the cell lays the page out at its own width, unscaled; wider panes keep the 2026-11-07 desktop layout (`PG-135` is measured in a wide cell). (b) build output goes to a directory outside the vault, and the existing `build/` is deleted with Obsidian closed.*
 
+### 217. The 3D graph keeps the old layout (2026-11-28/29)
+
+> [Q: nodes sit at their UMAP fit with nothing separating them -- 983 of 1,083 overlap; Item 141 (umap the authority, no overlaps, one bounded settle) conflicts with Item 127, which turned the strict scaled map off because it put nodes out of view. Which default: strict scale + camera fit, UMAP + one bounded settle, or leave overlaps?] Strict scale + camera fit (Recommended)
+
+> [Q, after it was built and measured: strict scale 12.6x with the camera fitted to the whole cloud puts all 265 nodes in frame at ~0.4 px radius -- the graph looks empty. Grow nodes with the scale, a minimum on-screen size, or back to the old layout?] Back to the old layout
+
+*Read as (217), mine: `GraphView.useScaledMap` stays OFF (127 holds). Measured before reverting: strict scale 12.6x, 16 of 263 pairs still overlapping as sizes settled, nodes 0.29-0.58 px on screen, and the camera re-frame blocked by the ego agent moving the camera. The overlap checks G-93, G-94, G-97, G-98 assert the strict/collision layout and fail against the old one (983 of 1,083 overlapping); they are to be rewritten to the old layout's contract, not the layout changed to fit them.*
+
 ### Recovered verbatim (2026-10-18 inventory)
 
 *Messages from 2026-10-04 to 2026-10-18 that were acted on but never
