@@ -53,8 +53,7 @@ export interface ChunkAffordanceTool {
 
 export const chunkCellStats = {
   rendered_page: 0,
-  head_drawn: 0,
-  head_clicks: 0,
+  rendered_dual: 0,
   hydrated: 0,
   inline_tools_drawn: 0,
   enacted: 0,
@@ -291,56 +290,32 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
       void hydrateFenceInVault(app, ctx.sourcePath, source, payload);
     }
 
-    // Render the actual distilled page form (`ChunkSurface` with `interactive: true`).
-    const surfaceWrap = el.createDiv({ cls: "domvec-chunk-cell-page" });
-    const surface = new ChunkSurface(surfaceWrap, cid, host, {
-      interactive: true,
-      sourcePath: ctx.sourcePath,
-    });
-    ctx.addChild(surface);
+    // 233 (2026-11-29): "rendering chunks when the cursor is outside the fence
+    // should be the same quality as our original dual-view ... no fancy
+    // buttons underneath". The fence draws what the 3D chunk panel draws -- its
+    // page form, else its markdown form -- through the graph view's own
+    // drawChunkForms, and nothing under it: the card's own "+ code / +
+    // terminal / + browser cell / + chat / + tool" row is the only strip.
+    // Planted `__domvecPlantDistilledFence`: the distilled stand-in, as before.
+    const gv: any = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+    const url = String(payload?.url || parsed.url || "");
+    if (gv && typeof gv.drawChunkForms === "function" && !(window as any).__domvecPlantDistilledFence) {
+      const wrap = el.createDiv({ cls: "domvec-chunk-cell-page domvec-chunk-cell-dual" });
+      const form = await gv.drawChunkForms(wrap, cid, url);
+      wrap.dataset.form = form || "none";
+      if (!form) wrap.setText("(no lines stored for this chunk)");
+      chunkCellStats.rendered_dual++;
+    } else {
+      const surfaceWrap = el.createDiv({ cls: "domvec-chunk-cell-page" });
+      const surface = new ChunkSurface(surfaceWrap, cid, host, {
+        interactive: true,
+        sourcePath: ctx.sourcePath,
+      });
+      ctx.addChild(surface);
+    }
 
     chunkCellStats.rendered_page++;
     chunkCellStats.last_cid = cid;
-
-    // Slim footer hint + 3D focus link (no redundant markdown/shadow-DOM toggle bloat:
-    // clicking inside the block enters CM6 markdown + inline tool cells automatically!).
-    const foot = el.createDiv({ cls: "domvec-chunk-cell-foot" });
-    const toolsCount = payload ? affordanceToolsOfChunk(payload).length : parsed.toolSpecs.length;
-    foot.createSpan({
-      cls: "domvec-chunk-cell-hint",
-      text: `page view · click inside fence for markdown${toolsCount ? ` + ${toolsCount} tool cell${toolsCount === 1 ? "" : "s"}` : ""}`,
-    });
-    // 228 / batch 5: the chunk panel's header controls (chat, + ego, triples)
-    // live in the fence card's own slot, calling the 3D view's same functions.
-    // Planted `__domvecPlantFenceNoHead`: the fence has none.
-    if (!(window as any).__domvecPlantFenceNoHead) {
-      const gv = (): any => app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-      const mk = (cls: string, text: string, title: string, go: (b: HTMLElement) => any) => {
-        const b = foot.createEl("button", { cls: "domvec-chunk-cell-act " + cls, text });
-        b.title = title;
-        b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); chunkCellStats.head_clicks++; void go(b); };
-        return b;
-      };
-      mk("is-chat", "chat", "pull this chunk into the notebook's chat", () => gv()?.onPullToChat?.(cid));
-      const ego = mk("is-ego", "+ ego", "tag this chunk into the ego", async (b) => {
-        const v = gv(); if (!v) return;
-        const on = !(v.egoTags?.has(cid));
-        await v.tagEgo(cid, on); b.setText(v.egoTags?.has(cid) ? "ego ✓" : "+ ego");
-      });
-      if (gv()?.egoTags?.has(cid)) ego.setText("ego ✓");
-      mk("is-kg", "triples", "extract this chunk's knowledge-graph triples", (b) =>
-        gv()?.chunkTriples?.({ id: cid, url: payload?.url || parsed.url, level: "chunk" }, b));
-      chunkCellStats.head_drawn++;
-    }
-    if (host.focusChunkIn3D && (payload?.url || parsed.url)) {
-      const btn3d = foot.createEl("button", { cls: "domvec-chunk-cell-3d", text: "⌖ 3D" });
-      btn3d.title = "Focus this chunk in the 3D patricia-trie graph";
-      btn3d.onclick = (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        host.focusChunkIn3D!(cid, payload?.url || parsed.url);
-      };
-    }
   };
 }
 
@@ -510,6 +485,14 @@ export function chunkCellExtension(
           // (when cursor is outside, Live Preview renders `chunkBlockProcessor` page view).
           if (curLine0 < f.openLine || curLine0 > f.closeLine) continue;
           const parsed = parseChunkFence(f.body);
+          // 233 (b): inside the fence, the markdown reads as the panel's
+          // markdown form did -- the note's text face, not a code block's.
+          // Planted `__domvecPlantFenceCodeFace`.
+          if (!(window as any).__domvecPlantFenceCodeFace) {
+            for (let n = f.openLine + 2; n <= f.closeLine && n <= doc.lines; n++) {
+              items.push({ pos: doc.line(n).from, deco: Decoration.line({ class: "domvec-chunk-src" }), line: true } as any);
+            }
+          }
           if (allowMedia) {
             for (const m of parsed.mediaSpecs) {
               const docLineNo = f.openLine + 2 + m.lineOffset;
@@ -537,7 +520,7 @@ export function chunkCellExtension(
             });
           }
         }
-        items.sort((a, b) => a.pos - b.pos);
+        items.sort((a: any, b: any) => a.pos - b.pos || (b.line ? 1 : 0) - (a.line ? 1 : 0));
         const builder = new RangeSetBuilder<Decoration>();
         for (const it of items) builder.add(it.pos, it.pos, it.deco);
         return builder.finish();

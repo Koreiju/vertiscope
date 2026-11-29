@@ -424,6 +424,9 @@ export class GraphView extends ItemView {
   plantNoEgoBillboard = false;
   private egoHoverId = "";
   private egoHoverTimer = 0;
+  private egoLoseTimer = 0;
+  /** Previews closed by a hover moving off (for B-231b). */
+  egoFlips = 0;
   private egoBoard: HTMLElement | null = null;
   orbClicks = 0;
   /** The ego orb (227) nearest a screen point, within 16 px: its craft node. */
@@ -454,7 +457,22 @@ export class GraphView extends ItemView {
       }
     }
     const id = cn ? cn.id : "";
-    if (id === this.egoHoverId) { if (this.egoBoard && cn) { this.egoBoard.style.left = x + 18 + "px"; this.egoBoard.style.top = y + 18 + "px"; } return; }
+    if (id === this.egoHoverId) {
+      window.clearTimeout(this.egoLoseTimer); this.egoLoseTimer = 0;
+      if (this.egoBoard && cn) { this.egoBoard.style.left = x + 18 + "px"; this.egoBoard.style.top = y + 18 + "px"; } return;
+    }
+    // 231 (again, 2026-11-29: "the clipboard panel keeps flickering open/closed"):
+    // the orbs travel with the vehicle, so a pointer at an orb's 16 px edge
+    // found it, lost it and found it again, and the preview closed and reopened
+    // each time. Losing the node (moving onto NOTHING) waits 400 ms; the node
+    // coming back in that time cancels the close. Moving onto ANOTHER node
+    // switches at once. Planted `__domvecPlantEgoHoverNoGrace`.
+    if (!cn && this.egoHoverId && x >= 0 && !(window as any).__domvecPlantEgoHoverNoGrace) {
+      if (!this.egoLoseTimer) this.egoLoseTimer = window.setTimeout(() => { this.egoLoseTimer = 0; this.egoHover(-1, -1); }, 400);
+      return;
+    }
+    window.clearTimeout(this.egoLoseTimer); this.egoLoseTimer = 0;
+    if (this.egoBoard) this.egoFlips++;
     this.egoHoverId = id;
     window.clearTimeout(this.egoHoverTimer);
     this.egoBoard?.remove(); this.egoBoard = null;
@@ -487,6 +505,7 @@ export class GraphView extends ItemView {
   /** Remove the hover preview, and any a closed or reloaded view left on the body. */
   clearEgoBoard(): void {
     window.clearTimeout(this.egoHoverTimer);
+    window.clearTimeout(this.egoLoseTimer); this.egoLoseTimer = 0;
     this.egoHoverId = "";
     this.egoBoard?.remove(); this.egoBoard = null;
     for (const b of Array.from(document.querySelectorAll(".domvec-ego-billboard"))) b.remove();
@@ -938,6 +957,13 @@ export class GraphView extends ItemView {
     // whatever level and space the view holds by then. Planted
     // `plantLoadPileUp`: every call its own request, as before.
     let loading = false, loadAgain = false;
+    // Batch 72: the pane says it is loading until the first layout lands, so
+    // a fresh open is never a bare black frame. Removed by draw(). Planted
+    // `__domvecPlantNoWait`: no overlay.
+    if (!(window as any).__domvecPlantNoWait && !canvas.querySelector(".domvec-graph-wait")) {
+      canvas.createDiv({ cls: "domvec-graph-wait", text: "loading the 3D world…" });
+      this.waitStats.shown++;
+    }
     const load = async (): Promise<void> => {
       if (loading && !this.plantLoadPileUp) { loadAgain = true; return; }
       loading = true;
@@ -4494,6 +4520,37 @@ export class GraphView extends ItemView {
    * form does. With nothing drawn or saved, the store's own HTML of the chunk.
    * Null only when the store holds no lines at all.
    */
+  /**
+   * 233 (a): a ```chunk fence drawn the way the 3D chunk panel draws it -- the
+   * PAGE form (the cell's snapshot, else the stored page html, complemented
+   * with the lines it missed), and when there is no page form, the MARKDOWN
+   * form through Obsidian's renderer. One drawing for both places. Returns
+   * which form was drawn.
+   */
+  async drawChunkForms(host: HTMLElement, cid: string, url: string): Promise<"page" | "markdown" | ""> {
+    const entry: any = { node: { id: cid, url }, payload: null };
+    const ask = this.snapshotFor || ((c: string, u: string, again?: boolean) => {
+      const b: any = ((window as any).__domvecActiveBrowser?.() ?? this.app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view);
+      return b && typeof b.snapshotChunk === "function" ? b.snapshotChunk(c, u, again) : Promise.resolve(false);
+    });
+    try { await ask(cid, url, false); } catch { /* not open in the cell */ }
+    const snap = await this.completePageSnapshot(entry);
+    host.empty();
+    if (snap) {
+      renderSnapshot(host, snap, { maxHeight: 520, onLink: (h) => this.onNavigate(h), cid, onAct: (rec) => this.onAct(cid, rec) });
+      return "page";
+    }
+    const md = entry.payload ? this.chunkMarkdown(entry.payload) : "";
+    if (!md.trim()) return "";
+    const box = host.createDiv({ cls: "domvec-bb-md markdown-rendered" });
+    await MarkdownRenderer.render(this.app, md, box, "", this);
+    box.querySelectorAll("a").forEach((a: HTMLAnchorElement) => {
+      a.onclick = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation();
+        const h = a.getAttribute("href") || a.getAttribute("data-href") || ""; if (/^https?:/.test(h)) this.onNavigate(h); };
+    });
+    return "markdown";
+  }
+
   private async completePageSnapshot(entry: any): Promise<any | null> {
     const id = entry.node.id;
     const payload: any = entry.payload || (await this.chunkPayload(id));
@@ -7030,7 +7087,11 @@ export class GraphView extends ItemView {
       : await this.sidecar.search(query, { k: total, where: this.searchWhere });
     if (!got) return null;
     if (ref) this.similarEncoderCalls = Number(got.encoder_calls ?? -1);
-    const hits: FieldHit[] = (got.hits || []).map((h: any) => ({ cid: String(h.cid), url: String(h.url || "") }));
+    // Batch 74 (222): the repo's own docs are not ranked into the 3D world
+    // either; the stream and the load already drop them. Plant `plantOwnDocs`.
+    const all: FieldHit[] = (got.hits || []).map((h: any) => ({ cid: String(h.cid), url: String(h.url || "") }));
+    const hits = this.plantOwnDocs ? all : all.filter((h) => !this.isOwnDoc(h.url));
+    this.searchOwnDropped += all.length - hits.length;
     this.searchStats.last_ms = Math.round(performance.now() - t0);
     // G-413: the search field's view -- its query and what it shows -- to the
     // sidecar for `Search.last()`, and the cells reading it re-run.
@@ -7397,6 +7458,7 @@ export class GraphView extends ItemView {
   /** A `vault://` note that is this repository's own documentation or check
    *  scratch (`docs/`, `domvec-checks/`, or a note at the vault root), and
    *  not one of the ego's notes. */
+  searchOwnDropped = 0;
   isOwnDoc(url: string): boolean {
     if (!url.startsWith("vault://")) return false;
     const path = url.replace(/^vault:\/\/[^/]+\//, "");
@@ -9522,9 +9584,25 @@ export class GraphView extends ItemView {
     const at: any = (this.graph as any).graph2ScreenCoords(n.x, n.y, n.z);
     if (!at) return;
     const e: any = entry;
-    entry.el.style.left = `${Math.round(at.x) + (e.dx ?? 12)}px`;
-    entry.el.style.top = `${Math.round(at.y) + (e.dy ?? 12)}px`;
+    let x = Math.round(at.x) + (e.dx ?? 12), y = Math.round(at.y) + (e.dy ?? 12);
+    // Batch 52: a panel near the right or bottom edge ran past the pane into
+    // the browser pane. Flip to the node's other side, then clamp inside.
+    // Planted `__domvecPlantBillboardOverflow`: placed as before.
+    const host = this.billboardLayer as HTMLElement | null;
+    if (host && !(window as any).__domvecPlantBillboardOverflow) {
+      const W = host.clientWidth, H = host.clientHeight, w = entry.el.offsetWidth, h = entry.el.offsetHeight;
+      if (W > 0 && w > 0) {
+        const x0 = x, y0 = y;
+        if (x + w > W) x = Math.round(at.x) - (e.dx ?? 12) - w;
+        if (y + h > H) y = Math.round(at.y) - (e.dy ?? 12) - h;
+        x = Math.max(0, Math.min(x, W - w)); y = Math.max(0, Math.min(y, Math.max(0, H - h)));
+        if (x !== x0 || y !== y0) this.billboardClamped++;
+      }
+    }
+    entry.el.style.left = `${x}px`;
+    entry.el.style.top = `${y}px`;
   }
+  billboardClamped = 0;
 
   /**
    * Follow the nodes while anything is open.
@@ -10888,7 +10966,9 @@ export class GraphView extends ItemView {
     };
   }
 
+  waitStats = { shown: 0, cleared: 0 };
   private draw(canvas: HTMLElement, layout: Layout) {
+    canvas.querySelectorAll(".domvec-graph-wait").forEach((w) => { w.remove(); this.waitStats.cleared++; });
     // **The previous graph is destroyed, not just unmounted.** `canvas.empty()`
     // removes its DOM, but a `ForceGraph3D` keeps its animation loop, its
     // hover raycasting and its WebGL context running on the detached canvas.

@@ -26866,16 +26866,22 @@ export function makeChecks(env) {
     },
     {
       id: "B-5",
-      asks: "a ```chunk fence card carries the chunk panel's header controls (chat, + ego, triples) in its own slot, on the plane card AND in a tab, and + ego really tags the chunk (228, batch 5/61); planted __domvecPlantFenceNoHead it has none",
+      asks: "a ```chunk fence draws as the 3D chunk panel draws (233): outside the cursor its page form (snapshot frame) or markdown form, with NO strip under it (no hint, chat, + ego, triples, 3D); inside, its lines in the note text face -- on the plane card AND a tab; planted __domvecPlantDistilledFence + __domvecPlantFenceCodeFace: the distilled stand-in and code face",
       async run() {
         const arm = (planted, surface) => env.evaluate(`(async () => { ${GV}
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
-          window.__domvecPlantFenceNoHead = ${planted};
+          window.__domvecPlantDistilledFence = ${planted}; window.__domvecPlantFenceCodeFace = ${planted};
           // A web chunk the 3D world draws (the store's own cid, not a unit).
           const wn = v.graph.graphData().nodes.find((x) => x.level === "chunk" && /^https?:/.test(String(x.url || "")) && !String(x.id).includes("|") && !String(x.id).startsWith("page:"));
           let cid = wn ? String(v.storedCidOf ? v.storedCidOf(String(wn.id)) : wn.id) : "";
-          if (!cid) { window.__domvecPlantFenceNoHead = false; return { error: "no web chunk" }; }
+          // A cold start draws pages folded: then a stored web chunk from the store.
+          if (!cid) for (const q of ["the", "trie", "search"]) {
+            const sr = await pl.sidecar.search(q, { k: 40 });
+            const h = (sr?.hits || []).find((x) => x.cid && /^https?:/.test(String(x.url || "")));
+            if (h) { cid = String(h.cid); break; }
+          }
+          if (!cid) { window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false; return { error: "no web chunk" }; }
           const path = "domvec-checks/b5 ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           const f = await app.vault.create(path, "# b5" + NL + NL + F + "chunk" + NL + "cid: " + cid + NL + F + NL + NL + "tail" + NL);
           let leaf = null, out = { surface: "${surface}" };
@@ -26883,14 +26889,22 @@ export function makeChecks(env) {
             let root = null;
             if ("${surface}" === "plane") { await desk.open(f); await sleep(800); root = desk.panelOf(path)?.card; }
             else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(800); root = leaf.view.containerEl; }
-            let cell = null; for (let k = 0; k < 25 && !cell; k++) { await sleep(200); cell = root?.querySelector(".domvec-chunk-cell .domvec-chunk-cell-foot") ? root.querySelector(".domvec-chunk-cell") : null; }
-            const acts = cell ? Array.from(cell.querySelectorAll(".domvec-chunk-cell-act")).map((b) => b.textContent) : [];
-            out.cell = !!cell; out.acts = acts;
-            const ego = cell?.querySelector(".domvec-chunk-cell-act.is-ego");
-            if (ego) { const was = v.egoTags.has(cid); ego.click(); await sleep(1500); out.tagged = v.egoTags.has(cid) !== was;
-              if (v.egoTags.has(cid) !== was) { await v.tagEgo(cid, was); } }
+            let cell = null; for (let k = 0; k < 25 && !cell; k++) { await sleep(200); cell = root?.querySelector(".domvec-chunk-cell .domvec-chunk-cell-page *") ? root.querySelector(".domvec-chunk-cell") : null; }
+            out.cell = !!cell;
+            out.foot = cell ? cell.querySelectorAll(".domvec-chunk-cell-foot, .domvec-chunk-cell-act, .domvec-chunk-cell-3d").length : -1;
+            const dual = cell?.querySelector(".domvec-chunk-cell-dual");
+            out.dual = dual ? dual.dataset.form : "";
+            out.drawn = dual ? (dual.querySelector("iframe.domvec-snapshot") ? "frame" : dual.querySelector(".markdown-rendered") ? "md" : "none") : "";
+            // Cursor inside: the fence's lines in the note's text face.
+            const view = "${surface}" === "plane" ? desk.viewOf(path) : leaf.view;
+            const ed = view?.editor;
+            if (ed) { ed.focus(); ed.setCursor({ line: 3, ch: 0 }); await sleep(600);
+              const lines = Array.from(root.querySelectorAll(".cm-line.domvec-chunk-src"));
+              out.src_lines = lines.length;
+              out.src_font = lines[0] ? getComputedStyle(lines[0]).fontFamily.slice(0, 40) : "";
+              ed.setCursor({ line: 0, ch: 0 }); }
           } finally {
-            window.__domvecPlantFenceNoHead = false;
+            window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false;
             try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
             await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
@@ -26898,8 +26912,90 @@ export function makeChecks(env) {
         })()`, { timeout: 40000 });
         const ev = {};
         for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
-        const ok = (s) => ev[s].clean?.cell && ev[s].clean.acts.length === 3 && ev[s].clean.tagged === true && ev[s].planted?.cell && ev[s].planted.acts.length === 0;
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !!c?.cell && c.foot === 0 && (c.drawn === "frame" || c.drawn === "md") && c.src_lines > 0 && !/mono/i.test(c.src_font) && !!p?.cell && p.dual === "" && p.src_lines === 0; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
+      },
+    },
+    {
+      id: "B-74",
+      asks: "the 3D search does not rank the repo's own docs into the world (222, batch 74); planted plantOwnDocs it does",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const ask = async (plant) => { v.plantOwnDocs = plant; try { const a = await v.searchAsk("domvec plugin goal requirement", 60);
+            return (a?.hits || []).filter((h) => v.isOwnDoc(h.url)).length; } finally { v.plantOwnDocs = false; } };
+          return { clean_own: await ask(false), planted_own: await ask(true), dropped: v.searchOwnDropped };
+        })()`, { timeout: 40000 });
+        return { pass: !!r && r.clean_own === 0 && r.planted_own > 0, evidence: r };
+      },
+    },
+    {
+      id: "B-72",
+      asks: "the 3D pane says it is loading until its first layout lands, then the notice goes (batch 72); planted __domvecPlantNoWait no notice is put up",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          // The overlay is put up at onOpen and removed by draw(): read the
+          // counters (both must move on a reopen) and that none is left.
+          const leaf = app.workspace.getLeavesOfType("domvec-graph-view")[0];
+          const arm = async (plant) => {
+            window.__domvecPlantNoWait = plant;
+            try { const s0 = { ...leaf.view.waitStats }; await leaf.setViewState({ type: "empty" }); await sleep(300);
+              await leaf.setViewState({ type: "domvec-graph-view" }); await sleep(200);
+              const early = leaf.view.containerEl.querySelectorAll(".domvec-graph-wait").length + leaf.view.waitStats.cleared;
+              for (let k = 0; k < 60 && !leaf.view.graph; k++) await sleep(250); await sleep(1500);
+              return { shown: leaf.view.waitStats.shown, cleared: leaf.view.waitStats.cleared, early, left: leaf.view.containerEl.querySelectorAll(".domvec-graph-wait").length };
+            } finally { window.__domvecPlantNoWait = false; } };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 60000 });
+        const c = r?.clean, p = r?.planted;
+        return { pass: !!c && c.shown === 1 && c.cleared >= 1 && c.left === 0 && !!p && p.shown === 0, evidence: r };
+      },
+    },
+    {
+      id: "B-52",
+      asks: "a 3D chunk panel opened at a node near the pane's right/bottom edge stays inside the pane (batch 52); planted __domvecPlantBillboardOverflow it runs past",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          // The panel layer is made by the first panel: open one so it exists.
+          const any0 = v.graph.graphData().nodes.find((n) => n.level !== "page" && Number.isFinite(n.x));
+          if (!v.billboardLayer && any0) { await v.openBillboard(any0, false, false); await sleep(300); v.closeBillboard(any0.id); }
+          const host = v.billboardLayer; if (!host) return { error: "no panel layer" };
+          const hr = host.getBoundingClientRect(), cam = v.graph.camera();
+          const ns = v.graph.graphData().nodes.filter((n) => n.level !== "page" && Number.isFinite(n.x));
+          let best = null, bx = -1;
+          for (const n of ns) { const s = v.graph.graph2ScreenCoords(n.x, n.y, n.z || 0); if (s && s.x < host.clientWidth && s.y < host.clientHeight && s.x + s.y > bx) { bx = s.x + s.y; best = n; } }
+          if (!best) return { error: "no node" };
+          const arm = async (plant) => { window.__domvecPlantBillboardOverflow = plant; window.__domvecReaderAt = 0;
+            try { v.closeBillboard(best.id); v.expiredAt?.delete(String(best.id)); await v.openBillboard(best, false, false); { const e0 = v.billboards.get(best.id) || v.billboards.get(String(best.id)); if (e0) { e0.dx = host.clientWidth; e0.dy = 12; } } await sleep(900);
+              const en = v.billboards.get(best.id) || v.billboards.get(String(best.id)); const b = en?.el.getBoundingClientRect();
+              const out = b ? Math.max(0, Math.round(b.right - hr.right), Math.round(b.bottom - hr.bottom)) : null;
+              v.closeBillboard(best.id); return out; } finally { window.__domvecPlantBillboardOverflow = false; } };
+          return { clean_over_px: await arm(false), planted_over_px: await arm(true), clamped: v.billboardClamped };
+        })()`, { timeout: 40000 });
+        return { pass: !!r && r.clean_over_px === 0 && r.planted_over_px > 0, evidence: r };
+      },
+    },
+    {
+      id: "B-231b",
+      asks: "an ego hover preview survives the pointer slipping off its orb for under 400 ms (the flicker, 231 again: 'the clipboard panel keeps flickering open/closed'); planted __domvecPlantEgoHoverNoGrace it closes at once",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const body = v.craft?.body; if (!body) return { error: "no body" };
+          const cam = v.graph.camera(), rect = v.graph.renderer().domElement.getBoundingClientRect(), T = cam.position.constructor;
+          const at = body.children.map((s) => { const p = new T(); s.getWorldPosition(p); p.project(cam); return p; })
+            .filter((q) => q.z < 1 && Math.abs(q.x) < 0.8 && Math.abs(q.y) < 0.8)
+            .map((q) => [rect.left + (q.x + 1) / 2 * rect.width, rect.top + (1 - q.y) / 2 * rect.height])
+            .find(([x, y]) => v.orbAtScreen(x, y) && !v.orbAtScreen(x + 60, y + 60) && !v.craft.nodeAt?.(x + 60, y + 60) && !v.egoWorldAt?.(x + 60, y + 60));
+          if (!at) return { error: "no clear orb" };
+          const arm = async (plant) => { window.__domvecPlantEgoHoverNoGrace = plant;
+            try { v.clearEgoBoard(); v.egoHover(at[0], at[1]); await sleep(700); const open1 = !!document.querySelector(".domvec-ego-billboard");
+              v.egoHover(at[0] + 60, at[1] + 60); await sleep(150); v.egoHover(at[0], at[1]); await sleep(100);
+              const kept = !!document.querySelector(".domvec-ego-billboard");
+              v.egoHover(at[0] + 60, at[1] + 60); await sleep(600); const gone = !document.querySelector(".domvec-ego-billboard");
+              v.clearEgoBoard(); return { open1, kept, gone }; } finally { window.__domvecPlantEgoHoverNoGrace = false; } };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 30000 });
+        const c = r?.clean, p = r?.planted;
+        return { pass: !!c && c.open1 && c.kept && c.gone && !!p && p.open1 && !p.kept, evidence: r };
       },
     },
     {

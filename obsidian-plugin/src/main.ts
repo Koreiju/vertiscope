@@ -150,7 +150,23 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // Startup phases, in ms since the renderer started: where a slow start
     // goes (Obsidian's "Slow startup time detected", 2026-11-29).
     const boot: any = ((window as any).__domvecBoot = { onloadAt: Math.round(performance.now()) });
-    this.app.workspace.onLayoutReady(() => { boot.layoutReadyAt = Math.round(performance.now()); });
+    this.app.workspace.onLayoutReady(() => {
+      boot.layoutReadyAt = Math.round(performance.now());
+      // Batch 71: each launch's phases appended to build_analytics, so startup
+      // is a series across launches, not a number read once. Written after
+      // the views settle; one JSON line per launch. Planted `__domvecPlantNoBootLog`.
+      window.setTimeout(() => {
+        if ((window as any).__domvecPlantNoBootLog) return;
+        const row = { at: new Date().toISOString(), onload: boot.onloadAt, onload_done: boot.onloadDone,
+                      layout_ready: boot.layoutReadyAt, resolved: boot.resolvedAt,
+                      leaves: (boot.leaves || []).length, long_tasks: (boot.longTasks || []).length,
+                      long_ms: (boot.longTasks || []).reduce((s: number, t: any) => s + (Number(t?.[1]) || 0), 0),
+                      slowest_leaf: (boot.leaves || []).reduce((m: any, l: any) => (!m || l[3] > m[1] ? [l[0], l[3]] : m), null) };
+        const a: any = this.app.vault.adapter;
+        void a.exists("build_analytics").then((ok: boolean) => ok && a.append("build_analytics/boot_phases.jsonl", JSON.stringify(row) + "\n"))
+          .then(() => { boot.logged = true; }).catch(() => 0);
+      }, 20000);
+    });
     this.registerEvent(this.app.metadataCache.on("resolved", () => { boot.resolvedAt = boot.resolvedAt || Math.round(performance.now()); }));
     // Each leaf the layout restore opens before layoutReady, and how long its
     // setViewState took: the restore waits on every one.

@@ -1823,3 +1823,13 @@ body.domvec-field-holding, body.domvec-field-holding * { cursor: grabbing !impor
    card, browser card; G-423, PG-135-pull-apart, 2026-11-29). Planted
    `body.domvec-plant-card-overflow`: no cap, as before. */
 body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
+
+/* Batch 72: the 3D pane waits visibly, never a bare black frame. */
+.domvec-graph-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 13px; pointer-events: none; z-index: 2; }
+
+/* 233 (b): a chunk fence's markdown, with the cursor inside, in the note's own
+   text face -- as the chunk panel's markdown form read -- not a code block's. */
+.markdown-source-view.mod-cm6 .cm-line.domvec-chunk-src { font-family: var(--font-text); font-size: var(--font-text-size); line-height: var(--line-height-normal); background: transparent; }
+.markdown-source-view.mod-cm6 .cm-line.domvec-chunk-src span { font-family: inherit; background: transparent; }
+/* 233 (a): the dual-view drawing fills the fence. */
+.domvec-chunk-cell-dual .domvec-snapshot { width: 100%; border: 0; }
