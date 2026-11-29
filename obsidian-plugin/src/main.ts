@@ -81,6 +81,7 @@ import { CodeRows } from "./coderows";
 import { BrowserPanel } from "./browserpanel";
 import { PlaneHalo } from "./planehalo";
 import { slateFolds } from "./slatefold";
+import { markerHide } from "./markerhide";
 import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote } from "./chatcell";
@@ -583,6 +584,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEditorExtension(chunkHalves());
     // The slate's fold state, as decorations (G-278): `slatefold.ts`.
     this.registerEditorExtension(slateFolds());
+    // nb-output marker lines hidden off the cursor (G-490): `markerhide.ts`.
+    this.registerEditorExtension(markerHide);
     for (const ev of ["layout-change", "file-open", "active-leaf-change"] as const) {
       this.registerEvent((this.app.workspace as any).on(ev, () => { this.applyHalves(); this.cockpit.decorate(); }));
     }

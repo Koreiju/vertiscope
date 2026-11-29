@@ -16965,6 +16965,48 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-490",
+      asks: "a cell's output markers are not prose (the goal's screenshot pass, 2026-11-28: the Downstream Consumer card drew '<!-- nb-output hash=... -->' as four wrapped lines): a note with a recorded output, on the 2D editor AND in a tab, draws neither marker line while the cursor is elsewhere, still draws the output, and draws the open marker again when the cursor is on it; planted __domvecPlantMarkersVisible: both drawn",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantMarkersVisible = ${planted};
+          const path = "domvec-checks/g477 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
+          let leaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const body = ["# g477", "", F + "python", "print(42)", F, "<!-- nb-output hash=ab12 count=1 status=ok format=text -->", F + "text", "g477out", F, "<!-- /nb-output -->", "", "tail"].join(NL);
+            const f = await app.vault.create(path, body);
+            let root;
+            if ("${surface}" === "plane") { await d.open(f); await sleep(1800); root = d.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1800); root = leaf.view.containerEl; }
+            const c = root && root.querySelector(".cm-content");
+            if (!c) return { error: "no editor" };
+            const cm = c.cmView ? c.cmView.view : (root.querySelector(".cm-editor") || {}).cmView?.view;
+            const pv = d.panelOf(path)?.leaf?.view?.editor?.cm; const view = pv && pv.contentDOM === c ? pv : cm || app.workspace.getLeavesOfType("markdown").map((l) => l.view.editor && l.view.editor.cm).find((v) => v && v.contentDOM === c);
+            const drawn = () => [...c.querySelectorAll(".cm-line")].filter((l) => l.textContent.includes("nb-output") && l.offsetParent !== null).length;
+            const out = () => c.textContent.includes("g477out");
+            if (view) view.dispatch({ selection: { anchor: view.state.doc.length } });
+            await sleep(300);
+            const off = drawn(), outShown = out();
+            let onDrawn = null;
+            if (view) { view.dispatch({ selection: { anchor: view.state.doc.line(6).from } }); await sleep(300); onDrawn = drawn(); }
+            return { planted: ${planted}, surface: "${surface}", has_view: !!view, off_drawn: off, output_shown: outShown, on_drawn: onDrawn };
+          } finally {
+            window.__domvecPlantMarkersVisible = false;
+            try { d.closePath(path); } catch {}
+            if (leaf) { try { leaf.detach(); } catch {} }
+            await sleep(400);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 30000 });
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        const ok = (x) => !!x && !x.error && x.has_view && x.off_drawn === 0 && x.output_shown && x.on_drawn === 1;
+        return { pass: ok(plane) && ok(tab) && !!planted && !planted.error && planted.off_drawn === 2, evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-475",
       asks: "a chunk fence whose cid the store does not hold says so -- not 'sidecar unreachable' while the sidecar is serving (the goal's 'ambiguous behavior'; screenshot pass): a stored page's note whose cid is absent reads 'not in the store' on the 2D editor card AND in a tab, with /health answering; planted __domvecPlantOfflineAmbiguous: 'sidecar unreachable', as before",
       async run() {

@@ -1748,3 +1748,6 @@ body.domvec-field-holding, body.domvec-field-holding * { cursor: grabbing !impor
 /* G-476 (Item 201): a card's note compiled over its pulled-out cells, in place of its editor. */
 .domvec-plane-card .domvec-compiled { padding: 8px 14px; overflow: auto; flex: 1 1 auto; min-height: 0; }
 .domvec-plane-card.is-compiled .domvec-plane-head-node { outline: 1px dashed var(--interactive-accent); }
+
+/* G-490: nb-output marker lines are bookkeeping; hidden off the cursor (markerhide.ts). */
+.markdown-source-view.mod-cm6 .cm-line.domvec-nb-marker { display: none; }
