@@ -342,7 +342,7 @@ export class PipelineBox {
           const trace = prof.begin("hover", url);
           prof.fact(trace, "cid", hit.cid);
           prof.fact(trace, "ms_outline", Math.round(ms));
-          prof.watch(trace, [hit.cid], performance.now());
+          this.watchHover(trace, hit.cid);
         }
       }
       if (this.expanded) this.draw();
@@ -769,7 +769,12 @@ export class PipelineBox {
       const prof = profiler();
       const trace = prof.begin("hover", url);
       prof.fact(trace, "cid", stored);
-      prof.watch(trace, [stored], performance.now());
+      // A copy is DRAWN THROUGH its lead (store-wide dedup, 2026-10-29): the
+      // graph holds `d1a61e51...`, never the hovered `fcd03482...`, and a
+      // watch on the hovered id alone closed every such hover "not_seen" at
+      // 8 s (G-80-hover, run 55). The lead joins the watch. Planted
+      // `plantWatchCopyOnly`: the hovered id alone, as before.
+      this.watchHover(trace, stored);
     }
     if (xs.length) {
       let drawn = !!sameUnit || this.plantTwoStep;
@@ -800,6 +805,24 @@ export class PipelineBox {
   }
   /** Planted (G-80): a pushed hover does not move its chunk up the queues, as before. */
   plantNoPushedFocus = false;
+  /** Planted (G-80-hover): a hover trace watches the hovered copy's id only, never its drawn lead. */
+  plantWatchCopyOnly = false;
+  /** A hover trace watches the hovered chunk AND the lead it is drawn through. */
+  private watchHover(trace: any, cid: string): void {
+    const prof = profiler(), t1 = performance.now();
+    void (async () => {
+      const ids = [cid];
+      if (!this.plantWatchCopyOnly) {
+        try {
+          const got: any = await this.sidecar.place([cid]);
+          const lead = got && got.aliases && got.aliases[cid];
+          prof.fact(trace, "lead", lead || "self");
+          if (lead) ids.push(lead);
+        } catch (e) { prof.fact(trace, "lead", "error: " + String(e)); }
+      }
+      prof.watch(trace, ids, t1);
+    })();
+  }
   /** Hover-first calls made (`/focus`), for the harness. */
   focusCalls = 0;
   /** Planted: the graph is told only when the hovered CHUNK changes (one panel for every tile). */

@@ -25630,8 +25630,12 @@ export function makeChecks(env) {
             await sleep(250);
             hover = view.lastHovered;
           }
-          await sleep(1500);
-          const traces = d.profile.traces(500).filter((t) => t.kind === "hover" && t.url === "https://en.wikipedia.org/wiki/Trie");
+          // A hover trace is listed once it CLOSES -- drawn, or its 8 s deadline
+          // (profile.ts) -- so a read 1.5 s on found none (run 52: hover_traces 0
+          // while the trace closed later at waited_ms 8019). Polled to 10 s.
+          const hov = () => d.profile.traces(500).filter((t) => t.kind === "hover" && t.url === "https://en.wikipedia.org/wiki/Trie");
+          for (let i = 0; i < 40 && hover && !hov().length; i++) await sleep(250);
+          const traces = hov();
           return { cid: hover && hover.cid, stored: hover && hover.stored, pane_focus_calls: view.pipebox.focusCalls - f0, hover_traces: traces.length, hover_stats: view.hoverStats, shown: view.currentPage(),
                    last: traces.slice(-1)[0] || null };
         })()`, { timeout: 90000 });
@@ -25640,7 +25644,10 @@ export function makeChecks(env) {
         return {
           // The pane's own count of /focus calls: the sidecar's profile list is
           // a capped buffer, and once full a count by length reads 0.
-          pass: !!got.cid && got.pane_focus_calls > 0 && got.hover_traces > 0,
+          // ...and traced TO THE SCREEN: the trace closes "visible" (run 55
+          // passed with every hover closing "not_seen" -- a copy watched by its
+          // own id while the graph drew its lead).
+          pass: !!got.cid && got.pane_focus_calls > 0 && got.hover_traces > 0 && !!got.last && got.last.facts && got.last.facts.outcome === "visible",
           evidence: { ...got, focus_calls: focus.length, focus: focus.slice(-3) },
         };
       },
