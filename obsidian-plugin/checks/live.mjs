@@ -20037,7 +20037,7 @@ export function makeChecks(env) {
           g.plantStuckXKeepsPin = ${planted};
           await b.webview.executeJavaScript("window.scrollTo({top:0,behavior:'instant'}); true"); await sleep(300);
           let target = null;
-          for (let t = 0; t < 10 && !target; t++) { if (t) await sleep(1000); target = await b.webview.executeJavaScript(\`(function(){ var ps=document.querySelectorAll('#mw-content-text p'); for (var i=0;i<ps.length;i++){var r=ps[i].getBoundingClientRect(); if(r.height>20&&r.top>60&&r.bottom<innerHeight-40){var parts=[],n=ps[i];while(n&&n.nodeType===1){var t=n.tagName.toLowerCase(),k=1,s=n.previousElementSibling;while(s){if(s.tagName===n.tagName)k++;s=s.previousElementSibling;}parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}return '/'+parts.join('/');}} return null; })()\`).catch(() => null); }
+          for (let t = 0; t < 10 && !target; t++) { if (t) await sleep(1000); target = await b.webview.executeJavaScript(\`(function(){ var ps=document.querySelectorAll('#mw-content-text p'); for (var i=0;i<ps.length;i++){var r=ps[i].getBoundingClientRect(); if(r.height>20){ps[i].scrollIntoView({block:'start',behavior:'instant'});var parts=[],n=ps[i];while(n&&n.nodeType===1){var t=n.tagName.toLowerCase(),k=1,s=n.previousElementSibling;while(s){if(s.tagName===n.tagName)k++;s=s.previousElementSibling;}parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}return '/'+parts.join('/');}} return null; })()\`).catch(() => null); }
           if (!target) return { error: "no paragraph" };
           await d.act("pin", target);
           let pin = null, entry = null;
@@ -25000,7 +25000,7 @@ export function makeChecks(env) {
             var el = null;
             for (var i = 0; i < ps.length; i++) {
               var b = ps[i].getBoundingClientRect();
-              if (b.height > 20 && b.top > 60 && b.bottom < innerHeight - 40) { el = ps[i]; break; }
+              if (b.height > 20 && b.top < innerHeight - 40 && b.bottom > 60) { el = ps[i]; break; } // intersects the viewport: at native width (Item 216) a paragraph is taller than it
             }
             if (!el) return null;
             var parts = [], n = el;
@@ -25217,7 +25217,7 @@ export function makeChecks(env) {
             const u = d.ui();
             const here = (view.webview.getURL() || "").indexOf("Radix_tree") >= 0;
             return {
-              pins_on_screen: here ? await onScreen(targetsHere) : 0,
+              pins_on_screen: here ? await onScreen(targetsHere) : 0, outline_rects: ((u.pipebox || {}).pins || []).filter((o) => o.shown).map((o) => o.rect), target_rects: here ? await view.webview.executeJavaScript("(" + function (xs) { return xs.map(function (x) { var n = document.evaluate(x, document, null, 9, null).singleNodeValue; if (!n) return null; var r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }); } + ")(" + JSON.stringify(targetsHere) + ")").catch(() => null) : null, scroll_y: here ? await view.webview.executeJavaScript("scrollY").catch(() => null) : null,
               page_shown: pageShown(),
               side_shown: !!(u.pinned && u.pinned.side_shown),
               // The slate (PLUGIN_GOAL 131/132, \`3b0136c\`): each pin is a section of
@@ -25227,7 +25227,7 @@ export function makeChecks(env) {
               // A billboard shows its own chunk and any pinned chunk drawn
               // THROUGH it (a duplicate, a merge group's member).
               billboards: (u.billboards || []).filter((b) => b.fromBrowser).flatMap((b) => [b.id].concat(b.pins || [])),
-              outlines_shown: ((u.pipebox || {}).pins || []).filter((o) => o.shown).length,
+              outlines_shown: ((u.pipebox || {}).pins || []).filter((o) => { if (!o.shown) return false; const w = view.webview.getBoundingClientRect(), r = o.rect || [0, 0, 0, 0]; /* on the cell, as pins_on_screen counts: an outline of a paragraph scrolled away is "shown" off the cell (2026-11-29) */ return r[2] > 0 && r[0] < w.right && r[0] + r[2] > w.left && r[1] < w.bottom && r[1] + r[3] > w.top; }).length,
             };
           };
           // Two paragraphs on screen, as xpaths in the trie's convention.
@@ -25235,7 +25235,7 @@ export function makeChecks(env) {
             var ps = document.querySelectorAll('#mw-content-text p'), out = [];
             for (var i = 0; i < ps.length && out.length < 12; i++) {
               var b = ps[i].getBoundingClientRect();
-              if (!(b.height > 20 && b.top > 60 && b.bottom < innerHeight - 40)) continue;
+              if (!(b.height > 20)) continue; // any position: pinned by ADDRESS, and a narrow native-width cell (Item 216) shows one paragraph at a time
               var parts = [], n = ps[i];
               while (n && n.nodeType === 1) {
                 var t = n.tagName.toLowerCase(), k = 1, s = n.previousElementSibling;
@@ -26330,3 +26330,21 @@ export function makeChecks(env) {
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
 }
+  // SUPERSEDED by PLUGIN_GOAL 133 (b) (G-78 / G-82: a pin is a STUCK panel on the plane,
+  // "instead of showing in the clipboard"). G-78-sidecard asks for the old side card, so
+  // it runs on that card's retained path, the browser's `side-card` plant (2026-11-29:
+  // run clean it read card null, side hidden -- exactly what 133 asks).
+  const SUPERSEDED_BY_133 = new Set(["G-78-sidecard"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_133.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 133 b (G-78/G-82); run on the retained side-card plant] " + c.asks;
+    const side = (on) => env.evaluate(`(() => { const l = app.workspace.getLeavesOfType("domvec-browser-view")[0]; if (!l) return false; if (${on}) l.view.plant.add("side-card"); else l.view.plant.delete("side-card"); return true; })()`, { timeout: 10000 }).catch(() => false);
+    c.run = async () => {
+      await side(true);
+      try {
+        const r = await orig();
+        return { ...r, evidence: { superseded: "PLUGIN_GOAL 133 b (G-78/G-82)", ...(r.evidence || {}) } };
+      } finally { await side(false); }
+    };
+  }

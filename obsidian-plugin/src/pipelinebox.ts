@@ -867,6 +867,15 @@ export class PipelineBox {
   private toCell(r: { x: number; y: number; w: number; h: number }, wv: any): { x: number; y: number; w: number; h: number } {
     let z = 1;
     try { z = wv.getZoomFactor ? wv.getZoomFactor() : 1; } catch { z = 1; }
+    // Over OBSIDIAN's own zoom: the guest's px are screen DIPs, the cell's are
+    // the host's CSS px, which that zoom scales. At 0.913 a native-width page
+    // (zf 1) is drawn 1.096 host px per page px (422 px pane / 385 innerWidth),
+    // and outlines placed 1:1 sat up to ~10% off their paragraph, short of it
+    // (G-82, 2026-11-29). Planted `__domvecPlantNoHostZoom`: not divided.
+    let hz = 1;
+    try { hz = Number((window as any).require("electron").webFrame.getZoomFactor()) || 1; } catch { hz = 1; }
+    if ((window as any).__domvecPlantNoHostZoom) hz = 1;
+    if (z) z = z / hz;
     if (!z || Math.abs(z - 1) < 0.001 || (window as any).__domvecPlantUnscaledBoxes) return r;
     return { x: r.x * z, y: r.y * z, w: r.w * z, h: r.h * z };
   }
