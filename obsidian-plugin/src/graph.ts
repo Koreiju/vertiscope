@@ -33,7 +33,7 @@ import type { ForceNodeDelta } from "./forcetree";
 import type { CentralDiff } from "./types";
 import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
-import { chunkNoteState } from "./planecard";
+import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
 import { MotionRecorder } from "./motion";
@@ -9206,7 +9206,20 @@ export class GraphView extends ItemView {
     const vault = this.app.vault;
     if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
     let f: any = vault.getAbstractFileByPath(path);
-    if (!f) { f = await vault.create(path, md || ""); this.cellStats.written++; }
+    // A chunk panel is ONE ```chunk fence (PLUGIN_GOAL 228, answering 220):
+    // the cursor outside it shows the live page, inside it the chunk's
+    // markdown with its affordances as tool cells (chunkcell.ts, G-456). A new
+    // note is the bare fence (filled from the store on first render); a plain
+    // note written before 228 is wrapped, its text kept below the separator.
+    // Planted `__domvecPlantChunkPlainNote`: plain markdown, as before.
+    const fenced = !(window as any).__domvecPlantChunkPlainNote;
+    const realCid = String(entry.node.id);
+    if (!f) {
+      f = await vault.create(path, fenced ? chunkFenceNote(realCid, "") : (md || ""));
+      this.cellStats.written++;
+    } else if (fenced) {
+      await vault.process(f, (t: string) => /^\s*(`{3,})chunk\b/.test(t) ? t : chunkFenceNote(realCid, t));
+    }
     const Leaf: any = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;
     if (!Leaf) return false;
     if (entry.cellLeaf) { try { entry.cellLeaf.detach(); } catch { /* gone */ } }

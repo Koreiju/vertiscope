@@ -7995,3 +7995,20 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Image: a "notebook 6" box of raw markdown lines over the 3D graph beside the ego card.)
 
 *Read as (229), mine: a defect. The box is the ego hover preview (`showEgoBoard`: an ego note's title and first lines while the pointer is over it); it is attached to the page body and was never removed when the pointer left the canvas or the view closed/reloaded. Its intent is unclear to the reader, which is itself a finding: it shows raw markdown, not the note as the 2D card would.*
+
+
+### 230. Links follow their nodes and their colours; work in batches (2026-11-29)
+
+> links are disconnected from their nodes and not rotating on color interpolations along with the seperately umapped craft. consider building and planning in bulk, then running one set of tests at the very end on multiple overlapping feature requirements. I'm talking 20-30 features at a time before rigorous tests.
+
+(Image: gold lines running off from nodes into empty space beside the glowing ego orbs; a `clipboard` card.)
+
+*Read as (230), mine: (a) a link's ends sit on its nodes every frame, including links to the ego's orbs, which the craft places by its own UMAP; (b) a link's gradient follows its ends' colours as they change, every frame, not only at a sync; (c) METHOD: plan and build 20-30 requirements as one batch, then test them together, rigorously, at the end -- not a live check after each change.*
+
+### 231. The clipboard card flickers (2026-11-29)
+
+> the clipboard also keeps flickering open and closed... something to also think about while not stealing the focus from my previous prompt
+
+(Image: the `clipboard` card open over the 3D graph.)
+
+*Read as (231), mine: a defect, queued into 230's batch: the clipboard card opens and closes repeatedly on its own.*

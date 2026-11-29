@@ -241,8 +241,23 @@ export function makeDraggable(card: HTMLElement, home: HTMLElement, key: string,
  *  cannot be editable." A chunk's markdown note (`domvec/chunks/<cid>.md`,
  *  not a chat or slate note kept there) opens in Obsidian's reading view --
  *  the same native renderer, read-only. Planted `__domvecPlantChunkEditable`. */
+/** A chunk's note as one ```chunk fence (PLUGIN_GOAL 228): `cid:` on top, and
+ *  any text it already held kept below the separator. The fence is made one
+ *  backtick longer than any run inside, so the text cannot close it. */
+export function chunkFenceNote(cid: string, body: string): string {
+  const NL = String.fromCharCode(10);
+  const text = String(body || "").replace(/\s+$/, "");
+  const longest = Math.max(2, ...(text.match(/`{3,}/g) || []).map((s) => s.length));
+  const F = "`".repeat(longest + 1);
+  return [F + "chunk", "cid: " + cid, ...(text ? ["---", text] : []), F, ""].join(NL);
+}
+
 export function chunkNoteState(path: string): any {
   const chunk = /^domvec\/chunks\//.test(path) && !/^domvec\/chunks\/(chat|slate) /.test(path);
+  // 228 over 151: a chunk note is a ```chunk fence, read in LIVE PREVIEW --
+  // the page outside the cursor, the markdown inside. Reading view would never
+  // let the cursor in. The plain-note plant keeps 151's read-only view.
+  if (chunk && !(window as any).__domvecPlantChunkPlainNote) return { state: { mode: "source", source: false } };
   const ro = chunk && !(window as any).__domvecPlantChunkEditable;
   return { state: { mode: ro ? "preview" : "source", source: false } };
 }
