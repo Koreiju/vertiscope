@@ -35,7 +35,8 @@ def _configured_target(port: Optional[int] = None,
                        workspace: Optional[Union[str, Path]] = None) -> tuple[int, str]:
     """Resolve the active sidecar port and workspace from the vault's data.json when omitted."""
     cfg_port = 8788
-    cfg_ws = "build/corpus123"
+    from domvec.buildroot import build_path
+    cfg_ws = str(build_path("corpus123"))
     try:
         cfg_path = REPO_ROOT / ".obsidian" / "plugins" / "domvec-bridge" / "data.json"
         if cfg_path.exists():
@@ -61,7 +62,7 @@ def _configured_target(port: Optional[int] = None,
         pass
     use_cfg_port = (not port) or (int(port) == 8788 and cfg_port != 8788 and not find_sidecars(8788))
     resolved_port = cfg_port if use_cfg_port else int(port)
-    use_cfg_ws = (not workspace) or (str(workspace) == "build/corpus123" and cfg_ws != "build/corpus123" and resolved_port == cfg_port)
+    use_cfg_ws = (not workspace) or (str(workspace) in ("build/corpus123", str(build_path("corpus123"))) and cfg_ws != str(build_path("corpus123")) and resolved_port == cfg_port)
     resolved_ws = cfg_ws if use_cfg_ws else str(workspace)
     return (resolved_port, resolved_ws)
 
@@ -573,7 +574,9 @@ def launch_obsidian(
     if not exe_path.exists():
         return {"ok": False, "error": f"Obsidian.exe not found at {exe_path}"}
 
-    log_path = REPO_ROOT / "build" / "obsidian_chromium.log"
+    from domvec.buildroot import build_path
+    log_path = build_path("obsidian_chromium.log")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     log_fh = open(log_path, "a", encoding="utf-8")
 
     cmd = [

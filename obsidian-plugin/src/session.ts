@@ -20,6 +20,7 @@
  */
 import { App } from "obsidian";
 import type { Verifier } from "./verify";
+import { buildRoot } from "./buildroot";
 
 const PORT = 8791;
 const KEY = "__domvecSession";
@@ -83,7 +84,7 @@ export class SessionSwitch {
     const path = req("path");
     const fsp = req("fs/promises");
     const base = (this.app.vault.adapter as any).basePath || "";
-    const root = path.join(base, "build", "sessions");
+    const root = path.join(buildRoot(base), "sessions");
     await fsp.mkdir(root, { recursive: true });
     for (const old of await fsp.readdir(root)) {
       if (old.startsWith("session_")) await fsp.rm(path.join(root, old), { recursive: true, force: true });

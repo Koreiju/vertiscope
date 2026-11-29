@@ -18,6 +18,7 @@
 import type { App } from "obsidian";
 // @ts-ignore -- plain ESM, bundled by esbuild; typed where it is used below.
 import { makeChecks } from "../checks/live.mjs";
+import { buildRoot } from "./buildroot";
 
 export interface CheckResult {
   id: string;
@@ -428,7 +429,7 @@ export class Verifier {
     let fixtures: any = null;
     try {
       // 1. An empty workspace; the previous test store goes.
-      const runs = path.join(base, "build", "test_runs");
+      const runs = path.join(buildRoot(base), "test_runs");
       await fsp.mkdir(runs, { recursive: true });
       for (const old of await fsp.readdir(runs)) {
         if (old.startsWith("run_")) {

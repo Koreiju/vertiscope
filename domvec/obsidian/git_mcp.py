@@ -180,9 +180,15 @@ def _lazy_embedder():
     return get_default_service()
 
 
+def _git_vectors_dir() -> Path:
+    """The vector cache, outside the vault (PLUGIN_GOAL 216 b)."""
+    from domvec.buildroot import build_path
+    return build_path("git_vectors")
+
+
 def open_server(repo: Path, cache_dir: Optional[Path] = None, embedder=_lazy_embedder) -> GitMCP:
     repo = Path(repo).resolve()
-    return GitMCP(repo, gitlog.VectorCache(cache_dir or (repo / "build" / "git_vectors"),
+    return GitMCP(repo, gitlog.VectorCache(cache_dir or _git_vectors_dir(),
                                            repo, embedder))
 
 

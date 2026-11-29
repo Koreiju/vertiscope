@@ -121,7 +121,7 @@ def main(argv=None) -> int:
                         help="S-11's verification pass: does the token window "
                              "still hold AFTER the scan, for chunks and for "
                              "the merge groups assembled from them")
-    parser.add_argument("--workspace", default="build/corpus123",
+    parser.add_argument("--workspace", default=str(__import__("domvec.buildroot", fromlist=["x"]).build_path("corpus123")),
                         help="with --window-check, the store to verify")
     parser.add_argument("--plant", action="store_true",
                         help="with --window-check, inject one record that is "
