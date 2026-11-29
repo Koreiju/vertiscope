@@ -14742,13 +14742,15 @@ export function makeChecks(env) {
                           cell_left_src: !src1.includes("x = 41"), card_on_plane: !!np && !!desk.panelOf(np) };
             if (!np) return res;
             res.cell_in_new = (await app.vault.read(app.vault.getAbstractFileByPath(np))).includes("x = 41");
+            // An overlapping card (the clipboard, left open) must not take the drop:
+            // the cell goes to the card ON TOP at the point (2026-11-29).
             const r = card.getBoundingClientRect();
             res.drop_taken = desk.wireDrop(np, r.left + r.width / 2, r.top + r.height / 2);
             for (let k = 0; k < 20 && app.vault.getAbstractFileByPath(np); k++) await sleep(200);
             await sleep(500);
             const src2 = await app.vault.read(f);
             res.back_in = src2.includes("x = 41") && !src2.includes("Vault.read(");
-            res.in_place = src2.indexOf("x = 41") < src2.indexOf("after");
+            res.in_place = src2.indexOf("x = 41") >= 0 && src2.indexOf("x = 41") < src2.indexOf("after"); // a missing cell (-1) is not in place
             res.card_gone = !desk.panelOf(np); res.note_trashed = !app.vault.getAbstractFileByPath(np);
             return res;
           } finally {

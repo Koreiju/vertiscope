@@ -25,6 +25,8 @@ const FM = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 export class PullApart {
   stats = { out: 0, in: 0, last: "" };
   plantNoPull = false;
+  /** Planted (G-427): a drop goes to the first panel in the list whose box holds it, not the one on top. */
+  plantFirstInList = false;
   constructor(private app: App, private desk: () => PlaneDesk | null) {}
 
   /** The block a cell occupies: its fence and the output block right after it. */
@@ -88,7 +90,22 @@ export class PullApart {
     const fm = this.app.metadataCache.getFileCache(cf)?.frontmatter;
     const raw = await this.app.vault.read(cf);
     if (String(fm?.domvec || (/^---\r?\ndomvec: cell\r?\n/.test(raw) ? "cell" : "")) !== "cell") return false;
-    const to = (desk.panels as any[]).map((q) => q.path).find((p: string) => {
+    // The card ON TOP at the drop point, as the reader sees it -- not the first
+    // panel in the desk's list whose box holds the point: the clipboard card,
+    // earlier in the list and overlapped, took a cell dropped on its source
+    // (G-427, 2026-11-29: "... -> domvec/clipboard.md"). Planted
+    // `plantFirstInList`: the list order, as before.
+    const own = desk.panelOf(cellPath)?.card;
+    let to: string | undefined;
+    if (!this.plantFirstInList) {
+      for (const el of document.elementsFromPoint(x, y)) {
+        const c = (el as HTMLElement).closest?.(".domvec-plane-card");
+        if (!c || c === own) continue;
+        const q = (desk.panels as any[]).find((p: any) => p.card === c && p.path !== cellPath);
+        if (q) { to = q.path; break; }
+      }
+    }
+    if (!to) to = (desk.panels as any[]).map((q) => q.path).find((p: string) => {
       if (p === cellPath) return false;
       const c = desk.panelOf(p)?.card.getBoundingClientRect();
       return !!c && x >= c.left && x <= c.right && y >= c.top && y <= c.bottom;
