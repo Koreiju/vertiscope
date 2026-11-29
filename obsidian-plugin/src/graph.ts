@@ -7385,6 +7385,9 @@ export class GraphView extends ItemView {
   isOwnDoc(url: string): boolean {
     if (!url.startsWith("vault://") || this.egoUrls?.has(url)) return false;
     const path = url.replace(/^vault:\/\/[^/]+\//, "");
+    // Batch 48: the checks' own scratch notes (`g393 driver …`, `g309 a …`,
+    // `pn10 notebook …`) are a check's, not the world's.
+    if (/^domvec\/graph\/(g\d+[a-z]? |pn\d+ |l2-\d|nw c)/i.test(path)) return true;
     return /^(docs|domvec-checks)\//.test(path) || !path.includes("/");
   }
   /** G-400: planted -- item 76's rule back: ego notes never drawn in the world. */
@@ -7453,18 +7456,40 @@ export class GraphView extends ItemView {
     for (const [p, n] of byPath) for (const q of await this.egoLinksOf(p)) { const m = byPath.get(q); if (m) out.push([n, m]); }
     return out;
   }
+  /** Batch 1/68 (230 a): the pairs found every 300 ms (they read notes); the
+   *  line ends placed EVERY FRAME from them, so a link never lags its orbs as
+   *  the vehicle moves. Planted `__domvecPlantEgoLinksPolled`: 300 ms only. */
+  private egoPairCache: [any, any][] = [];
   async drawEgoLinks(): Promise<void> {
     const g: any = this.graph; if (!g) return;
-    const pairs = await this.egoPairs();
+    this.egoPairCache = await this.egoPairs();
+    this.placeEgoLinks();
+  }
+  placeEgoLinks(): void {
+    const g: any = this.graph; if (!g) return;
+    const pairs = this.egoPairCache;
     if (!this.egoLinkGroup) {
       const geo = new THREE.BufferGeometry();
-      this.egoLinkGroup = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: EGO_GLOW, transparent: true, opacity: 0.8 }));
+      this.egoLinkGroup = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
       this.egoLinkGroup.name = "domvec-ego-links";
     }
     if (this.egoLinkGroup.parent !== g.scene()) g.scene().add(this.egoLinkGroup);
-    const pos = new Float32Array(pairs.length * 6);
-    pairs.forEach(([a, b], i) => pos.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6));
+    const pos = new Float32Array(pairs.length * 6), col = new Float32Array(pairs.length * 6);
+    // Batch 68 (230): between the ORBS the reader sees when the craft draws
+    // them, each a gradient from one note's colour to the other's. Planted
+    // `__domvecPlantRayToWorldEgo`: the world nodes, one colour.
+    const toOrb = !(window as any).__domvecPlantRayToWorldEgo;
+    const glow = new THREE.Color(EGO_GLOW);
+    pairs.forEach(([a, b], i) => {
+      const pa = (toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z];
+      const pb = (toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z];
+      pos.set([pa[0], pa[1], pa[2] ?? 0, pb[0], pb[1], pb[2] ?? 0], i * 6);
+      let ca = glow, cb = glow;
+      if (toOrb) { try { ca = new THREE.Color(a.color || EGO_GLOW); cb = new THREE.Color(b.color || EGO_GLOW); } catch { /* glow */ } }
+      col.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], i * 6);
+    });
     this.egoLinkGroup.geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    this.egoLinkGroup.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
     this.egoLinkGroup.geometry.computeBoundingSphere();
     this.egoWorldStats.edges = pairs.length;
   }
@@ -8566,6 +8591,7 @@ export class GraphView extends ItemView {
         this.drawPlan(g);
         // G-205: the retrieval artifact's handle in the world.
         if (!this.browseCentroid.orbAt) this.browseCentroid.orbAt = (u: string) => this.egoOrbWorld(u);
+      if (this.egoPairCache.length && !(window as any).__domvecPlantEgoLinksPolled) this.placeEgoLinks();
       this.browseCentroid.frame(g);
         // The craft: the ego computation graph as one unit (items 67-69).
         this.craftFrame();
