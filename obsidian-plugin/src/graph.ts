@@ -11535,6 +11535,15 @@ export class GraphView extends ItemView {
     // drawing ~190 renders/s).
     if (!this.loopGuard) {
       this.loopGuard = true;
+      // The WINDOW's own frame rate, measured beside the loop's: a minimized
+      // Obsidian reports "visible" yet delivers ~1 frame a second, and every
+      // loop in it looks dead (2026-11-29: 3 cycles requested, 2 ran, none
+      // cancelled -- the window was minimized). Only a loop starved while the
+      // window is NOT is revived.
+      let winFrames = 0;
+      const tickWin = () => { winFrames++; if (!this.closed) window.requestAnimationFrame(tickWin); };
+      window.requestAnimationFrame(tickWin);
+      (this as any).__winFrames = () => { const n = winFrames; winFrames = 0; return n; };
       this.registerInterval(window.setInterval(() => {
         if (this.closed || !this.graph || (window as any).__domvecPlantNoLoopRevive) return;
         let R: any; try { R = (this.graph as any).renderer(); } catch { return; }
@@ -11551,9 +11560,10 @@ export class GraphView extends ItemView {
           return;
         }
         const n = R.__domvecRenders; R.__domvecRenders = 0;
+        const w = (this as any).__winFrames();
         const cv: HTMLElement = R.domElement;
         if (!cv?.isConnected || !cv.offsetWidth || document.visibilityState !== "visible") return;
-        if (n >= 5) return;
+        if (n >= 5 || w < 20) return;
         const gg: any = this.graph;
         try { gg.pauseAnimation?.(); gg.resumeAnimation?.(); } catch { /* gone */ }
         this.loopRevives++;

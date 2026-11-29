@@ -7931,3 +7931,26 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Image: the 3D graph drawing -- glowing clusters, a gold ego craft with a white clump of nodes at bottom right.)
 
 *Not yet read: whether the glowing nodes drawn are not the embeddings' placement, or the embedded nodes are missing. Raised back to the reader.*
+
+
+### 222. The repo's own docs are not in the 3D layout (2026-11-29)
+
+> we don't need our own docs in the 3D layout
+
+(Image: the 3D graph with a card open on `vault://domvec/docs/COMPUTATION_GRAPH_EDâ€¦`, a table of operational session rows.)
+
+*Read as (222), mine: `vault://` notes under the repository's own documentation (`docs/`, and the other project-doc notes at the vault root) are not placed as nodes in the 3D graph.*
+
+### 223. A chunk drawn as base64 (2026-11-29)
+
+> I don't know what's going wrong with the transcanadahighway.com
+
+(Image: a chunk panel for `https://transcanadahighway.com/ontario/hâ€¦` whose markdown is one block of base64-like text.)
+
+*Read as (223), mine: a defect -- a page's encoded blob (an inline data payload) was taken as text and became a chunk's markdown. Such blobs are not content.*
+
+### 224. Ego nodes, and edges coloured between their ends (2026-11-29)
+
+> we still don't have any ego nodes. the edges should also interpolate over the colors rotating between linked nodes as well
+
+*Read as (224), mine: (a) the ego's own nodes (the vault notes and cells it holds) are missing from the 3D graph as the reader sees it; (b) a link is drawn as a gradient from one end's colour to the other's, and follows those colours as they change.*

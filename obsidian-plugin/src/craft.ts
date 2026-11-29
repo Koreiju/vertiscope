@@ -143,7 +143,7 @@ export class Craft {
   edges: CraftEdge[] = [];
   stats = { builds: 0, hard_links: 0, notes: 0, cells: 0, trees: 0, web: 0, edges: 0, io: 0, refs: 0, visible: false, opened: 0, closed: 0,
             projection: "", placed_by_ego: 0, io_to_ego: 0, lit: 0, readouts: 0, reattached: 0,
-            anchor: null as V3 | null, radius: 0, map_scale: 0, map_left_overlapping: 0, modules: 0, modules_by_ego: 0, modules_total: 0, check_notes_kept_off: 0 };
+            anchor: null as V3 | null, radius: 0, map_scale: 0, map_left_overlapping: 0, modules: 0, modules_by_ego: 0, modules_total: 0, check_notes_kept_off: 0, card_homed: 0 };
   /**
    * The live checks' own scratch notes (domvec-checks/) are not the reader's
    * tool space (PLUGIN_GOAL 158: "It's supposed to be a more compact
@@ -699,6 +699,8 @@ export class Craft {
    * its next rebuild, as before.
    */
   plantNoReplane = false;
+  /** Planted (219 c): a note's card on the plane does not place its node. */
+  plantNoCardHome = false;
   replaneStats = { calls: 0, ms: 0 };
   replane(): void {
     if (this.plantNoReplane || this.building || !this.nodes.length) return;
@@ -779,11 +781,30 @@ export class Craft {
       const r = mapAt.size ? outer : R * 0.8;
       n.local = { x: d.x * r, y: d.y * r, z: d.z * r };
     });
+    // A note open as a CARD on the 2D editor sits where the card is (PLUGIN_GOAL
+    // 219 c: "Dragging the central panel is completely disconnected from the
+    // graph"): the card's centre on the plane, mapped to the craft's frame
+    // (plane centre -> origin, plane half-width -> the layout's outer radius,
+    // screen-up -> +y). Its cells, readout and links follow, as they hang off
+    // `n.local`. Planted `plantNoCardHome`: the projection only, as before.
+    const cardHome = (path: string): V3 | null => {
+      if (this.plantNoCardHome) return null;
+      const card = Array.from(document.querySelectorAll(".domvec-plane-card")).find((c) => (c as HTMLElement).dataset.path === path) as HTMLElement | undefined;
+      const plane = card?.parentElement;
+      if (!card || !plane || !plane.classList.contains("domvec-plane") || !plane.clientWidth) return null;
+      const pr = plane.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      const u = ((cr.left + cr.width / 2) - (pr.left + pr.width / 2)) / (pr.width / 2);
+      const v = ((cr.top + cr.height / 2) - (pr.top + pr.height / 2)) / (pr.height / 2);
+      const r = mapAt.size ? outer : R;
+      this.stats.card_homed = (this.stats.card_homed || 0) + 1;
+      return { x: u * r, y: -v * r * (pr.height / pr.width), z: 0 };
+    };
+    this.stats.card_homed = 0;
     notes.forEach((n, i) => {
       const at = mapAt.get(n);
       const d = at ? norm(at) : placeOf("vault://" + vault + "/" + n.path, i, notes.length, "page:vault://" + vault + "/" + n.path);
       const r = mapAt.size ? outer : R;
-      n.local = at || { x: d.x * r, y: d.y * r, z: d.z * r };
+      n.local = cardHome(n.path) || at || { x: d.x * r, y: d.y * r, z: d.z * r };
       // A readout outward of its note, past its cells.
       const ro = this.nodes.find((k) => k.kind === "readout" && k.path === n.path);
       if (ro) ro.local = { x: n.local.x + d.x * R * 0.45, y: n.local.y + d.y * R * 0.45, z: n.local.z + d.z * R * 0.45 };
