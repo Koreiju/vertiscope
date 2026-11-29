@@ -654,6 +654,32 @@ export function makeChecks(env) {
   const OKAPI = "https://en.wikipedia.org/wiki/Okapi", AXOLOTL = "https://en.wikipedia.org/wiki/Axolotl";
   const offlineArm = (which) => evaluate(`(async () => {
     ${PREP}
+    // The pages are picked BY ROLE from the store, not fixed: the store drifts
+    // (2026-11-29: Okapi held 0 chunks; Axolotl had been saved at 0.856 and opened
+    // infilled, so every arm opened nothing or the wrong form). Fixed urls only
+    // when the store holds no page in that role.
+    const base = String(app.plugins.getPlugin("domvec-bridge").settings.sidecar || "").replace(/[/]+$/, "");
+    const roles = { traced: "", infilled: "" };
+    try {
+      const seen = new Set();
+      // Wikipedia first (the saved layout is read by its #mw-content-text), then any
+      // public web page for the TRACED role: every Wikipedia page visited lately was
+      // saved, so none was left traced-only (run 82: roles.traced empty).
+      const wiki = [], web = [];
+      for (const q of ["wikipedia", "species animal", "history", "tree data structure", "article", "news", "music", "video", "forum", "shop"]) {
+        const hits = ((await (await fetch(base + "/search?q=" + encodeURIComponent(q) + "&k=60")).json()).hits || []);
+        for (const h of hits) { const u = String(h.url || "").split("#")[0]; if (/^https:[/][/]en[.]wikipedia[.]org[/]wiki[/]/.test(u)) wiki.push(u); else if (/^https:[/][/]/.test(u)) web.push(u); }
+      }
+      for (const u of [...wiki, ...web]) seen.add(u);
+      for (const u of seen) {
+        if (roles.traced && roles.infilled) break;
+        const info = await (await fetch(base + "/offline?url=" + encodeURIComponent(u))).json().catch(() => null);
+        if (!info || !info.chunks) continue;
+        if (!roles.traced && info.opens === "traced" && !info.saved) roles.traced = u;
+        if (!roles.infilled && info.opens === "infilled" && info.saved && /wikipedia[.]org/.test(u)) roles.infilled = u;
+      }
+    } catch (e) {}
+    const TRACED = roles.traced || ${JSON.stringify(AXOLOTL)}, INFILL = roles.infilled || ${JSON.stringify(OKAPI)};
     const start = b.webview.getURL();
     const wc = window.require("@electron/remote").webContents.fromId(b.webview.getWebContentsId());
     const emulate = async (off) => {
@@ -684,25 +710,25 @@ export function makeChecks(env) {
       await emulate(true);
       if (${JSON.stringify(which)} === "traced") {
         const nothing0 = b.offlineStats.nothing;
-        const clean = await visit(${JSON.stringify(AXOLOTL)});
+        const clean = await visit(TRACED);
         b.offlineFor = "";
         await land("about:blank", 8000);
-        const never = ${JSON.stringify(OKAPI)} + "?g62null=" + Date.now();
+        const never = INFILL + "?g62null=" + Date.now();
         b.go(never);
         for (let i = 0; i < 60 && b.offlineStats.nothing === nothing0; i++) await sleep(500);
-        return { clean, null_arm: { url: never, nothing: b.offlineStats.nothing - nothing0, offlineFor: b.offlineFor } };
+        return { roles, clean, null_arm: { url: never, nothing: b.offlineStats.nothing - nothing0, offlineFor: b.offlineFor } };
       }
       if (${JSON.stringify(which)} === "infilled") {
-        return { clean: await visit(${JSON.stringify(OKAPI)}), null_arm: await visit(${JSON.stringify(AXOLOTL)}) };
+        return { clean: await visit(INFILL), null_arm: await visit(TRACED) };
       }
       // dock: offline, open a chunk's panel; then planted.
-      await visit(${JSON.stringify(OKAPI)});
+      await visit(INFILL);
       const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
       const dock = async (plant) => {
         v.plantOfflineBillboard = plant;
         try {
           const d0 = v.docked;
-          const cids = await v.sidecar.pageCids(${JSON.stringify(OKAPI)});
+          const cids = await v.sidecar.pageCids(INFILL);
           let n = null;
           for (const id of cids.slice(0, 30)) {
             n = v.graph.graphData().nodes.find((x) => x.id === id);
@@ -715,13 +741,13 @@ export function makeChecks(env) {
           const pane = app.workspace.getLeavesOfType("domvec-panel-view")[0];
           const sel = '.domvec-bb[data-cid="' + n.id + '"]';
           const inPane = !!(pane && pane.view.contentEl.querySelector(sel));
-          const out = { docked: v.docked - d0, in_pane: inPane, in_graph: !!v.containerEl.querySelector(sel),
+          const out = { docked: v.docked - d0, in_pane: inPane, in_graph: !!v.containerEl.querySelector(sel) || !!document.querySelector(".domvec-bb-layer " + sel), /* the projector's billboards draw in an overlay layer above the panes since G-480/G-481 */
                         pane_chars: inPane ? pane.view.contentEl.innerText.trim().length : 0 };
           v.closeBillboard(n.id);
           return out;
         } finally { v.plantOfflineBillboard = false; }
       };
-      return { offline: b.offlineFor === ${JSON.stringify(OKAPI)}, clean: await dock(false), planted: await dock(true) };
+      return { offline: b.offlineFor === INFILL, clean: await dock(false), planted: await dock(true) };
     } finally {
       await emulate(false);
       b.offlineFor = "";
