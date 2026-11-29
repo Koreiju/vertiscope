@@ -26568,6 +26568,23 @@ export function makeChecks(env) {
       } finally { await side(false); }
     };
   }
+  // SUPERSEDED by PLUGIN_GOAL 133 (the plane's create buttons replaced by the retrieval
+  // bar). These checks press "+ notebook" / "+ browser"; they run on the buttons' retained
+  // path, the desk's plantToolButtons, the strip rebuilt (2026-11-29: .click on null, run 44).
+  const SUPERSEDED_BY_133_TOOLS = new Set(["G-298", "G-300", "G-313"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_133_TOOLS.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 133 (retrieval bar); run on the retained create buttons] " + c.asks;
+    const tools = (on) => env.evaluate(`(() => { const d = app.plugins.getPlugin("domvec-bridge").desk; if (!d) return false; d.plantToolButtons = ${on}; if (d.toolsEl) { d.toolsEl.remove(); d.toolsEl = null; } d.ensureTools(); return true; })()`, { timeout: 10000 }).catch(() => false);
+    c.run = async () => {
+      await tools(true);
+      try {
+        const r = await orig();
+        return { ...r, evidence: { superseded: "PLUGIN_GOAL 133 (retrieval bar)", ...(r.evidence || {}) } };
+      } finally { await tools(false); }
+    };
+  }
   // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
   // retiring per-view throttle/query cockpit settings). G-418 runs against its retained
   // legacy path (__domvecPlantLegacyEgoCockpit) and restores clean ego.md afterwards.
