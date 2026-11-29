@@ -7904,3 +7904,30 @@ them when it was written. Their bearing on the 2D editor is assessed in
 
 *Read as (218), mine: the console channel stays, and with it rule 7 untouched. D-40 judges our share of a hover at p95 < 60 ms (was 30) and page-delivered to host at p95 < 150 ms (was 100), in the whole run and its last third. To 3D stays < 150 ms. The planted arm (drains held behind the page's long tasks) read 527-964 ms and must still fail.*
 
+
+### 219. Cards shrink to their markdown, move semi-occluded; the 3D graph is one linked object (2026-11-29)
+
+> In the first image when I collapse the fields the panel must resize to shrink to the markdown size, and also i should be able to move the panel semi-occluded and not with a collision barrier on the boundaries and barriers between cell panels and the boundaries of the 2D editor window.
+>
+> Also, second image panel naming, layouts, and connectivity and graph rendering is completely incorrectly sized and connected, likely because there should be more layout integration on cell boundaries and node collision radii. Dragging the central panel is completely disconnected from the graph, which remains static and not truly linked as a unified graph object. Also, we need to investigate the 3D layout on both pages and chunk views. perhaps reverting some later changes. Not too sure what went so wrong.
+
+(Image 1: the `ego` card on the 2D editor with its heading collapsed, the card still ~600 px tall over an empty body. Image 2: the 3D graph with `notebook 7` linked to a fan of `pn10 notebook â€¦ chat â€¦ prompt` / `l2-â€¦ chat â€¦ reply` nodes whose labels overlap, and a `clipboard` card beside it.)
+
+*Read as (219), mine: (a) a card whose fields are collapsed takes the height of what still shows; (b) a card dragged on the plane is not stopped at the plane's edge or at another card -- it may sit partly out of view or partly under another; (c) in the 3D graph, names and nodes are separated by their drawn size, and a card dragged there moves its node and the node's links move with it; (d) the 3D layout in pages and chunks view is measured against what it was before the recent changes, and reverted where it got worse.*
+
+
+### 220. A web chunk's panel is a notebook cell: markdown inside, the page outside (2026-11-29)
+
+> I still think there is some misinterpretation on what I meant by making the chunk panels more close to the regular notebook cells, regularized on cell views from the web chunks where we see the markdown cell with its web-page rendering through our ``` thing, where the markdown form is viewable when the cursor is inside the cell and the interactive page is viewable when the cursor is outside. The interactive aspects of the page are their own tool linked to the markdown representation of the page chunk.
+
+(Image 1: a chunk panel for a duckduckgo result -- url header, `chat`, `+ ego`, `triples`, `page` -- showing the chunk as rendered markdown links. Image 2: the 3D graph pane black, the ego card fitted to its folded heading.)
+
+*Read as (220), mine: a chunk panel is drawn as the notebook's own fenced cell (the ``` browser/chunk fence): with the cursor inside the fence the reader sees and edits the chunk's MARKDOWN; with the cursor outside, the fence renders the chunk's live, interactive page. The page's interactive parts are a separate tool, linked to that markdown -- not controls mixed into the markdown view. Not yet decomposed; the current panel (markdown with link affordances and a header strip) is the misreading.*
+
+### 221. The projector shows no embeddings (2026-11-29)
+
+> zero node embeddings are rendering in the projector
+
+(Image: the 3D graph drawing -- glowing clusters, a gold ego craft with a white clump of nodes at bottom right.)
+
+*Not yet read: whether the glowing nodes drawn are not the embeddings' placement, or the embedded nodes are missing. Raised back to the reader.*

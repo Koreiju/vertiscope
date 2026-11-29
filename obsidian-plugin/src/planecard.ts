@@ -22,14 +22,66 @@ const HANDLE = ".domvec-var-title, .domvec-slate-circle, .domvec-slate-circle-do
 
 export interface PlaceStats { drags: number; clamped: number }
 
+/** How much of a card stays on the plane, in px, when it is moved off an edge. */
+export const KEEP_PX = 56;
+
+/**
+ * A card may hang off the plane (PLUGIN_GOAL 219 b: "move the panel
+ * semi-occluded and not with a collision barrier on the boundaries"): only
+ * `KEEP_PX` of it, and its top edge -- the header it is dragged by -- must stay
+ * on the plane, so it can always be taken back. Planted
+ * `__domvecPlantHardClamp`: wholly inside, as before 219.
+ */
 export function clampToPlane(card: HTMLElement, plane: HTMLElement): boolean {
   const pw = plane.clientWidth, ph = plane.clientHeight, cw = card.offsetWidth, ch = card.offsetHeight;
   if (!pw || !ph || !card.style.left) return false;
   const x = parseFloat(card.style.left) || 0, y = parseFloat(card.style.top) || 0;
-  const nx = Math.max(0, Math.min(x, pw - cw)), ny = Math.max(0, Math.min(y, ph - ch));
+  const hard = !!(window as any).__domvecPlantHardClamp;
+  const keepW = Math.min(KEEP_PX, cw), keepH = Math.min(KEEP_PX, ch);
+  const nx = hard ? Math.max(0, Math.min(x, pw - cw)) : Math.max(keepW - cw, Math.min(x, pw - keepW));
+  const ny = hard ? Math.max(0, Math.min(y, ph - ch)) : Math.max(0, Math.min(y, ph - keepH));
   if (nx === x && ny === y) return false;
   card.style.left = `${nx}px`; card.style.top = `${ny}px`;
   return true;
+}
+
+/**
+ * A card is as tall as what it shows (PLUGIN_GOAL 219 a: "when I collapse the
+ * fields the panel must resize to shrink to the markdown size"). The height
+ * the reader gave it (`data-max-h`, set by a resize) is a CEILING; below it the
+ * card follows its editor's content, so folding a heading shrinks the card and
+ * unfolding grows it back. Planted `__domvecPlantFixedCardHeight`: fixed.
+ */
+export function fitToContent(card: HTMLElement, stats?: any): () => void {
+  let raf = 0;
+  const fit = () => {
+    raf = 0;
+    if ((window as any).__domvecPlantFixedCardHeight || card.hasClass("is-collapsed")) return;
+    const scroller = card.querySelector(".cm-scroller, .markdown-preview-view") as HTMLElement | null;
+    const sizer = card.querySelector(".cm-sizer, .markdown-preview-sizer") as HTMLElement | null;
+    if (!scroller || !sizer || !card.offsetHeight) return;
+    const ceiling = parseFloat(card.dataset.maxH || "") || card.offsetHeight;
+    if (!card.dataset.maxH) card.dataset.maxH = String(ceiling);
+    const chrome = card.offsetHeight - scroller.clientHeight;
+    const want = Math.max(80, Math.min(ceiling, Math.ceil(chrome + sizer.offsetHeight + 8)));
+    if (Math.abs(want - card.offsetHeight) > 2) {
+      card.style.height = `${want}px`;
+      if (stats) stats.fitted = (stats.fitted || 0) + 1;
+    }
+  };
+  const ask = () => { if (!raf) raf = window.requestAnimationFrame(fit); };
+  const ro = new ResizeObserver(ask);
+  // The editor is mounted after the card: watch for its sizer to appear.
+  let watched: Element | null = null;
+  const attach = () => {
+    const s = card.querySelector(".cm-sizer, .markdown-preview-sizer");
+    if (s && s !== watched) { if (watched) ro.unobserve(watched); ro.observe(s); watched = s; }
+    ask();
+  };
+  const mo = new MutationObserver(attach);
+  mo.observe(card, { childList: true, subtree: true });
+  attach();
+  return () => { ro.disconnect(); mo.disconnect(); if (raf) cancelAnimationFrame(raf); };
 }
 
 /** How near, in px, a dropped card's edge must come to another's to snap. */

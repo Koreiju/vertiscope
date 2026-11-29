@@ -1260,7 +1260,9 @@ button.domvec-fence-more-toggle:hover {
 /* Items 50, 52-53: the 2D computation-graph plane over the 3D view, and the
    cockpit stuck on it (cockpit.ts dock). The plane passes every pointer event
    to the 3D view except on what is stuck to it. */
-.domvec-plane { position: absolute; inset: 0; pointer-events: none; z-index: 25; }
+.domvec-plane { position: absolute; inset: 0; pointer-events: none; z-index: 25; overflow: hidden; }
+/* A markdown card fits its content (219 a): the card holds the height, the leaf fills it. */
+.domvec-plane-card.domvec-fit-card > .workspace-leaf { height: auto; flex: 1 1 auto; min-height: 0; }
 .domvec-plane > * { pointer-events: auto; }
 .domvec-plane-card { position: absolute; top: 10px; right: 10px; width: min(300px, 45%);
   background: #000; border: 1px solid #c0c0c0; border-radius: 6px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);

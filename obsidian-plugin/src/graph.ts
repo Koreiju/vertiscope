@@ -2874,6 +2874,9 @@ export class GraphView extends ItemView {
   }
   /** Set by `onClose`: a timer that outlived it has nothing to do. */
   closed = false;
+  /** Times a render loop that had stopped was started again (219). */
+  loopRevives = 0;
+  private loopGuard = false;
   /** The plugin load this view was born in (`__domvecLoadGen`, G-175). */
   private loadGen: number = (window as any).__domvecLoadGen || 0;
   /** A timer firing on a CLOSED view, counted on the window, which outlives
@@ -11516,6 +11519,46 @@ export class GraphView extends ItemView {
     });
     observer.observe(canvas);
     this.resizeObserver = observer;
+
+    // **A loop that never started is started** (PLUGIN_GOAL 219: "graph
+    // rendering is completely incorrect"). After a launch or a plugin reload
+    // the pane drew 0 renders in 1.5 s -- black, 429 nodes in frame -- until
+    // some later resize revived it; a forced render drew them all. Liveness is
+    // counted at `renderer.render` itself: `renderer.info.render.frame` is not
+    // a liveness signal here (the app resets info), and a watchdog reading it
+    // paused a LIVE loop every 2 s, which broke the glow's continuity
+    // (2026-11-29). This touches the loop only when no render at all happened
+    // for 1.5 s on a visible canvas. Planted `__domvecPlantNoLoopRevive`.
+    // The renderer watched is the one the view holds NOW: a load can build a
+    // second graph and drop the first, and a guard bound to the first revived
+    // the live one every second (measured: 10 revives in 10 s on a loop
+    // drawing ~190 renders/s).
+    if (!this.loopGuard) {
+      this.loopGuard = true;
+      this.registerInterval(window.setInterval(() => {
+        if (this.closed || !this.graph || (window as any).__domvecPlantNoLoopRevive) return;
+        let R: any; try { R = (this.graph as any).renderer(); } catch { return; }
+        if (!R) return;
+        // A RATE, not a last-render stamp: other code renders once a second
+        // by hand, which kept a stamp fresh on a dead loop (10 renders in
+        // 10 s, 0 revives). A live loop draws ~60+ a second; under 5 in a
+        // second is no loop.
+        if (!R.__domvecWatched) {
+          const orig = R.render;
+          R.__domvecRenders = 0;
+          R.render = function (...a: any[]) { R.__domvecRenders++; return orig.apply(this, a); };
+          R.__domvecWatched = true;
+          return;
+        }
+        const n = R.__domvecRenders; R.__domvecRenders = 0;
+        const cv: HTMLElement = R.domElement;
+        if (!cv?.isConnected || !cv.offsetWidth || document.visibilityState !== "visible") return;
+        if (n >= 5) return;
+        const gg: any = this.graph;
+        try { gg.pauseAnimation?.(); gg.resumeAnimation?.(); } catch { /* gone */ }
+        this.loopRevives++;
+      }, 1000));
+    }
 
     // Frame the cloud once it exists.
     //

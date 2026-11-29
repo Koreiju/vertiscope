@@ -31,7 +31,7 @@ import { edgeResizable } from "./edgeresize";
 import { App, MarkdownView, TFile } from "obsidian";
 import { FoldState, SlateLine, foldsOf, isPlainCockpit, parseSlate, revealEdit, setFolds, titleLine } from "./slatefold";
 import { EditorView } from "@codemirror/view";
-import { makeDraggable, type PlaceStats } from "./planecard";
+import { fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { outline, unfoldedOf, withUnfolded } from "./outline";
 export { parseSlate } from "./slatefold";
 export type { SlateLine } from "./slatefold";
@@ -502,7 +502,9 @@ export class Cockpit {
     await this.migrateModule(f);
     if (this.planeLeaf && this.card && plane.contains(this.card) && this.planeLeaf.view?.file?.path === COCKPIT_PATH) {
       this.card.removeClass("is-collapsed");
-      if (this.card.offsetHeight < 320) this.card.style.height = "420px";
+      // A short card here is one fitted to short content (219 a), not a
+      // squashed one: only the ceiling is restored.
+      if ((parseFloat(this.card.dataset.maxH || "") || 0) < 320) this.card.dataset.maxH = "420";
       if (this.card.offsetWidth < 360) this.card.style.width = "460px";
       return this.planeLeaf.view instanceof MarkdownView ? this.planeLeaf.view : null;
     }
@@ -539,11 +541,15 @@ export class Cockpit {
         card.style.height = "420px";
       }
     } catch { /* a convenience only */ }
+    card.dataset.maxH = String(parseFloat(card.style.height) || 420);
     const unedge = edgeResizable(card, { onEnd: () => {
+      // The reader's height is the ceiling the content fits under (219 a).
+      card.dataset.maxH = String(card.offsetHeight);
       try { window.localStorage.setItem(SIZE_KEY, JSON.stringify({ w: card.offsetWidth, h: card.offsetHeight })); } catch { /* a convenience */ }
     } });
+    const unfit = fitToContent(card, this.placeStats);
     const undragOnly = this.undrag;
-    this.undrag = () => { unedge(); undragOnly?.(); };
+    this.undrag = () => { unfit(); unedge(); undragOnly?.(); };
     // One cockpit: the sidebar's copy goes.
     for (const l of this.app.workspace.getLeavesOfType("markdown")) {
       if ((l.view as any)?.file?.path === COCKPIT_PATH) { l.detach(); this.dockStats.undocked_sidebar++; }

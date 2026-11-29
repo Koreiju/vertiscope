@@ -30,7 +30,7 @@ import { TERMINAL_VIEW } from "./terminal";
  */
 import { App, Component, MarkdownRenderer, MarkdownView, TFile } from "obsidian";
 import { compileNote } from "./compilenote";
-import { chunkNoteState, clampToPlane, makeDraggable, type PlaceStats } from "./planecard";
+import { chunkNoteState, clampToPlane, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
 import { isSlate, COCKPIT_PATH } from "./cockpit";
 import { ChatUI, type Piece } from "./chatui";
@@ -468,8 +468,18 @@ export class PlaneDesk {
       clampToPlane(card, plane);
       // Any edge or corner resizes it, found by hovering (159); a resize is the
       // READER sizing it, as the corner's was (G-326).
-      const unedge = edgeResizable(card, { onEnd: () => { const q = this.panelOf(fpath); if (q) { q.manual = true; this.foldStats.manual++; } } });
-      p = { path: file.path, card, leaf, head, undrag: () => { unedge(); undrag(); } };
+      const unedge = edgeResizable(card, { onEnd: () => { card.dataset.maxH = String(card.offsetHeight); const q = this.panelOf(fpath); if (q) { q.manual = true; this.foldStats.manual++; } } });
+      // A markdown card is as tall as what it shows, up to the height it was
+      // given (219 a). A mounted card (browser, terminal, chat) keeps its size.
+      const fits = !opts.mount && !this.isTerminal(file) && !this.isChatNote(file);
+      let unfit = () => {};
+      if (fits) {
+        card.addClass("domvec-fit-card");
+        card.dataset.maxH = card.dataset.maxH || String(Math.min(360, Math.round(window.innerHeight * 0.55)));
+        card.style.height = card.style.height || `${card.dataset.maxH}px`;
+        unfit = fitToContent(card, this.place);
+      }
+      p = { path: file.path, card, leaf, head, undrag: () => { unfit(); unedge(); undrag(); } };
       // The panel is the note's as soon as the note shows; anything mounted
       // beneath it (the browser under its cockpit) arrives after -- a browser
       // booting for seconds once hid the panel itself (G-300).
