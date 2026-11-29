@@ -26768,5 +26768,17 @@ export function makeChecks(env) {
     };
   }
 
+  // SUPERSEDED by PLUGIN_GOAL 158 (batch item 25, 2026-11-29, replacing the open
+  // question): the ego is a toolspace notebook with no k / n / matching rows,
+  // so (23)'s search-linked rows have no retained form. Still run, labelled,
+  // so its evidence keeps saying what it finds.
+  const SUPERSEDED_BY_158 = new Set(["PG-137-search-linked"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_158.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 158: the ego is a toolspace notebook; no k/n rows retained] " + c.asks;
+    c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 158", ...(r.evidence || {}) } }; };
+  }
+
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
 }

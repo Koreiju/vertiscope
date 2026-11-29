@@ -2664,7 +2664,18 @@ export class GraphView extends ItemView {
   private forceCaption: (() => void) | null = null;
 
   /** The projector's state, in the caption's words. */
+  /** Batch 24 (replacing 221's question): the ego's orbs counted where the
+   *  reader reads the graph's numbers -- "N ego orbs of M notes". */
+  private egoCaption(): string {
+    const c: any = this.craft;
+    if (!c || !c.bodyStats) return "";
+    const notes = (c.nodes || []).filter((n: any) => n.kind === "note").length;
+    return c.bodyStats.shown ? ` · ${c.bodyStats.orbs} ego orbs of ${notes} notes` : "";
+  }
   private projectorCaption(): string {
+    return this.egoCaption() + this.projectorCaptionOnly();
+  }
+  private projectorCaptionOnly(): string {
     const ps = this.projStatus;
     if (this.projEpoch < 0 || !ps) return " · legacy fit";
     const refit = ps.refit_at
