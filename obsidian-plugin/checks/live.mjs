@@ -25476,7 +25476,10 @@ export function makeChecks(env) {
           // nonce), and its hovers never arrive.
           await land("about:blank", 8000);
           if (!(await land("https://en.wikipedia.org/wiki/Trie", 30000))) return { error: "did not land" };
-          await sleep(3000);
+          // Until the page's chunk map exists (a flat 3 s raced it; by hand, after
+          // the load settled, a move hovered chunk #19 of 1,139 -- 2026-11-29).
+          for (let i = 0; i < 80 && !(b.pipebox && b.pipebox.map && b.pipebox.map.url === "https://en.wikipedia.org/wiki/Trie" && b.pipebox.map.size > 0); i++) await sleep(250);
+          await sleep(1500);
           const view = b;
           // A chunk already focused is not focused again: start clean.
           if (view.pipebox && view.pipebox.focused) view.pipebox.focused.clear();
@@ -25494,6 +25497,9 @@ export function makeChecks(env) {
             }
             return null; })()\`);
           if (!at) return { error: "no paragraph on screen" };
+          // The sensor ignores moves for a moment after a scroll: by hand, moves 0.5 s
+          // after scrollIntoView hovered nothing, 3 s after hovered chunk #24 (2026-11-29).
+          await sleep(2500);
           let hover = null;
           // Revealed and active first, as G-39 learned: a hidden or inactive
           // webview raises no pointer events at all.
@@ -25501,7 +25507,7 @@ export function makeChecks(env) {
             try { app.workspace.revealLeaf(bl); app.workspace.setActiveLeaf(bl, { focus: true }); } catch (e) {}
             await sleep(300); view.webview.focus(); await sleep(200); }
           const f0 = view.pipebox ? view.pipebox.focusCalls : 0;
-          for (let i = 0; i < 12 && !hover; i++) {
+          for (let i = 0; i < 60 && !hover; i++) { // up to 15 s: a fresh load's sensor is not ready when the old map (same url) already reads as ready
             // Across the page, as G-38 moves: the first moves after a page
             // lands are not always pushed (seen: 2 of 3 points silent).
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
@@ -25511,7 +25517,7 @@ export function makeChecks(env) {
           }
           await sleep(1500);
           const traces = d.profile.traces(500).filter((t) => t.kind === "hover" && t.url === "https://en.wikipedia.org/wiki/Trie");
-          return { cid: hover && hover.cid, stored: hover && hover.stored, pane_focus_calls: view.pipebox.focusCalls - f0, hover_traces: traces.length,
+          return { cid: hover && hover.cid, stored: hover && hover.stored, pane_focus_calls: view.pipebox.focusCalls - f0, hover_traces: traces.length, hover_stats: view.hoverStats, shown: view.currentPage(),
                    last: traces.slice(-1)[0] || null };
         })()`, { timeout: 90000 });
         const after = await ask("/profile");
