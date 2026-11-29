@@ -7962,3 +7962,12 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > (offered: "Undo the G-405 retirement: draw the ego's separate cluster (notes, cells, trees, dashed links) again.")
 
 *Read as (225), mine: answers 224 (a). The craft (notes, cells, trees, its links) is drawn again; G-405's retirement is reversed. Overrides 182/183/186 on this point only.*
+
+
+### 226. The craft is the 3D non-holonomic ego, not the node graph (2026-11-29)
+
+> what the hell is this. the craft is the 3D non holonomic ego that has this 2D parallel, but perhaps with a better 2D layout, and a closer link to the graph and cell panel model/design on ``` and tools and interactive fences etc.
+
+(Image: the restored craft drawn as ~200 purple circles with crowded labels and dense purple edges, beside the ego card.)
+
+*Read as (226), mine: 225 was misread. "The craft" is the ego as a non-holonomic VEHICLE in the 3D world -- it moves along headings, it does not jump -- and the 2D editor plane is its parallel. The circle-and-edge node graph G-405 retired stays retired (reverted 0d60b8e). What is asked is (a) the 2D parallel laid out better, and (b) tied more closely to the notebook's cell/panel model: ``` fences, tools and interactive fences as the units, not a separate node graph.*

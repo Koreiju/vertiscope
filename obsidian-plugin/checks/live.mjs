@@ -14975,23 +14975,23 @@ export function makeChecks(env) {
     },
     {
       id: "G-405",
-      asks: "the craft is drawn again (PLUGIN_GOAL 225, 2026-11-29: 'Bring back the craft', over G-405's retirement per 182-186): with the graph open the craft group is drawn with its nodes; planted (__domvecPlantCraftRetired) it is hidden, as G-405 had it",
+      asks: "the craft's circles and dashed edges are gone in 2D and 3D (PLUGIN_GOAL 182-186: 'completely do away with the graph view', 'circles gone', 'leftover edge and the deprecated node-based graph view artifacts'; 192 d: the dotted lines): with the graph open the craft group is not drawn and no tether line is on the plane; planted (__domvecPlantCraft) the group is drawn again",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const l = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           if (l && l.loadIfDeferred) await l.loadIfDeferred();
           const g = l && l.view; if (!g || !g.craft) return { error: "no graph view / craft" };
-          window.__domvecPlantCraftRetired = ${planted};
+          window.__domvecPlantCraft = ${planted};
           try {
             await sleep(1500);
-            return { planted: ${planted}, group_visible: !!g.craft.group?.visible, nodes: g.craft.nodes?.length || 0,
-                     children: g.craft.group?.children?.length || 0 };
-          } finally { window.__domvecPlantCraftRetired = false; }
+            return { planted: ${planted}, group_visible: !!g.craft.group?.visible, tethers: g.tetherStats.drawn,
+                     tether_lines: document.querySelectorAll(".domvec-tethers line, .domvec-tethers path").length };
+          } finally { window.__domvecPlantCraft = false; }
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
-        const ok = !!clean && !clean.error && clean.group_visible && clean.nodes > 0 && clean.children > 0;
-        return { pass: ok && !!planted && !planted.error && !planted.group_visible, evidence: { clean, planted } };
+        const ok = !!clean && !clean.error && !clean.group_visible && clean.tethers === 0;
+        return { pass: ok && !!planted && !planted.error && planted.group_visible, evidence: { clean, planted } };
       },
     },
     {

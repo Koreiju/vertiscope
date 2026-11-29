@@ -861,6 +861,15 @@ export class SceneBatch {
         const c = this.colour(l.color), la = l.alpha ?? 0.85;
         this.lineCol.setXYZW(nl * 2, c.r, c.g, c.b, la);
         this.lineCol.setXYZW(nl * 2 + 1, c.r, c.g, c.b, la);
+      } else if (!(globalThis as any).__domvecPlantFlatLinks && (s.color || t.color)) {
+        // A GRADIENT between its ends (PLUGIN_GOAL 224 b: "the edges should
+        // also interpolate over the colors rotating between linked nodes"):
+        // each end in its node's colour, re-read at every sync, so the line
+        // follows the nodes' colours as they change. Planted
+        // `__domvecPlantFlatLinks`: one flat grey, as before.
+        const cs = this.colour(s.color || t.color), ct = this.colour(t.color || s.color);
+        this.lineCol.setXYZW(nl * 2, cs.r, cs.g, cs.b, a);
+        this.lineCol.setXYZW(nl * 2 + 1, ct.r, ct.g, ct.b, a);
       } else {
         this.lineCol.setXYZW(nl * 2, 0.87, 0.87, 0.87, a);
         this.lineCol.setXYZW(nl * 2 + 1, 0.87, 0.87, 0.87, a);
