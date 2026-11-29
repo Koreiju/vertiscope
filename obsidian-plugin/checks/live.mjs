@@ -5660,7 +5660,10 @@ export function makeChecks(env) {
           // own sync says how many segments it drew; the per-object count
           // stays for the per-node mode.
           const synced = v.batchSync();
-          const lines = synced ? synced.lines
+          // A cell's readout lines (G-291 signal edges) share the batch: counted apart, so
+          // 13 of them did not read as 13 links drawn that the graph does not hold.
+          const signals = synced && v.batch && v.batch.drawnLinks ? v.batch.drawnLinks.filter((l) => l.signal).length : 0;
+          const lines = synced ? synced.lines - signals
             : after.links.filter(l => l.__lineObj && l.__lineObj.parent && l.__lineObj.visible).length;
           return {
             reset,
@@ -5668,7 +5671,7 @@ export function makeChecks(env) {
             links_before: linksBefore, links_after: after.links.length,
             nodes_before: nodesBefore, nodes_after: after.nodes.length,
             unresolved, dangling, line_objects_in_scene: lines,
-            drawn_by: synced ? "scene batch" : "per-link objects",
+            drawn_by: synced ? "scene batch" : "per-link objects", signal_lines: signals,
           };
         `);
         if (got.error) return { pass: false, evidence: got };
