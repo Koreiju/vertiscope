@@ -19202,7 +19202,10 @@ export function makeChecks(env) {
             for (let i = 0; i < 20 && !(a && b); i++) { await sleep(300); a = card(A); b = card(B); }
             if (!a || !b) return { error: "no cards" };
             const plane = a.parentElement, P = plane.getBoundingClientRect();
-            a.style.right = "auto"; a.style.left = "40px"; a.style.top = "220px";
+            // Narrowed for the arm: two 48% cards side by side do not fit a 445 px pane,
+            // and the drop was clamped back over A (run 85: gap -22, both arms).
+            a.style.width = "150px"; b.style.width = "150px";
+            a.style.right = "auto"; a.style.left = "20px"; a.style.top = "220px";
             await sleep(200);
             const ra = a.getBoundingClientRect();
             const head = b.querySelector(".domvec-plane-head-node") || b;
