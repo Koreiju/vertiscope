@@ -20256,7 +20256,7 @@ export function makeChecks(env) {
             let ed = null;
             for (let k = 0; k < 20 && !ed; k++) { await sleep(250); ed = e.el.querySelector(".domvec-bb-cell:not([style*='none']) .cm-editor"); }
             await sleep(300);
-            const out = { planted: ${planted}, first_paint: firstPaint, stuck: e.el.classList.contains("is-stuck"), editor: !!ed, editor_px: ed ? Math.round(ed.getBoundingClientRect().height) : 0,
+            const out = { planted: ${planted}, first_paint: firstPaint, stuck: e.el.classList.contains("is-stuck"), editor: !!ed, editor_px: ed ? Math.round((ed.closest(".view-content") || ed).getBoundingClientRect().height) : 0, /* the leaf's VISIBLE view: a chunk note opens in reading view (151, "cannot be editable"), its source editor display:none */
                           static: !!e.el.querySelector(".domvec-bb-md"), ms, hover_ms: g.cellStats.hover_ms };
             g.closeBillboard(n.id);
             return out;
