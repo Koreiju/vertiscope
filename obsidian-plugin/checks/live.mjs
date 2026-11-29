@@ -3088,6 +3088,32 @@ export function makeChecks(env) {
             b.go(url);
             await land(url, 25000);
             await sleep(800);
+            // Instrument (revisit arm only): every graphData swap, per force
+            // node of THIS page -- is the object replaced, and where does the
+            // new one's pin/position sit against the old one's position?
+            const swaps = { n: 0, replaced: 0, far: 0, sample: [] };
+            let gdOrig = null;
+            if (flags.trapSwaps) {
+              gdOrig = v.graph.graphData;
+              v.graph.graphData = function (d) {
+                if (d === undefined) return gdOrig.call(this);
+                swaps.n++;
+                const old = new Map();
+                for (const n of gdOrig.call(this).nodes) if (n.force && String(n.url || "").split("#")[0] === url) old.set(String(n.id), n);
+                for (const n of d.nodes || []) {
+                  const o = old.get(String(n.id));
+                  if (!o) continue;
+                  if (o !== n) swaps.replaced++;
+                  const nx = Number.isFinite(n.fx) ? n.fx : n.x;
+                  const dd = Number.isFinite(nx) && Number.isFinite(o.x) ? Math.abs(nx - o.x) : null;
+                  if (dd !== null && dd > 50) {
+                    swaps.far++;
+                    if (swaps.sample.length < 6) swaps.sample.push({ same: o === n, oldX: Math.round(o.x), newX: Number.isFinite(n.x) ? Math.round(n.x) : null, newFx: Number.isFinite(n.fx) ? Math.round(n.fx) : null, glide: !!n.__glide, calm: !!n.__calm });
+                  }
+                }
+                return gdOrig.call(this, d);
+              };
+            }
             v.motion.start({ seconds: 14 });
             // Planted (Item 141 era): something moves a page NOBODY is
             // streaming -- one of its nodes shoved 60 units every 400 ms.
@@ -3101,6 +3127,7 @@ export function makeChecks(env) {
             }
             await sleep(14500);
             if (shove) clearInterval(shove);
+            if (gdOrig) v.graph.graphData = gdOrig;
             let r = null;
             for (let i = 0; i < 20 && !r; i++) { r = v.motion.state().result; if (!r) await sleep(500); }
             if (!r) return { error: "the recorder returned nothing" };
@@ -3112,7 +3139,7 @@ export function makeChecks(env) {
             // unmapped (force) node; "nothing elsewhere moves" stands whole.
             const forceJumps = (r.teleports || []).filter((a) => a.force && here(a.url || url)).length;
             const mappedJumps = (r.teleports || []).filter((a) => !a.force).length;
-            return { flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"), forceJumps, mappedJumps,
+            return { swaps: flags.trapSwaps ? swaps : undefined, flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"), forceJumps, mappedJumps,
                      vibrating: split("vibrating"), drifting: split("drifting"), stalls: { n: r.stalls.n, worst_ms: r.stalls.worst_ms },
                      events: (r.events || []).reduce((m, e) => (m[e.kind] = (m[e.kind] || 0) + 1, m), {}),
                      worst: (r.teleports || []).slice(0, 3).map((a) => ({ id: a.id.slice(0, 40), force: a.force, world_jump: a.world_jump,
@@ -3132,7 +3159,9 @@ export function makeChecks(env) {
         // every chunk already. Measured, not yet bound to pass (runs 5/6 saw
         // the page root jump 145-264 units on each drain of a stored page).
         const seedOf = (x) => { const m = /[&]seed=([^&]+)/.exec((x && x.url) || ""); return m ? m[1] : ""; };
-        const revisit = await arm({}, "r", seedOf(clean));
+        const revisit = await arm({ trapSwaps: true }, "r", seedOf(clean));
+        // ...and with the fold moving only the pin (planted).
+        const revisitRaw = await arm({ trapSwaps: true, plantFoldPinOnly: true }, "b", seedOf(clean));
         const still = (x) => !x.error && x.teleports.off === 0 && x.vibrating.off === 0 && x.drifting.off === 0;
         const smooth = (x) => !x.error && x.forceJumps <= 5 && x.counts.vibrating <= 2;
         const streamed = (x) => !x.error && (x.events.drain || 0) >= 5;
@@ -3147,7 +3176,8 @@ export function makeChecks(env) {
           vacuous: [["elsewhere", elsewhere]].filter(([, x]) => !streamed(x)).map(([k]) => k),
           pass: streamed(clean) && still(clean) && smooth(clean)
             && streamed(elsewhere) && !still(elsewhere),
-          evidence: { clean, elsewhere, teleport, revisit },
+          revisit_gain: { far_swaps: [revisit.swaps && revisit.swaps.far, revisitRaw.swaps && revisitRaw.swaps.far], force_jumps: [revisit.forceJumps, revisitRaw.forceJumps] },
+          evidence: { clean, elsewhere, teleport, revisit, revisit_pin_only: revisitRaw },
         };
       },
     },

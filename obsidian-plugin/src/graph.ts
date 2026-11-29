@@ -1996,6 +1996,12 @@ export class GraphView extends ItemView {
         f.node.fx = f.from[0] + ((f.to.x ?? 0) - f.from[0]) * e;
         f.node.fy = f.from[1] + ((f.to.y ?? 0) - f.from[1]) * e;
         f.node.fz = f.from[2] + ((f.to.z ?? 0) - f.from[2]) * e;
+        // The fold moves the node itself, not only its pin: with the
+        // simulation cooled (Item 141) nothing carried x to fx, the node sat
+        // still and the next graphData swap snapped it the whole way (G-108
+        // revisit: x 153 while fx 81, 48 swaps in one run). Planted
+        // `plantFoldPinOnly`: the pin alone, as before.
+        if (!this.plantFoldPinOnly) { f.node.x = f.node.fx; f.node.y = f.node.fy; f.node.z = f.node.fz; f.node.vx = 0; f.node.vy = 0; f.node.vz = 0; this.posDirty = true; }
         if (k >= 1) done.add(id);
       }
       for (const id of done) this.folding.delete(id);
@@ -6281,6 +6287,8 @@ export class GraphView extends ItemView {
   static GOVERNOR = 2.5;
   /** Planted by the governor check: forces move nodes as far as they like. */
   plantNoGovernor = false;
+  /** Planted: a fold moves only the pin (fx), not the node (G-108 revisit). */
+  plantFoldPinOnly = false;
   governorStats = { clamped: 0, ticks: 0 };
 
   private govern(): void {
