@@ -8012,3 +8012,17 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Image: the `clipboard` card open over the 3D graph.)
 
 *Read as (231), mine: a defect, queued into 230's batch: the clipboard card opens and closes repeatedly on its own.*
+
+### 232. Batches are 20-30 items; build, commit, test, verify continuously (2026-11-29)
+
+> please continuously build, commit, test, and verify in batches
+
+> batches are 20-30 items.
+
+*Read as (232), mine: the working rhythm -- build 20-30 items, commit them, then test and verify them together, and repeat without stopping.*
+
+### 233. Chunk fences render as the original dual view; no extra buttons (2026-11-29)
+
+> also, rendering chunks when the cursor is outside the fence should be the same quality as our original dual-view, same goes for the older markdown view when the cursor is within the fence. no fancy buttons underneath that differ from the the "+chat, +tool, +browser" etc.
+
+*Read as (233), mine: (a) cursor OUTSIDE a ```chunk fence: the page drawn as the 3D chunk panel's page form draws it (the live page's own rendering), not the lower-quality distilled stand-in; (b) cursor INSIDE: the chunk's markdown as the panel's markdown form showed it; (c) the strip under the fence (hint, chat / + ego / triples, 3D) goes: the only buttons are the card's own "+ code / + terminal / + browser cell / + chat / + tool" row. This withdraws batch item 5's foot buttons.*
