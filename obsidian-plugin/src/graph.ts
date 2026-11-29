@@ -425,24 +425,27 @@ export class GraphView extends ItemView {
   private egoHoverId = "";
   private egoHoverTimer = 0;
   private egoBoard: HTMLElement | null = null;
+  orbClicks = 0;
+  /** The ego orb (227) nearest a screen point, within 16 px: its craft node. */
+  orbAtScreen(x: number, y: number): any {
+    if (!this.graph) return null;
+    const body: any = (this.craft as any)?.body;
+    if (!body || !body.visible || !(this.craft as any)?.bodyStats?.shown) return null;
+    const r = this.graph.renderer().domElement.getBoundingClientRect(), cam = this.graph.camera();
+    let best: any = null, bd = 16;
+    for (const s of body.children) {
+      const v = new THREE.Vector3(); s.getWorldPosition(v); v.project(cam);
+      if (v.z > 1) continue;
+      const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y);
+      if (d < bd) { bd = d; best = (s as any).__orbOf; }
+    }
+    return best;
+  }
   egoHover(x: number, y: number): void {
     let cn: any = x < 0 || this.plantNoEgoBillboard ? null : (this.craft?.nodeAt(x, y) || null);
     // 227: the ego's orbs are named on hover -- the nearest orb within 16 px.
     // Planted `__domvecPlantOrbsUnnamed`.
-    if (!cn && x >= 0 && !this.plantNoEgoBillboard && !(window as any).__domvecPlantOrbsUnnamed && this.graph) {
-      const body: any = (this.craft as any)?.body;
-      if (body && body.visible && (this.craft as any)?.bodyStats?.shown) {
-        const r = this.graph.renderer().domElement.getBoundingClientRect(), cam = this.graph.camera();
-        let best: any = null, bd = 16;
-        for (const s of body.children) {
-          const v = new THREE.Vector3(); s.getWorldPosition(v); v.project(cam);
-          if (v.z > 1) continue;
-          const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y);
-          if (d < bd) { bd = d; best = (s as any).__orbOf; }
-        }
-        if (best) cn = best;
-      }
-    }
+    if (!cn && x >= 0 && !this.plantNoEgoBillboard && !(window as any).__domvecPlantOrbsUnnamed) cn = this.orbAtScreen(x, y);
     if (!cn && x >= 0 && !this.plantNoEgoBillboard) {
       const w = this.egoWorldAt(x, y);
       if (w) {
@@ -802,6 +805,16 @@ export class GraphView extends ItemView {
     // a "notebook 6" preview stayed on screen, stuck and not interactive).
     // Planted `plantStickyEgoBoard`.
     canvas.addEventListener("pointerleave", () => { if (!this.plantStickyEgoBoard) this.clearEgoBoard(); }, { passive: true });
+    // Batch 65 (227): a click on an orb includes its note on the plane, as a
+    // click on the note's world node does (G-400). Planted `__domvecPlantOrbsInert`.
+    canvas.addEventListener("click", (e) => {
+      if ((window as any).__domvecPlantOrbsInert) return;
+      const n = this.orbAtScreen(e.clientX, e.clientY);
+      if (!n) return;
+      e.stopPropagation();
+      this.orbClicks++;
+      void this.includeEgo("vault://" + this.app.vault.getName() + "/" + n.path);
+    }, true);
     canvas.addEventListener("pointerleave", () => this.egoHover(-1, -1), { passive: true });
     const planeChanged = () => { if (this.egoUrls.size) { this.batchDirty = true; this.graph?.nodeColor(this.graph.nodeColor()); } };
     window.addEventListener("domvec-plane-changed", planeChanged);
