@@ -688,9 +688,17 @@ export class BrowserView extends ItemView {
       // the page's `elementFromPoint` as-is, every point landed outside the
       // 808 px guest -- "nothing under the cursor" on every right-click
       // whenever the cell was not at the window's left edge (2026-09-26).
+      // ...and in the window's DIPs, which Obsidian's own zoom scales against
+      // its CSS px: at 0.913 a move at (50, 200) in the page arrived as
+      // (508, 318) with the cell's box at (502, 129) -- every point 44 px left of
+      // its aim, a snippet at x=18 "nothing under the cursor" (D-36,
+      // 2026-11-29). Divided back by that zoom first. Planted `menu-dip`: not.
+      let hz = 1;
+      try { hz = Number(window.require("electron").webFrame.getZoomFactor()) || 1; } catch (e) { hz = 1; }
+      if (this.plant.has("menu-dip")) hz = 1;
       const r = view.getBoundingClientRect();
-      const x = (Number(p.x) || 0) - r.left;
-      const y = (Number(p.y) || 0) - r.top;
+      const x = (Number(p.x) || 0) / hz - r.left;
+      const y = (Number(p.y) || 0) / hz - r.top;
       // A DOUBLE right-click pins; a single one is the browser's own menu
       // (2026-09-26: "double-right-click with a certain debounce would
       // actually be better for pinning ... keeps regular right click

@@ -2451,12 +2451,19 @@ export function makeChecks(env) {
             b.lastGesture = "";
             // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
             { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
-            for (let i = 0; i < 2; i++) {
-              b.webview.sendInputEvent({ type: "mouseDown", x: at[0], y: at[1], button: "right", clickCount: 1 });
-              b.webview.sendInputEvent({ type: "mouseUp", x: at[0], y: at[1], button: "right", clickCount: 1 });
-              await sleep(120);
+            const said = []; { const o = b.say.bind(b); b.say = (m) => { said.push(String(m).slice(0, 120)); return o(m); }; setTimeout(() => { b.say = o; }, 30000); }
+            // Pointed at first and re-tried until it pins: after a load or a scroll the
+            // sensor ignores input for a moment (G-80-hover, 2026-11-29); one try read 0 pins.
+            for (let t = 0; t < 6 && !b.pinnedState().length; t++) {
+              b.webview.sendInputEvent({ type: "mouseMove", x: at[0] + (t % 2), y: at[1] });
+              await sleep(400);
+              for (let i = 0; i < 2; i++) {
+                b.webview.sendInputEvent({ type: "mouseDown", x: at[0], y: at[1], button: "right", clickCount: 1 });
+                b.webview.sendInputEvent({ type: "mouseUp", x: at[0], y: at[1], button: "right", clickCount: 1 });
+                await sleep(120);
+              }
+              for (let i = 0; i < 12 && !b.pinnedState().length; i++) await sleep(200);
             }
-            for (let i = 0; i < 40 && !b.pinnedState().length; i++) await sleep(200);
             await sleep(2500);
             // The PINNED chunk's own panels, by cid: since G-113 a hover panel
             // can be open beside the pinned one, and the first .domvec-bb in
@@ -2467,7 +2474,7 @@ export function makeChecks(env) {
             const pinMatched = (b.pinnedState()[0] || {}).matched || "";
             const pin_on_aim = pinMatched ? await b.webview.executeJavaScript("(function(x){var n=document.evaluate(x,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;" +
               "var li=document.querySelector('article[data-testid=\\\"result\\\"]');if(n&&n.nodeType===3)n=n.parentElement;return !!(n&&li&&(li.contains(n)||(n.contains(li)&&n.querySelectorAll('article').length<=1)));})(" + JSON.stringify(pinMatched) + ")").catch(() => null) : null;
-            if (${JSON.stringify(plant2)} === "unscaled-pin") return { planted: ${JSON.stringify(plant2)}, pins: b.pinnedState().length, pin_matched: pinMatched, pin_on_aim, aim: at };
+            if (${JSON.stringify(plant2)} === "unscaled-pin" || ${JSON.stringify(plant2)} === "menu-dip") return { said, gesture: b.lastGesture, planted: ${JSON.stringify(plant2)}, pins: b.pinnedState().length, pin_matched: pinMatched, pin_on_aim, aim: at };
             // The pin's panel waits for its vector, and a duplicate is drawn
             // by another chunk's billboard (pinAlias).
             const gv0 = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -2523,7 +2530,7 @@ export function makeChecks(env) {
             }
             const diag = { want: [...(gv0.pinWanted || [])], alias: [...(gv0.pinAlias || [])], bbs: [...gv0.billboards.keys()],
                            place: await gv0.sidecar.place([pinCid]).then((x) => ({ n: (x.nodes || []).map((n) => n.cid + "@" + String(n.url).slice(-20)), al: x.aliases, unk: x.unknown, unplaced: x.unplaced })).catch((e) => String(e)) };
-            return { planted: ${JSON.stringify(plant2)} || ${planted}, diag, pins: b.pinnedState().length, pin_cid: pinCid,
+            return { said, gesture: b.lastGesture, planted: ${JSON.stringify(plant2)} || ${planted}, diag, pins: b.pinnedState().length, pin_cid: pinCid,
                      foreign_lead_skipped: (gvP.pinForeignLeadSkipped || 0) - skipped0,
                      panel_state, pin_matched: pinMatched || null, pin_on_aim, aim: at, boards_open: boards,
                      snapshot: b.lastSnapshot, page, card, board, from_graph: fromGraph };
@@ -2536,9 +2543,13 @@ export function makeChecks(env) {
         try {
           const clean = await arm(false);
           const planted = await arm(true);
-          // The pin's aim: the reader's point is the pane's, the page's
-          // elementFromPoint takes CSS px. Planted: handed over unscaled.
+          // The pin's aim: the menu event is in the window's DIPs, the page's
+          // elementFromPoint takes CSS px. Planted `menu-dip`: Obsidian's zoom not
+          // divided out, every point 44 px left (2026-11-29). `unscaled-pin` is reported
+          // only: at native width the scale it drops is 0.913, 2 px at x=18, so it
+          // cannot miss and is no arm there.
           const unscaled = await arm(false, "unscaled-pin");
+          const dip = await arm(false, "menu-dip");
           const looks = (x, p) => x.frame && x.in_order >= 0.9 && !x.lofi
             && x.title_color === p.title && x.crumb_color === p.crumb_color && x.crumb_deco === p.crumb_deco;
           // One form drawn: the page form ALONE, no editor cell left under it.
