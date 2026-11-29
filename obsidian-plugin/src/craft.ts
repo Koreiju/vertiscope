@@ -1304,6 +1304,8 @@ export class Craft {
     const kN = (inset ? this.insetNodeScale : 1) * this.planeScale, kL = (inset ? this.insetLabelScale : 1) * this.planeScale;
     (this.stats as any).view = insetMode ? "inset" : this.flatView ? "2d" : "3d";
     for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }
+    // The body's orbs (227) at their notes' places, as the meshes are.
+    if (this.body) for (const s of this.body.children) { const n = (s as any).__orbOf; if (n) { const p = pos(n); s.position.set(p.x, p.y, p.z); } }
     {
       const sel = this.selected ? byId.get(this.selected) : null;
       if (sel && sel.mesh) {
