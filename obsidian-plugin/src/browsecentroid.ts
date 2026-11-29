@@ -26,6 +26,10 @@ export class BrowseCentroid {
 
   /** One frame: place the node and its rays; rebuild only when the artifact
    *  or a result's position moved by more than a unit. */
+  /** 230 a: where an ego note's ORB is drawn (the craft places its notes by its
+   *  own UMAP), so a ray to an ego note ends on what the reader sees.
+   *  Planted `__domvecPlantRayToWorldEgo`: the world node, as before. */
+  orbAt: ((url: string) => number[] | null) | null = null;
   frame(g: any): void {
     const got = this.artifact();
     const art = got?.art;
@@ -38,10 +42,16 @@ export class BrowseCentroid {
       if (n.level === "page" && n.url) pageOf.set(String(n.url).split("#")[0], n);
     }
     const ends: number[][] = [];
+    const cols: string[] = [];
     let unplaced = 0;
+    const toOrb = !!this.orbAt && !(globalThis as any).__domvecPlantRayToWorldEgo;
     for (const h of results) {
       const n = byId.get(String(h.cid)) || pageOf.get(String(h.url || "").split("#")[0]);
-      if (n && Number.isFinite(n.x)) ends.push([n.x, n.y, n.z || 0]); else unplaced++;
+      const u = String(h.url || n?.url || "");
+      const orb = toOrb && u.startsWith("vault://") ? this.orbAt!(u) : null;
+      if (orb) { ends.push(orb); cols.push(n?.color || "#a882ff"); }
+      else if (n && Number.isFinite(n.x)) { ends.push([n.x, n.y, n.z || 0]); cols.push(n.color || "#ffd166"); }
+      else unplaced++;
     }
     if (!ends.length) { if (this.group) this.group.visible = false; this.drawn.unplaced = unplaced; return; }
     const c = this.plantAtOrigin ? [0, 0, 0] : [0, 1, 2].map((i) => ends.reduce((s, p) => s + p[i], 0) / ends.length);
@@ -49,19 +59,26 @@ export class BrowseCentroid {
       this.group = new THREE.Group();
       const node = new THREE.Mesh(new THREE.OctahedronGeometry(4.5), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
       (node as any).__browseCentroid = true;
-      const rays = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.45 }));
+      // 230 b: each ray a gradient, gold at the handle to its result's colour.
+      const rays = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 }));
       this.group.add(node, rays);
     }
     if (this.group.parent !== g.scene()) g.scene().add(this.group);
     this.group.visible = true;
-    const key = (got?.version ?? 0) + "|" + c.map(Math.round).join(",") + "|" + ends.map((p) => p.map(Math.round).join(",")).join(";");
+    const key = (got?.version ?? 0) + "|" + c.map(Math.round).join(",") + "|" + ends.map((p) => p.map(Math.round).join(",")).join(";") + "|" + cols.join(",");
     if (key !== this.key) {
       this.key = key;
       const [node, rays] = this.group.children;
       node.position.set(c[0], c[1], c[2]);
-      const pts: any[] = [];
-      for (const p of ends) pts.push(new THREE.Vector3(c[0], c[1], c[2]), new THREE.Vector3(p[0], p[1], p[2]));
+      const pts: any[] = [], rgb: number[] = [];
+      const gold = new THREE.Color(0xffd166), flat = !!(globalThis as any).__domvecPlantFlatLinks;
+      ends.forEach((p, i) => {
+        pts.push(new THREE.Vector3(c[0], c[1], c[2]), new THREE.Vector3(p[0], p[1], p[2]));
+        let e = gold; if (!flat) { try { e = new THREE.Color(cols[i]); } catch { e = gold; } }
+        rgb.push(gold.r, gold.g, gold.b, e.r, e.g, e.b);
+      });
       rays.geometry.dispose(); rays.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+      rays.geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
       this.drawn.rebuilt++;
     }
     this.drawn.results = results.length; this.drawn.rays = ends.length; this.drawn.unplaced = unplaced;

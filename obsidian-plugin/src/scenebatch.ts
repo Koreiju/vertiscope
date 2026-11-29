@@ -934,6 +934,9 @@ export class SceneBatch {
     // across the map, a spider web from every hub.
     const cap = this.maxLinkLen, cap2 = cap * cap, flick = !!(globalThis as any).__domvecPlantLinkFlicker;
     let hidden = 0;
+    const lc = this.lineCol.array as Float32Array;
+    const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
+    let recoloured = false;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
       const s = links[j].source, t = links[j].target;
       const dx = t.x - s.x, dy = t.y - s.y, dz = (t.z || 0) - (s.z || 0);
@@ -948,7 +951,16 @@ export class SceneBatch {
       if (L.__long !== L.__was) { L.__was = L.__long; this.linkFlips++; }
       if (L.__long) { lp[o + 3] = s.x; lp[o + 4] = s.y; lp[o + 5] = s.z || 0; hidden++; }
       else { lp[o + 3] = t.x; lp[o + 4] = t.y; lp[o + 5] = t.z || 0; }
+      // 230 b: the gradient follows its ends' colours every frame, not only
+      // at a sync. Alpha is kept as the sync set it. An untyped link only.
+      if (gradient && !L.color && (s.color || t.color)) {
+        const cs = this.colour(s.color || t.color), ct = this.colour(t.color || s.color), q = j * 8;
+        lc[q] = cs.r; lc[q + 1] = cs.g; lc[q + 2] = cs.b;
+        lc[q + 4] = ct.r; lc[q + 5] = ct.g; lc[q + 6] = ct.b;
+        recoloured = true;
+      }
     }
+    if (recoloured) this.lineCol.needsUpdate = true;
     this.linkStats = { drawn: links.length - hidden, hidden, cap: Math.round(cap * 10) / 10 };
     for (const m of [this.opaque, this.clear, this.glass]) this.full(m.offset);
     this.linePos.needsUpdate = true;

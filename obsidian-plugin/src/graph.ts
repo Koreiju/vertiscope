@@ -5493,6 +5493,18 @@ export class GraphView extends ItemView {
   browseCentroid = new BrowseCentroid(
     () => (window as any).__domvecBrowseCard?.current?.() ?? null,
     () => { (this.app as any).plugins?.getPlugin?.("domvec-bridge")?.openBrowseCard?.(); });
+  /** 230 a: an ego note's orb (227) in world coordinates, or null when the
+   *  craft draws no orb for it. */
+  egoOrbWorld(url: string): number[] | null {
+    const body: any = (this.craft as any)?.body;
+    if (!body || !body.visible || !(this.craft as any)?.bodyStats?.shown) return null;
+    const path = GraphView.egoPath(url);
+    for (const s of body.children) {
+      const n = (s as any).__orbOf;
+      if (n && n.path === path) { const v = new THREE.Vector3(); s.getWorldPosition(v); return [v.x, v.y, v.z]; }
+    }
+    return null;
+  }
   private planGroup: any = null;
   private planKey = "";
   planDrawn = { points: 0, current: -1, mode: "", rebuilt: 0 };
@@ -8512,7 +8524,8 @@ export class GraphView extends ItemView {
         if (dt > 0) this.agent.tick(dt);
         this.drawPlan(g);
         // G-205: the retrieval artifact's handle in the world.
-        this.browseCentroid.frame(g);
+        if (!this.browseCentroid.orbAt) this.browseCentroid.orbAt = (u: string) => this.egoOrbWorld(u);
+      this.browseCentroid.frame(g);
         // The craft: the ego computation graph as one unit (items 67-69).
         this.craftFrame();
         // No long links (137/138): 10% of the cloud's radius, refreshed twice a second.
