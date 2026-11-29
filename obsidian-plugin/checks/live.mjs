@@ -12147,7 +12147,11 @@ export function makeChecks(env) {
           const nonsense = await top("zebra marmalade quarterback");
           return { before, stored: (r.panels || []).filter((x) => String(x.url).startsWith("tool://kernel/")).length, drawn: [...new Set(after)].sort(), found: found.slice(0, 3), nonsense_top: nonsense[0] || null, ms: r.ms };
         })()`);
-        return { pass: got.stored === 6 && got.drawn.length === 6 && got.found.includes("tool://kernel/Database")
+        // The panel set is RENDERED from the kernel's bootstrap (tool_panels.render), so
+        // it grows with the kernel: 11 by run 58 (Search, Browser, Chat, Terminal, Tools
+        // joined). Every panel published is drawn, and the original six are among them.
+        const six = ["search", "Database", "WebBrowser", "Agent", "Vault", "editor"].map((n) => "tool://kernel/" + n);
+        return { pass: got.stored >= 6 && got.drawn.length === got.stored && six.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/Database")
                        && !String(got.nonsense_top || "").startsWith("tool://"), evidence: got };
       },
     },
@@ -12268,6 +12272,9 @@ export function makeChecks(env) {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const d = window.__domvecPlane, P = app.plugins.getPlugin("domvec-bridge"), NL = String.fromCharCode(10);
+          // The slate itself is deprecated outside domvec-checks/ (G-443..): without it the
+          // planted graph form has no slate to draw on (run 58: graph_drawn false planted).
+          window.__domvecPlantDeprecatedSlate = ${planted};
           window.__domvecPlantGraphForm = ${planted}; d.plantFlipForm = ${planted}; d.plantCardLinks = ${planted};
           const tok = Date.now().toString(36), a = "domvec/graph/g399 a " + tok + ".md", b = "domvec/graph/g399 b " + tok + ".md", s = "domvec/graph/g399 s " + tok + ".md";
           const out = { planted: ${planted} };
@@ -12297,6 +12304,7 @@ export function makeChecks(env) {
             for (let i = 0; i < 30 && !line; i++) { await sleep(150); line = [...d.host.plane().querySelectorAll(".domvec-plane-links line")].some((l) => [l.dataset.a, l.dataset.b].includes(a) && [l.dataset.a, l.dataset.b].includes(b)); }
             out.wire.line = line;
           } finally {
+            window.__domvecPlantDeprecatedSlate = false;
             window.__domvecPlantGraphForm = false; d.plantFlipForm = false; d.plantCardLinks = false;
             if (d.flipped) d.flip(0, 0);
             for (const q of [a, b, s]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { await sleep(700); const f = app.vault.getAbstractFileByPath(q); if (!f) break; await app.vault.trash(f, true); } }

@@ -116,6 +116,8 @@ export class EditorCalls {
 
   /** Planted (O-7): `link` writes a wiki link, as before. */
   plantWikiLink = false;
+  /** Planted (G-386): `commit` writes its members as `Vault.read` lines, not links. */
+  plantVaultReadCommit = false;
 
   private async do_link(pair: [string, string]) {
     const [a, b] = (pair || []).map(String);
@@ -125,11 +127,11 @@ export class EditorCalls {
     if (pa === pb) throw new Error("a card cannot link itself");
     if (this.host.desk.linkedTo(pa).has(pb)) return { from: pa, to: pb, said: `${a} and ${b} already linked` };
     const src = this.host.app.vault.getAbstractFileByPath(pa) as TFile, dst = this.host.app.vault.getAbstractFileByPath(pb) as TFile;
-    // A COMPILED link (194; O-7): a code cell in a's note that reads b, which
-    // the reservoir runs and the plane draws -- never a wiki link (T-4).
-    // Planted `plantWikiLink`: the old wiki link.
+    // `[title](encodeURI(path))` (Item 213, G-448): a `Vault.read(...)` cell is
+    // NOT a link since 213, and the one this wrote left the plane unlinked
+    // (G-386 run 58: a_b_linked false). Planted `plantWikiLink`: a wiki link.
     if (this.plantWikiLink) await this.append(src, this.host.app.fileManager.generateMarkdownLink(dst, src.path));
-    else await this.append(src, ["```python", varOf(dst.basename) + " = Vault.read(" + JSON.stringify("/" + pb) + ")", "```"].join(NL));
+    else await this.append(src, `[${dst.basename}](${encodeURI(pb)})`);
     return { from: pa, to: pb, said: `${a} -- ${b}` };
   }
 
@@ -161,9 +163,21 @@ export class EditorCalls {
     if (missing.length) throw new Error(`no card ${missing.join(", ")}`);
     // The group as a NEW thing (194 f): one code cell reading each member, so
     // the composite runs on the reservoir and its links are compiled (O-7).
-    const body = paths.map((q) => varOf(q!.replace(/^.*\//, "").replace(/\.md$/, "")) + " = Vault.read(" + JSON.stringify("/" + q) + ")").join(NL);
-    const got = await this.do_create({ name: c.name, kind: "notebook", body });
-    return { path: got.path, members: paths, said: `${c.name} holds ${members.length}` };
+    // Its links to the members are `[title](encodeURI(path))` (Item 213, G-448);
+    // the `Vault.read` cell this wrote is not a link since 213 (G-386 run 58:
+    // subgraph [false, false]). Planted `plantVaultReadCommit`: as before.
+    if (this.plantVaultReadCommit) {
+      const body = paths.map((q) => varOf(q!.replace(/^.*\//, "").replace(/\.md$/, "")) + " = Vault.read(" + JSON.stringify("/" + q) + ")").join(NL);
+      const got = await this.do_create({ name: c.name, kind: "notebook", body });
+      return { path: got.path, members: paths, said: `${c.name} holds ${members.length}` };
+    }
+    const name = String(c.name || "").replace(UNSAFE, " ").trim();
+    if (!name) throw new Error("a card needs a name");
+    const path = `${PLANE_FOLDER}/${name}.md`;
+    if (this.host.app.vault.getAbstractFileByPath(path)) throw new Error(`${path} exists`);
+    const links = paths.map((q) => `[${q!.replace(/^.*\//, "").replace(/\.md$/, "")}](${encodeURI(q!)})`);
+    await this.host.desk.create("notebook", { path, text: ["# " + name, "", ...links, ""].join(NL) });
+    return { path, members: paths, said: `${c.name} holds ${members.length}` };
   }
 
   private async do_review(pair: [string, string]) {
