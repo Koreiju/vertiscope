@@ -3114,6 +3114,28 @@ export function makeChecks(env) {
                 return gdOrig.call(this, d);
               };
             }
+            // Instrument (revisit arm): every write of > 100 units to a force
+            // node's x on THIS page, with the two frames of code that made it.
+            const writes = { n: 0, by: {} };
+            let wtrapT = 0;
+            if (flags.trapSwaps) {
+              const trapped = new WeakSet();
+              wtrapT = setInterval(() => {
+                for (const n of v.graph.graphData().nodes) {
+                  if (trapped.has(n) || !n.force || String(n.url || "").split("#")[0] !== url) continue;
+                  trapped.add(n);
+                  let val = n.x;
+                  Object.defineProperty(n, "x", { configurable: true, enumerable: true, get() { return val; }, set(w) {
+                    if (Number.isFinite(w) && Number.isFinite(val) && Math.abs(w - val) > 100) {
+                      writes.n++;
+                      const st = (new Error().stack || "").split(String.fromCharCode(10)).slice(2, 4).map((l) => l.trim().split(" (")[0]).join(" <- ");
+                      writes.by[st] = (writes.by[st] || 0) + 1;
+                    }
+                    val = w;
+                  } });
+                }
+              }, 100);
+            }
             v.motion.start({ seconds: 14 });
             // Planted (Item 141 era): something moves a page NOBODY is
             // streaming -- one of its nodes shoved 60 units every 400 ms.
@@ -3128,6 +3150,7 @@ export function makeChecks(env) {
             await sleep(14500);
             if (shove) clearInterval(shove);
             if (gdOrig) v.graph.graphData = gdOrig;
+            if (wtrapT) clearInterval(wtrapT);
             let r = null;
             for (let i = 0; i < 20 && !r; i++) { r = v.motion.state().result; if (!r) await sleep(500); }
             if (!r) return { error: "the recorder returned nothing" };
@@ -3139,7 +3162,7 @@ export function makeChecks(env) {
             // unmapped (force) node; "nothing elsewhere moves" stands whole.
             const forceJumps = (r.teleports || []).filter((a) => a.force && here(a.url || url)).length;
             const mappedJumps = (r.teleports || []).filter((a) => !a.force).length;
-            return { swaps: flags.trapSwaps ? swaps : undefined, flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"), forceJumps, mappedJumps,
+            return { writes: flags.trapSwaps ? writes : undefined, swaps: flags.trapSwaps ? swaps : undefined, flags, url, frames: r.frames, fps: r.fps, counts: r.counts, teleports: split("teleports"), forceJumps, mappedJumps,
                      vibrating: split("vibrating"), drifting: split("drifting"), stalls: { n: r.stalls.n, worst_ms: r.stalls.worst_ms },
                      events: (r.events || []).reduce((m, e) => (m[e.kind] = (m[e.kind] || 0) + 1, m), {}),
                      worst: (r.teleports || []).slice(0, 3).map((a) => ({ id: a.id.slice(0, 40), force: a.force, world_jump: a.world_jump,
@@ -3160,8 +3183,8 @@ export function makeChecks(env) {
         // the page root jump 145-264 units on each drain of a stored page).
         const seedOf = (x) => { const m = /[&]seed=([^&]+)/.exec((x && x.url) || ""); return m ? m[1] : ""; };
         const revisit = await arm({ trapSwaps: true }, "r", seedOf(clean));
-        // ...and with the fold moving only the pin (planted).
-        const revisitRaw = await arm({ trapSwaps: true, plantFoldPinOnly: true }, "b", seedOf(clean));
+        // ...and with the fold and a glide both animating one node (planted).
+        const revisitRaw = await arm({ trapSwaps: true, plantFoldWithGlide: true }, "b", seedOf(clean));
         const still = (x) => !x.error && x.teleports.off === 0 && x.vibrating.off === 0 && x.drifting.off === 0;
         const smooth = (x) => !x.error && x.forceJumps <= 5 && x.counts.vibrating <= 2;
         const streamed = (x) => !x.error && (x.events.drain || 0) >= 5;
@@ -3174,10 +3197,13 @@ export function makeChecks(env) {
           // teleport arm reported 0 teleports -- the check could not catch
           // its own defect.
           vacuous: [["elsewhere", elsewhere]].filter(([, x]) => !streamed(x)).map(([k]) => k),
+          // The revisit is BOUND (2026-11-28): one animator per node and the
+          // fold moving the node took it from 7-12 jumps to 0.
           pass: streamed(clean) && still(clean) && smooth(clean)
-            && streamed(elsewhere) && !still(elsewhere),
+            && streamed(elsewhere) && !still(elsewhere)
+            && streamed(revisit) && still(revisit) && smooth(revisit) && !smooth(revisitRaw),
           revisit_gain: { far_swaps: [revisit.swaps && revisit.swaps.far, revisitRaw.swaps && revisitRaw.swaps.far], force_jumps: [revisit.forceJumps, revisitRaw.forceJumps] },
-          evidence: { clean, elsewhere, teleport, revisit, revisit_pin_only: revisitRaw },
+          evidence: { clean, elsewhere, teleport, revisit, revisit_two_animators: revisitRaw },
         };
       },
     },

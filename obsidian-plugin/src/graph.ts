@@ -1981,6 +1981,11 @@ export class GraphView extends ItemView {
       if (!spec || !spec.parent) continue;              // a root folds into nothing
       const root = this.projectedPage(spec.url, byId) || byId.get(`f:${spec.url}`);
       if (!n || !root || this.folding.has(id)) { at.add(id); continue; }
+      // ONE animator per node: the fold takes the node over from any glide.
+      // Since the fold writes x itself, a running glide wrote it back each
+      // frame -- 632 glide and 628 fold writes of >100 units in one revisit
+      // (G-108). Planted `plantFoldWithGlide`: both run.
+      if (!this.plantFoldWithGlide && n.__glide) { delete n.__glide; this.glides.delete(n); }
       this.folding.set(id, { t0: now, from: [n.x ?? 0, n.y ?? 0, n.z ?? 0], to: root, node: n });
     }
     if (at.size) this.redrawForce(at);
@@ -6239,6 +6244,8 @@ export class GraphView extends ItemView {
     for (const n of this.glides) {
       const g = n.__glide;
       if (!g) { this.glides.delete(n); continue; }
+      // A node mid-fold belongs to the fold (one animator per node).
+      if (!this.plantFoldWithGlide && this.folding.has(String(n.id))) { delete n.__glide; this.glides.delete(n); continue; }
       const e = Math.min(1, (now - g.t0) / g.ms), k = e * e * (3 - 2 * e);
       n.fx = n.x = g.from[0] + (g.to[0] - g.from[0]) * k;
       n.fy = n.y = g.from[1] + (g.to[1] - g.from[1]) * k;
@@ -6289,6 +6296,8 @@ export class GraphView extends ItemView {
   plantNoGovernor = false;
   /** Planted: a fold moves only the pin (fx), not the node (G-108 revisit). */
   plantFoldPinOnly = false;
+  /** Planted: a fold and a glide both animate the same node. */
+  plantFoldWithGlide = false;
   governorStats = { clamped: 0, ticks: 0 };
 
   private govern(): void {
