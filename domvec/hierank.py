@@ -104,7 +104,10 @@ def dual_similar(urls: Sequence[str], lexical_cent: np.ndarray, semantic_cent: n
     n = len(urls)
     if n < 2:
         return []
-    lex = np.clip(np.asarray(lexical_cent @ lexical_cent.T, dtype=np.float64), 0.0, None)
+    ll = lexical_cent @ lexical_cent.T
+    if hasattr(ll, "toarray"):  # a sparse form (search.page_forms on a large store)
+        ll = ll.toarray()
+    lex = np.clip(np.asarray(ll, dtype=np.float64), 0.0, None)
     sem = np.clip(np.asarray(semantic_cent @ semantic_cent.T, dtype=np.float64), 0.0, None)
     return _knn(urls, lex * sem, k)
 

@@ -130,6 +130,8 @@ RANK_MODE = ["none"]
 #: leaves (most of the corpus shares a handful of rank values) were spread
 #: across the whole 0..1 term by when they happened to be indexed.
 PLANT_PERCENTILE_ROW_ORDER = [False]
+#: Planted (G-205): page_forms returns nothing past the dense bound, as before.
+PLANT_FORMS_DENSE_ONLY = [False]
 
 
 def _percentile(v: np.ndarray) -> np.ndarray:
@@ -528,11 +530,23 @@ class ThreeFormIndex:
             if meta and meta[1] in index and 0 <= int(row) < tf.shape[0]:
                 rr.append(index[meta[1]]); cc.append(int(row))
         P = _sp.csr_matrix((np.ones(len(rr)), (rr, cc)), shape=(len(urls), tf.shape[0]))
-        lex = (P @ tf).toarray() if tf.shape[1] * len(urls) < 4e8 else None
-        if lex is None:
+        lex = _sp.csr_matrix(P @ tf, dtype=np.float64)
+        # Normalised SPARSE when the dense form would be too large. It used
+        # to return NOTHING past 4e8 cells, so on a grown store (731 pages)
+        # every page vanished from `/browse` and from the similarity level of
+        # the hierarchical rank: `/browse` on aesthetics.fandom.com counted 0
+        # pages while search found the page (G-205, run 44, 2026-11-29).
+        # Callers only row-slice it and form lex @ lex.T. Planted
+        # `PLANT_FORMS_DENSE_ONLY`: empty past the bound, as before.
+        norms = np.sqrt(np.asarray(lex.multiply(lex).sum(axis=1)).ravel())
+        lex = _sp.diags(1.0 / np.maximum(norms, 1e-12)) @ lex
+        if tf.shape[1] * len(urls) < 4e8:
+            lex = lex.toarray().astype(np.float32)
+        elif PLANT_FORMS_DENSE_ONLY[0]:
             return [], np.zeros((0, 0)), np.zeros((0, 0))
-        lex /= np.maximum(np.linalg.norm(lex, axis=1, keepdims=True), 1e-12)
-        return urls, lex.astype(np.float32), np.asarray(sem, dtype=np.float32)
+        else:
+            lex = _sp.csr_matrix(lex, dtype=np.float32)
+        return urls, lex, np.asarray(sem, dtype=np.float32)
 
     def _layout_positions(self, urls):
         """The PLANTED similarity source: the projector's page positions."""

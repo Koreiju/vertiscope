@@ -961,6 +961,7 @@ _UPSTREAM_CELL_HASHES: Dict[Tuple[str, int], str] = {}
 _PLANTABLE = {
     "capture-load": ("domvec.obsidian.sidecar", "PLANT_CAPTURE_LOAD"),      # D-42 load
     "no-shape": ("domvec.typegen", "PLANT_NO_SHAPE"),                         # G-388: every repeat is a type
+    "forms-dense-only": ("domvec.search", "PLANT_FORMS_DENSE_ONLY"),  # G-205: page forms empty past the dense bound
     "browse-host-only": ("domvec.browse", "PLANT_DOMAIN_HOST_ONLY"),          # G-205: the domain scope one level only
     "no-call-runs": ("domvec.obsidian.sidecar", "PLANT_NO_CALL_RUNS"),       # synthesis 1c: tool calls leave no run
     "jev-letter-shift": ("domvec.models", "PLANT_JEV_LETTER_SHIFT"),        # G-237: the readout scores the next letter
