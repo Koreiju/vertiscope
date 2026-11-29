@@ -9834,6 +9834,10 @@ export function makeChecks(env) {
           bp.plantUnbound = ${planted};
           const out = { planted: ${planted} };
           try {
+            // From no browser card, as G-313 starts: one left open by an earlier check made
+            // the tool's click reuse it half-mounted (run 90: browserLeaf null).
+            for (const x of [...((window.__domvecBrowsers && window.__domvecBrowsers.browserPanels) || [])]) { try { x.close(); } catch (e) {} }
+            await sleep(600);
             await until(() => !!plane.querySelector('.domvec-plane-tool[data-kind="browser"]'), 4000);
             plane.querySelector('.domvec-plane-tool[data-kind="browser"]').click();
             await until(() => !!bp.view() && !!bp.slateView(), 20000);
@@ -14664,11 +14668,13 @@ export function makeChecks(env) {
             if (moved) { ev("mousedown", card.querySelector(".cm-content > .HyperMD-header-1"), 0); for (const d of [10, 30, 60]) { ev("mousemove", window, d); await sleep(30); } ev("mouseup", window, 60); await sleep(150); }
             Object.assign(card.style, { left: keepPos.l, top: keepPos.t, right: keepPos.r, width: keepPos.w });
             const titles = [...document.querySelectorAll(".domvec-plane-card")].map((c) => ({ h1: !!c.querySelector(".cm-content > .HyperMD-header-1:first-child"),
-              // A panel card draws its name in the head node (Items 65-66: "the
-              // inline title's place: the name drawn once"), not the inline title.
+              // Obsidian's inline title, and (a card with no # heading) any drawn name: a
+              // panel card draws its name in the head node (Items 65-66, "the inline
+              // title's place").
+              inline: (() => { const e = c.querySelector(".inline-title"); return !!e && getComputedStyle(e).display !== "none"; })(),
               shown: [".inline-title", ":scope > .domvec-plane-head .domvec-plane-head-node"].some((s) => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && !!e.textContent.trim(); }) }));
             return { planted: ${planted}, still_dx: still, drag_dx: moved, editable: h.closest("[contenteditable=true]") != null,
-                     cards: titles.length, title_rule_ok: titles.every((t) => t.h1 ? !t.shown : t.shown) };
+                     cards: titles.length, title_rule_ok: titles.every((t) => t.h1 ? !t.inline : t.shown) };
           } finally { window.__domvecPlantNoHeadingGrip = false; }
         })()`, { timeout: 60000 });
         const clean = await arm(false), planted = await arm(true);
@@ -20768,6 +20774,13 @@ export function makeChecks(env) {
             const v = gl.view, cv = v.graph && v.graph.renderer && v.graph.renderer().domElement;
             return { planted: ${planted}, errors: errs, nodes_before: n0, nodes_after: v.graph ? v.graph.graphData().nodes.length : 0, canvas: cv ? [cv.clientWidth, cv.clientHeight] : null, attached: document.contains(gl.containerEl) };
           } finally {
+            // PUT BACK: the 3D view left of the browser, as found. Without it every check
+            // after this one ran on an 892 px plane under a browser split (2026-11-29:
+            // G-423, G-300 and PG-135 all changed verdict on the moved layout).
+            try {
+              const gl = app.workspace.getLeavesOfType("domvec-graph-view")[0], bl = app.workspace.getLeavesOfType("domvec-browser-view")[0];
+              if (gl && bl) { const back = app.workspace.createLeafBySplit(bl, "vertical", true); const t = back.parent, k = t.children.indexOf(back); gl.parent.removeChild(gl); t.insertChild(k, gl); back.detach(); await sleep(1500); }
+            } catch (e) {}
             window.removeEventListener("error", oe); window.removeEventListener("unhandledrejection", oe);
             for (const b of bs) b.plant.delete("tick-unguarded");
           }
@@ -20966,6 +20979,10 @@ export function makeChecks(env) {
           await B.open(); await sleep(1500);
           B.plantPairNoLink = ${planted};
           const v = B.view(); const wv = v && v.webview;
+          // The page settled first: open() may still be restoring its url (G-300), and a url
+          // read mid-restore differed from the one after with no reload (run 85: same_url false).
+          for (let w = 0; w < 40; w++) { let u = ""; try { u = wv.getURL(); } catch (e) {} if (u && u !== "about:blank" && !wv.isLoading()) break; await sleep(250); }
+          await sleep(500);
           let loads = 0; const onL = () => loads++; wv && wv.addEventListener("did-start-loading", onL);
           let url0 = ""; try { url0 = wv.getURL(); } catch (e) {}
           const leafEl = B.browserLeaf.containerEl, card = leafEl.parentElement;

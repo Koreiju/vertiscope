@@ -1815,3 +1815,9 @@ body.domvec-field-holding, body.domvec-field-holding * { cursor: grabbing !impor
   border: 1px solid var(--background-modifier-border);
   object-fit: cover;
 }
+
+/* A card is never wider than its plane: a 460 px card on a 445 px pane hung off
+   its edge, and every placement clamp then pushed it to a negative left (ego
+   card, browser card; G-423, PG-135-pull-apart, 2026-11-29). Planted
+   `body.domvec-plant-card-overflow`: no cap, as before. */
+body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
