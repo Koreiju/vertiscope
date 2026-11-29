@@ -375,6 +375,18 @@ export class Verifier {
         if (this.restoreLive()) {
           result.evidence = { ...(result.evidence || {}), left_live_capture_off: true };
         }
+        // Batch 22: nor the reader's remote-media setting. It was found saved
+        // OFF after a run (2026-11-29), which hid every image preview.
+        try {
+          const pl: any = (window as any).app?.plugins?.plugins?.["domvec-bridge"];
+          if (pl?.settings) {
+            if (this.mediaAtStart === undefined) this.mediaAtStart = pl.settings.loadRemoteMedia;
+            else if (pl.settings.loadRemoteMedia !== this.mediaAtStart && !(window as any).__domvecPlantKeepCheckMedia) {
+              pl.settings.loadRemoteMedia = this.mediaAtStart; void pl.saveSettings?.();
+              result.evidence = { ...(result.evidence || {}), left_media_changed: true };
+            }
+          }
+        } catch { /* settings unreadable */ }
         if (reset.pins || reset.billboards || reset.menus) {
           result.evidence = { ...(result.evidence || {}), reset_before: reset };
         }
@@ -663,6 +675,8 @@ export class Verifier {
   }
 
   /** Live capture back on in every browser cell; true if any was off. */
+  /** Batch 22: the remote-media setting as the run found it (first check). */
+  mediaAtStart: boolean | undefined = undefined;
   restoreLive(): boolean {
     let was = false;
     for (const l of this.app.workspace.getLeavesOfType("domvec-browser-view")) {
