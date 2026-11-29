@@ -4259,24 +4259,6 @@ simplest first steps -- design where it must be, building where it can be
 (code KGs, typed model parsing from the web, installing GGUFs, special
 files as nodes).*
 
-### 216. A narrow browser cell shows the page at native width; build output leaves the vault (2026-11-28)
-
-Answers to two questions put in the session. The questions are quoted so the answers can be read.
-
-> [Q: in a 201px pane the browser zooms pages to 0.157× to keep the 2026-11-07 desktop layout, so the text is ~2px; floor at 0.5×, keep desktop width, or native when narrow?] Native when narrow
-
-> [Q: build/ holds 264k files inside the vault and adds ~1 min to Obsidian's startup; may build output move outside the vault and the existing build/ be deleted while Obsidian is closed?] Move output and delete
-
-*Read as (216), mine: (a) below the width where desktop scaling would draw the page under half size (pane < 640px), the cell lays the page out at its own width, unscaled; wider panes keep the 2026-11-07 desktop layout (`PG-135` is measured in a wide cell). (b) build output goes to a directory outside the vault, and the existing `build/` is deleted with Obsidian closed.*
-
-### 217. The 3D graph keeps the old layout (2026-11-28/29)
-
-> [Q: nodes sit at their UMAP fit with nothing separating them -- 983 of 1,083 overlap; Item 141 (umap the authority, no overlaps, one bounded settle) conflicts with Item 127, which turned the strict scaled map off because it put nodes out of view. Which default: strict scale + camera fit, UMAP + one bounded settle, or leave overlaps?] Strict scale + camera fit (Recommended)
-
-> [Q, after it was built and measured: strict scale 12.6x with the camera fitted to the whole cloud puts all 265 nodes in frame at ~0.4 px radius -- the graph looks empty. Grow nodes with the scale, a minimum on-screen size, or back to the old layout?] Back to the old layout
-
-*Read as (217), mine: `GraphView.useScaledMap` stays OFF (127 holds). Measured before reverting: strict scale 12.6x, 16 of 263 pairs still overlapping as sizes settled, nodes 0.29-0.58 px on screen, and the camera re-frame blocked by the ego agent moving the camera. The overlap checks G-93, G-94, G-97, G-98 assert the strict/collision layout and fail against the old one (983 of 1,083 overlapping); they are to be rewritten to the old layout's contract, not the layout changed to fit them.*
-
 ### Recovered verbatim (2026-10-18 inventory)
 
 *Messages from 2026-10-04 to 2026-10-18 that were acted on but never
@@ -7355,6 +7337,24 @@ verifying clean + planted arms across all checks.*
 
 *Read as (215), mine: resizing the graph's Obsidian tab keeps the 3D canvas filling it to the bottom edge, with the camera aspect matching the canvas (no stretch). Measured before: a 56px dark band under the canvas -- Obsidian's view padding (12px top, 32px bottom) plus a 12px horizontal scrollbar (`G-471`).*
 
+### 216. A narrow browser cell shows the page at native width; build output leaves the vault (2026-11-28)
+
+Answers to two questions put in the session. The questions are quoted so the answers can be read.
+
+> [Q: in a 201px pane the browser zooms pages to 0.157× to keep the 2026-11-07 desktop layout, so the text is ~2px; floor at 0.5×, keep desktop width, or native when narrow?] Native when narrow
+
+> [Q: build/ holds 264k files inside the vault and adds ~1 min to Obsidian's startup; may build output move outside the vault and the existing build/ be deleted while Obsidian is closed?] Move output and delete
+
+*Read as (216), mine: (a) below the width where desktop scaling would draw the page under half size (pane < 640px), the cell lays the page out at its own width, unscaled; wider panes keep the 2026-11-07 desktop layout (`PG-135` is measured in a wide cell). (b) build output goes to a directory outside the vault, and the existing `build/` is deleted with Obsidian closed.*
+
+### 217. The 3D graph keeps the old layout (2026-11-28/29)
+
+> [Q: nodes sit at their UMAP fit with nothing separating them -- 983 of 1,083 overlap; Item 141 (umap the authority, no overlaps, one bounded settle) conflicts with Item 127, which turned the strict scaled map off because it put nodes out of view. Which default: strict scale + camera fit, UMAP + one bounded settle, or leave overlaps?] Strict scale + camera fit (Recommended)
+
+> [Q, after it was built and measured: strict scale 12.6x with the camera fitted to the whole cloud puts all 265 nodes in frame at ~0.4 px radius -- the graph looks empty. Grow nodes with the scale, a minimum on-screen size, or back to the old layout?] Back to the old layout
+
+*Read as (217), mine: `GraphView.useScaledMap` stays OFF (127 holds). Measured before reverting: strict scale 12.6x, 16 of 263 pairs still overlapping as sizes settled, nodes 0.29-0.58 px on screen, and the camera re-frame blocked by the ego agent moving the camera. The overlap checks G-93, G-94, G-97, G-98 assert the strict/collision layout and fail against the old one (983 of 1,083 overlapping); they are to be rewritten to the old layout's contract, not the layout changed to fit them.*
+
 ### Recovered verbatim (2026-11-22 inventory)
 
 *Every prompt in this session's own transcript (2026-09-12 to 2026-11-23 UTC,
@@ -7895,4 +7895,12 @@ them when it was written. Their bearing on the 2D editor is assessed in
 
 **2026-11-25 (while G-400 was being read)**
 
-> batch means several features and tests in the same commit and push
+> batch means several features and tests in the same commit and push
+### 218. Live hover and stream latency judged at what the console channel delivers (2026-11-29)
+
+> [Q: D-35/D-40 (live Julia forum latency) now miss only on the tail of the page→Obsidian message channel: hover p50 ~11 ms, but p95 35–55 ms against a 30 ms bar, while Obsidian's main thread is idle. That channel is the webview's console messages. A faster one would be a preload script using ipcRenderer.sendToHost -- isolated-world, invisible to the page, but code injected into every guest, which brushes rule 7 ('nothing is written into the page'). Which way?]
+> Relax the bars
+> (offered: "Judge p95 at 60 ms for hover and 150 ms for to-host, matching what the console channel delivers.")
+
+*Read as (218), mine: the console channel stays, and with it rule 7 untouched. D-40 judges our share of a hover at p95 < 60 ms (was 30) and page-delivered to host at p95 < 150 ms (was 100), in the whole run and its last third. To 3D stays < 150 ms. The planted arm (drains held behind the page's long tasks) read 527-964 ms and must still fail.*
+

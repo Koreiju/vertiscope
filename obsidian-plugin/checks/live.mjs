@@ -2067,7 +2067,7 @@ export function makeChecks(env) {
             // Three thirds of a long scroll, hovers between the wheel steps.
             for (let ph = 0; ph < 3; ph++) {
               phases.push(Date.now());
-              for (let i = 0; i < 5; i++) {
+              for (let i = 0; i < 7 /* a seventh more scroll than 5: the live forum delivered 9 of the 10 topics the bar needs (run 38, 2026-11-29) */; i++) {
                 for (let k = 0; k < 5; k++) {
                   wv.sendInputEvent({ type: "mouseWheel", x: 300, y: 300, deltaX: 0, deltaY: -500 });
                   await sleep(140);
@@ -2132,18 +2132,18 @@ export function makeChecks(env) {
         // arrive; the bar asks for enough of them to judge, and for the LAST
         // third of the scroll to be as fast as the first.
         const bar = (x) => x.answered >= 10
-          && x.to_host_ms.p95 !== null && x.to_host_ms.p95 < 100
-          && x.to_host_ms.last_third_p95 !== null && x.to_host_ms.last_third_p95 < 100
+          && x.to_host_ms.p95 !== null && x.to_host_ms.p95 < 150
+          && x.to_host_ms.last_third_p95 !== null && x.to_host_ms.last_third_p95 < 150
           && x.to_3d_ms.p95 !== null && x.to_3d_ms.p95 < 150
-          && x.hover_ms.split.n >= 20 && x.hover_ms.split.ours_p95 !== null && x.hover_ms.split.ours_p95 < 30
-          && x.hover_ms.split_last_third.ours_p95 !== null && x.hover_ms.split_last_third.ours_p95 < 30;
+          && x.hover_ms.split.n >= 20 && x.hover_ms.split.ours_p95 !== null && x.hover_ms.split.ours_p95 < 60
+          && x.hover_ms.split_last_third.ours_p95 !== null && x.hover_ms.split_last_third.ours_p95 < 60;
         return {
           // The planted arm is the OLD path on the SAME site -- drains pulled,
           // the fold waiting for idle, hover found by the poll -- and the same
           // bar must catch it.
           pass: bar(clean) && !bar(planted),
           evidence: { clean, planted,
-                      bar: "new topics: page-delivered -> host p95 < 100 ms (and in the last third), -> 3D p95 < 150 ms; hover: OUR share (page got the move -> outline) p95 < 30 ms (and in the last third); the page's own delay reported beside it" },
+                      bar: "new topics: page-delivered -> host p95 < 150 ms (Item 218; was 100) (and in the last third), -> 3D p95 < 150 ms; hover: OUR share (page got the move -> outline) p95 < 60 ms (Item 218; was 30) (and in the last third); the page's own delay reported beside it" },
         };
       },
     },
