@@ -190,7 +190,11 @@ export class BrowserPanel {
       const want = (this.field(this.fields(), "url")?.value || "").trim();
       const v = this.view();
       let shown = ""; try { shown = String(v?.shownUrl?.() || v?.webview?.getURL?.() || ""); } catch { /* not ready */ }
-      if (/^https?:/.test(want) && (!shown || shown === "about:blank")) { this.seenUrl = want; await this.go(want); this.stats.restoredUrl++; }
+      // ...unless the reader went somewhere while the webview was getting ready:
+      // the restore waited up to 10 s and then overwrote the url just typed
+      // (G-300 run 67: went false, restoredUrl 1). Planted `plantRestoreWins`.
+      const w0 = this.stats.went;
+      if (/^https?:/.test(want) && (!shown || shown === "about:blank")) { this.seenUrl = want; if (await this.go(want, () => this.plantRestoreWins || this.stats.went === w0)) this.stats.restoredUrl++; }
     }
     return this.view();
   }
@@ -265,13 +269,16 @@ export class BrowserPanel {
   }
 
   /** The browser to a url, once its webview takes one (dom-ready). */
-  async go(url: string): Promise<void> {
+  /** Planted (G-300): the open-time restore navigates even after the reader went elsewhere. */
+  plantRestoreWins = false;
+  async go(url: string, still?: () => boolean): Promise<boolean> {
     const v = this.view();
-    if (!v || typeof v.go !== "function") return;
+    if (!v || typeof v.go !== "function") return false;
     for (let i = 0; i < 100; i++) {
       try { v.webview?.getURL(); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
     }
-    try { v.go(url); this.stats.went++; } catch { /* not ready */ }
+    if (still && !still()) return false;
+    try { v.go(url); this.stats.went++; return true; } catch { return false; }
   }
 
   private fields(): SlateLine[] {

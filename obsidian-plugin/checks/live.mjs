@@ -9793,7 +9793,7 @@ export function makeChecks(env) {
             const p = d.panelOf("domvec/browser.md");
             out.one_card = !!p && plane.contains(p.card) && p.card.contains(bp.browserLeaf.containerEl);
             out.browser_type = bp.view()?.getViewType?.();
-            out.head = p?.card.querySelector(".domvec-var-title")?.textContent || null;
+            out.head = (p?.card.querySelector(".domvec-var-title") || p?.card.querySelector(".domvec-plane-head-node"))?.textContent || null;
             const sv = bp.slateView(), ed = sv.editor;
             const lineOf = (k) => { const n = ed.lineCount(); for (let i = 0; i < n; i++) if (ed.getLine(i).trim().split(String.fromCharCode(9))[0] === k) return i; return -1; };
             const setVal = (k, val) => { const i = lineOf(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
@@ -9829,7 +9829,8 @@ export function makeChecks(env) {
             out.scope_live = !bp.view().offlineFor;
             // Collapse to its header node.
             // A right-click WHERE the title is: the slate finds its line by position.
-            const title = p.card.querySelector(".domvec-var-title"), tr = title.getBoundingClientRect();
+            // The purple var title is retired (G-448): the card's head node is its title now.
+            const title = p.card.querySelector(".domvec-var-title") || p.card.querySelector(".domvec-plane-head-node") || p.card.querySelector(".cm-content > .HyperMD-header-1"), tr = title.getBoundingClientRect();
             title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tr.left + tr.width / 2, clientY: tr.top + tr.height / 2 }));
             await until(() => p.card.classList.contains("is-collapsed"), 3000);
             out.collapsed = p.card.classList.contains("is-collapsed") && bp.browserLeaf.containerEl.offsetHeight === 0;
