@@ -2455,7 +2455,9 @@ export class GraphView extends ItemView {
     const svg = this.tetherSvg;
     while (svg.firstChild) svg.firstChild.remove();
     this.tetherStats.drawn = 0; this.tetherStats.under_panel = 0;
-    if (this.plantNoTether || !C.group?.visible) return;
+    // Tethers belong to the retired node graph (182-186); the craft group is
+    // now visible for the 227 orb body alone, so visibility no longer says it.
+    if (this.plantNoTether || !C.group?.visible || !(globalThis as any).__domvecPlantCraft) return;
     const desk: any = (window as any).__domvecPlane;
     const cam = g.camera(), pr = plane.getBoundingClientRect(), cr = this.canvasEl!.getBoundingClientRect();
     const v = new THREE.Vector3();
@@ -7396,11 +7398,15 @@ export class GraphView extends ItemView {
    *  scratch (`docs/`, `domvec-checks/`, or a note at the vault root), and
    *  not one of the ego's notes. */
   isOwnDoc(url: string): boolean {
-    if (!url.startsWith("vault://") || this.egoUrls?.has(url)) return false;
+    if (!url.startsWith("vault://")) return false;
     const path = url.replace(/^vault:\/\/[^/]+\//, "");
     // Batch 48: the checks' own scratch notes (`g393 driver …`, `g309 a …`,
-    // `pn10 notebook …`) are a check's, not the world's.
+    // `pn10 notebook …`) are a check's, not the world's -- even when they sit
+    // in the plane's folder and so count as ego notes. Tested BEFORE the ego
+    // exemption: with it after, the verdict flipped as egoUrls filled (B-222
+    // read 20 then 0).
     if (/^domvec\/graph\/(g\d+[a-z]? |pn\d+ |l2-\d|nw c)/i.test(path)) return true;
+    if (this.egoUrls?.has(url)) return false;
     return /^(docs|domvec-checks)\//.test(path) || !path.includes("/");
   }
   /** G-400: planted -- item 76's rule back: ego notes never drawn in the world. */

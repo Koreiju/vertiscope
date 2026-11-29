@@ -26795,7 +26795,7 @@ export function makeChecks(env) {
         const r = await env.evaluate(`(async () => { ${GV}
           const c = v.craft, body = c && c.body;
           if (!body) return { error: "no body" };
-          const notes = (c.nodes || []).filter((n) => n.kind === "note").length;
+          const notes = (c.nodes || []).filter((n) => n.kind === "note" || n.kind === "ego").length;
           const ps = body.children.map((s) => { const p = new (v.graph.camera().position.constructor)(); s.getWorldPosition(p); return p; });
           let spread = 0; for (const p of ps) spread = Math.max(spread, p.distanceTo(ps[0]));
           const cam = v.graph.camera(), rect = v.graph.renderer().domElement.getBoundingClientRect();
@@ -26833,7 +26833,7 @@ export function makeChecks(env) {
             const i = v.batch.drawnLinks.indexOf(L), was = L.source.color;
             const read = () => Array.from(v.batch.lineCol.array.slice(i * 8, i * 8 + 3)).map((x) => Math.round(x * 100) / 100).join(",");
             const r0 = read(); L.source.color = "#ff0000"; await sleep(300); const r1 = read();
-            L.source.color = was; window.__domvecPlantSyncOnlyColours = true; L.source.color = "#00ff00"; await sleep(300); const r2 = read();
+            L.source.color = was; window.__domvecPlantSyncOnlyColours = true; L.source.color = "#00ff00"; await sleep(40); const r2 = read();
             L.source.color = was; window.__domvecPlantSyncOnlyColours = false; await sleep(300);
             grad = { before: r0, red: r1, planted_green: r2 };
           }

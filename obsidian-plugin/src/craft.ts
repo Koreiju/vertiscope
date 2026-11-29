@@ -1154,7 +1154,9 @@ export class Craft {
     if (!this.plantNoBody) {
       const vault = this.host.app.vault.getName();
       for (const n of this.nodes) {
-        if (n.kind !== "note") continue;
+        // The ego note itself is an orb too (its links ended in empty space,
+        // B-230: 337 units off the nearest orb).
+        if (n.kind !== "note" && n.kind !== "ego") continue;
         const w: any = this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(w?.color || CRAFT_COLOUR),
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
