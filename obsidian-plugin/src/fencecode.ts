@@ -136,10 +136,10 @@ const PY_KEYWORDS_AND_BUILTINS = new Set([
   "int", "isinstance", "issubclass", "iter", "len", "list", "locals", "map", "max", "min",
   "next", "object", "oct", "open", "ord", "pow", "print", "property", "range", "repr",
   "reversed", "round", "set", "setattr", "slice", "sorted", "staticmethod", "str", "sum",
-  "super", "tuple", "type", "vars", "zip", "Database", "WebBrowser", "Vault", "Agent",
-  "Chat", "Terminal", "Search", "search", "similar", "chunk", "page_form", "resolve",
-  "focus", "unfold", "pages", "ego", "attach", "view", "types", "check", "create", "link",
-  "invoke", "commit", "review",
+  "super", "tuple", "type", "vars", "zip", "Database", "WebBrowser", "Browser", "Tools",
+  "Vault", "Agent", "Chat", "Terminal", "Search", "search", "similar", "chunk", "page_form",
+  "resolve", "focus", "unfold", "pages", "ego", "attach", "view", "types", "check", "create",
+  "link", "invoke", "commit", "review",
 ]);
 
 /** Fast static extraction of top-level Python `defs` and external `refs` across a note's fences (`G-448`, `G-451`). */

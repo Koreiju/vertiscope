@@ -55,6 +55,12 @@ cite the latest series by bare number, under the rule at §13's head.
 > are still wiki links, O-7's owed change. The covering cards are gone from
 > the plane. Done in this pivot: G-415 (plain panels), G-408 (comm
 > bridge), G-417 (sparkle), G-38's check repaired.
+>
+> **200–215 (2026-11-27/28) supersede the graphical port editor and brace links (`G-443`–`G-478`):**
+> - **Replaced by the minimal Python gym API (`207`, `G-457`)**: the graphical node-port editor (`litegraph`, `G-409`/`G-411`, `O-1`) is replaced by the minimal programming gym API (`Browser.chunks` Soup traversal + inlaid `.click()`/`.fill()`, `Browser.chain()`, `Tools`, `Search`, `Chat`, `Terminal`) mirrored 1-to-1 by slim ` ```tool ` cells (`G-453`, `G-459`, `G-466`–`G-472`).
+> - **`ego.md` is a plain reference notebook (`207`, `G-458`)**: supersedes `G-418`'s per-view settings cell (`view =`, `throttle =`), keeping `## System prompt` (`G-452`) and typed `## <Type> cells` (`G-446`).
+> - **Brace-free dialect (`201`, `213`, `G-451`, `G-461`, `G-465`, `G-477`)**: `{ref}` chips, fence-line `{ref}` inputs, `[[wiki]]` links, and `slate_N` stubs are retired; cell-graph links are `[title](encodeURI(path))` and direct cross-notebook Python DAG variables (`O-5` closed).
+> - **Cell-wise web chunk & RAG unification (`207`, `212`, `G-456`, `G-460`, `G-238`)**: ` ```chunk ` renders raw distilled markdown + inline tool controls when the cursor is inside and the distilled HTML page surface when outside, verified identically on both 2D plane cards and standard tabs (`212`); code/docstring RAG is scoped by `embedding_model` across `code_graph`, `artifact_links`, and `web_kg` (`G-238` closed).
 ---
 
 ## 1. The record, by date
@@ -98,9 +104,11 @@ where it was read into a design.
 | **2026-11-28, 204** | Re-center `AGENT_HANDOFF.md` and merge rules squarely on the Nov 27–28 pivot (`Items 200`–`203`); localize active code scope & module splits onto pulled-apart cell-graph + `[title](link)` containment, VS Code fenced Graph-RAG coding harness, cross-notebook Python DAG, and recursive ` ```tool ` + quantized chat loops while freezing superseded pre-pivot surfaces | `AGENT_HANDOFF.md` |
 | 2026-11-28, 205 | Claude takes Track B (`AGENT_HANDOFF.md` §5.2) and commits `G-443`–`G-455` baseline (`d38b7e7`) | `AGENT_HANDOFF.md` |
 | 2026-11-28, 206 | Map Claude's open pre-pivot rows onto Items `200`–`201` in `AGENT_HANDOFF.md` §5.4 | `AGENT_HANDOFF.md` |
-| **2026-11-28, 207** | Unify web markdown chunks & editor cells via cursor-gated ` ``` ` notation (cursor inside = markdown + chunk ` ```tool ` affordances; cursor outside = rendered page); minimal gym Python API mirroring tool cells (`Browser.chunks` Soup-style + inlaid interactions + Selenium `ActionChain`, replacing graphical node editor); `ego.md` as plain notebook example of full toolspace APIs + docs (no fancy per-view ego features); ephemeral library UI vs. artifact-scoped procedural ` ```tool ` calls bridging notebooks/modules, users & agents; embedding-model-scoped docstring + artifact-link retrieval & code-editing tools; mutual transcript links in `AGENT_HANDOFF.md` | G-456..G-460; `AGENT_HANDOFF.md` |
+| **2026-11-28, 207** | Unify web markdown chunks & editor cells via cursor-gated ` ``` ` notation (cursor inside = markdown + chunk ` ```tool ` affordances; cursor outside = rendered page); minimal gym Python API mirroring tool cells (`Browser.chunks` Soup-style + inlaid interactions + Selenium `ActionChain`, replacing graphical node editor); `ego.md` as plain notebook example of full toolspace APIs + docs (no fancy per-view ego features); ephemeral library UI vs. artifact-scoped procedural ` ```tool ` calls bridging notebooks/modules, users & agents; embedding-model-scoped docstring + artifact-link retrieval & code-editing tools; mutual transcript links in `AGENT_HANDOFF.md` | G-456..G-460; G-238; `AGENT_HANDOFF.md` |
+| **2026-11-28, 208–209** | Synchronized Track A + Track B `/goal` buildout, legacy carry-in closure, and deep-dive live MCP + intermittent screenshot UX audit (catching bugs, feature bloat/redundancy, clipped bars, and untitled controls) | G-456..G-479; `AGENT_HANDOFF.md` |
+| 2026-11-28, 210–215 | Single-copy in-note chat streaming (`G-462`), graph view tab resilience (`211`), mandatory 2D editor card + standard tab check parity (`212`), brace-free markdown & fences (`G-465`, `G-477`), next-frame `rAF` 2D link redraw (`G-464`), and full-bleed unwarped 3D graph tab (`G-471`) | G-461..G-478 |
 
-Where the verbatim record ends: 2026-11-28, item 207 (it was 166 when this table was first written). Anything below that
+Where the verbatim record ends: 2026-11-28, item 215 (it was 166 when this table was first written). Anything below that
 line in any design is interpretation.
 
 ## 2. The designs already written, and what 166 does to each

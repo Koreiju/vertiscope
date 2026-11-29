@@ -604,3 +604,139 @@ def compile_plan(
         "external_defs": wg["external_defs"],
         "problems": wg["problems"],
     }
+
+
+#: Planted (`G-459`): leaks external imported libraries (`numpy`, `math`, etc.) into procedural notebook tool schemas.
+PLANT_LIB_TOOLS = [False]
+
+
+def extract_callable_defs_source(cell_source: str, wanted_names: Iterable[str]) -> str:
+    """Extract top-level `import` + `def`/`class` statements from `cell_source` needed to bind
+    unpicklable `__main__` functions/classes across notebook kernels (`G-451`, `G-459`)."""
+    want = set(wanted_names)
+    if not want or not (cell_source or "").strip():
+        return ""
+    try:
+        tree = ast.parse(cell_source)
+    except SyntaxError:
+        return ""
+    import_chunks: List[str] = []
+    def_chunks: List[str] = []
+    for stmt in tree.body:
+        seg = ast.get_source_segment(cell_source, stmt)
+        if not seg:
+            continue
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            import_chunks.append(seg)
+        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and stmt.name in want:
+            def_chunks.append(seg)
+    if not def_chunks:
+        return ""
+    return "\n".join(import_chunks + def_chunks)
+
+
+def notebook_tool_schemas(
+    notes: Dict[str, str],
+    *,
+    plant_lib_tools: Optional[bool] = None,
+) -> Dict[str, Dict[str, object]]:
+    """Turn workspace notebooks & Python modules into dual API + ` ```tool ` schemas (`G-459`),
+    strictly excluding external imported libraries unless `plant_lib_tools` is True."""
+    leak_libs = PLANT_LIB_TOOLS[0] if plant_lib_tools is None else bool(plant_lib_tools)
+    schemas: Dict[str, Dict[str, object]] = {}
+
+    for path in sorted(notes.keys()):
+        raw_text = str(notes[path] or "")
+        if not raw_text.strip():
+            continue
+        is_py_file = path.endswith(".py")
+        stem = re.sub(r"[^A-Za-z0-9_]+", "_", Path_stem(path)).strip("_").lower()
+        if not stem:
+            continue
+        tool_key = f"notebook.{stem}"
+
+        # Collect `(context_prose, code_body)` blocks.
+        blocks: List[Tuple[str, str]] = []
+        if is_py_file:
+            blocks.append(("", raw_text))
+        else:
+            lines = raw_text.splitlines()
+            prose_buf: List[str] = []
+            i = 0
+            while i < len(lines):
+                m = _FENCE.match(lines[i])
+                if m:
+                    j = i + 1
+                    while j < len(lines) and not lines[j].strip().startswith(m.group(1)):
+                        j += 1
+                    if m.group(2).lower() in _PY:
+                        ctx_note = "\n".join(l for l in prose_buf[-6:] if l.strip() and not l.strip().startswith("<!--")).strip()
+                        blocks.append((ctx_note, "\n".join(lines[i + 1:j])))
+                    prose_buf.clear()
+                    i = j + 1
+                    continue
+                prose_buf.append(lines[i])
+                i += 1
+
+        funcs: List[Dict[str, object]] = []
+        for ctx_note, code_body in blocks:
+            try:
+                tree = ast.parse(code_body)
+            except SyntaxError:
+                continue
+            for stmt in tree.body:
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and not stmt.name.startswith("_"):
+                    doc = (ast.get_docstring(stmt) or "").strip()
+                    params: List[Dict[str, object]] = []
+                    args_list = list(stmt.args.args)
+                    if args_list and args_list[0].arg == "self":
+                        args_list = args_list[1:]
+                    defaults = [None] * (len(args_list) - len(stmt.args.defaults)) + list(stmt.args.defaults)
+                    for arg_node, def_node in zip(args_list, defaults):
+                        ann = ast.unparse(arg_node.annotation) if arg_node.annotation is not None else "any"
+                        dval = ast.unparse(def_node) if def_node is not None else None
+                        params.append({"name": arg_node.arg, "type": ann, "default": dval})
+                    funcs.append({
+                        "name": stmt.name,
+                        "params": params,
+                        "docstring": doc,
+                        "context_note": ctx_note[:240],
+                        "ephemeral": False,
+                    })
+                elif leak_libs and isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                    # Planted broken behaviour: turns external libraries (`import numpy as np`) into procedural tools!
+                    for al in stmt.names:
+                        if al.name != "*":
+                            funcs.append({
+                                "name": al.asname or al.name,
+                                "params": [],
+                                "docstring": f"external library {al.name}",
+                                "context_note": "",
+                                "ephemeral": False,
+                                "is_external_library": True,
+                            })
+
+        if funcs:
+            schemas[tool_key] = {
+                "note": path,
+                "call": "str",
+                "args": "dict",
+                "search": "str",
+                "back": "bool",
+                "forward": "bool",
+                "chunks": "bool",
+                "functions": funcs,
+                "instructions": (
+                    f"Workspace artifact `{path}` ({len(funcs)} callable{'s' if len(funcs) != 1 else ''}): "
+                    + ", ".join(
+                        f"`{f['name']}({', '.join(p['name'] for p in f['params'])})`"
+                        for f in funcs[:8]
+                    )
+                ),
+            }
+    return schemas
+
+
+def Path_stem(path: str) -> str:
+    base = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[0] if "." in base else base

@@ -33,24 +33,60 @@ export function codeOf(reply: string): string {
   return (m ? m[1] : reply).replace(/\s+$/, "");
 }
 
-export const completeStats = { asked: 0, written: 0, refused: 0, components: [] as string[], last: null as any };
+export const completeStats = { asked: 0, written: 0, refused: 0, components: [] as string[], last: null as any, last_rag: null as any };
 if (typeof window !== "undefined") (window as any).__domvecCompleteStats = completeStats;
 
 type Deps = {
   search: (q: string) => Promise<{ url: string; preview: string }[]>;
   stream: (prompt: string, ctx: string[], on: (t: string) => void) => Promise<string>;
   viewOf: (path: string) => any;
+  graphRag?: (q: string, note: string, cells: string[]) => Promise<any>;
 };
 
 /** One component: the completed `def name` from the model, or null. */
-async function completeOne(deps: Deps, cell: string, d: WDef, done: string[]): Promise<string | null> {
-  const hits = (await deps.search(d.doc || docstringOf(d.text)).catch(() => [])).slice(0, 4);
-  // The hits go INTO the prompt as reference, the instruction last: sent as
-  // chat context they came first and the model answered about them instead.
-  const ref = hits.length ? "Reference from the store (use only if relevant):" + NL + hits.map((h) => "- " + h.url + ": " + h.preview.replace(/\s+/g, " ").slice(0, 300)).join(NL) + NL + NL : "";
+async function completeOne(deps: Deps, path: string, allCells: string[], cell: string, d: WDef, done: string[]): Promise<string | null> {
+  const docQuery = d.doc || docstringOf(d.text);
+  let ragSection = "";
+  if (deps.graphRag && !(window as any).__domvecPlantUnscopedCodeRag) {
+    const rag = await deps.graphRag(docQuery, path, allCells).catch(() => null);
+    if (rag && rag.ok) {
+      const cg = (rag.code_graph || []) as any[];
+      const al = (rag.artifact_links || []) as any[];
+      const kg = (rag.web_kg || []) as any[];
+      const sh = (rag.scoped_hits || []) as any[];
+      completeStats.last_rag = {
+        embedding_model: rag.embedding_model || "",
+        code_graph_n: cg.length,
+        artifact_links_n: al.length,
+        web_kg_n: kg.length,
+        hits_n: sh.length,
+      };
+      const parts: string[] = [];
+      if (cg.length) {
+        parts.push("Workspace code & cross-notebook callables:" + NL + cg.slice(0, 6).map((x) => `- \`${x.signature}\` (${x.note}): ${(x.docstring || x.context_note || "").replace(/\s+/g, " ").slice(0, 200)}`).join(NL));
+      }
+      if (al.length) {
+        parts.push("Linked markdown/module artifacts (`[title](link)`):" + NL + al.slice(0, 4).map((x) => `- ${x.note}: ${(x.signature || x.context_note || "").replace(/\s+/g, " ").slice(0, 200)}`).join(NL));
+      }
+      if (kg.length) {
+        parts.push("Web knowledge-graph triples:" + NL + kg.slice(0, 5).map((t) => `- ${t.subject} -[${t.predicate}]-> ${t.object}`).join(NL));
+      }
+      if (sh.length) {
+        parts.push(`Store retrieval (scoped to ${rag.embedding_model}):` + NL + sh.slice(0, 4).map((h) => `- ${h.url}: ${String(h.preview || "").replace(/\s+/g, " ").slice(0, 240)}`).join(NL));
+      }
+      if (parts.length) ragSection = parts.join(NL + NL) + NL + NL;
+    }
+  }
+  if (!ragSection) {
+    const hits = (await deps.search(docQuery).catch(() => [])).slice(0, 4);
+    completeStats.last_rag = { embedding_model: "unscoped", code_graph_n: 0, artifact_links_n: 0, web_kg_n: 0, hits_n: hits.length };
+    if (hits.length) {
+      ragSection = "Reference from the store (use only if relevant):" + NL + hits.map((h) => "- " + h.url + ": " + h.preview.replace(/\s+/g, " ").slice(0, 300)).join(NL) + NL + NL;
+    }
+  }
   const prior = done.length ? "Already written (call these, do not rewrite them):" + NL + TQ + "python" + NL + done.join(NL + NL) + NL + TQ + NL + NL : "";
   const others = cell !== d.text ? "The module it belongs to:" + NL + TQ + "python" + NL + cell + NL + TQ + NL + NL : "";
-  const prompt = ref + prior + others + TQ + "python" + NL + d.text + NL + TQ + NL + NL
+  const prompt = ragSection + prior + others + TQ + "python" + NL + d.text + NL + TQ + NL + NL
     + "Complete the Python function `" + d.name + "` above: replace its `...` body with working code. Keep its signature and docstring exactly. "
     + "Reply with ONE " + TQ + "python block holding the whole function " + d.name + " and nothing else.";
   const reply = await deps.stream(prompt, [], () => undefined);
@@ -68,11 +104,14 @@ export async function completeCell(app: App, deps: Deps, path: string, line: num
   // Planted `__domvecPlantCompleteUnordered`: source order, no prior components handed on.
   const plantU = !!(window as any).__domvecPlantCompleteUnordered;
   const order = plantU ? defsOf(code).filter((x) => x.wire) : orderDefs(defsOf(code));
+  const fFile = app.vault.getAbstractFileByPath(path);
+  const fullNoteText = fFile instanceof TFile ? await app.vault.cachedRead(fFile).catch(() => "") : "";
+  const allPyCells = fullNoteText ? findFences(fullNoteText).filter((x) => /^(?:python|py|python3)$/i.test(x.lang)).map((x) => x.body) : [code];
   let cur = code; const done: string[] = [], names: string[] = [];
   for (const w of order) {
     const d = defsOf(cur).find((x) => x.name === w.name && x.wire);
     if (!d) continue;
-    const body = await completeOne(deps, cur, d, plantU ? [] : done);
+    const body = await completeOne(deps, path, allPyCells, cur, d, plantU ? [] : done);
     if (!body) { completeStats.refused++; break; }
     const ls = cur.split(NL);
     cur = [...ls.slice(0, d.from), ...body.split(NL), ...ls.slice(d.to)].join(NL);

@@ -993,6 +993,9 @@ _PLANTABLE = {
     "no-cross-vars": ("domvec.dataflow", "PLANT_NO_CROSS_NOTE_VARS"),             # G-451
     "no-tool-cell": ("domvec.tool_cells", "PLANT_NO_TOOL_CELL"),                  # G-453
     "no-chat-system": ("domvec.chat", "PLANT_NO_CHAT_SYSTEM"),                    # G-452
+    "no-gym-api": ("domvec.obsidian.kernel_objects", "PLANT_NO_GYM_API"),         # G-457
+    "lib-tools": ("domvec.dataflow", "PLANT_LIB_TOOLS"),                          # G-459
+    "unscoped-code-rag": ("domvec.code_intel", "PLANT_UNSCOPED_CODE_RAG"),        # G-460
     "prototype-no-code": ("domvec.obsidian.sidecar", "PLANT_PROTOTYPE_NO_CODE"),  # G-105
     "reembed-all": ("domvec.vectors", "PLANT_REEMBED_ALL"),                    # P-N6
     "no-seed": ("domvec.workspace", "PLANT_NO_SEED"),                          # P-N6
@@ -3852,10 +3855,104 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
+                spec = body.get("spec") if isinstance(body.get("spec"), dict) else body
+                from . import refs as _refs
+                v_root = str(_refs.VAULT[0] or "")
+                note_id = str(body.get("note") or "kernel")
+                if isinstance(spec, dict) and len(spec) == 1:
+                    only_key = next(iter(spec.keys()))
+                    sub_val = spec[only_key] if isinstance(spec[only_key], dict) else {}
+                    # §5.3 Seam (`G-459` / `G-460`): `"code"` toolspace -> `code_intel.code_toolspace_call`.
+                    if only_key == "code":
+                        from .. import code_intel as _ci
+                        out = _ci.code_toolspace_call(
+                            sub_val,
+                            workspace=self.workspace,
+                            vault_root=v_root,
+                            kernel_pool=self.kernel_pool,
+                            note=note_id,
+                        )
+                        self._send(200, out)
+                        return
+                    # `G-456`: `"chunk"` inline affordance toolspace.
+                    if only_key == "chunk":
+                        addr = str(sub_val.get("address") or "")
+                        lbl = str(sub_val.get("click") or sub_val.get("fill") or "control")
+                        val = sub_val.get("value") if "fill" in sub_val else None
+                        asks = [{"act": {"address": addr, "value": None if val is None else str(val)}}] if addr else []
+                        self._send(200, {
+                            "ok": True,
+                            "tool": "chunk",
+                            "title": f"chunk · {lbl}",
+                            "summary": f"chunk({lbl}) -> {addr[:64]}",
+                            "instructions": "Inline patricia-trie chunk control (`click` or `fill` + `value`).",
+                            "markdown": f"Enacted **{lbl}** on `{addr}`",
+                            "children": [],
+                            "asks": asks,
+                        })
+                        return
+                    # `G-459`: `"notebook.<stem>"` dual Python + ` ```tool ` bridge!
+                    if only_key.startswith("notebook."):
+                        from .. import code_intel as _ci, dataflow as _df
+                        notes_map = _ci._collect_vault_notes(v_root)
+                        schemas = _df.notebook_tool_schemas(notes_map)
+                        sc = schemas.get(only_key)
+                        if not sc:
+                            self._send(200, {"ok": False, "tool": only_key, "summary": f"unknown notebook toolspace {only_key}", "markdown": f"No workspace notebook `{only_key}` found.", "children": [], "asks": []})
+                            return
+                        nb_path = str(sc.get("note") or "")
+                        fn_name = str(sub_val.get("call") or "").strip()
+                        fn_args = sub_val.get("args") if isinstance(sub_val.get("args"), dict) else {}
+                        if fn_name and self.kernel_pool is not None and nb_path in notes_map:
+                            # Ensure the notebook's cells are evaluated in its kernel, then call `fn_name(**fn_args)`.
+                            for cell_obj in _df.cells_of(notes_map[nb_path]):
+                                if cell_obj.kind == "python" and not cell_obj.error:
+                                    self.kernel_pool.run(nb_path, cell_obj.source)
+                            call_code = (
+                                "import json as _nbj\n"
+                                f"_nb_res = {fn_name}(**{fn_args!r})\n"
+                                "print('__NB_TOOL__' + _nbj.dumps({'repr': repr(_nb_res), 'val': _nb_res if isinstance(_nb_res, (str, int, float, bool, list, dict, type(None))) else repr(_nb_res)}))"
+                            )
+                            rep = self.kernel_pool.run(nb_path, call_code)
+                            res_repr = (rep.get("error") or rep.get("stdout") or "").strip()
+                            res_val = None
+                            for rln in (rep.get("stdout") or "").splitlines():
+                                if rln.startswith("__NB_TOOL__"):
+                                    pay_nb = json.loads(rln[len("__NB_TOOL__"):])
+                                    res_repr = pay_nb.get("repr") or ""
+                                    res_val = pay_nb.get("val")
+                            self._send(200, {
+                                "ok": bool(rep.get("ok", True)),
+                                "tool": only_key,
+                                "title": f"{only_key} · {fn_name}",
+                                "summary": f"{only_key}.{fn_name}({', '.join(f'{k}={v!r}' for k, v in fn_args.items())}) -> {res_repr[:80]}",
+                                "instructions": str(sc.get("instructions") or ""),
+                                "markdown": f"**`{fn_name}`** ({nb_path}) → `{res_repr}`",
+                                "result": {"value": res_val, "repr": res_repr},
+                                "children": [],
+                                "asks": [],
+                            })
+                            return
+                        funcs = sc.get("functions") or []
+                        children = [
+                            {"label": f"{f['name']}({', '.join(p['name'] for p in f['params'])})", "spec": {only_key: {"call": f["name"], "args": {}, "back": False, "forward": False, "chunks": False}}}
+                            for f in funcs
+                        ] if sub_val.get("chunks", True) else []
+                        md = "\n".join(f"- **`{f['name']}`**: {f.get('docstring') or f.get('context_note') or ''}" for f in funcs)
+                        self._send(200, {
+                            "ok": True,
+                            "tool": only_key,
+                            "title": f"{only_key} ({nb_path})",
+                            "summary": f"{only_key}: {len(funcs)} callable functions",
+                            "instructions": str(sc.get("instructions") or ""),
+                            "markdown": md or str(sc.get("instructions") or ""),
+                            "children": children,
+                            "asks": [],
+                        })
+                        return
                 from .. import tool_cells as _tc
                 b_state = dict(BROWSER_STATE) if isinstance(globals().get("BROWSER_STATE"), dict) else {}
                 s_last = dict(SHELL_LAST.get(next(iter(SHELL_LAST), ""), {})) if isinstance(globals().get("SHELL_LAST"), dict) and SHELL_LAST else {}
-                v_root = str(VAULT_ROOT[0] if isinstance(globals().get("VAULT_ROOT"), list) and VAULT_ROOT else "")
                 out = _tc.execute(
                     body,
                     workspace=self.workspace,
@@ -4594,6 +4691,7 @@ class _Handler(BaseHTTPRequestHandler):
                             "print('__DV_EXPORT__' + _djs.dumps(_dout))"
                         )
                         erep = self.kernel_pool.run(u_note, exp_code)
+                        exported_now = set()
                         for eln in str((erep or {}).get("stdout") or "").splitlines():
                             if eln.startswith("__DV_EXPORT__"):
                                 payload_map = json.loads(eln[len("__DV_EXPORT__"):])
@@ -4601,10 +4699,26 @@ class _Handler(BaseHTTPRequestHandler):
                                     imp_code = (
                                         "import pickle as _dpk, base64 as _db64\n"
                                         f"for _dk, _dv in {payload_map!r}.items():\n"
-                                        "    globals()[_dk] = _dpk.loads(_db64.b64decode(_dv.encode('ascii')))\n"
+                                        "    try:\n"
+                                        "        globals()[_dk] = _dpk.loads(_db64.b64decode(_dv.encode('ascii')))\n"
+                                        "    except Exception:\n"
+                                        "        pass\n"
                                     )
                                     self.kernel_pool.run(note, imp_code)
-                                    imported_vars.extend(sorted(payload_map.keys()))
+                                    # Verify which ones actually bound (a __main__ function/class fails unpickling in another process).
+                                    chk = self.kernel_pool.run(note, f"import json as _djs; print('__DV_BOUND__' + _djs.dumps([k for k in {list(payload_map.keys())!r} if k in globals()]))")
+                                    for cln in str((chk or {}).get("stdout") or "").splitlines():
+                                        if cln.startswith("__DV_BOUND__"):
+                                            exported_now.update(json.loads(cln[len("__DV_BOUND__"):]))
+                                    imported_vars.extend(sorted(exported_now))
+                        # G-459 / G-451: Bind cross-notebook `def`/`class` callables that `pickle` cannot transfer across `__main__`.
+                        missing_callables = [v for v in u_exports if v not in exported_now]
+                        if missing_callables:
+                            callable_src = _df_up.extract_callable_defs_source(u_src, missing_callables)
+                            if callable_src:
+                                crep = self.kernel_pool.run(note, callable_src)
+                                if isinstance(crep, dict) and crep.get("ok"):
+                                    imported_vars.extend(sorted(missing_callables))
 
             reply = trees_reply if trees_reply is not None else self.kernel_pool.run(note, code)
             if isinstance(reply, dict) and reply.get("ok"):
@@ -5265,6 +5379,16 @@ class _Handler(BaseHTTPRequestHandler):
         if segments and segments[0] == "session_lock":
             from .session_lock import lock_status
             self._send(200, {"ok": True, "session_lock": lock_status()})
+            return
+
+        if segments and segments[0] == "tool_schemas":
+            from .. import code_intel as _ci, dataflow as _df, tool_cells as _tc
+            v_root = str(VAULT_ROOT[0] if isinstance(globals().get("VAULT_ROOT"), list) and VAULT_ROOT else "")
+            nb_sc = _df.notebook_tool_schemas(_ci._collect_vault_notes(v_root)) if v_root else {}
+            merged = dict(_tc.TOOL_SCHEMAS)
+            merged["code"] = {"search": "str", "defs": "str", "refs": "str", "rename": "dict", "model": "str", "back": "bool", "forward": "bool", "chunks": "bool"}
+            merged.update(nb_sc)
+            self._send(200, {"ok": True, "schemas": merged})
             return
 
         if not segments or segments[0] == "health":
@@ -6886,10 +7010,23 @@ class _Handler(BaseHTTPRequestHandler):
                     # flat, hier, or none -- the counterfactual.
                     rank = (params.get("rank") or [""])[0]
                     rank = rank if rank in ("flat", "hier", "levels", "none", "shuffle") else ""
+                    req_model = (params.get("embedding_model") or [""])[0].strip()
+                    from .. import code_intel as _ci
+                    active_model = _ci.active_embedding_model(self.workspace)
+                    if req_model and not _ci.PLANT_UNSCOPED_CODE_RAG[0] and req_model.lower() != active_model.lower():
+                        self._send(200, {
+                            "ok": False,
+                            "error": f"embedding model mismatch: requested {req_model!r}, workspace index uses {active_model!r}",
+                            "embedding_model": active_model,
+                            "hits": [],
+                            "n": 0,
+                        })
+                        return
                     got = search_payload(
                         self.workspace, query, k, offset=offset,
                         url=scope, coarse=coarse, budget=budget, where=where, trace=trace, ref=ref,
                         rank=rank)
+                    got["embedding_model"] = "unscoped" if _ci.PLANT_UNSCOPED_CODE_RAG[0] else active_model
                 self._send(200, got)
             return
 

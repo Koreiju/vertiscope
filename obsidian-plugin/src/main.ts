@@ -86,6 +86,7 @@ import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote } from "./chatcell";
 import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
+import { chunkBlockProcessor, chunkCellExtension, executeChunkFenceOnExit } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
 import { slateLint, slateLintStats } from "./slatelint";
 import { EditorView as CmView } from "@codemirror/view";
@@ -228,6 +229,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         file,
         fence,
       );
+    this.autoRun.onChunkFenceExit = (file, fence) =>
+      executeChunkFenceOnExit(this.app, (addr, act, val) => this.enact(addr, act, val), file, fence);
     // Edges between notes: a change to a note re-runs the cells that read it (G-426, G-451).
     this.crossRun = new CrossRun(this.app, (req) => this.onRunFence(req));
     this.app.workspace.onLayoutReady(() => {
@@ -362,6 +365,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         sidecarBase: () => this.settings.sidecar,
         carryAsk: (a) => this.carryAnyAsk(a),
       })) });
+    this.slots.add({ id: "chunk", slot: "codeblock:chunk", register: () => this.registerMarkdownCodeBlockProcessor("chunk",
+      chunkBlockProcessor(this.app, this)) });
     // The +chat cell is a decoration in a `card:` slot (G-240's second kind).
     this.slots.add({ id: "plus-chat", slot: "card:plus-chat", register: () => registerDecorator("plus-chat", (card, path) => plusChat(this.app, card, path)) });
     // The cell controls that are not the core's are a third kind, `cell:` (G-240).
@@ -397,10 +402,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // a click infills the link between the parentheses.
     this.registerEditorExtension(linkGesture(this.gesture));
     this.registerEditorExtension(toolHistoryExtension());
+    this.registerEditorExtension(chunkCellExtension((addr, act, val) => this.enact(addr, act, val)));
     this.registerEditorExtension(chunkGutter()); this.registerEditorExtension(problemExtension);
-    // G-447 / G-450 (PLUGIN_GOAL 200 e, 201 c): VS Code-grade completions, signature help,
-    // hover docs, go-to-definition, comment toggle, indent, and diagnostics,
-    // adaptive strictly to runnable fenced code cells in markdown notes.
+    // G-447 / G-450 / G-460 (PLUGIN_GOAL 200 e, 201 c, 207 e): VS Code-grade completions,
+    // signature help, hover docs, go-to-definition, cross-notebook F2 rename & references,
+    // comment toggle, indent, and diagnostics, adaptive strictly to runnable fenced code cells.
     this.registerEditorExtension(fenceCodeExtensions({
       codeNodes: (q) => this.sidecar.codeNodes(q),
       codeIntel: (b) => this.sidecar.codeIntel(b),
@@ -410,6 +416,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         return mv?.file?.path || "";
       },
       externalDefs: (n) => this.crossRun.externalDefsFor(n),
+      notesMap: () => this.collectWorkspaceNotes(this.activeView()?.file?.path || ""),
+      applyNoteEdits: (edits) => this.applyWorkspaceNoteEdits(edits),
     }));
     // A note's trees checked as the Python module they are (PLUGIN_GOAL 62).
     this.registerEditorExtension(slateLint(() => this.sidecar));
@@ -429,6 +437,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => undefined);
       const base = note.split("/").pop()!.replace(/\.md$/, "");
       const path = `${folder}/prompts ${base}.md`;
+      // Links are standard `[title](encodeURI(path))` (G-446/G-448), never [[wiki]].
+      const toNote = mdLink(note), at_ = (n: string) => mdLink(`${folder}/${n}.md`);
       const NL = "\n", at = new Date().toISOString().slice(0, 19);
       const links = context.map((c) => {
         const u = String(c.url || "").split("#")[0];
@@ -437,8 +447,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       }).filter(Boolean);
       const given = links.length ? ` · given ${[...new Set(links)].join(", ")}` : "";
       // CHAT CELLS (PLUGIN_GOAL 159: "chat cells in prompts and responses in
-      // Links are standard `[title](encodeURI(path))` (G-446/G-448), never [[wiki]].
-      const toNote = mdLink(note), at_ = (n: string) => mdLink(`${folder}/${n}.md`);
       // their own cells, chained after one another with hard links"): each
       // turn is TWO notes of the ego -- the prompt's cell and the reply's --
       // linked prompt -> reply -> next prompt, so the conversation is a chain
@@ -1336,17 +1344,19 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   async collectWorkspaceNotes(focusPath = ""): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     const views = this.markdownLeaves().map((l) => l.view as MarkdownView);
-    const checkPrefix = focusPath.startsWith("domvec-checks/") ? focusPath.split("/").slice(0, 2).join("/").replace(/\.md$/i, "").split(" ").slice(0, 2).join(" ") : "";
+    const isCheck = focusPath.startsWith("domvec-checks/");
+    const checkPrefix = isCheck ? focusPath.replace(/\.md$/i, "").split(" ").slice(0, 2).join(" ") : "";
     for (const f of this.app.vault.getMarkdownFiles()) {
       const p = f.path;
       if (p === COCKPIT_PATH || p === "domvec/clipboard.md") continue;
-      const inScope = p === focusPath
-        || p.startsWith(PLANE_FOLDER + "/")
-        || !!this.desk.panelOf(p)
-        || views.some((v) => v?.file?.path === p)
-        || (checkPrefix && p.startsWith(checkPrefix));
+      const inScope = isCheck
+        ? (p === focusPath || (!!checkPrefix && p.startsWith(checkPrefix)))
+        : (p === focusPath
+          || p.startsWith(PLANE_FOLDER + "/")
+          || !!this.desk.panelOf(p)
+          || views.some((v) => v?.file?.path === p));
       if (!inScope) continue;
-      const openV = views.find((v) => v?.file?.path === p);
+      const openV = views.find((v) => v?.file?.path === p && v.getMode?.() === "source");
       out[p] = openV?.editor ? openV.editor.getValue() : await this.app.vault.cachedRead(f);
     }
     return out;
@@ -1468,8 +1478,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // node on the plane, the craft's node in 3D -- the same moment.
     this.light(note, true);
     try {
-      // The cell's `{ref}` inputs (G-279). Planted `__domvecPlantNoRefs`: none sent.
-      const refs = (window as any).__domvecPlantNoRefs ? [] : (req.refs || []);
+      // The cell's `{ref}` inputs (G-279), retired in brace-free mode (Item 213 / G-476)
+      // unless `__domvecPlantBraceLinks` is active; Planted `__domvecPlantNoRefs`: none sent.
+      const refs = ((window as any).__domvecPlantNoRefs || !(window as any).__domvecPlantBraceLinks) ? [] : (req.refs || []);
       // The note's own text: its markdown TREES are compiled into the kernel
       // first (PLUGIN_GOAL 62, 63': the extended markdown cell), so a code
       // cell sees the names the markdown binds.
@@ -1477,7 +1488,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       // The EDITOR's text when the note is open (on the plane or in a tab):
       // the file lags the editor by its autosave, and a tree typed a moment
       // before the run was not yet there -- the cell met NameError (G-298).
-      const openView = this.markdownLeaves().map((l) => l.view as MarkdownView).find((v) => v?.file?.path === note);
+      const openView = this.markdownLeaves().map((l) => l.view as MarkdownView).find((v) => v?.file?.path === note && v.getMode?.() === "source");
       const markdown = openView?.editor ? openView.editor.getValue()
         : nf instanceof TFile ? await this.app.vault.cachedRead(nf) : "";
       // The note's I/O toggle (item 79): its inputs from the ego or the web.
@@ -1612,6 +1623,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           while (b < before.length - a && b < after.length - a
                  && before[before.length - 1 - b] === after[after.length - 1 - b]) b++;
           ed.replaceRange(after.slice(a, after.length - b), ed.offsetToPos(a), ed.offsetToPos(before.length - b));
+          await open.save();
         }
         return outcome;
       }
@@ -1785,7 +1797,30 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       search: async (q) => ((await this.sidecar.search(q, { k: 4 }))?.hits || []).map((h: any) => ({ url: h.url, preview: h.preview || "" })),
       stream: (p, c, on) => this.sidecar.chatStream(p, c, on),
       viewOf: (p) => this.markdownLeaves().map((l: any) => l.view).find((v: any) => v?.file?.path === p) || this.desk.viewOf(p),
+      graphRag: async (q, note, cells) => {
+        const notes = await this.collectWorkspaceNotes(note);
+        return this.sidecar.codeIntel({ op: "graph_rag", query: q, note, cells, notes });
+      },
     }, req.path, req.line, req.code);
+  }
+
+  /** Apply cross-notebook source edits (e.g. token-safe F2 rename across cells & notes, `G-460`). */
+  async applyWorkspaceNoteEdits(edits: Record<string, string>): Promise<void> {
+    const views = this.markdownLeaves().map((l) => l.view as MarkdownView);
+    for (const [path, nextText] of Object.entries(edits || {})) {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (!(f instanceof TFile)) continue;
+      const openV = views.find((v) => v?.file?.path === path && v.getMode() === "source");
+      if (openV?.editor) {
+        const cur = openV.editor.getValue();
+        if (cur !== nextText) {
+          openV.editor.setValue(nextText);
+          await openV.save();
+        }
+      } else {
+        await this.app.vault.modify(f, nextText);
+      }
+    }
   }
 
   async onPullFence(req: RunRequest): Promise<void> {
@@ -1809,19 +1844,37 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (!got || !got.lines) { new Notice("domvec: nothing to unnest (not python?)"); return null; }
     const NL = "\n";
     const base = from.split("/").pop()!.replace(/\.md$/, "");
-    // Underscores inside a ref are escaped: the slate is markdown, and
-    // `__init__` drew as "init" in bold (G-332's frame). `/ref` unescapes.
-    const rows = got.lines.map((l) => this.plantUnnestFlat ? l.replace(/[{}]/g, "")
-      : l.replace(/\{([^}]+)\}/g, (_m: string, r: string) => "{" + r.replace(/_/g, "\\_") + "}"));
+    const legacyBraces = !!(window as any).__domvecPlantBraceLinks;
+    const rows = got.lines.map((l) => {
+      if (this.plantUnnestFlat) return l.replace(/[{}]/g, "");
+      if (legacyBraces) return l.replace(/\{([^}]+)\}/g, (_m: string, r: string) => "{" + r.replace(/_/g, "\\_") + "}");
+      // Item 213 / G-476: brace-free standard markdown links (`[label](code://...)`) with zero `\_` mangling.
+      return l.replace(/\{([^}]+)\}/g, (_m: string, r: string) => {
+        const clean = r.trim();
+        if (/^code:\/\//i.test(clean)) {
+          const short = clean.replace(/^code:\/\/[^/]+\//, "") || clean;
+          return `[${short}](${encodeURI(clean)})`;
+        }
+        return `\`${clean}\``;
+      });
+    });
     const folder = "domvec/graph";
     if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
     let path = `${folder}/unnest ${base} ${where}.md`.replace(/[\\:*?"<>|#]/g, " ");
     for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${folder}/unnest ${base} ${where} ${n}.md`.replace(/[\\:*?"<>|#]/g, " ");
-    const text = "---" + NL + "domvec: slate" + NL + "---" + NL + "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL;
+    const text = legacyBraces
+      ? "---" + NL + "domvec: slate" + NL + "---" + NL + "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL
+      : "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL;
     const file = await this.app.vault.create(path, text);
     await this.desk.open(file);
     this.unnestStats.made++;
-    this.unnestStats.last = { path, from, where, rows: rows.length, boxes: rows.filter((r) => /\{code:\/\//.test(r)).length };
+    this.unnestStats.last = {
+      path,
+      from,
+      where,
+      rows: rows.length,
+      boxes: rows.filter((r) => legacyBraces ? /\{code:\/\//.test(r) : /\]\(code:\/\//.test(r)).length,
+    };
     return path;
   }
 
@@ -2009,6 +2062,19 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   /** `+ chat` (`G-443`): standardized chat cell button in `cellbar.ts` across all cells. */
+  /** `+ tool` (Item 201): a ```tool cell bound to the note's own browser cell's
+   *  page (chunks on), else the open browser pane's, else search (`toolbind.ts`). */
+  async addToolCell(view: MarkdownView): Promise<void> {
+    const file = view.file;
+    if (!file) return;
+    let pane = "";
+    try { const u = (this.activeBrowser() as any)?.webview?.getURL?.(); if (u) pane = String(u); } catch { /* no pane */ }
+    const text = view.editor ? view.editor.getValue() : await this.app.vault.read(file);
+    const cell = toolCellFor(text, pane);
+    await this.app.vault.process(file, (t) => t.replace(/\s*$/, "") + "\n\n" + cell);
+    this.cellBarStats.tool_cells++;
+  }
+
   async addChatCell(view: MarkdownView): Promise<void> {
     const file = view.file;
     if (!file) return;
@@ -2043,19 +2109,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }
     return out;
   }
-  /** `+ tool` (Item 201): a ```tool cell bound to the note's own browser cell's
-   *  page (chunks on), else the open browser pane's, else search (`toolbind.ts`). */
-  async addToolCell(view: MarkdownView): Promise<void> {
-    const file = view.file;
-    if (!file) return;
-    let pane = "";
-    try { const u = (this.activeBrowser() as any)?.webview?.getURL?.(); if (u) pane = String(u); } catch { /* no pane */ }
-    const text = view.editor ? view.editor.getValue() : await this.app.vault.read(file);
-    const cell = toolCellFor(text, pane);
-    await this.app.vault.process(file, (t) => t.replace(/\s*$/, "") + "\n\n" + cell);
-    this.cellBarStats.tool_cells++;
-  }
-
   // ---- new vaults (PLUGIN_GOAL 147) -----------------------------------------
   //
   // "Opening new vaults should automatically have our plugin installed and
@@ -2848,6 +2901,15 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
   sidecarAlive(): Promise<boolean> {
     return this.sidecar.alive();
+  }
+
+  async resolveUrlChunk(url: string): Promise<string | null> {
+    const cids = await this.sidecar.pageCids(url);
+    return cids && cids.length ? cids[0] : null;
+  }
+
+  focusChunkIn3D(cid: string, url: string): void {
+    this.eachGraph((view) => view.highlightChunk(cid, url, cid));
   }
 
   canEnact(): boolean {

@@ -28,14 +28,20 @@ export interface CodeCellHost {
   openCode: (url: string) => void;
   noteOfView?: (view: EditorView) => string;
   externalDefs?: (note: string) => { name: string; note: string }[];
+  notesMap?: () => Promise<Record<string, string>>;
+  applyNoteEdits?: (edits: Record<string, string>) => Promise<void>;
   codeIntel?: (body: {
-    op: "complete" | "signature" | "hover" | "goto" | "diagnostics";
+    op: "complete" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
     cells?: string[];
     code?: string;
     cell_index?: number;
     line?: number;
     col?: number;
     note?: string;
+    new_name?: string;
+    query?: string;
+    embedding_model?: string;
+    notes?: Record<string, string>;
     external_defs?: { name: string; note: string }[];
   }) => Promise<any>;
 }
@@ -54,6 +60,8 @@ export const codeCellStats = {
   cell_jumps: 0,
   comments_toggled: 0,
   diagnostics_drawn: 0,
+  renames_applied: 0,
+  references_found: 0,
   last_definition: "",
 };
 (window as any).__domvecCodeCell = codeCellStats;
@@ -356,7 +364,101 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     },
   }));
 
-  // 3. Fence-scoped VS Code keymap (`Mod-/`, `Tab`, `Shift-Tab`, smart `Enter`, `F12`, auto-pairs).
+  const renameInFence = async (view: EditorView, pos: number, explicitNewName?: string): Promise<boolean> => {
+    const fc = fenceAt(view.state, pos);
+    if (!fc || !fc.isPython || !host.codeIntel) return false;
+    const note = host.noteOfView ? host.noteOfView(view) : "";
+    const notes = host.notesMap ? await host.notesMap().catch(() => undefined) : undefined;
+    let newName = explicitNewName || "";
+    if (!newName) {
+      // Inline floating rename input right at cursor (non-blocking, works in Electron where window.prompt is disabled!).
+      const coords = view.coordsAtPos(pos);
+      newName = await new Promise<string>((resolve) => {
+        const box = document.body.createDiv({ cls: "domvec-rename-box" });
+        if (coords) {
+          box.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, Math.round(coords.left)))}px`;
+          box.style.top = `${Math.max(8, Math.round(coords.bottom + 4))}px`;
+        }
+        const inp = box.createEl("input", { cls: "domvec-rename-input", type: "text", placeholder: "Rename symbol to…" });
+        let settled = false;
+        const finish = (v: string) => {
+          if (settled) return;
+          settled = true;
+          box.remove();
+          resolve(v.trim());
+        };
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); finish(inp.value); }
+          else if (ev.key === "Escape") { ev.preventDefault(); finish(""); }
+        });
+        inp.addEventListener("blur", () => finish(""));
+        window.setTimeout(() => inp.focus(), 10);
+      });
+    }
+    if (!newName) return false;
+    const res = await host.codeIntel({
+      op: "rename",
+      cells: fc.pyCells,
+      cell_index: fc.pyCellIndex,
+      line: fc.cellLine,
+      col: fc.col,
+      new_name: newName,
+      note: note || undefined,
+      notes,
+    }).catch(() => null);
+    if (!res?.ok || !Array.isArray(res.cells)) return false;
+
+    // Apply updated Python fence bodies in reverse document order so offsets stay valid.
+    const doc = view.state.doc;
+    const changes: { from: number; to: number; insert: string }[] = [];
+    for (let idx = fc.pyFences.length - 1; idx >= 0; idx--) {
+      const pf = fc.pyFences[idx];
+      const nextBody = String(res.cells[idx] ?? pf.body).replace(/\n$/, "");
+      if (nextBody === pf.body.replace(/\n$/, "")) continue;
+      const bodyStartLine = pf.openLine + 2; // 1-based
+      const bodyEndLine = pf.closeLine;      // 1-based line before closing ```
+      if (bodyStartLine <= bodyEndLine && bodyEndLine <= doc.lines) {
+        changes.push({
+          from: doc.line(bodyStartLine).from,
+          to: doc.line(bodyEndLine).to,
+          insert: nextBody,
+        });
+      }
+    }
+    if (changes.length) {
+      changes.reverse();
+      view.dispatch({ changes });
+    }
+    if (res.note_edits && typeof res.note_edits === "object" && host.applyNoteEdits) {
+      await host.applyNoteEdits(res.note_edits);
+    }
+    codeCellStats.renames_applied++;
+    return true;
+  };
+
+  const referencesInFence = async (view: EditorView, pos: number): Promise<any[]> => {
+    const fc = fenceAt(view.state, pos);
+    if (!fc || !fc.isPython || !host.codeIntel) return [];
+    const note = host.noteOfView ? host.noteOfView(view) : "";
+    const notes = host.notesMap ? await host.notesMap().catch(() => undefined) : undefined;
+    const res = await host.codeIntel({
+      op: "references",
+      cells: fc.pyCells,
+      cell_index: fc.pyCellIndex,
+      line: fc.cellLine,
+      col: fc.col,
+      note: note || undefined,
+      notes,
+    }).catch(() => null);
+    const refs = Array.isArray(res?.references) ? res.references : [];
+    codeCellStats.references_found = refs.length;
+    return refs;
+  };
+
+  (codeCellStats as any).renameInFence = renameInFence;
+  (codeCellStats as any).referencesInFence = referencesInFence;
+
+  // 3. Fence-scoped VS Code keymap (`Mod-/`, `Tab`, `Shift-Tab`, smart `Enter`, `F12`, `F2`, auto-pairs).
   out.push(Prec.high(keymap.of([
     {
       key: "F12",
@@ -364,6 +466,15 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
         const pos = view.state.selection.main.head;
         if (!fenceAt(view.state, pos)) return false;
         void gotoInFence(view, pos);
+        return true;
+      },
+    },
+    {
+      key: "F2",
+      run: (view: EditorView) => {
+        const pos = view.state.selection.main.head;
+        if (!fenceAt(view.state, pos)) return false;
+        void renameInFence(view, pos);
         return true;
       },
     },

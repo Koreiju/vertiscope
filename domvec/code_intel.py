@@ -131,25 +131,84 @@ class _DomvecAgent:
         ...
 
 class _DomvecChat:
-    """Live mirror of a note's conversation turns (`G-412`)."""
+    """Live mirror of a note's conversation turns (`G-412`, `G-452`, `G-457`)."""
     def messages(self, note: str | None = None) -> list[dict]:
         """Return `[{'role': 'user'|'assistant', 'content': ...}]` turns of `note`."""
         ...
+    def send(self, prompt: str, note: str | None = None, system: str | None = None) -> dict:
+        """Stream `prompt` into `note`'s ` ```chat ` cell."""
+        ...
+    def ask(self, prompt: str, context: list = [], system: str | None = None, session: str | None = None) -> str:
+        """Synchronous multi-turn quantized chat reply."""
+        ...
 
 class _DomvecTerminal:
-    """Live readout of the command terminal pane (`G-440`)."""
+    """Live readout & runner of the command terminal pane (`G-440`, `G-457`)."""
     def last(self, pane: str | None = None) -> dict:
         """Return `{command, output, exit_code}` of the last terminal command."""
         ...
+    def run(self, command: str) -> dict:
+        """Run `command` in the note's terminal session."""
+        ...
 
 class _DomvecSearch:
-    """Live readout of the 3D search field (`G-441`)."""
+    """Minimal search interface mirroring the `search` toolspace (`G-441`, `G-457`, `G-460`)."""
     def last(self) -> dict:
         """Return `{query, hits}` of the most recent 3D search."""
         ...
+    def query(self, q: str, k: int = 8, where: str = "", model: str = "") -> list[dict]:
+        """Ranked chunks from the store, optionally scoped to `where` and embedding `model`."""
+        ...
+    def similar(self, cid: str, k: int = 8) -> list[dict]:
+        """Return the `k` nearest neighbour chunks of `cid`."""
+        ...
+
+class _DomvecActionChain:
+    """Selenium-style fluent browser routine builder (`G-457`)."""
+    def go(self, url: str) -> "_DomvecActionChain": ...
+    def search(self, query: str) -> "_DomvecActionChain": ...
+    def next_chunk(self) -> "_DomvecActionChain": ...
+    def prev_chunk(self) -> "_DomvecActionChain": ...
+    def click(self, target: str) -> "_DomvecActionChain": ...
+    def fill(self, target: str, value: str) -> "_DomvecActionChain": ...
+    def back(self) -> "_DomvecActionChain": ...
+    def forward(self) -> "_DomvecActionChain": ...
+    def to_tool_calls(self) -> list[dict]: ...
+    def perform(self) -> dict: ...
+
+class _DomvecChunkCollection:
+    """BeautifulSoup-style collection of distilled patricia-trie chunks (`Browser.chunks`, `G-457`)."""
+    def __call__(self, url: str | None = None) -> "_DomvecChunkCollection": ...
+    def __getitem__(self, item: int | str) -> object: ...
+    def find(self, query: str | None = None, kind: str | None = None) -> object: ...
+    def select(self, query: str = "", kind: str | None = None) -> list: ...
+    def controls(self) -> list: ...
+
+class _DomvecGymBrowser:
+    """Minimal gym Python API mirroring `{\"browser\": ...}` & ` ```chunk ` cells (`G-457`)."""
+    url: str = ""
+    title: str = ""
+    chunks = _DomvecChunkCollection()
+    def chunk(self, cid: str) -> object: ...
+    def go(self, url: str) -> dict: ...
+    def search(self, query: str, chunks: bool = True) -> dict: ...
+    def click(self, target: str) -> dict: ...
+    def fill(self, target: str, value: str) -> dict: ...
+    def next_chunk(self) -> dict: ...
+    def prev_chunk(self) -> dict: ...
+    def controls(self, url: str | None = None) -> list: ...
+    def chain(self) -> _DomvecActionChain: ...
+
+class _DomvecTools:
+    """Python mirror of ` ```tool ` cells (`G-457`, `G-459`)."""
+    def call(self, spec: dict, note: str | None = None) -> dict: ...
+    def schemas(self) -> dict: ...
+    def cell(self, spec: dict) -> str: ...
 
 Database = _DomvecDatabase()
 WebBrowser = _DomvecBrowser()
+Browser = _DomvecGymBrowser()
+Tools = _DomvecTools()
 Vault = _DomvecVault()
 Agent = _DomvecAgent()
 Chat = _DomvecChat()
@@ -323,7 +382,7 @@ def _imported_module_attrs(vdoc: str, receiver: str, want_private: bool = False)
                 continue
             val = getattr(obj, name, None)
             kind = "module" if isinstance(val, type(ast)) else ("class" if isinstance(val, type) else ("function" if callable(val) else "property"))
-            res.append({"label": name, "type": kind, "detail": f"{kind} {receiver}.{name}"[:90], "info": ""})
+            res.append({"label": name, "type": kind, "detail": f"{kind} {receiver}.{name}"[:90], "info": "", "ephemeral": True})
         return res
     except Exception:  # noqa: BLE001
         return []
@@ -416,6 +475,7 @@ def complete(
                     "type": c_type,
                     "detail": det,
                     "info": doc,
+                    "ephemeral": bool(is_attr),
                 })
                 if len(out) >= max_collect:
                     break
@@ -729,4 +789,523 @@ def handle(
         return {"target": goto(cells, cell_index, line, col, workspace=workspace)}
     if op == "diagnostics":
         return {"diagnostics": diagnostics(cells)}
+    if op == "references":
+        return {
+            "references": find_references(
+                cells, cell_index, line, col, note=note, notes_map=body.get("notes")
+            )
+        }
+    if op == "rename":
+        return rename_symbol(
+            cells,
+            cell_index,
+            line,
+            col,
+            str(body.get("new_name") or ""),
+            note=note,
+            notes_map=body.get("notes"),
+        )
+    if op == "graph_rag":
+        return graph_rag_context(
+            str(body.get("query") or ""),
+            note=note,
+            cells=cells,
+            notes_map=body.get("notes"),
+            workspace=workspace,
+            embedding_model=str(body.get("embedding_model") or ""),
+            plant_unscoped=bool(body.get("plant_unscoped")),
+        )
+    if op == "notebook_tools":
+        from . import dataflow as _df
+        nmap = body.get("notes") if isinstance(body.get("notes"), dict) else {}
+        return {"schemas": _df.notebook_tool_schemas(nmap, plant_lib_tools=body.get("plant_lib_tools"))}
+    if op == "toolspace":
+        return code_toolspace_call(
+            body.get("spec") or body.get("action") or {},
+            workspace=workspace,
+            vault_root=str(body.get("vault_root") or ""),
+            kernel_pool=kernel_pool,
+        )
     return {"error": f"unknown op: {op}"}
+
+
+#: Planted (`G-460`): disables embedding-model scope validation and multi-graph traversal in `graph_rag_context`.
+PLANT_UNSCOPED_CODE_RAG = [False]
+
+_CODE_TOOL_STACKS: Dict[str, Dict[str, Any]] = {}
+
+
+def active_embedding_model(workspace: Any = None) -> str:
+    """Return the workspace's active embedding model identifier (`G-460`)."""
+    if workspace is not None:
+        for attr in ("embedding_model", "embed_model", "model_name"):
+            v = getattr(workspace, attr, None)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        emb = getattr(workspace, "embedder", None) or getattr(workspace, "_embedder", None)
+        if emb is not None:
+            for attr in ("model_name", "model", "name"):
+                v = getattr(emb, attr, None)
+                if isinstance(v, str) and v.strip():
+                    return pathlib.Path(v.strip()).stem
+    return "nomic-embed-text-v1.5"
+
+
+def _identifier_at(cells: List[str], cell_index: int, line: int, col: int) -> str:
+    if not cells:
+        return ""
+    idx = max(0, min(cell_index, len(cells) - 1))
+    ls = str(cells[idx] or "").replace("\r\n", "\n").split("\n")
+    ln = ls[max(0, min(line - 1, len(ls) - 1))] if ls else ""
+    c = max(0, min(col, len(ln)))
+    a, b = c, c
+    while a > 0 and (ln[a - 1].isalnum() or ln[a - 1] == "_"):
+        a -= 1
+    while b < len(ln) and (ln[b].isalnum() or ln[b] == "_"):
+        b += 1
+    return ln[a:b]
+
+
+def find_references(
+    cells: List[str],
+    cell_index: int = 0,
+    line: int = 1,
+    col: int = 0,
+    *,
+    note: str = "",
+    notes_map: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Find all references to the symbol at `(cell_index, line, col)` across this note's cells
+    and across linked/workspace notebooks (`G-460`)."""
+    if PLANT_NO_CODE_INTEL[0] or not cells:
+        return []
+    import jedi
+
+    sym = _identifier_at(cells, cell_index, line, col)
+    vdoc, vline, spans = _assemble(cells, cell_index, line)
+    lines = vdoc.split("\n")
+    safe_line = max(1, min(vline, len(lines)))
+    safe_col = max(0, min(int(col), len(lines[safe_line - 1])))
+    out: List[Dict[str, Any]] = []
+    seen = set()
+
+    try:
+        with _JEDI_LOCK:
+            script = jedi.Script(code=vdoc, project=_get_jedi_project())
+            refs = script.get_references(safe_line, safe_col, include_builtins=False)
+            for r in refs:
+                if r.module_path is not None or r.line is None:
+                    continue
+                mapped = _map_vline(int(r.line), spans)
+                if not mapped or mapped[0] < 0:
+                    continue
+                c_idx, c_line = mapped
+                c_lines = cells[c_idx].replace("\r\n", "\n").split("\n")
+                snip = c_lines[c_line - 1].strip() if 1 <= c_line <= len(c_lines) else ""
+                key = (note, c_idx, c_line, int(r.column or 0))
+                if key not in seen:
+                    seen.add(key)
+                    out.append({
+                        "note": note,
+                        "cell_index": c_idx,
+                        "line": c_line,
+                        "col": int(r.column or 0),
+                        "name": str(r.name or sym),
+                        "snippet": snip[:140],
+                    })
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Cross-notebook AST identifier scan (`notes_map`).
+    if sym and sym.isidentifier() and isinstance(notes_map, dict):
+        import ast
+        from . import dataflow as _df
+        for other_path, raw_md in sorted(notes_map.items()):
+            if other_path == note:
+                continue
+            for c in _df.cells_of(str(raw_md or "")):
+                if c.kind != "python" or c.error:
+                    continue
+                try:
+                    tree = ast.parse(c.source)
+                except SyntaxError:
+                    continue
+                src_lines = c.source.split("\n")
+                for node_ast in ast.walk(tree):
+                    if isinstance(node_ast, ast.Name) and node_ast.id == sym:
+                        ln1 = int(getattr(node_ast, "lineno", 1))
+                        col0 = int(getattr(node_ast, "col_offset", 0))
+                        key = (other_path, c.index, ln1, col0)
+                        if key not in seen:
+                            seen.add(key)
+                            out.append({
+                                "note": other_path,
+                                "cell_index": c.index,
+                                "open_line": c.line - 1,
+                                "line": ln1,
+                                "col": col0,
+                                "name": sym,
+                                "snippet": (src_lines[ln1 - 1].strip() if 1 <= ln1 <= len(src_lines) else "")[:140],
+                            })
+                    elif isinstance(node_ast, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node_ast.name == sym:
+                        ln1 = int(getattr(node_ast, "lineno", 1))
+                        key = (other_path, c.index, ln1, 0)
+                        if key not in seen:
+                            seen.add(key)
+                            out.append({
+                                "note": other_path,
+                                "cell_index": c.index,
+                                "open_line": c.line - 1,
+                                "line": ln1,
+                                "col": 0,
+                                "name": sym,
+                                "snippet": (src_lines[ln1 - 1].strip() if 1 <= ln1 <= len(src_lines) else "")[:140],
+                            })
+    return out
+
+
+def _rename_in_python_source(src: str, old_name: str, new_name: str) -> Tuple[str, int]:
+    """Scope/token-safe Python rename via `parso` (preserves comments/strings/formatting;
+    skips `.attr` accesses where `old_name` follows a dot)."""
+    import parso
+
+    tree = parso.parse(src)
+    count = 0
+    prev_tok = None
+    tok = tree.get_first_leaf()
+    while tok is not None:
+        if tok.type == "name" and tok.value == old_name:
+            is_attr = prev_tok is not None and prev_tok.value == "."
+            if not is_attr:
+                tok.value = new_name
+                count += 1
+        if tok.type not in ("newline", "indent", "dedent"):
+            prev_tok = tok
+        tok = tok.get_next_leaf()
+    return tree.get_code(), count
+
+
+def rename_symbol(
+    cells: List[str],
+    cell_index: int,
+    line: int,
+    col: int,
+    new_name: str,
+    *,
+    note: str = "",
+    notes_map: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Rename symbol at `(cell_index, line, col)` to `new_name` across `cells` and any
+    dependent notebooks in `notes_map` (`G-460`)."""
+    clean_new = (new_name or "").strip()
+    if not clean_new.isidentifier():
+        return {"ok": False, "error": f"invalid identifier: {new_name!r}"}
+    old_name = _identifier_at(cells, cell_index, line, col)
+    if not old_name or not old_name.isidentifier():
+        return {"ok": False, "error": "no renameable symbol under cursor"}
+    if old_name == clean_new:
+        return {"ok": True, "old_name": old_name, "new_name": clean_new, "cells": cells, "note_edits": {}, "replacements": 0}
+
+    updated_cells: List[str] = []
+    total_repl = 0
+    for c_src in cells:
+        nxt, cnt = _rename_in_python_source(c_src, old_name, clean_new)
+        updated_cells.append(nxt)
+        total_repl += cnt
+
+    note_edits: Dict[str, str] = {}
+    if isinstance(notes_map, dict):
+        from . import dataflow as _df
+        fence_re = _df._FENCE
+        for other_path, raw_md in sorted(notes_map.items()):
+            if other_path == note:
+                continue
+            md_lines = str(raw_md or "").split("\n")
+            changed_note = False
+            i = 0
+            while i < len(md_lines):
+                m = fence_re.match(md_lines[i])
+                if m:
+                    j = i + 1
+                    while j < len(md_lines) and not md_lines[j].strip().startswith(m.group(1)):
+                        j += 1
+                    if m.group(2).lower() in _df._PY:
+                        body_src = "\n".join(md_lines[i + 1:j])
+                        nxt_body, cnt = _rename_in_python_source(body_src, old_name, clean_new)
+                        if cnt > 0:
+                            md_lines[i + 1:j] = nxt_body.split("\n")
+                            total_repl += cnt
+                            changed_note = True
+                            j = i + 1 + len(nxt_body.split("\n"))
+                    i = j + 1
+                    continue
+                i += 1
+            if changed_note:
+                note_edits[other_path] = "\n".join(md_lines)
+
+    return {
+        "ok": True,
+        "old_name": old_name,
+        "new_name": clean_new,
+        "cells": updated_cells,
+        "note_edits": note_edits,
+        "replacements": total_repl,
+    }
+
+
+def graph_rag_context(
+    query: str,
+    *,
+    note: str = "",
+    cells: Optional[List[str]] = None,
+    notes_map: Optional[Dict[str, str]] = None,
+    workspace: Any = None,
+    embedding_model: str = "",
+    plant_unscoped: bool = False,
+) -> Dict[str, Any]:
+    """Multi-graph RAG context (`G-238` + `G-460`) combining:
+    1. `code_graph`: CPG/code-diff `CodeNode`s & call edges + cross-notebook AST `defs -> refs` & docstrings;
+    2. `artifact_links`: `[title](encodeURI(path))` markdown links + cross-notebook linked callables/headings;
+    3. `web_kg`: Triplex knowledge-graph triples (`Entity` / `Triple` / `Triplex`) as a separate graph;
+    4. `scoped_hits`: store retrieval explicitly scoped to `embedding_model`."""
+    unscoped = PLANT_UNSCOPED_CODE_RAG[0] or plant_unscoped
+    active_model = active_embedding_model(workspace)
+    requested_model = (embedding_model or "").strip()
+
+    if requested_model and not unscoped and requested_model.lower() != active_model.lower():
+        return {
+            "ok": False,
+            "scoped_refused": True,
+            "error": f"embedding model mismatch: requested {requested_model!r}, workspace index uses {active_model!r}",
+            "embedding_model": active_model,
+            "code_graph": [],
+            "artifact_links": [],
+            "web_kg": [],
+            "scoped_hits": [],
+        }
+
+    q_words = [w.lower() for w in re.findall(r"[A-Za-z_]\w{2,}", query or "")][:8]
+    code_graph: List[Dict[str, Any]] = []
+    artifact_links: List[Dict[str, Any]] = []
+    web_kg: List[Dict[str, Any]] = []
+    scoped_hits: List[Dict[str, Any]] = []
+
+    # 1. Cross-notebook AST + docstrings + `[title](link)` artifact traversal (`G-460`).
+    if isinstance(notes_map, dict) and notes_map and not unscoped:
+        from . import dataflow as _df
+        wg = _df.workspace_graph(notes_map)
+        nb_schemas = _df.notebook_tool_schemas(notes_map)
+
+        # Follow markdown `[title](path)` links AND cross-notebook `note_edges` touching `note`.
+        linked_paths = set()
+        if note and note in notes_map:
+            linked_paths.update(_df._linked_notes_of(notes_map[note]))
+        for e in wg.get("note_edges") or []:
+            if e.get("from") == note:
+                linked_paths.add(str(e.get("to") or ""))
+            elif e.get("to") == note:
+                linked_paths.add(str(e.get("from") or ""))
+
+        for tkey, schema in nb_schemas.items():
+            npath = str(schema.get("note") or "")
+            is_linked = (npath in linked_paths) or (npath == note)
+            for fn in schema.get("functions") or []:
+                fn_name = str(fn.get("name") or "")
+                fn_doc = str(fn.get("docstring") or "")
+                fn_ctx = str(fn.get("context_note") or "")
+                blob = f"{fn_name} {fn_doc} {fn_ctx}".lower()
+                relevant = is_linked or not q_words or any(w in blob for w in q_words)
+                if not relevant:
+                    continue
+                sig_str = f"{fn_name}({', '.join(p['name'] + (': ' + p['type'] if p.get('type') and p['type'] != 'any' else '') for p in fn.get('params') or [])})"
+                entry = {
+                    "note": npath,
+                    "toolspace": tkey,
+                    "signature": sig_str,
+                    "docstring": fn_doc[:240],
+                    "context_note": fn_ctx[:200],
+                    "linked_from_note": bool(is_linked),
+                }
+                code_graph.append(entry)
+                if is_linked and npath != note:
+                    artifact_links.append(entry)
+
+        # Also capture prose `# Heading` notes on `[title](link)` markdown targets that have no Python cells.
+        for lp in sorted(linked_paths):
+            if lp in notes_map and not any(a.get("note") == lp for a in artifact_links):
+                preview = "\n".join(l for l in notes_map[lp].splitlines()[:8] if l.strip())[:240]
+                artifact_links.append({
+                    "note": lp,
+                    "toolspace": "",
+                    "signature": "",
+                    "docstring": "",
+                    "context_note": preview,
+                    "linked_from_note": True,
+                })
+
+    # 2. CPG / Code-diff `CodeNode` graph + Triplex Web KG in `workspace.store` (`G-238`).
+    if workspace is not None and not unscoped:
+        for kw in (q_words[:3] or [""]):
+            try:
+                c_rows = workspace.store._rows(
+                    "MATCH (n:CodeNode) WHERE $w = '' OR lower(n.name) CONTAINS $w OR lower(n.doc) CONTAINS $w "
+                    "RETURN n.kind, n.name, n.qname, n.url, n.doc LIMIT 6",
+                    {"w": kw},
+                )
+                for kind, name, qname, url, doc in c_rows:
+                    if not any(x.get("signature") == (qname or name) for x in code_graph):
+                        code_graph.append({
+                            "note": str(url or ""),
+                            "toolspace": "code",
+                            "signature": str(qname or name or ""),
+                            "kind": str(kind or ""),
+                            "docstring": str(doc or "")[:240],
+                            "context_note": "",
+                            "linked_from_note": False,
+                        })
+            except Exception:  # noqa: BLE001
+                pass
+
+            # Triplex Web Knowledge Graph (`Triple` / `Entity` tables or `model://triplex` runs).
+            for cypher_q in (
+                "MATCH (s)-[r:Triple]->(o) WHERE $w = '' OR lower(s.name) CONTAINS $w OR lower(o.name) CONTAINS $w "
+                "RETURN s.name, r.predicate, o.name, r.cid LIMIT 8",
+                "MATCH (t:Run) WHERE t.target = 'model://triplex' AND ($w = '' OR lower(t.output) CONTAINS $w) "
+                "RETURN t.call, 'TRIPLEX', t.output, '' LIMIT 6",
+            ):
+                try:
+                    t_rows = workspace.store._rows(cypher_q, {"w": kw})
+                    for subj, pred, obj, cid in t_rows:
+                        triple = {"subject": str(subj or ""), "predicate": str(pred or ""), "object": str(obj or "")[:200], "cid": str(cid or "")}
+                        if triple not in web_kg:
+                            web_kg.append(triple)
+                    if web_kg:
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+
+        # 3. Embedding-model-scoped store search (`G-460`).
+        if (query or "").strip():
+            try:
+                from .obsidian.sidecar import search_payload
+                got = search_payload(workspace, query, 6)
+                for h in got.get("hits") or []:
+                    scoped_hits.append({
+                        "cid": h.get("cid"),
+                        "url": h.get("url"),
+                        "score": h.get("score"),
+                        "preview": str(h.get("preview") or "")[:240],
+                        "embedding_model": active_model,
+                    })
+            except Exception:  # noqa: BLE001
+                pass
+
+    return {
+        "ok": True,
+        "embedding_model": "unscoped" if unscoped else active_model,
+        "code_graph": code_graph[:12],
+        "artifact_links": artifact_links[:10],
+        "web_kg": web_kg[:10],
+        "scoped_hits": scoped_hits[:8],
+    }
+
+
+def _collect_vault_notes(vault_root: str) -> Dict[str, str]:
+    notes: Dict[str, str] = {}
+    if not vault_root:
+        return notes
+    root = pathlib.Path(vault_root)
+    if not root.is_dir():
+        return notes
+    for folder in (root / "domvec", root / "domvec" / "graph"):
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.glob("*.md"))[:80]:
+            try:
+                rel = p.relative_to(root).as_posix()
+                notes[rel] = p.read_text(encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                continue
+    return notes
+
+
+def code_toolspace_call(
+    action: Dict[str, Any],
+    *,
+    workspace: Any = None,
+    vault_root: str = "",
+    kernel_pool: Any = None,
+    note: str = "kernel",
+) -> Dict[str, Any]:
+    """§5.3 Cross-Track Seam: slim `{\"code\": {\"search\": str, \"defs\": str, \"refs\": str,
+    \"rename\": dict, \"back\": bool, \"forward\": bool, \"chunks\": bool}}` toolspace (`G-459`, `G-460`)."""
+    st = _CODE_TOOL_STACKS.setdefault(note, {"frames": [], "idx": -1})
+    if action.get("back") and st["idx"] > 0:
+        st["idx"] -= 1
+        return dict(st["frames"][st["idx"]], stack_index=st["idx"], stack_len=len(st["frames"]))
+    if action.get("forward") and st["idx"] < len(st["frames"]) - 1:
+        st["idx"] += 1
+        return dict(st["frames"][st["idx"]], stack_index=st["idx"], stack_len=len(st["frames"]))
+
+    notes_map = _collect_vault_notes(vault_root)
+    from . import dataflow as _df
+    nb_schemas = _df.notebook_tool_schemas(notes_map)
+
+    q = str(action.get("search") or action.get("defs") or action.get("refs") or "").strip()
+    want_chunks = bool(action.get("chunks", True))
+    rag = graph_rag_context(
+        q,
+        note=note if note.endswith(".md") else "",
+        notes_map=notes_map,
+        workspace=workspace,
+        embedding_model=str(action.get("model") or ""),
+    )
+    if not rag.get("ok"):
+        return {
+            "ok": False,
+            "tool": "code",
+            "summary": rag.get("error") or "code toolspace error",
+            "markdown": f"**Error**: {rag.get('error')}",
+            "children": [],
+            "instructions": "Specify matching `model` or omit to use workspace's active embedding model.",
+        }
+
+    md_lines = [f"### Code & Notebook Toolspace (`model: {rag['embedding_model']}`)"]
+    for item in rag.get("code_graph") or []:
+        sig = item.get("signature") or ""
+        doc = item.get("docstring") or item.get("context_note") or ""
+        md_lines.append(f"- `{sig}` ({item.get('note')})" + (f" — {doc}" if doc else ""))
+    if rag.get("artifact_links"):
+        md_lines.append("\n**Linked Artifacts (`[title](link)` / DAG):**")
+        for al in rag["artifact_links"][:5]:
+            md_lines.append(f"- `{al.get('note')}`: {al.get('signature') or al.get('context_note') or ''}")
+    if rag.get("web_kg"):
+        md_lines.append("\n**Web KG Triples:**")
+        for tr in rag["web_kg"][:4]:
+            md_lines.append(f"- `{tr['subject']}` —*{tr['predicate']}*→ `{tr['object']}`")
+
+    children: List[Dict[str, Any]] = []
+    if want_chunks:
+        for tkey, sc in list(nb_schemas.items())[:8]:
+            for fn in (sc.get("functions") or [])[:4]:
+                children.append({
+                    "label": f"{tkey}: {fn['name']}()",
+                    "spec": {tkey: {"call": fn["name"], "args": {}, "back": False, "forward": False, "chunks": False}},
+                })
+
+    frame = {
+        "ok": True,
+        "tool": "code",
+        "title": f"code · {q or 'workspace artifacts'}",
+        "summary": f"code({q or 'all'}) -> {len(rag.get('code_graph') or [])} symbols, {len(children)} callable notebook tools",
+        "instructions": "Use `{\"code\": {\"search\": \"...\", \"chunks\": true}}` to inspect workspace functions/docstrings/links, or call `{\"notebook.<name>\": {\"call\": \"fn\", \"args\": {...}}}`.",
+        "markdown": "\n".join(md_lines),
+        "children": children,
+        "embedding_model": rag["embedding_model"],
+        "result": {"embedding_model": rag["embedding_model"], "symbols": len(rag.get("code_graph") or [])},
+        "rag": rag,
+        "asks": [],
+    }
+    st["frames"] = st["frames"][: st["idx"] + 1] + [frame]
+    st["idx"] = len(st["frames"]) - 1
+    return dict(frame, stack_index=st["idx"], stack_len=len(st["frames"]))

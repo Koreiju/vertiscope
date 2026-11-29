@@ -42,7 +42,11 @@ const SEARCH_KEYS = new Set(["query", "db", "duckduckgo", "where", "k", "n", "ma
 export function isPlainCockpit(text: string): boolean {
   if ((window as any).__domvecPlantSlateOnly) return false;   // planted (G-418): the cell form unread
   const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trimStart();
-  return body.startsWith("#") && /^```python\s*$/m.test(text);
+  if (!body.startsWith("#") || !/^```python\s*$/m.test(text)) return false;
+  // G-458 (PLUGIN_GOAL 207 c): `ego.md` is now a plain reference notebook example
+  // with NO fancy per-view cockpit bindings unless legacy `view =` + `throttle =`
+  // settings lines are explicitly present (retained for G-418 behind `__domvecPlantLegacyEgoCockpit`).
+  return /^(?:throttle|camera)\s*=/m.test(text) && /^view\s*=/m.test(text);
 }
 function parseCell(text: string): SlateLine[] {
   const lines = text.split("\n").map((l) => l.replace(/\r$/, "")), out: SlateLine[] = [];

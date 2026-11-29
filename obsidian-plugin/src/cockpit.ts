@@ -42,15 +42,77 @@ export const COCKPIT_PATH = "domvec/ego.md";
 const DOCKED_KEY = "domvec-cockpit-on-plane";
 const FOLD_KEY = "domvec.cockpit.results";
 
-/** Default ego system prompt (`G-452`): teaches chat models how to instantiate base cells and slim tool calls. */
+/** Default ego system prompt (`G-452`, `G-458`): teaches chat models how to instantiate base cells and slim tool calls. */
 export const DEFAULT_EGO_SYSTEM_PROMPT = [
   "You operate inside an Obsidian markdown computation-graph notebook.",
   "Base interactive cells are pure fenced blocks:",
-  "- ```python : code cell sharing reactive top-level variables across linked notebooks.",
+  "- ```python : code cell with minimal gym APIs (`Browser.chunks`, `Browser.chain()`, `Search.query()`, `Chat.ask()`, `Tools.call()`) and cross-notebook reactive variables.",
+  "- ```chunk : patricia-trie web chunk cell (markdown + inline tool cells when cursor is inside; rendered page view when cursor is outside).",
   "- ```browser : embedded web browser cell (`url` on line 1).",
-  "- ```chat : multi-turn local chat cell grounded in pinned chunks and upstream cells.",
+  "- ```chat : multi-turn local chat cell grounded in `O(delta)` pinned chunks and upstream cells.",
   "- ```tool : slim interactive smolagents tool cell, e.g. `{\"browser\": {\"search\": \"...\", \"back\": false, \"forward\": false, \"chunks\": true}}`.",
-  "Prefer emitting a single ```tool or ```python block when acting on the workspace.",
+  "Prefer emitting a single ```tool, ```chunk, or ```python block when acting on the workspace.",
+].join("\n");
+
+const BT3 = "`".repeat(3);
+
+/**
+ * Plain reference notebook example for `domvec/ego.md` (`G-458`; PLUGIN_GOAL 207 c):
+ * "The amalgam of programming interfaces as code and docs for the full tool space
+ * replace the current ego. No fancy per view features on the ego. We represent the
+ * ego then as a notebook example."
+ */
+export const EGO_NOTEBOOK_TEXT = [
+  "# ego",
+  "",
+  "Workspace toolspace & programming reference notebook. Every interactive ` ```tool ` cell mirrors a minimal Python gym API (`Browser`, `Search`, `Chat`, `Tools`), and top-level variables flow directly across notebooks.",
+  "",
+  `${BT3}python`,
+  "# Minimal gym API over distilled patricia-trie web chunks & toolspaces:",
+  "# hits = Search.query('patricia trie', k=5)",
+  "# page_chunks = Browser.chunks                # Soup-like iterable/indexable chunk list",
+  "# ctrl = page_chunks.find('search')           # inlaid .click(), .fill(val), .next_chunk()",
+  "# Browser.chain().search('radix tree').next_chunk().perform()",
+  "toolspaces = list(Tools.schemas().keys())",
+  "len(toolspaces)",
+  BT3,
+  "",
+  `${BT3}tool`,
+  "{\"browser\": {\"search\": \"\", \"back\": false, \"forward\": false, \"chunks\": true}}",
+  BT3,
+  "",
+  "## System prompt",
+  "",
+  DEFAULT_EGO_SYSTEM_PROMPT,
+  "",
+].join("\n");
+
+/** Retained legacy plain-cockpit text for superseded `G-418` check (`__domvecPlantLegacyEgoCockpit`). */
+export const LEGACY_PLAIN_COCKPIT_TEXT = [
+  "# ego",
+  "",
+  "The cockpit: what the craft flies and what the search asks.",
+  "",
+  `${BT3}python`,
+  "view = \"ego\"",
+  "camera = \"first\"",
+  "throttle = 25",
+  "keys = \"\"",
+  "last = \"\"",
+  "plan = \"{search.results}\"",
+  "play = False",
+  "query = \"\"",
+  "db = True",
+  "duckduckgo = False",
+  "where = \"all\"",
+  "k = 8",
+  "n = 50",
+  BT3,
+  "",
+  "## System prompt",
+  "",
+  DEFAULT_EGO_SYSTEM_PROMPT,
+  "",
 ].join("\n");
 
 /** Extract `## System prompt` section from `domvec/ego.md`, falling back to `DEFAULT_EGO_SYSTEM_PROMPT` (`G-452`). */
@@ -338,20 +400,52 @@ export class Cockpit {
     return this.egoSysCache || DEFAULT_EGO_SYSTEM_PROMPT;
   }
 
+  /** True when `text` still carries retired pre-G-458 per-view cockpit fields (`view = "ego"`, `domvec: slate`, `throttle =`). */
+  static isLegacyViewCockpit(text: string): boolean {
+    if (/^---\r?\ndomvec:\s*slate/m.test(text || "")) return true;
+    return /^view\s*=\s*["']ego["']/m.test(text || "") && /^throttle\s*=/m.test(text || "");
+  }
+
+  /** Upgrade retired per-view cockpit text to `EGO_NOTEBOOK_TEXT` while preserving `## System prompt` and `## <Type> cells` (`G-458`). */
+  static toNotebookExample(text: string): string {
+    const customSys = extractEgoSystemPrompt(text || "");
+    // Preserve any `## <Type> cells` sections (`G-446`) at the bottom of `ego.md`.
+    const tailSections: string[] = [];
+    const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+    let i = 0;
+    while (i < lines.length) {
+      if (/^##\s+(?!System prompt\b).+/i.test(lines[i].trim())) {
+        const start = i;
+        i++;
+        while (i < lines.length && !/^##\s+/.test(lines[i].trim())) i++;
+        tailSections.push(lines.slice(start, i).join("\n").trim());
+        continue;
+      }
+      i++;
+    }
+    const base = EGO_NOTEBOOK_TEXT.replace(DEFAULT_EGO_SYSTEM_PROMPT, customSys || DEFAULT_EGO_SYSTEM_PROMPT).trimEnd();
+    return tailSections.length ? `${base}\n\n${tailSections.join("\n\n")}\n` : `${base}\n`;
+  }
+
   /** Open the cockpit, creating its note on first use, beside the graph. */
   async open(): Promise<MarkdownView | null> {
+    const wantLegacy = !!(window as any).__domvecPlantLegacyEgoCockpit;
     let f = this.file();
     if (!f) {
       if (!this.app.vault.getAbstractFileByPath("domvec")) await this.app.vault.createFolder("domvec").catch(() => undefined);
-      f = await this.app.vault.create(COCKPIT_PATH, COCKPIT_TEXT);
+      f = await this.app.vault.create(COCKPIT_PATH, wantLegacy ? LEGACY_PLAIN_COCKPIT_TEXT : EGO_NOTEBOOK_TEXT);
     }
-    // A cockpit written before a field existed gains it (the plan, G-283).
     let text = await this.app.vault.read(f);
-    if (!/^\tplan\t/m.test(text) && !isPlainCockpit(text)) {
-      text = text.replace(/^(\tlast\t.*)$/m, "$1\n\tplan\t{search.results}\n\tplay\tfalse");
+    let rewrote = false;
+    if (wantLegacy && !Cockpit.isLegacyViewCockpit(text)) {
+      text = LEGACY_PLAIN_COCKPIT_TEXT;
       await this.app.vault.modify(f, text);
-    }
-    if (isPlainCockpit(text) && !/^##\s+System prompt\s*$/m.test(text) && !(window as any).__domvecPlantNoEgoSystemPrompt) {
+      rewrote = true;
+    } else if (!wantLegacy && Cockpit.isLegacyViewCockpit(text)) {
+      text = Cockpit.toNotebookExample(text);
+      await this.app.vault.modify(f, text);
+      rewrote = true;
+    } else if (!/^##\s+System prompt\s*$/m.test(text) && !(window as any).__domvecPlantNoEgoSystemPrompt) {
       const nl = "\n";
       const sec = `## System prompt${nl}${nl}${DEFAULT_EGO_SYSTEM_PROMPT}${nl}`;
       const h2 = text.search(/^##\s+/m);
@@ -360,13 +454,20 @@ export class Cockpit {
         : text.replace(/\s*$/, "") + nl + nl + sec;
       await this.app.vault.modify(f, next);
       text = next;
+      rewrote = true;
     }
     this.egoSysCache = extractEgoSystemPrompt(text);
     void this.pruneUnfolded();
     void this.desk?.()?.pruneEgoLinks?.();
     // On the 2D plane over the 3D view when a graph is open (items 50, 52-53).
     const onPlane = await this.dock();
-    if (onPlane) { this.stats.opened++; return onPlane; }
+    if (onPlane) {
+      if ((rewrote || onPlane.editor?.getValue() !== text) && onPlane.editor) {
+        onPlane.editor.setValue(text);
+      }
+      this.stats.opened++;
+      return onPlane;
+    }
     let leaf = this.leaf();
     if (!leaf) {
       leaf = this.app.workspace.getRightLeaf(false) || this.app.workspace.getLeaf("split");
@@ -401,6 +502,8 @@ export class Cockpit {
     await this.migrateModule(f);
     if (this.planeLeaf && this.card && plane.contains(this.card) && this.planeLeaf.view?.file?.path === COCKPIT_PATH) {
       this.card.removeClass("is-collapsed");
+      if (this.card.offsetHeight < 320) this.card.style.height = "420px";
+      if (this.card.offsetWidth < 360) this.card.style.width = "460px";
       return this.planeLeaf.view instanceof MarkdownView ? this.planeLeaf.view : null;
     }
     this.undock();
@@ -428,7 +531,13 @@ export class Cockpit {
     // resize the ego markdown panel"), the size remembered like its place.
     try {
       const sz = JSON.parse(window.localStorage.getItem(SIZE_KEY) || "null");
-      if (sz && sz.w > 0 && sz.h > 0) { card.style.width = `${sz.w}px`; card.style.height = `${sz.h}px`; }
+      if (sz && sz.w >= 360 && sz.h >= 320) {
+        card.style.width = `${sz.w}px`;
+        card.style.height = `${sz.h}px`;
+      } else {
+        card.style.width = "460px";
+        card.style.height = "420px";
+      }
     } catch { /* a convenience only */ }
     const unedge = edgeResizable(card, { onEnd: () => {
       try { window.localStorage.setItem(SIZE_KEY, JSON.stringify({ w: card.offsetWidth, h: card.offsetHeight })); } catch { /* a convenience */ }
@@ -1046,6 +1155,8 @@ export class Cockpit {
     this.haloTick();
     const v = this.view(), g = this.host.graph();
     if (!v || !g || this.plantUnbound) return;
+    // G-458: when ego.md is the plain reference notebook (no legacy view/throttle settings), sync() leaves it untouched.
+    if (!Cockpit.isLegacyViewCockpit(v.editor.getValue())) return;
     this.decorate();
     const a = g.agent;
     const thr = Math.round(a.throttle * 100);

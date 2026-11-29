@@ -75,7 +75,12 @@ export function findFences(text: string): Fence[] {
       closeLine: Math.min(j, lines.length - 1),
       lang: (open[3] || "").toLowerCase(),
       body: lines.slice(i + 1, j).join("\n"),
-      refs: [...(open[4] || "").matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].trim()).filter(Boolean),
+      // Item 213 ("we're going brace-free on our markdown syntax", G-465 / G-476):
+      // fence-line `{ref}` tokens are retired in favor of direct cross-notebook variables (G-451);
+      // retained only behind `__domvecPlantBraceLinks` for superseded pre-pivot checks.
+      refs: (globalThis as any).__domvecPlantBraceLinks
+        ? [...(open[4] || "").matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].trim()).filter(Boolean)
+        : [],
     });
     i = j + 1;
   }

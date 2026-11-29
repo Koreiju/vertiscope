@@ -29,6 +29,9 @@ import re
 #: is refused: the kernel reads the store, it does not edit it.
 WRITES = re.compile(r"\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|COPY|INSTALL|LOAD|CALL|IMPORT|EXPORT)\b", re.I)
 
+#: Planted (`G-457`): disables the minimal gym Python API (`Browser.chunks` Soup + `Browser.chain()` + `Tools`).
+PLANT_NO_GYM_API = [False]
+
 BOOT = r'''
 if "Database" not in globals():
     import json as _json, urllib.error as _ue, urllib.parse as _up, urllib.request as _ur
@@ -342,15 +345,33 @@ if "Agent" not in globals():
 
 if "Search" not in globals():
     class _Search:
-        """Search: the 3D search field as live state (G-413). `last()` -- its query and first hits,
-        {query, hits: [{cid, url}]}. A cell that reads it re-runs when the field searches."""
+        """Search: minimal Python interface mirroring the `search` toolspace (`G-441`, `G-457`, `G-460`).
+        `last()` -- 3D search field's query & hits; `query(q, k=8, where='', model='')` -- ranked chunks
+        (optionally scoped to `model`); `similar(cid, k=8)` -- nearest neighbour chunks."""
         def last(self):
             """The search field's last query and the hits it shows."""
             import json as _sj, urllib.request as _su
             with _su.urlopen(%(base)r + "/search_last", timeout=5) as r:
                 return _sj.loads(r.read().decode("utf-8"))
+        def query(self, q, k=8, where="", model=""):
+            """Ranked chunks from the store, optionally scoped to `where` ('ego'|'web'|'code') and `model`."""
+            url = %(base)r + "/search?q=" + _up.quote(str(q)) + "&k=" + str(int(k))
+            if where:
+                url += "&where=" + _up.quote(str(where))
+            if model:
+                url += "&embedding_model=" + _up.quote(str(model))
+            with _ur.urlopen(url, timeout=120) as r:
+                got = _json.load(r)
+            if got.get("error"):
+                raise ValueError(got["error"])
+            return [{"cid": h.get("cid"), "url": h.get("url"), "score": h.get("score"),
+                     "text": h.get("preview") or "", "embedding_model": got.get("embedding_model") or ""}
+                    for h in (got.get("hits") or [])]
+        def similar(self, cid, k=8):
+            """Nearest neighbour chunks of `cid`."""
+            return similar(cid, k=k)
         def __repr__(self):
-            return "Search(the search field)"
+            return "Search(last, query, similar)"
     Search = _Search()
 
 if "Terminal" not in globals():
@@ -363,10 +384,426 @@ if "Terminal" not in globals():
             q = "?pane=" + _tp.quote(pane) if pane else ""
             with _tu.urlopen(%(base)r + "/shell_last" + q, timeout=5) as r:
                 return _tj.loads(r.read().decode("utf-8"))
+        def run(self, command):
+            """Queue `command` on the note's terminal session (`G-457` mirror of `{\"terminal\": {\"run\": ...}}`)."""
+            _domvec_asks.append({"terminal_run": str(command)})
+            return {"asked": "terminal_run", "command": str(command), "pending": True}
         def __repr__(self):
-            return "Terminal(the terminal pane)"
+            return "Terminal(last, run)"
     Terminal = _Terminal()
 
+# Minimal "gym" Python programming interface mirroring ` ```tool ` & ` ```chunk ` cells (`G-457`).
+if not %(plant_no_gym)r:
+    import re as _gym_re
+
+    class _ControlHandle:
+        """Interactive affordance handle inside a web chunk: `.click()`, `.fill(value)`, `.to_tool()`."""
+        def __init__(self, cid, line_dict):
+            self.cid = str(cid or "")
+            self.key = str(line_dict.get("control_key") or line_dict.get("key") or "")
+            self.raw_text = str(line_dict.get("text") or "")
+            self.kind = str(line_dict.get("cls") or line_dict.get("control") or "control")
+            self.target = str(line_dict.get("target") or "")
+            t = _gym_re.sub(r"^#{1,6}\s+", "", self.raw_text.strip())
+            m_link = _gym_re.match(r"^\[([^\]]+)\]\(([^)]*)\)", t)
+            m_btn = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
+            m_fld = _gym_re.match(r"^\[[ xX]?\]\s*(.*)$", t)
+            if m_link:
+                self.text = m_link.group(1).strip()
+                if not self.target:
+                    self.target = m_link.group(2).strip()
+            elif m_btn:
+                self.text = m_btn.group(1).strip()
+            elif m_fld:
+                self.text = m_fld.group(1).strip()
+            else:
+                self.text = t
+
+        def click(self):
+            """Press this control in place through its patricia-trie address."""
+            _domvec_asks.append({"act": {"address": self.key, "value": None}})
+            return {"ok": True, "action": "click", "cid": self.cid, "address": self.key, "text": self.text}
+
+        def fill(self, value):
+            """Enter `value` into this field through its patricia-trie address."""
+            _domvec_asks.append({"act": {"address": self.key, "value": str(value)}})
+            return {"ok": True, "action": "fill", "cid": self.cid, "address": self.key, "value": str(value), "text": self.text}
+
+        def to_tool(self):
+            """Exact ` ```chunk ` / ` ```tool ` dict representation of this control."""
+            is_in = any(k in self.kind.lower() for k in ("input", "field", "textbox", "search", "select"))
+            return {"chunk": {"cid": self.cid, ("fill" if is_in else "click"): self.text, "address": self.key, "value": "", "chunks": False}}
+
+        def __repr__(self):
+            return f"Control({self.kind!r}, text={self.text!r}, address={self.key[:48]!r})"
+
+    class _ChunkSoup:
+        """BeautifulSoup-style wrapper over one patricia-trie web chunk with inlaid interactions (`G-457`)."""
+        def __init__(self, cid, browser_ref=None, payload=None):
+            self.cid = str(cid)
+            self._browser = browser_ref
+            self._payload = payload
+
+        def _load(self):
+            if self._payload is None:
+                self._payload = _domvec_get("/chunk/" + _up.quote(self.cid, safe="")) or {"cid": self.cid, "url": "", "lines": []}
+            return self._payload
+
+        @property
+        def url(self):
+            return str(self._load().get("url") or "")
+
+        @property
+        def xpath(self):
+            return str(self._load().get("xpath") or "")
+
+        @property
+        def lines(self):
+            return list(self._load().get("lines") or [])
+
+        @property
+        def md(self):
+            return "\n".join(str(l.get("text") or "") for l in self.lines)
+
+        @property
+        def text(self):
+            return "\n".join(str(l.get("text") or "") for l in self.lines if str(l.get("text") or "").strip())
+
+        @property
+        def html(self):
+            return str(self._load().get("html") or "")
+
+        @property
+        def controls(self):
+            return [_ControlHandle(self.cid, l) for l in self.lines if l.get("control")]
+
+        @property
+        def links(self):
+            out = []
+            for l in self.lines:
+                m = _gym_re.search(r"\[([^\]]+)\]\(([^)]+)\)", str(l.get("text") or ""))
+                if m:
+                    out.append({"text": m.group(1), "href": m.group(2), "key": str(l.get("control_key") or l.get("key") or "")})
+            return out
+
+        def find(self, query=None, kind=None):
+            """First matching interactive `Control` in this chunk (by substring/regex `query` and/or `kind`)."""
+            matches = self.find_all(query=query, kind=kind)
+            return matches[0] if matches else None
+
+        def find_all(self, query=None, kind=None):
+            """All matching interactive `Control`s in this chunk."""
+            q = str(query or "").lower()
+            k = str(kind or "").lower()
+            out = []
+            for ctrl in self.controls:
+                if k and k not in ctrl.kind.lower():
+                    continue
+                if q and q not in ctrl.text.lower() and q not in ctrl.raw_text.lower() and q not in ctrl.key.lower():
+                    continue
+                out.append(ctrl)
+            return out
+
+        def select(self, query=""):
+            """Alias for `find_all(query)` (CSS/Soup-like ergonomic filter)."""
+            return self.find_all(query=query)
+
+        def click(self, target=None):
+            """Click `target` control inside this chunk (or the first control if `target` is None)."""
+            ctrl = self.find(target) if target else (self.controls[0] if self.controls else None)
+            if ctrl is None:
+                raise LookupError(f"no interactive control matching {target!r} in chunk {self.cid}")
+            return ctrl.click()
+
+        def fill(self, target, value=None):
+            """Fill an input control inside this chunk (`chunk.fill('search', 'trie')` or `chunk.fill('trie')`)."""
+            if value is None:
+                value, target = target, None
+            ctrl = self.find(target) if target else (self.controls[0] if self.controls else None)
+            if ctrl is None:
+                raise LookupError(f"no input control matching {target!r} in chunk {self.cid}")
+            return ctrl.fill(value)
+
+        def next_chunk(self):
+            """Step to the next chunk on this page (`G-457`)."""
+            if self._browser is None:
+                return None
+            coll = self._browser.chunks(self.url)
+            ids = [c.cid for c in coll]
+            idx = ids.index(self.cid) if self.cid in ids else -1
+            if 0 <= idx < len(coll) - 1:
+                nxt = coll[idx + 1]
+                _domvec_asks.append({"focus": nxt.cid})
+                return nxt
+            return None
+
+        def prev_chunk(self):
+            """Step to the previous chunk on this page (`G-457`)."""
+            if self._browser is None:
+                return None
+            coll = self._browser.chunks(self.url)
+            ids = [c.cid for c in coll]
+            idx = ids.index(self.cid) if self.cid in ids else -1
+            if idx > 0:
+                prv = coll[idx - 1]
+                _domvec_asks.append({"focus": prv.cid})
+                return prv
+            return None
+
+        def to_cell(self):
+            """Render this chunk + its interactive controls as a standardized ` ```chunk ` markdown cell (`G-456`)."""
+            bt = chr(96) * 3
+            tools = [ _json.dumps(c.to_tool()) for c in self.controls[:16] ]
+            body = f"cid: {self.cid}\nurl: {self.url}\n---\n{self.md}".rstrip()
+            if tools:
+                body += "\n\n" + "\n".join(tools)
+            return f"{bt}chunk\n{body}\n{bt}"
+
+        def __repr__(self):
+            preview = (self.text.splitlines()[0] if self.text else "")[:48]
+            return f"Chunk({self.cid[:10]!r}, controls={len(self.controls)}, preview={preview!r})"
+
+    class _ChunkCollection:
+        """Soup-like iterable, indexable, and callable collection of `_ChunkSoup` objects (`Browser.chunks`)."""
+        def __init__(self, browser_ref, url=None):
+            self._browser = browser_ref
+            self._url = url
+            self._cids_cache = None
+
+        def __call__(self, url=None):
+            """Scope `Browser.chunks(url)` to a specific page URL (or current browser URL when omitted)."""
+            return _ChunkCollection(self._browser, url=url)
+
+        def _cids(self):
+            if self._cids_cache is None:
+                u = self._url or self._browser.url
+                if not u:
+                    self._cids_cache = []
+                else:
+                    got = _domvec_get("/page_map?url=" + _up.quote(u, safe=""), missing={}) or {}
+                    self._cids_cache = sorted((got.get("chunks") or {}).keys())
+            return self._cids_cache
+
+        def __len__(self):
+            return len(self._cids())
+
+        def __iter__(self):
+            for cid in self._cids():
+                yield _ChunkSoup(cid, browser_ref=self._browser)
+
+        def __getitem__(self, item):
+            cids = self._cids()
+            if isinstance(item, slice):
+                return [_ChunkSoup(c, browser_ref=self._browser) for c in cids[item]]
+            if isinstance(item, str):
+                return _ChunkSoup(item, browser_ref=self._browser)
+            return _ChunkSoup(cids[int(item)], browser_ref=self._browser)
+
+        def find(self, query=None, kind=None):
+            """Find the first chunk (or control if `kind` is given) matching `query` across the page."""
+            q = str(query or "").lower()
+            for ch in self:
+                if kind:
+                    ctrl = ch.find(query=query, kind=kind)
+                    if ctrl is not None:
+                        return ctrl
+                elif not q or q in ch.text.lower() or ch.find(query=query) is not None:
+                    return ch
+            return None
+
+        def select(self, query="", kind=None):
+            """All chunks (or controls when `kind` is set) matching `query` across the page."""
+            q = str(query or "").lower()
+            out = []
+            for ch in self:
+                if kind:
+                    out.extend(ch.find_all(query=query, kind=kind))
+                elif not q or q in ch.text.lower() or ch.find(query=query) is not None:
+                    out.append(ch)
+            return out
+
+        def controls(self):
+            """All `_ControlHandle` objects across the page's chunks."""
+            out = []
+            for ch in self[:40]:
+                out.extend(ch.controls)
+            return out
+
+        def __repr__(self):
+            u = self._url or self._browser.url or "(no active page)"
+            return f"ChunkCollection(url={u!r}, count={len(self)})"
+
+    class _ActionChain:
+        """Selenium-style fluent browser routine builder mirroring `{\"browser\": ...}` tool calls (`G-457`)."""
+        def __init__(self, base, note_fn):
+            self._base = base
+            self._note_fn = note_fn
+            self._steps = []
+
+        def go(self, url):
+            self._steps.append(("go", {"url": str(url)}))
+            return self
+
+        def search(self, query):
+            self._steps.append(("tool", {"browser": {"search": str(query), "back": False, "forward": False, "chunks": True}}))
+            return self
+
+        def next_chunk(self):
+            self._steps.append(("tool", {"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}}))
+            return self
+
+        def prev_chunk(self):
+            self._steps.append(("tool", {"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}}))
+            return self
+
+        def click(self, target):
+            self._steps.append(("tool", {"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}}))
+            return self
+
+        def fill(self, address_or_target, value):
+            self._steps.append(("fill", {"target": str(address_or_target), "value": str(value)}))
+            return self
+
+        def back(self):
+            self._steps.append(("tool", {"browser": {"back": True, "forward": False, "chunks": False}}))
+            return self
+
+        def forward(self):
+            self._steps.append(("tool", {"browser": {"back": False, "forward": True, "chunks": False}}))
+            return self
+
+        def to_tool_calls(self):
+            """Export queued steps as 1-to-1 slim ` ```tool ` dicts."""
+            out = []
+            for kind, payload in self._steps:
+                if kind == "tool":
+                    out.append(dict(payload))
+                elif kind == "go":
+                    out.append({"browser": {"search": payload["url"], "back": False, "forward": False, "chunks": True}})
+                elif kind == "fill":
+                    out.append({"browser": {"click": payload["target"], "value": payload["value"], "back": False, "forward": False, "chunks": False}})
+            return out
+
+        def perform(self):
+            """Execute all chained steps in order against `/tool_cell` and `_domvec_asks`."""
+            results = []
+            note = self._note_fn() or "kernel"
+            for kind, payload in self._steps:
+                if kind == "go":
+                    _domvec_asks.append({"go": payload["url"]})
+                    results.append({"kind": "go", "url": payload["url"], "ok": True})
+                elif kind == "fill":
+                    t = payload["target"]
+                    val = payload["value"]
+                    # Resolve by label across current page controls if not already a full trie address.
+                    addr = t if ("://" in t and t.count(":") >= 3) else ""
+                    if not addr:
+                        for ctrl in Browser.chunks.controls():
+                            if t.lower() in ctrl.text.lower() or t.lower() in ctrl.key.lower():
+                                addr = ctrl.key
+                                break
+                    _domvec_asks.append({"act": {"address": addr or t, "value": val}})
+                    results.append({"kind": "fill", "address": addr or t, "value": val, "ok": True})
+                elif kind == "tool":
+                    req = _ur.Request(self._base + "/tool_cell",
+                                      data=_json.dumps({"note": note, "spec": payload}).encode(),
+                                      headers={"content-type": "application/json"})
+                    with _ur.urlopen(req, timeout=60) as r:
+                        got = _json.load(r) or {}
+                    _domvec_asks.extend(got.get("asks") or [])
+                    results.append({"kind": "tool", "ok": bool(got.get("ok", True)), "summary": got.get("summary") or "", "markdown": got.get("markdown") or ""})
+            applied = list(results)
+            self._steps.clear()
+            return {"ok": True, "steps": len(applied), "results": applied}
+
+        def __repr__(self):
+            return f"ActionChain(steps={len(self._steps)})"
+
+    class _GymBrowser:
+        """Minimal gym Python API for the browser & its patricia-trie chunks (`G-457`).
+        Mirrors `{\"browser\": ...}` tool cells with `Browser.chunks` (Soup-style) and `Browser.chain()` (Selenium-style)."""
+        def __init__(self, base):
+            self._base = base
+
+        @property
+        def url(self):
+            return WebBrowser.url
+
+        @property
+        def title(self):
+            return WebBrowser.title
+
+        @property
+        def chunks(self):
+            return _ChunkCollection(self)
+
+        def chunk(self, cid):
+            return _ChunkSoup(cid, browser_ref=self)
+
+        def go(self, url):
+            return WebBrowser.go(url)
+
+        def search(self, query, chunks=True):
+            return Tools.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})
+
+        def click(self, target):
+            return Tools.call({"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}})
+
+        def fill(self, target, value):
+            return self.chain().fill(target, value).perform()
+
+        def next_chunk(self):
+            return Tools.call({"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}})
+
+        def prev_chunk(self):
+            return Tools.call({"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}})
+
+        def controls(self, url=None):
+            return self.chunks(url).controls()
+
+        def chain(self):
+            """Start a Selenium-style fluent `ActionChain` (`Browser.chain().search(...).next_chunk().click(...).perform()`)."""
+            return _ActionChain(self._base, lambda: globals().get("_domvec_note") or "kernel")
+
+        def __repr__(self):
+            return f"Browser(url={self.url!r}, chunks, chain)"
+
+    class _Tools:
+        """Python mirror of ` ```tool ` cells (`G-453`, `G-457`, `G-459`): call any slim tool dict from code."""
+        def __init__(self, base):
+            self._base = base
+
+        def call(self, spec, note=None):
+            """Execute a slim single-key tool dict (identical to a ` ```tool ` cell) and queue any UI asks."""
+            n = str(note or globals().get("_domvec_note") or "kernel")
+            req = _ur.Request(self._base + "/tool_cell",
+                              data=_json.dumps({"note": n, "spec": spec}).encode(),
+                              headers={"content-type": "application/json"})
+            with _ur.urlopen(req, timeout=60) as r:
+                got = _json.load(r) or {}
+            _domvec_asks.extend(got.get("asks") or [])
+            return got
+
+        def schemas(self):
+            """Available slim ` ```tool ` schemas (built-in toolspaces + workspace notebook tools)."""
+            got = _domvec_get("/tool_schemas", missing={}) or {}
+            return got.get("schemas") or {}
+
+        def cell(self, spec):
+            """Format `spec` as a markdown ` ```tool ` block."""
+            bt = chr(96) * 3
+            return f"{bt}tool\n{_json.dumps(spec, indent=2)}\n{bt}"
+
+        def __repr__(self):
+            return "Tools(call, schemas, cell)"
+
+    Browser = _GymBrowser(%(base)r)
+    Tools = _Tools(%(base)r)
+    WebBrowser.chain = Browser.chain
+    WebBrowser.soup = lambda url=None: Browser.chunks(url)
+else:
+    for _nm in ("Browser", "Tools"):
+        globals().pop(_nm, None)
 '''
 
 #: Run after each cell: the asks its calls recorded, as the repr of a JSON string.
@@ -385,7 +822,7 @@ def parse_asks(reply) -> list:
 
 def boot(base: str) -> str:
     """The bootstrap for a kernel talking to the sidecar at `base`."""
-    return BOOT % {"base": base}
+    return BOOT % {"base": base, "plant_no_gym": bool(PLANT_NO_GYM_API[0])}
 
 
 #: The vault facade (P-N4): "a facade for [the vault interface] to expose local
@@ -445,7 +882,7 @@ if "Vault" not in globals():
 
     Vault = _Vault(%(root)r)
 Vault.here = Vault._at("/" + %(folder)r) if %(folder)r else Vault.root
-_os.chdir(Vault.here)
+_os.chdir(Vault.here if Vault.here.is_dir() else Vault.root)
 
 if "Chat" not in globals():
     class _Chat:
@@ -483,9 +920,40 @@ if "Chat" not in globals():
                 }
             })
             return {"asked": "chat_send", "note": target, "prompt": str(prompt)[:120], "pending": True}
+        def ask(self, prompt, context=None, system=None, session=None):
+            """Synchronous multi-turn quantized chat call (`POST /chat_stream`, `G-444` + `G-457`)."""
+            sid = str(session or globals().get("_domvec_note") or "kernel-chat")
+            pins = []
+            for i, c in enumerate(context or []):
+                if isinstance(c, str):
+                    pins.append({"cid": f"ctx:{i}", "text": c})
+                elif isinstance(c, dict):
+                    pins.append({"cid": str(c.get("cid") or f"ctx:{i}"), "url": str(c.get("url") or ""), "text": str(c.get("text") or c.get("markdown") or "")})
+            body = {"session_id": sid, "prompt": str(prompt), "pinned": pins}
+            if system is not None:
+                body["system"] = str(system)
+            req = _ur.Request(Database._base + "/chat_stream", data=_json.dumps(body).encode(),
+                              headers={"content-type": "application/json"})
+            chunks_out = []
+            with _ur.urlopen(req, timeout=300) as r:
+                for raw_ln in r:
+                    ln = raw_ln.decode("utf-8", "replace").strip()
+                    if not ln.startswith("data:"):
+                        continue
+                    payload_s = ln[5:].strip()
+                    if payload_s == "[DONE]":
+                        break
+                    try:
+                        ev = _json.loads(payload_s)
+                        if ev.get("token"):
+                            chunks_out.append(str(ev["token"]))
+                    except Exception:
+                        pass
+            return "".join(chunks_out).strip()
         def __repr__(self):
-            return "Chat(turns of the note)"
+            return "Chat(messages, send, ask)"
     Chat = _Chat()
+    Chat.ask = _Chat.ask.__get__(Chat, _Chat)
 
 if "answer" not in globals():
     import re as _re_answer

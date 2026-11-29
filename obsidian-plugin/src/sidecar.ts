@@ -27,16 +27,22 @@ export class Sidecar {
     return (got && Array.isArray(got.nodes)) ? got.nodes : [];
   }
 
-  /** G-447 / G-450: Python code intelligence (completions, signatures, hover, goto, diagnostics). */
+  /** G-447 / G-450 / G-459 / G-460: Python code intelligence, cross-notebook rename/refs, notebook tools, and multi-graph RAG. */
   async codeIntel(body: {
-    op: "complete" | "signature" | "hover" | "goto" | "diagnostics";
+    op: "complete" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
     cells?: string[];
     code?: string;
     cell_index?: number;
     line?: number;
     col?: number;
     note?: string;
+    new_name?: string;
+    query?: string;
+    embedding_model?: string;
+    notes?: Record<string, string>;
+    tool_body?: Record<string, any>;
     external_defs?: { name: string; note: string }[];
+    [k: string]: any;
   }): Promise<any> {
     const base = this.base().trim().replace(/\/+$/, "");
     if (!base) return null;
@@ -464,6 +470,8 @@ export class Sidecar {
     trace?: number;
     /** Keyed by a chunk instead of the string: "similar" (G-372 step 2). */
     ref?: string;
+    /** Scoped to a specific embedding model (`G-460`). */
+    embedding_model?: string;
   } = {}): Promise<SearchResults | null> {
     if (!query.trim() && !options.ref) return null;
     const q = new URLSearchParams({ q: query });
@@ -475,6 +483,7 @@ export class Sidecar {
     if (options.budget) q.set("budget", String(options.budget));
     if (options.where) q.set("where", options.where);
     if (options.trace) q.set("trace", String(options.trace));
+    if (options.embedding_model) q.set("embedding_model", options.embedding_model);
     return this.get<SearchResults>(`/search?${q.toString()}`);
   }
 

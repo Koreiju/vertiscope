@@ -154,6 +154,18 @@
   color: var(--text-muted);
 }
 
+/* G-479: under G-471's overflow:hidden, wrap the 3D graph bar cleanly on narrow
+   splits so ? tools, ego 2D, and sidecar stay visible inside the pane and the
+   status readout is never crushed to 0 px. */
+.domvec-graph-bar:not(.domvec-plant-clipped-graphbar) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 0.45em;
+}
+.domvec-graph-bar:not(.domvec-plant-clipped-graphbar) .domvec-graph-status {
+  flex: 1 1 9em;
+}
+
 /* Which spaces produced the picture, said on the bar rather than left
    implicit: a layout fitted on frequency alone and one fitted on both are
    different pictures, and a reader who cannot tell them apart will read a
@@ -323,7 +335,8 @@ button.domvec-open-fence,
 button.domvec-unnest-fence,
 button.domvec-pull-fence,
 button.domvec-complete-fence,
-button.domvec-play-fence {
+button.domvec-play-fence,
+button.domvec-fence-more-toggle {
   font-size: 11px;
   font-family: var(--font-interface);
   line-height: 1.2;
@@ -368,25 +381,57 @@ button.domvec-open-fence:hover,
 button.domvec-unnest-fence:hover,
 button.domvec-pull-fence:hover,
 button.domvec-complete-fence:hover,
-button.domvec-play-fence:hover {
+button.domvec-play-fence:hover,
+button.domvec-fence-more-toggle:hover {
   color: var(--text-normal);
   background: var(--background-modifier-hover);
 }
 
-/* G-447: Live preview fence controls sit in one compact single-row strip on the
- * opening fence line, separated cleanly from code lines and language flair. */
+/* G-447 / G-477: Live preview & reading-view fence controls sit in one compact
+ * single-row strip; on narrow containers (<= 520px, such as 2D plane cards),
+ * secondary controls (unnest, pull out) fold cleanly behind `⋯` with zero clipping. */
+.markdown-source-view,
+.markdown-reading-view {
+  container-type: inline-size;
+}
 .domvec-run-fence-wrap {
+  position: relative;
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
   margin-left: 0.6em;
   vertical-align: middle;
-  max-width: calc(100% - 6em);
-  overflow-x: auto;
-  scrollbar-width: none;
+  max-width: calc(100% - 5.2em);
+  overflow: visible;
 }
-.domvec-run-fence-wrap::-webkit-scrollbar { display: none; }
+.domvec-reading-fence-bar {
+  position: relative;
+}
+.domvec-fence-more { display: contents; }
+.domvec-fence-more-toggle {
+  display: none;
+}
+@container (max-width: 520px) {
+  .domvec-run-fence-wrap { gap: 3px; margin-left: 0.25em; max-width: calc(100% - 1.5em); }
+  .domvec-run-fence-wrap > button { padding: 1px 5px; font-size: 11px; }
+  .domvec-fence-more-toggle { display: inline-block; }
+  .domvec-fence-more { display: none; }
+  .domvec-fence-more.is-open {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    position: absolute;
+    z-index: 25;
+    top: calc(100% + 2px);
+    right: 0;
+    padding: 5px 6px;
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    box-shadow: var(--shadow-s);
+  }
+}
 
 /* G-447: Fence-adaptive VS Code hover, signature help, and syntax diagnostics. */
 .domvec-sig-tooltip,
@@ -1313,7 +1358,7 @@ body.domvec-plant-slate-chips .domvec-slate-error { text-decoration: underline w
 .domvec-panel-card.is-computing .domvec-var-title { color: #000; background: #ffd27a; border-color: #ffd27a;
   box-shadow: 0 0 10px 2px rgba(255, 210, 122, 0.8); }
 /* Item 90: the cell's tools on its header -- sooner, later, similar, a soft-link field. */
-.domvec-plane-cell-tool { margin-left: 6px; font-size: 10px; color: #999; cursor: pointer; user-select: none; }
+.domvec-plane-cell-tool { display: inline-block; white-space: nowrap; margin-left: 6px; font-size: 10px; color: #999; cursor: pointer; user-select: none; }
 .domvec-plane-cell-tool:hover { color: var(--link-color); }
 .domvec-plane-softlink { margin-left: 6px; width: 90px; font-size: 10px; height: 18px; padding: 0 4px; }
 .domvec-panel-card.is-collapsed .domvec-plane-cell-tool, .domvec-panel-card.is-collapsed .domvec-plane-softlink { display: none; }

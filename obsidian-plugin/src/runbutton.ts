@@ -72,6 +72,7 @@ function openButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = doc.createElement("button");
   btn.className = "domvec-open-fence";
   btn.type = "button";
+  btn.title = "Open this cell in the standalone code artifact panel";
   btn.setAttribute("aria-label", "Open this cell in the code artifact panel");
   btn.textContent = "⧉ open";
   btn.addEventListener("mousedown", (e) => e.preventDefault());
@@ -84,6 +85,7 @@ function unnestButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = doc.createElement("button");
   btn.className = "domvec-open-fence domvec-unnest-fence";
   btn.type = "button";
+  btn.title = "Unnest this cell's imports and definitions into a panel";
   btn.setAttribute("aria-label", "Unnest this cell: its imports and definitions as black boxes");
   btn.textContent = "⊞ unnest";
   btn.addEventListener("mousedown", (e) => e.preventDefault());
@@ -95,6 +97,7 @@ function unnestButton(doc: Document, onClick: () => void): HTMLButtonElement {
 export function completeButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = unnestButton(doc, onClick);
   btn.className = "domvec-open-fence domvec-complete-fence";
+  btn.title = "Complete this docstring wireframe with multi-graph RAG";
   btn.setAttribute("aria-label", "Complete this wireframe from its docstring");
   btn.textContent = "✎ complete";
   return btn;
@@ -104,6 +107,7 @@ export function completeButton(doc: Document, onClick: () => void): HTMLButtonEl
 export function pullButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = unnestButton(doc, onClick);
   btn.className = "domvec-open-fence domvec-pull-fence";
+  btn.title = "Pull this cell out into its own linked card on the 2D plane";
   btn.setAttribute("aria-label", "Pull this cell out into a card of its own");
   btn.textContent = "⇱ pull out";
   return btn;
@@ -114,6 +118,7 @@ function playButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = doc.createElement("button");
   btn.className = "domvec-play-fence";
   btn.type = "button";
+  btn.title = "Play cell across samples";
   btn.setAttribute("aria-label", "Run this block once per sample of its first ref");
   btn.textContent = "\u25b6\u25b6 play";
   btn.addEventListener("mousedown", (e) => e.preventDefault());
@@ -128,6 +133,7 @@ function termButton(doc: Document, onClick: () => void): HTMLButtonElement | nul
   const btn = doc.createElement("button");
   btn.className = "domvec-term-fence";
   btn.type = "button";
+  btn.title = "Run this block in a separate command terminal pane";
   btn.setAttribute("aria-label", "Open this block in a terminal pane");
   btn.textContent = "⌨ terminal";
   btn.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); onClick(); });
@@ -139,6 +145,7 @@ function runButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = doc.createElement("button");
   btn.className = "domvec-run-fence";
   btn.type = "button";
+  btn.title = "Run this cell in the note's kernel";
   btn.setAttribute("aria-label", "Run this block");
   btn.textContent = "▶ run";
   btn.addEventListener("click", (ev) => {
@@ -150,6 +157,48 @@ function runButton(doc: Document, onClick: () => void): HTMLButtonElement {
     onClick();
   });
   return btn;
+}
+
+/** Mount secondary fence actions (`⊞ unnest`, `⇱ pull out`, extra slot controls) behind `⋯`
+ *  when the host card/tab is narrow (`G-477`, matching `G-469` on `browser.ts`), while keeping
+ *  `▶ run`, `⌨ terminal`, `⧉ open`, and `✎ complete` directly visible on the row.
+ *  Planted `__domvecPlantClippedFenceBar`: no `⋯` overflow group, clipping secondary buttons. */
+function appendFenceControls(bar: HTMLElement, doc: Document, host: RunHost, req: () => RunRequest): void {
+  bar.appendChild(runButton(doc, () => host.onRunFence(req())));
+  const term = host.onTerminalFence ? termButton(doc, () => host.onTerminalFence!(req())) : null;
+  if (term) bar.appendChild(term);
+  if (host.onOpenFence) bar.appendChild(openButton(doc, () => host.onOpenFence!(req())));
+  const extras: HTMLElement[] = [];
+  if (host.onUnnestFence) extras.push(unnestButton(doc, () => host.onUnnestFence!(req())));
+  for (const b of cellControls(req, doc)) {
+    if (b.classList.contains("domvec-complete-fence")) {
+      bar.appendChild(b);
+    } else {
+      extras.push(b);
+    }
+  }
+  if (!extras.length) return;
+  if ((globalThis as any).__domvecPlantClippedFenceBar) {
+    for (const b of extras) bar.appendChild(b);
+    return;
+  }
+  const toggle = doc.createElement("button");
+  toggle.type = "button";
+  toggle.className = "domvec-fence-more-toggle";
+  toggle.textContent = "⋯";
+  toggle.title = "More cell actions: unnest, pull out";
+  toggle.setAttribute("aria-label", "More cell actions");
+  const more = doc.createElement("span");
+  more.className = "domvec-fence-more";
+  for (const b of extras) more.appendChild(b);
+  toggle.addEventListener("mousedown", (e) => e.preventDefault());
+  toggle.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    more.classList.toggle("is-open");
+  });
+  bar.appendChild(toggle);
+  bar.appendChild(more);
 }
 
 // --- reading view -----------------------------------------------------------
@@ -182,8 +231,10 @@ export function readingViewRunButtons(host: RunHost) {
       // string, so they are read from the section's source line.
       const info = ctx.getSectionInfo(pre);
       const fenceLine = info ? (info.text.split("\n")[info.lineStart] || "") : "";
-      const refs = [...fenceLine.replace(/^\s*(`{3,}|~{3,})\s*\S*/, "").matchAll(/\{([^{}]+)\}/g)]
-        .map((m) => m[1].trim()).filter(Boolean);
+      const refs = (globalThis as any).__domvecPlantBraceLinks
+        ? [...fenceLine.replace(/^\s*(`{3,}|~{3,})\s*\S*/, "").matchAll(/\{([^{}]+)\}/g)]
+            .map((m) => m[1].trim()).filter(Boolean)
+        : [];
       const req = (): RunRequest => ({
         refs,
         lang,
@@ -195,13 +246,7 @@ export function readingViewRunButtons(host: RunHost) {
       });
       const bar = el.ownerDocument.createElement("div");
       bar.className = "domvec-reading-fence-bar";
-      bar.appendChild(runButton(el.ownerDocument, () => host.onRunFence(req())));
-      const term = host.onTerminalFence ? termButton(el.ownerDocument, () => host.onTerminalFence!(req())) : null;
-      if (term) bar.appendChild(term);
-      if (host.onOpenFence) bar.appendChild(openButton(el.ownerDocument, () => host.onOpenFence!(req())));
-      if (host.onUnnestFence) bar.appendChild(unnestButton(el.ownerDocument, () => host.onUnnestFence!(req())));
-      // The `cell:` slot's extensions (G-240): pull out, complete, any other.
-      for (const b of cellControls(req, el.ownerDocument)) bar.appendChild(b);
+      appendFenceControls(bar, el.ownerDocument, host, req);
       pre.appendChild(bar);
       if (host.onRowsFence && /^py(thon3?)?$/.test(lang)) {
         const r = req();
@@ -246,13 +291,7 @@ class RunWidget extends WidgetType {
       path: this.path(),
       refs: this.fence.refs,
     });
-    wrap.appendChild(runButton(view.dom.ownerDocument, () => this.host.onRunFence(req())));
-    const term = this.host.onTerminalFence
-      ? termButton(view.dom.ownerDocument, () => this.host.onTerminalFence!(req())) : null;
-    if (term) wrap.appendChild(term);
-    if (this.host.onOpenFence) wrap.appendChild(openButton(view.dom.ownerDocument, () => this.host.onOpenFence!(req())));
-    if (this.host.onUnnestFence) wrap.appendChild(unnestButton(view.dom.ownerDocument, () => this.host.onUnnestFence!(req())));
-    for (const b of cellControls(req, view.dom.ownerDocument)) wrap.appendChild(b);
+    appendFenceControls(wrap, view.dom.ownerDocument, this.host, req);
     if (this.host.onRolloutFence && (this.fence.refs || []).length) {
       wrap.appendChild(playButton(view.dom.ownerDocument, () => this.host.onRolloutFence!(req())));
     }

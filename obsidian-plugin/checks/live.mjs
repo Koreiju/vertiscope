@@ -11135,7 +11135,8 @@ export function makeChecks(env) {
             out.boxes = out.rows.filter((r) => r.includes("{code://")).length;
             out.leaf = out.rows.some((r) => r.startsWith("import sys") && r.includes("(compiled)"));
             out.on_plane = !!d.panelOf(u);
-            out.links_back = text.includes("[[" + path.split("/").pop().replace(/\\.md$/, "") + "]]");
+            const stem329 = path.split("/").pop().replace(/\\.md$/, "");
+            out.links_back = text.includes("(" + encodeURI(path) + ")") || text.includes("(" + encodeURI(stem329 + ".md") + ")") || text.includes("[[" + stem329 + "]]");
             const box = (out.rows.find((r) => r.startsWith("import json")) || "").match(/\\{(code:[^}]+)\\}/);
             if (box) {
               const r = await (await fetch(SIDE + "/ref?name=" + encodeURIComponent(box[1]), { headers: H })).json();
@@ -25685,13 +25686,13 @@ export function makeChecks(env) {
                 has_search_tools: cleanText.includes("Search.query") && cleanText.includes("Tools.schemas()"),
                 has_tool_fence: cleanText.includes(String.fromCharCode(96).repeat(3) + "tool"),
                 has_sys_prompt: cleanText.includes("## System prompt") && cleanText.includes("Keep replies concise."),
-                no_legacy_view: !/^\s*view\s*=\s*"ego"/m.test(cleanText) && !/^\s*throttle\s*=/m.test(cleanText) && !cleanText.includes("domvec: slate"),
+                no_legacy_view: !cleanText.includes('view = "ego"') && !cleanText.includes("throttle =") && !cleanText.includes("domvec: slate"),
                 slate_layers: slateLayers,
                 card_height: Math.round(cardRect?.height || 0),
                 tab_matches_plane: tabText === cleanText,
               },
               planted: {
-                has_legacy_throttle: /^\s*throttle\s*=/m.test(plantedText),
+                has_legacy_throttle: plantedText.includes("throttle ="),
               },
             };
           } finally {
@@ -25932,7 +25933,196 @@ export function makeChecks(env) {
         return { pass: ok && !!p.mismatch_accepted, evidence: got };
       },
     },
+    {
+      id: "G-477",
+      asks: "brace-free code fences & unnest panels on BOTH the 2D plane and tabs (PLUGIN_GOAL 213, 212; extends G-465, G-448): fence-line {ref} tokens do not bind hidden globals (direct cross-notebook variables replace them), and unnest writes plain # Heading markdown with standard [module](code://...) links, zero {code://...} braces, zero domvec: slate frontmatter, and zero \\_ mangling; planted (__domvecPlantBraceLinks) emits legacy braces and binds {ref}",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), L = String.fromCharCode(123), R = String.fromCharCode(125);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
+          await window.__domvec.act("open", "graph"); await sleep(400);
+          window.__domvecPlantBraceLinks = ${planted};
+          const tag = (${planted} ? "p-" : "c-") + Date.now().toString(36);
+          const srcPath = "domvec-checks/g477 src " + tag + ".md";
+          const cellPath = "domvec-checks/g477 cell " + tag + ".md";
+          let unnestPath = "", tabLeaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const fSrc = await app.vault.create(srcPath, "# src" + NL + NL + "Brace test source text." + NL);
+            await pl.indexNote(fSrc, "g477");
+            const srcStem = "g477 src " + tag;
+            const varName = srcStem.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+            const cellBody = "import json" + NL + "print(" + JSON.stringify(varName) + " in globals())";
+            const fCell = await app.vault.create(cellPath, "# cell" + NL + NL + F + "python " + L + srcStem + R + NL + cellBody + NL + F + NL);
+            await desk.open(fCell); await sleep(600);
+            const rep = await pl.onRunFence({ path: cellPath, line: 2, lang: "python", code: cellBody, refs: window.__domvecPlantBraceLinks ? [srcStem] : [], quiet: true });
+            unnestPath = (await pl.unnest("import json\\ndef f(x: int) -> int:\\n    return x", cellPath, "cell 1")) || "";
+            await sleep(500);
+            const uFile = unnestPath ? app.vault.getAbstractFileByPath(unnestPath) : null;
+            const uText = uFile ? await app.vault.read(uFile) : "";
+            tabLeaf = app.workspace.getLeaf("tab");
+            if (uFile) { await tabLeaf.openFile(uFile, { state: { mode: "source", source: false } }); await sleep(400); }
+            const tabText = tabLeaf.view?.editor?.getValue() || "";
+            return {
+              planted: ${planted},
+              ref_bound: String(rep?.stdout || "").trim() === "True",
+              has_slate_fm: uText.includes("domvec: slate"),
+              has_brace_code: /\\{code:\\/\\//.test(uText),
+              has_md_code_link: /\\]\\(code:\\/\\//.test(uText),
+              has_escaped_dunder: uText.includes("\\\\_\\\\_init\\\\_\\\\_"),
+              tab_matches_plane: !!uText && tabText === uText,
+            };
+          } finally {
+            window.__domvecPlantBraceLinks = false;
+            try { await pl.sidecar.restartKernel(cellPath); } catch (e) {}
+            for (const p of [srcPath, cellPath, unnestPath].filter(Boolean)) {
+              try { desk.closePath(p); } catch (e) {}
+            }
+            if (tabLeaf) { try { tabLeaf.detach(); } catch (e) {} }
+            await sleep(200);
+            for (const p of [srcPath, cellPath, unnestPath].filter(Boolean)) {
+              const x = app.vault.getAbstractFileByPath(p); if (x) await app.vault.delete(x).catch(() => 0);
+            }
+          }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.ref_bound && !clean.has_slate_fm && !clean.has_brace_code
+          && clean.has_md_code_link && !clean.has_escaped_dunder && clean.tab_matches_plane;
+        const caught = !!planted && planted.ref_bound && planted.has_brace_code && planted.has_escaped_dunder;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "G-478",
+      asks: "responsive code-cell fence bar with ⋯ overflow and tooltips on BOTH 2D plane cards and wide tabs (AGENT_HANDOFF 161, G-447, G-469, G-473, Item 212): in a narrow 2D card (<= 520px), ▶ run, ⌨ terminal, ⧉ open and ⋯ sit on one row with zero horizontal clipping and clicking ⋯ reveals ⊞ unnest and ⇱ pull out; in a wide tab (> 520px), all controls sit inline; every button has a title tooltip; planted (__domvecPlantClippedFenceBar) omits ⋯",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
+          await window.__domvec.act("open", "graph"); await sleep(400);
+          window.__domvecPlantClippedFenceBar = ${planted};
+          const path = "domvec-checks/g478-" + (${planted} ? "p-" : "c-") + Date.now().toString(36) + ".md";
+          let tabLeaf = null;
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const f = await app.vault.create(path, "# fence bar" + NL + NL + F + "python" + NL + "x = 42" + NL + F + NL);
+            await desk.open(f); await sleep(600);
+            const card = desk.panelOf(path)?.card;
+            if (card) card.style.width = "320px";
+            await sleep(250);
+            const vPlane = desk.viewOf(path);
+            const wrapCard = vPlane?.containerEl?.querySelector(".domvec-run-fence-wrap");
+            const moreBtnCard = wrapCard?.querySelector(".domvec-fence-more-toggle");
+            const cardMoreShown = !!(moreBtnCard && moreBtnCard.offsetWidth > 0);
+            const cardBox = card?.getBoundingClientRect();
+            const visBtnsCard = wrapCard ? [...wrapCard.querySelectorAll(":scope > button")].filter((b) => b.offsetWidth > 0) : [];
+            const cardClipped = visBtnsCard.some((b) => cardBox && b.getBoundingClientRect().right > cardBox.right + 2);
+            const allButtonsCard = wrapCard ? [...wrapCard.querySelectorAll("button")] : [];
+            const untitled = allButtonsCard.filter((b) => !(b.getAttribute("title") || "").trim()).length;
+            let menuOpened = false;
+            if (cardMoreShown) {
+              moreBtnCard.click(); await sleep(100);
+              const pop = wrapCard.querySelector(".domvec-fence-more.is-open");
+              menuOpened = !!pop && (pop.querySelector(".domvec-pull-fence")?.offsetWidth || 0) > 0;
+              moreBtnCard.click();
+            }
+            // Wide tab check (> 520px): all buttons inline, ⋯ hidden!
+            tabLeaf = app.workspace.getLeaf("tab");
+            await tabLeaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(600);
+            const tabEl = tabLeaf.view?.containerEl;
+            const tabW = tabEl?.getBoundingClientRect()?.width || 0;
+            const wrapTab = tabEl?.querySelector(".domvec-run-fence-wrap");
+            const moreTabShown = (wrapTab?.querySelector(".domvec-fence-more-toggle")?.offsetWidth || 0) > 0;
+            const pullTabShown = (wrapTab?.querySelector(".domvec-pull-fence")?.offsetWidth || 0) > 0;
+            return {
+              planted: ${planted},
+              card_more_shown: cardMoreShown,
+              card_clipped: cardClipped,
+              card_menu_opened: menuOpened,
+              untitled_buttons: untitled,
+              tab_width: Math.round(tabW),
+              tab_inline_ok: tabW > 520 ? (!moreTabShown && pullTabShown) : true,
+            };
+          } finally {
+            window.__domvecPlantClippedFenceBar = false;
+            try { desk.closePath(path); } catch (e) {}
+            if (tabLeaf) { try { tabLeaf.detach(); } catch (e) {} }
+            await sleep(200);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && clean.card_more_shown && !clean.card_clipped && clean.card_menu_opened
+          && clean.untitled_buttons === 0 && clean.tab_inline_ok;
+        const caught = !!planted && !planted.card_more_shown;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "G-479",
+      asks: "3D graph top bar wraps cleanly on narrow split panes without clipping ? tools, ego 2D, or sidecar off-screen or crushing the status readout to 0px, while keeping 0px canvas bottom gap (screenshot audit; G-471, PLUGIN_GOAL 208, 215): planted (domvec-plant-clipped-graphbar) clips trailing buttons past the pane right edge",
+      run: async () => {
+        await wakeProjector();
+        const arm = (plant) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const leaf = app.workspace.getLeavesOfType("domvec-graph-view")[0];
+          const root = leaf?.view?.containerEl?.querySelector(".domvec-graph-root");
+          const bar = root?.querySelector(".domvec-graph-bar");
+          const status = bar?.querySelector(".domvec-graph-status");
+          const canvas = root?.querySelector(".domvec-graph-canvas");
+          if (!root || !bar || !status || !canvas) return { error: "missing graph DOM" };
+          const prevW = root.style.width;
+          try {
+            bar.classList.toggle("domvec-plant-clipped-graphbar", ${plant});
+            root.style.width = "620px";
+            await sleep(120);
+            const br = bar.getBoundingClientRect();
+            const rr = root.getBoundingClientRect();
+            const cr = canvas.getBoundingClientRect();
+            const sr = status.getBoundingClientRect();
+            const btns = Array.from(bar.querySelectorAll("button")).filter((b) => getComputedStyle(b).display !== "none");
+            const clipped = btns.filter((b) => b.getBoundingClientRect().right > br.right + 2 || b.getBoundingClientRect().left < br.left - 2).map((b) => (b.textContent || "").trim());
+            return {
+              bar_w: Math.round(br.width),
+              scroll_w: bar.scrollWidth,
+              client_w: bar.clientWidth,
+              status_w: Math.round(sr.width),
+              visible_buttons: btns.length,
+              clipped_buttons: clipped.length,
+              clipped_names: clipped,
+              bottom_gap: Math.round(Math.abs(rr.bottom - cr.bottom)),
+            };
+          } finally {
+            bar.classList.remove("domvec-plant-clipped-graphbar");
+            root.style.width = prevW;
+            await sleep(60);
+          }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.error && clean.visible_buttons >= 9 && clean.clipped_buttons === 0
+          && clean.scroll_w <= clean.client_w + 2 && clean.status_w >= 60 && clean.bottom_gap <= 1;
+        const caught = !!planted && !planted.error && (planted.clipped_buttons >= 2 || planted.scroll_w > planted.client_w + 10);
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
   ];
+
+  // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
+  // cross-notebook variables replace fence-line {ref} and {code://...} braces).
+  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "PG-136-run-links"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_213.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 213 (G-465/G-477 brace-free); run on retained __domvecPlantBraceLinks] " + c.asks;
+    c.run = async () => {
+      const set = (on) => env.evaluate(`(() => { window.__domvecPlantBraceLinks = ${on}; return true; })()`, { timeout: 10000 });
+      await set(true);
+      try { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 213 (G-465/G-477)", ...(r.evidence || {}) } }; }
+      finally { await set(false); }
+    };
+  }
 
   // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
   // retiring per-view throttle/query cockpit settings). G-418 runs against its retained

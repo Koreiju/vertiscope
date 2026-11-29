@@ -1,0 +1,155 @@
+"""Unit tests for the minimal gym Python API (`G-457`) and planted non-vacuity arm."""
+
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import threading
+
+import pytest
+
+from domvec.obsidian import kernel_objects
+
+
+def _start_mock_sidecar():
+    state = {
+        "url": "https://example.org/docs",
+        "title": "Example Docs",
+        "tool_calls": [],
+        "chunks": {
+            "cid-alpha": {
+                "cid": "cid-alpha",
+                "url": "https://example.org/docs",
+                "xpath": "/html/body/main/section[1]",
+                "lines": [
+                    {"text": "## Getting Started", "key": "https://example.org/docs:/h2:heading:Getting Started"},
+                    {"text": "[ ] Search docs", "key": "https://example.org/docs:/input:textbox:Search docs", "control": "textbox", "cls": "textbox"},
+                    {"text": "( Next page )", "key": "https://example.org/docs:/button:button:Next page", "control": "button", "cls": "button"},
+                ],
+                "html": "<div><h2>Getting Started</h2></div>",
+            },
+            "cid-beta": {
+                "cid": "cid-beta",
+                "url": "https://example.org/docs",
+                "xpath": "/html/body/main/section[2]",
+                "lines": [
+                    {"text": "## API Reference", "key": "https://example.org/docs:/h2:heading:API Reference"},
+                    {"text": "[Read guide](https://example.org/guide)", "key": "https://example.org/docs:/a:link:Read guide", "control": "link", "cls": "link"},
+                ],
+                "html": "<div><h2>API Reference</h2></div>",
+            },
+        },
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, obj):
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            if self.path == "/browser_state":
+                self._send({"url": state["url"], "title": state["title"]})
+            elif self.path.startswith("/page_map"):
+                self._send({"chunks": {k: {} for k in state["chunks"]}})
+            elif self.path.startswith("/chunk/"):
+                cid = self.path.split("/chunk/", 1)[1]
+                self._send(state["chunks"].get(cid, {"cid": cid, "url": state["url"], "lines": []}))
+            elif self.path.startswith("/tool_schemas"):
+                self._send({"schemas": {"browser": {"search": "str"}, "search": {"query": "str"}}})
+            elif self.path.startswith("/search"):
+                self._send({"embedding_model": "nomic-embed-text-v1.5", "hits": [{"cid": "cid-alpha", "url": state["url"], "score": 0.91, "preview": "Getting Started"}]})
+            else:
+                self._send({})
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if self.path == "/tool_cell":
+                state["tool_calls"].append(body)
+                self._send({"ok": True, "summary": "ran tool", "markdown": "ok", "asks": [{"tool_ran": body.get("spec")}]})
+            elif self.path == "/chat_stream":
+                msg = (b'data: {"token": "Hello "}\n\ndata: {"token": "gym!"}\n\ndata: [DONE]\n\n')
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                self.wfile.write(msg)
+            else:
+                self._send({"ok": True})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, f"http://127.0.0.1:{srv.server_port}", state
+
+
+def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path):
+    srv, base, state = _start_mock_sidecar()
+    try:
+        ns = {"_domvec_note": "domvec/graph/test.md"}
+        kernel_objects.PLANT_NO_GYM_API[0] = False
+        exec(kernel_objects.boot(base), ns)
+        exec(kernel_objects.vault_boot(str(tmp_path), "domvec/graph/test.md"), ns)
+
+        Browser = ns["Browser"]
+        Tools = ns["Tools"]
+        Search = ns["Search"]
+        Chat = ns["Chat"]
+
+        # 1. Soup-style Browser.chunks traversal & inlaid interactions
+        assert len(Browser.chunks) == 2
+        c0 = Browser.chunks[0]
+        assert "Getting Started" in c0.text
+        assert len(c0.controls) == 2
+        btn = c0.find("Next page")
+        assert btn is not None and btn.text == "Next page"
+        clicked = c0.click("Next page")
+        assert clicked["ok"] is True and "Next page" in clicked["address"]
+
+        # Navigation to next_chunk / prev_chunk + standardized ```chunk cell export
+        c1 = c0.next_chunk()
+        assert c1 is not None and c1.cid == "cid-beta"
+        assert c1.prev_chunk().cid == "cid-alpha"
+        cell_md = c0.to_cell()
+        assert cell_md.startswith("```chunk\ncid: cid-alpha")
+        assert '"click": "Next page"' in cell_md
+
+        # 2. Selenium-style ActionChain mirrors slim ```tool dicts 1-to-1
+        chain = Browser.chain().search("patricia trie").next_chunk().click("Read guide").fill("Search docs", "radix")
+        tool_dicts = chain.to_tool_calls()
+        assert len(tool_dicts) == 4
+        assert tool_dicts[0] == {"browser": {"search": "patricia trie", "back": False, "forward": False, "chunks": True}}
+        res = chain.perform()
+        assert res["ok"] is True and res["steps"] == 4
+        assert len(state["tool_calls"]) == 3
+
+        # 3. Symmetric Search, Tools, and Chat.ask interfaces
+        hits = Search.query("trie", k=3, model="nomic-embed-text-v1.5")
+        assert hits[0]["cid"] == "cid-alpha" and hits[0]["embedding_model"] == "nomic-embed-text-v1.5"
+        assert "browser" in Tools.schemas()
+        assert Chat.ask("hi") == "Hello gym!"
+
+        # Drain asks recorded by inlaid interactions + ActionChain
+        asks = kernel_objects.parse_asks({"value": repr(eval(kernel_objects.DRAIN, ns))})
+        assert any("act" in a for a in asks)
+        assert any("focus" in a for a in asks)
+
+        # 4. Non-vacuity planted arm: PLANT_NO_GYM_API removes Browser & Tools
+        kernel_objects.PLANT_NO_GYM_API[0] = True
+        try:
+            ns_planted = {}
+            exec(kernel_objects.boot(base), ns_planted)
+            assert "Browser" not in ns_planted
+            assert "Tools" not in ns_planted
+        finally:
+            kernel_objects.PLANT_NO_GYM_API[0] = False
+    finally:
+        srv.shutdown()
