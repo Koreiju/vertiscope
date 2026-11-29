@@ -934,6 +934,16 @@ export class GraphView extends ItemView {
         this.retryLoad = window.setTimeout(() => void load(), 3000);
         return;
       }
+      // The repository's own documentation is not part of the world (PLUGIN_GOAL
+      // 222: "we don't need our own docs in the 3D layout"). Ego notes stay.
+      if (!this.plantOwnDocs) {
+        const before = layout.nodes.length;
+        layout.nodes = layout.nodes.filter((n: any) => !this.isOwnDoc(String(n.url || "")));
+        const keep = new Set(layout.nodes.map((n: any) => String(n.id)));
+        const L: any = layout as any;
+        if (Array.isArray(L.links)) L.links = L.links.filter((l: any) => keep.has(String(l.source?.id ?? l.source)) && keep.has(String(l.target?.id ?? l.target)));
+        this.ownDocsDropped = before - layout.nodes.length;
+      }
       if (!layout.nodes.length) {
         status.setText(this.layoutMode === "force"
           ? `${forceText()} · the projector has nothing to place yet`
@@ -7299,6 +7309,17 @@ export class GraphView extends ItemView {
   plantCraftAnyFile = false;
   egoHidden = 0;
   plantEgoInWorld = false;
+  /** 222: planted -- the repo's own docs drawn in the world, as before. */
+  plantOwnDocs = false;
+  ownDocsDropped = 0;
+  /** A `vault://` note that is this repository's own documentation or check
+   *  scratch (`docs/`, `domvec-checks/`, or a note at the vault root), and
+   *  not one of the ego's notes. */
+  isOwnDoc(url: string): boolean {
+    if (!url.startsWith("vault://") || this.egoUrls?.has(url)) return false;
+    const path = url.replace(/^vault:\/\/[^/]+\//, "");
+    return /^(docs|domvec-checks)\//.test(path) || !path.includes("/");
+  }
   /** G-400: planted -- item 76's rule back: ego notes never drawn in the world. */
   plantEgoHidden = false;
   egoWorldStats = { included: 0, last: "", edges: 0 };
