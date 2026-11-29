@@ -1616,7 +1616,12 @@ export function makeChecks(env) {
                 for (const c of cids) { const p = await v.chunkPayload(c); for (const l of (p && p.lines) || []) lines.push({ cid: c, t: String(l.text || "") }); }
                 const pics = lines.filter((l) => /!\\[[^\\]]*\\]\\(/.test(l.t));
                 const has = (s) => pics.filter((l) => l.t.includes(s));
-                const ant = has("Camponotus"), alp = has("Fronalpstock");
+                // A picture already in the offline media cache (offline.py) is drawn
+                // as /media/<sha1(url)> -- G-99 caches Fronalpstock before this runs.
+                const sha1 = async (u) => [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(u)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+                const either = async (name, url) => [...has(name), ...has("/media/" + await sha1(url))];
+                const ant = await either("Camponotus", "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/Camponotus_flavomarginatus_ant.jpg/330px-Camponotus_flavomarginatus_ant.jpg");
+                const alp = await either("Fronalpstock", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Fronalpstock_big.jpg/330px-Fronalpstock_big.jpg");
                 const out = {
                   planted: ${planted}, PAGE, chunks: cids.length, picture_lines: pics.length,
                   namespace_pictures: has("w3.org/1999/xlink").length,
