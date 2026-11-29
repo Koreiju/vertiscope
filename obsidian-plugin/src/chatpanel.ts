@@ -122,7 +122,9 @@ export class ChatPanel {
     // same Obsidian editor every other panel is. Planted `plantStaticChat`:
     // a static render, as before.
     const gen = ++this.renderGen;
-    if (!this.plantStaticChat) { void this.mountNote(md, gen); return; }
+    // No conversation, no note (G-492): made at the first turn. Planted `__domvecPlantChatNoteAlways`.
+    const talked = !!this.markdown() || (window as any).__domvecPlantChatNoteAlways;
+    if (!this.plantStaticChat && talked) { void this.mountNote(md, gen); return; }
     this.destroy();
     this.log.empty();
     void MarkdownRenderer.render(this.app, md, this.log, "", this.owner)

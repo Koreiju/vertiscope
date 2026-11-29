@@ -17085,6 +17085,45 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-492",
+      asks: "opening a notebook writes nothing to the vault until someone chats (2026-11-29: an empty chat panel wrote 'domvec/chunks/chat <note>.md' for every notebook drawn -- 3,744 files): a fresh notebook opened on the 2D editor AND in a tab adds no file under domvec/chunks; planted __domvecPlantChatNoteAlways: the placeholder note is written, as before",
+      async run() {
+        const arm = (planted, surface) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          window.__domvecPlantChatNoteAlways = ${planted};
+          const path = "domvec-checks/g492 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
+          const inChunks = () => app.vault.getFiles().filter((f) => f.path.startsWith("domvec/chunks/")).map((f) => f.path);
+          let leaf = null, made = [];
+          try {
+            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+            const before = new Set(inChunks());
+            const f = await app.vault.create(path, ["# g492", "", F + "python", "x = 1", F, ""].join(NL));
+            let view = null;
+            if ("${surface}" === "plane") { await d.open(f); await sleep(2000); view = d.panelOf(path)?.leaf?.view; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(2000); view = leaf.view; }
+            // The reader opens the note's chat (no turn sent): as checks do, through nbChats.
+            const pl = app.plugins.getPlugin("domvec-bridge");
+            const chat = view && pl.nbChats ? pl.nbChats.forView(view) : null;
+            if (chat) { chat.open(true); if (chat.refresh) chat.refresh(); }
+            await sleep(1500);
+            made = inChunks().filter((p) => !before.has(p));
+            const chatDrawn = !!chat && !!chat.el && chat.el.classList.contains("is-open");
+            return { planted: ${planted}, surface: "${surface}", new_chunk_files: made, chat_drawn: chatDrawn };
+          } finally {
+            window.__domvecPlantChatNoteAlways = false;
+            try { d.closePath(path); } catch {}
+            if (leaf) { try { leaf.detach(); } catch {} }
+            await sleep(300);
+            for (const p of [path, ...made]) { const x = app.vault.getAbstractFileByPath(p); if (x) await app.vault.delete(x).catch(() => 0); }
+          }
+        })()`, { timeout: 30000 });
+        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
+        const none = (x) => !!x && !x.error && x.chat_drawn && x.new_chunk_files.length === 0;
+        return { pass: none(plane) && none(tab) && !!planted && !planted.error && planted.new_chunk_files.length > 0, evidence: { plane, tab, planted } };
+      },
+    },
+    {
       id: "G-475",
       asks: "a chunk fence whose cid the store does not hold says so -- not 'sidecar unreachable' while the sidecar is serving (the goal's 'ambiguous behavior'; screenshot pass): a stored page's note whose cid is absent reads 'not in the store' on the 2D editor card AND in a tab, with /health answering; planted __domvecPlantOfflineAmbiguous: 'sidecar unreachable', as before",
       async run() {

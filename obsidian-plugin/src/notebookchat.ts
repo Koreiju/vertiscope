@@ -220,7 +220,11 @@ export class NotebookChat {
     const gen = ++this.renderGen;
     // ONE markdown panel (PLUGIN_GOAL 133): the conversation is a note in the
     // notebook's own editor. Planted `plantStaticChat`: a static render.
-    if (!this.plantStaticChat) { void this.mountNote(md, gen).then(() => this.place()); return; }
+    // No conversation, no note (G-492, 2026-11-29): the placeholder was written
+    // to domvec/chunks for EVERY notebook that drew a chat -- 3,744 files in the
+    // vault. The note is made at the first turn. Planted `plantChatNoteAlways`.
+    const talked = !!this.markdown() || (window as any).__domvecPlantChatNoteAlways;
+    if (!this.plantStaticChat && talked) { void this.mountNote(md, gen).then(() => this.place()); return; }
     this.dropLeaf();
     this.log.empty();
     void MarkdownRenderer.render(this.app, md, this.log, this.view.file?.path || "", this.owner)
