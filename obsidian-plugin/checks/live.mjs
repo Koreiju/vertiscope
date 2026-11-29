@@ -26768,6 +26768,117 @@ export function makeChecks(env) {
     };
   }
 
+  // BATCH 2026-11-29 (PLUGIN_GOAL 230 c): one check per built item, each with
+  // its planted arm. Read through the app's own objects.
+  const GV = `const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));`;
+  CHECKS.push(
+    {
+      id: "B-222",
+      asks: "the repo's own docs and the checks' scratch notes are not placed in the 3D world; ego notes are (222, batch 11/48); planted plantOwnDocs they are",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const count = () => v.graph.graphData().nodes.filter((n) => v.isOwnDoc(String(n.url || ""))).length;
+          const ego = () => v.graph.graphData().nodes.filter((n) => v.egoUrls.has(String(n.url))).length;
+          const clean = { own: count(), ego: ego() };
+          v.plantOwnDocs = true; await v.reload(); await sleep(2500);
+          const planted = { own: count() };
+          v.plantOwnDocs = false; await v.reload(); await sleep(2500);
+          return { clean, planted, end: count() };
+        })()`, { timeout: 60000 });
+        return { pass: !!r && r.clean.own === 0 && r.clean.ego > 0 && r.planted.own > 0 && r.end === 0, evidence: r };
+      },
+    },
+    {
+      id: "B-227",
+      asks: "the ego's 3D body: one orb per ego note at the vehicle, spread (not stacked), the status line counts them, and an orb is named on hover (227, batch 4/24); planted __domvecPlantOrbsUnnamed: no name",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const c = v.craft, body = c && c.body;
+          if (!body) return { error: "no body" };
+          const notes = (c.nodes || []).filter((n) => n.kind === "note").length;
+          const ps = body.children.map((s) => { const p = new (v.graph.camera().position.constructor)(); s.getWorldPosition(p); return p; });
+          let spread = 0; for (const p of ps) spread = Math.max(spread, p.distanceTo(ps[0]));
+          const cam = v.graph.camera(), rect = v.graph.renderer().domElement.getBoundingClientRect();
+          const on = ps.map((p) => p.clone().project(cam)).find((q) => q.z < 1 && Math.abs(q.x) < 0.9 && Math.abs(q.y) < 0.9);
+          const at = on ? [rect.left + (on.x + 1) / 2 * rect.width, rect.top + (1 - on.y) / 2 * rect.height] : null;
+          const named = at ? !!v.orbAtScreen(at[0], at[1]) : null;
+          window.__domvecPlantOrbsUnnamed = true;
+          const before = v.egoBillboardStats.shown; if (at) { v.clearEgoBoard(); v.egoHover(at[0], at[1]); await sleep(600); }
+          const plantedShown = v.egoBillboardStats.shown - before;
+          window.__domvecPlantOrbsUnnamed = false; v.clearEgoBoard();
+          const status = document.querySelector(".domvec-graph-status")?.textContent || "";
+          return { orbs: body.children.length, notes, spread: Math.round(spread), named, plantedShown, status_has: /ego orbs of/.test(status) };
+        })()`, { timeout: 30000 });
+        return { pass: !!r && !r.error && r.orbs > 0 && r.orbs === r.notes && r.spread > 1 && r.named === true && r.status_has, evidence: r };
+      },
+    },
+    {
+      id: "B-230",
+      asks: "links follow their nodes: ego links end on the orbs every frame, and world link gradients follow their ends' colours between syncs (230 a/b, batch 1/2/68); planted __domvecPlantRayToWorldEgo / __domvecPlantSyncOnlyColours they do not",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const T = v.graph.camera().position.constructor;
+          const egoEnds = () => { const g = v.egoLinkGroup; if (!g || !g.geometry.getAttribute("position")) return null;
+            const a = g.geometry.getAttribute("position").array; let off = 0, n = 0;
+            for (let i = 0; i + 5 < a.length; i += 3) { const p = new T(a[i], a[i+1], a[i+2]); let best = 1e9;
+              for (const s of (v.craft?.body?.children || [])) { const q = new T(); s.getWorldPosition(q); best = Math.min(best, p.distanceTo(q)); }
+              off = Math.max(off, best); n++; }
+            return { ends: n, max_off_orb: Math.round(off * 10) / 10 }; };
+          await sleep(400); const clean = egoEnds();
+          window.__domvecPlantRayToWorldEgo = true; await sleep(800); const planted = egoEnds(); window.__domvecPlantRayToWorldEgo = false;
+          // Gradient follows a colour change between syncs.
+          const L = v.batch.drawnLinks.find((l) => l.source.color && l.target.color && !l.color);
+          let grad = null;
+          if (L) {
+            const i = v.batch.drawnLinks.indexOf(L), was = L.source.color;
+            const read = () => Array.from(v.batch.lineCol.array.slice(i * 8, i * 8 + 3)).map((x) => Math.round(x * 100) / 100).join(",");
+            const r0 = read(); L.source.color = "#ff0000"; await sleep(300); const r1 = read();
+            L.source.color = was; window.__domvecPlantSyncOnlyColours = true; L.source.color = "#00ff00"; await sleep(300); const r2 = read();
+            L.source.color = was; window.__domvecPlantSyncOnlyColours = false; await sleep(300);
+            grad = { before: r0, red: r1, planted_green: r2 };
+          }
+          return { clean, planted, grad };
+        })()`, { timeout: 30000 });
+        const egoOk = !r?.clean || r.clean.ends === 0 || (r.clean.max_off_orb < 1 && r.planted.max_off_orb > 1);
+        const gradOk = !!r?.grad && r.grad.red === "1,0,0" && r.grad.planted_green !== "0,1,0";
+        return { pass: !!r && egoOk && gradOk, evidence: r };
+      },
+    },
+    {
+      id: "B-231",
+      asks: "a hover panel the sweep closed is not reopened within 4 s without the reader moving (231, batch 3); planted __domvecPlantHoverReopen it reopens",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const n = v.graph.graphData().nodes.find((x) => x.level !== "page" && x.x != null) || v.graph.graphData().nodes.find((x) => x.x != null);
+          if (!n) return { error: "no node" };
+          const arm = async (plant) => {
+            window.__domvecPlantHoverReopen = plant; window.__domvecReaderAt = 0;
+            v.closeBillboard(n.id); v.expiredAt.set(String(n.id), Date.now());
+            await v.openBillboard(n, false, true); await sleep(200);
+            const open = v.billboards.has(n.id); v.closeBillboard(n.id); window.__domvecPlantHoverReopen = false; return open;
+          };
+          const clean = await arm(false), planted = await arm(true);
+          v.expiredAt.delete(String(n.id));
+          return { clean_reopened: clean, planted_reopened: planted };
+        })()`, { timeout: 30000 });
+        return { pass: !!r && !r.error && r.clean_reopened === false && r.planted_reopened === true, evidence: r };
+      },
+    },
+    {
+      id: "B-229",
+      asks: "a stray ego hover preview is cleared when the 3D view opens (229, batch 23); planted, a stray left on the page survives a clear-less path",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const add = () => { const b = document.body.createDiv({ cls: "domvec-ego-billboard" }); b.setText("stray"); };
+          add(); v.clearEgoBoard(); const afterClear = document.querySelectorAll(".domvec-ego-billboard").length;
+          add(); const planted = document.querySelectorAll(".domvec-ego-billboard").length; v.clearEgoBoard();
+          return { afterClear, planted_left: planted };
+        })()`, { timeout: 15000 });
+        return { pass: !!r && r.afterClear === 0 && r.planted_left === 1, evidence: r };
+      },
+    },
+  );
+
   // SUPERSEDED by PLUGIN_GOAL 158 (batch item 25, 2026-11-29, replacing the open
   // question): the ego is a toolspace notebook with no k / n / matching rows,
   // so (23)'s search-linked rows have no retained form. Still run, labelled,
