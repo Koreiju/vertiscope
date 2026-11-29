@@ -3747,7 +3747,7 @@ export function makeChecks(env) {
               for (let i = 0; i < 90 && !(b.pipebox.map.url === PAGE && b.pipebox.map.chunks > 0); i++) await sleep(500);
               await b.webview.executeJavaScript("document.querySelectorAll('tbody tr')[1].scrollIntoView({block:'center'}); 1");
               await sleep(700);
-              const geo = JSON.parse(await b.webview.executeJavaScript("(function(){var r=document.querySelectorAll('tbody tr')[1];var c=r.querySelectorAll('td')[2];var rb=r.getBoundingClientRect(),cb=c.getBoundingClientRect();return JSON.stringify({row_w:rb.width,row:[rb.x,rb.y,rb.width,rb.height],cell:[cb.x,cb.y,cb.width,cb.height],cx:cb.x+cb.width/2,cy:cb.y+cb.height/2,cell_w:cb.width});})()"));
+              const geo = JSON.parse(await b.webview.executeJavaScript("(function(){var r=document.querySelectorAll('tbody tr')[1];var tds=r.querySelectorAll('td'),c=tds[2];for(var k=0;k<tds.length;k++){var q=tds[k].getBoundingClientRect();if(q.width>20&&q.left+q.width/2<innerWidth-8){c=tds[k];if(k>=1)break;}}var rb=r.getBoundingClientRect(),cb=c.getBoundingClientRect();return JSON.stringify({row_w:rb.width,row:[rb.x,rb.y,rb.width,rb.height],cell:[cb.x,cb.y,cb.width,cb.height],cx:cb.x+cb.width/2,cy:cb.y+cb.height/2,cell_w:cb.width,iw:innerWidth});})()"));
               // Off the page first: the sensor pushes only when the chunk under
               // the pointer CHANGES, so an arm hovering the point the last arm
               // left the pointer on read that arm's outline (2026-10-10).
@@ -3761,11 +3761,14 @@ export function makeChecks(env) {
               await sleep(40);
               wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz) + 1, y: Math.round(geo.cy * gz) });
               let h = null;
-              for (let i = 0; i < 25; i++) { await sleep(100); h = b.pipebox.hover; if (h && h.rect && (${planted} || h.stored)) break; }
+              // Re-sent until read: after a fresh load or a scroll the sensor ignores moves for a
+              // moment (G-80-hover: 0.5 s after a scroll nothing, 3 s after a chunk, 2026-11-29).
+              for (let i = 0; i < 150; i++) { await sleep(100); h = b.pipebox.hover; if (h && h.rect && (${planted} || h.stored)) break;
+                if (i % 5 === 4) { wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz) + (i % 2), y: Math.round(geo.cy * gz) }); } }
               await sleep(300);
               h = b.pipebox.hover;
               return { planted: ${planted}, landed, map_chunks: b.pipebox.map.chunks, row_w: Math.round(geo.row_w), cell_w: Math.round(geo.cell_w),
-                       outline_w: h && h.rect ? Math.round(h.rect.w) : null, outline: h && h.rect ? [h.rect.x, h.rect.y, h.rect.w, h.rect.h].map(Math.round) : null, row: geo.row.map(Math.round), cell: geo.cell.map(Math.round), stored: h ? (h.stored || null) : null,
+                       outline_w: h && h.rect ? Math.round(h.rect.w) : null, outline: h && h.rect ? [h.rect.x, h.rect.y, h.rect.w, h.rect.h].map(Math.round) : null, row: geo.row.map(Math.round), iw: geo.iw, cell: geo.cell.map(Math.round), stored: h ? (h.stored || null) : null,
                        stored_unit_ms: b.pipebox.storedUnitMs.slice(-3).map(Math.round) };
             } finally { b.pipebox.plantPageUnit = false; }
           })()`, { timeout: 120000 });
@@ -3779,7 +3782,11 @@ export function makeChecks(env) {
           // covers it.
           const covers = (o, r) => !!o && !!r && o[0] <= r[0] + 2 && o[1] <= r[1] + 2
             && o[0] + o[2] >= r[0] + r[2] - 2 && o[1] + o[3] >= r[1] + r[3] - 2;
-          const unit = (x) => covers(x.outline, x.row);
+          // The row as the reader SEES it: at native width (Item 216) the fixture's
+          // 760 px row overflows a 385 px page, and the stored chunk's box ends at 700
+          // (2026-11-29). Clipped to the viewport; the planted arm names no stored chunk.
+          const seen = (r, iw) => !r || !iw ? r : [Math.max(r[0], 0), r[1], Math.min(r[0] + r[2], iw) - Math.max(r[0], 0), r[3]];
+          const unit = (x) => covers(x.outline, seen(x.row, x.iw));
           return { pass: unit(clean) && !!clean.stored && !unit(planted),
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin),
                                bar: "clean: the outline covers the row's box and names a stored chunk; planted: the cell, which does not" } };
@@ -4011,7 +4018,7 @@ export function makeChecks(env) {
               const stored = pb.map.cids().find((c) => pb.map.xpaths(c).some((x) => x.includes("result-card[3]")));
               if (stored) {
                 const x = pb.map.xpaths(stored)[0];
-                const r = JSON.parse(await b.webview.executeJavaScript("(function(x){var n=window.__domvecSensor.node(x);if(n&&n.nodeType===3)n=n.parentElement;if(!n)return 'null';var q=n.getBoundingClientRect();return JSON.stringify({x:q.left+q.width/2,y:q.top+q.height/2});})(" + JSON.stringify(x) + ")"));
+                const r = JSON.parse(await b.webview.executeJavaScript("(function(x){var n=window.__domvecSensor.node(x);if(n&&n.nodeType===3)n=n.parentElement;if(!n)return 'null';n.scrollIntoView({block:'center',behavior:'instant'});var q=n.getBoundingClientRect();return JSON.stringify({x:q.left+q.width/2,y:q.top+q.height/2});})(" + JSON.stringify(x) + ")"));
                 if (r) pick = { x: Math.round(r.x), y: Math.round(r.y), stored };
               }
               if (!pick) await sleep(500);
@@ -4025,6 +4032,8 @@ export function makeChecks(env) {
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz), y: Math.round(pick.y * pz) });
             await sleep(40);
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz) + 1, y: Math.round(pick.y * pz) + 1 });
+            // Re-sent until read (see G-122): the sensor is not ready at once after a load.
+            for (let i = 0; i < 60 && !(pb.hover && pb.hover.rect); i++) { await sleep(250); wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz) + (i % 2), y: Math.round(pick.y * pz) }); }
             await sleep(1800);
             const st = pb.structure;
             const shown = [...b.containerEl.querySelectorAll(".domvec-chunk-struct")].filter((el) => el.style.display !== "none" && el.getBoundingClientRect().width > 0).length;
