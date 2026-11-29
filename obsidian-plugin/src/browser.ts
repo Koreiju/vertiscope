@@ -1356,6 +1356,7 @@ export class BrowserView extends ItemView {
     } catch (e) { console.warn("domvec: window-open handler not set", e); }
   }
   static DESKTOP_PX = 1280;
+  static MIN_DESKTOP_ZOOM = 0.5;
   nativeWidth = false;
   widthButton: HTMLButtonElement | null = null;
   widthStats: { fits: number; zoom: number; fallbacks?: number } = { fits: 0, zoom: 1 };
@@ -1402,10 +1403,15 @@ export class BrowserView extends ItemView {
     const px = wv.getBoundingClientRect().width;
     if (!px) return;
     let host = ""; try { host = new URL(wv.getURL()).host; } catch { /* not ready */ }
-    const z = this.nativeWidth || this.plant.has("native-width") || this.nativeHosts.has(host) ? 1 : Math.min(1, px / BrowserView.DESKTOP_PX);
+    // Item 216: a cell too narrow to show desktop layout above half size
+    // lays the page out at its own width instead (0.157x in a 201px pane was
+    // ~2px text). Planted `no-narrow-native`: the old unbounded shrink.
+    const narrow = px < BrowserView.DESKTOP_PX * BrowserView.MIN_DESKTOP_ZOOM && !this.plant.has("no-narrow-native");
+    const z = narrow || this.nativeWidth || this.plant.has("native-width") || this.nativeHosts.has(host) ? 1 : Math.min(1, px / BrowserView.DESKTOP_PX);
     try { if (Math.abs(wv.getZoomFactor() - z) > 0.01) wv.setZoomFactor(z); } catch { return; }
     this.widthStats.fits++; this.widthStats.zoom = +z.toFixed(3);
-    this.widthButton?.setText(this.nativeWidth ? "native" : "desktop");
+    this.widthButton?.setText(this.nativeWidth || narrow ? "native" : "desktop");
+    if (this.widthButton) this.widthButton.title = narrow ? "native width: this cell is narrower than half a desktop (640px)" : "toggle desktop (1280px, scaled) / native width";
   }
   /** The current document has fired dom-ready (drains may run while loading). */
   private domReady = false;

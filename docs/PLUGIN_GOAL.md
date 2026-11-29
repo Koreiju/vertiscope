@@ -4259,6 +4259,16 @@ simplest first steps -- design where it must be, building where it can be
 (code KGs, typed model parsing from the web, installing GGUFs, special
 files as nodes).*
 
+### 216. A narrow browser cell shows the page at native width; build output leaves the vault (2026-11-28)
+
+Answers to two questions put in the session. The questions are quoted so the answers can be read.
+
+> [Q: in a 201px pane the browser zooms pages to 0.157× to keep the 2026-11-07 desktop layout, so the text is ~2px; floor at 0.5×, keep desktop width, or native when narrow?] Native when narrow
+
+> [Q: build/ holds 264k files inside the vault and adds ~1 min to Obsidian's startup; may build output move outside the vault and the existing build/ be deleted while Obsidian is closed?] Move output and delete
+
+*Read as (216), mine: (a) below the width where desktop scaling would draw the page under half size (pane < 640px), the cell lays the page out at its own width, unscaled; wider panes keep the 2026-11-07 desktop layout (`PG-135` is measured in a wide cell). (b) build output goes to a directory outside the vault, and the existing `build/` is deleted with Obsidian closed.*
+
 ### Recovered verbatim (2026-10-18 inventory)
 
 *Messages from 2026-10-04 to 2026-10-18 that were acted on but never

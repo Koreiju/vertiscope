@@ -20101,16 +20101,52 @@ export function makeChecks(env) {
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           if (${planted}) b.plant.add("native-width"); else b.plant.delete("native-width");
+          // Item 216: a cell under 640px is native by ruling; desktop layout is asked of a wide cell.
+          const box = b.webview.parentElement, wasW = box.style.width;
+          box.style.width = "900px"; box.style.flex = "0 0 900px"; await sleep(400);
           try {
             b.go("https://cyberpunk.fandom.com/wiki/Cyberpunk_Wiki");
             await sleep(9000); b.fitDesktopWidth(); await sleep(1500);
             const r = JSON.parse(await b.webview.executeJavaScript("(function(){var s=document.getElementById('portal_slider');if(!s)return JSON.stringify({err:'no slider'});var bg=[...s.querySelectorAll('*')].filter(function(e){return getComputedStyle(e).backgroundImage!=='none'&&e.getBoundingClientRect().width>100;});return JSON.stringify({w:innerWidth,tiles:bg.length});})()"));
             return { planted: ${planted}, zoom: b.webview.getZoomFactor(), cell_px: Math.round(b.webview.getBoundingClientRect().width), css_width: r.w, image_tiles: r.tiles, err: r.err };
-          } finally { b.plant.delete("native-width"); b.fitDesktopWidth(); }
+          } finally { b.plant.delete("native-width"); box.style.width = wasW; box.style.flex = ""; await sleep(300); b.fitDesktopWidth(); }
         })()`, { timeout: 60000 });
         const clean = await arm(false), planted = await arm(true);
-        return { pass: !clean.error && !clean.err && clean.css_width >= 1270 && clean.image_tiles >= 5
-                       && !planted.error && planted.css_width < 1270 && planted.image_tiles === 0, evidence: { clean, planted } };
+        return { pass: !clean.error && !clean.err && clean.css_width >= 1100 && clean.image_tiles >= 5
+                       && !planted.error && planted.css_width < 1000 && planted.image_tiles === 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "G-491",
+      asks: "a narrow browser cell shows the page at native width (Item 216, 'Native when narrow'): with the cell's page 300px wide the page lays out unscaled (zoom 1, ~300 CSS px) and the width button reads 'native'; at 900px it keeps the desktop layout (zoom 0.7, >= 1100 CSS px; Item 135); planted no-narrow-native: 300px draws the page at ~0.23x",
+      async run() {
+        const fixtures = await serveFixtures();
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await window.__domvec.act("open", "browser");
+          const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
+          const wv = b.webview, box = wv.parentElement, was = box.style.width, wasNative = b.nativeWidth;
+          b.nativeWidth = false;
+          if (${planted}) b.plant.add("no-narrow-native"); else b.plant.delete("no-narrow-native");
+          const at = async (w) => {
+            box.style.width = w + "px"; box.style.flex = "0 0 " + w + "px";
+            await sleep(500); b.fitDesktopWidth(); await sleep(700);
+            return { px: Math.round(wv.getBoundingClientRect().width), zoom: +wv.getZoomFactor().toFixed(3), css: await wv.executeJavaScript("innerWidth"), button: b.widthButton ? b.widthButton.textContent : null };
+          };
+          try {
+            b.go(${JSON.stringify(fixtures.origin + "/busy_feed.html")} + "?g491=" + Date.now());
+            await sleep(3500);
+            const narrow = await at(300), wide = await at(900);
+            return { planted: ${planted}, narrow, wide };
+          } finally {
+            b.plant.delete("no-narrow-native"); b.nativeWidth = wasNative;
+            box.style.width = was; box.style.flex = ""; await sleep(300); b.fitDesktopWidth();
+          }
+        })()`, { timeout: 40000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.error && clean.narrow.px <= 320 && clean.narrow.zoom === 1 && clean.narrow.css <= 330 && clean.narrow.button === "native"
+          && clean.wide.css >= 1100 && clean.wide.zoom < 0.8;
+        return { pass: ok && !!planted && !planted.error && planted.narrow.zoom < 0.3 && planted.narrow.css >= 1000, evidence: { clean, planted } };
       },
     },
     {
