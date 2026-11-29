@@ -2603,7 +2603,9 @@ export function makeChecks(env) {
                 overlapping: nn.filter((d) => d < 2 * r).length,
                 translucent: ns.filter((n) => { const a = v.drawnAs(n); return a.translucent && a.alpha < 0.6; }).length };
               // Where the collapse comes from (2026-11-29): parent links, distance to parent, pins.
-              { const par = new Map(); for (const l of v.graph.graphData().links) { const t = typeof l.target === "object" ? l.target.id : l.target; if (typeof l.source === "object") par.set(t, l.source); }
+              { const gd = v.graph.graphData(), byId = new Map(gd.nodes.map((n) => [n.id, n])), par = new Map(); let unresolved = 0;
+                for (const l of gd.links) { const t = typeof l.target === "object" ? l.target.id : l.target; const src = typeof l.source === "object" ? l.source : byId.get(l.source); if (typeof l.source !== "object") unresolved++; if (src) par.set(t, src); }
+                snap.unresolved_links = unresolved;
                 const pd = ns.filter((n) => par.get(n.id)).map((n) => { const s = par.get(n.id); return Math.hypot(n.x - s.x, n.y - s.y, (n.z || 0) - (s.z || 0)) / r; }).sort((x, y) => x - y);
                 snap.no_parent = ns.filter((n) => !par.get(n.id)).length;
                 snap.parent_dist_p50_in_radii = pd.length ? Math.round(pd[pd.length >> 1] * 10) / 10 : null;
