@@ -142,6 +142,8 @@ def _handler(state: _State):
                 self._json(503, {"error": "sidecar worker died", "backend": "dead"})
                 return
             headers = {k: v for k, v in self.headers.items() if k.lower() not in _HOP and k.lower() != "host"}
+            if self.headers.get("Host"):
+                headers["X-Forwarded-Host"] = self.headers.get("Host")
             try:
                 c = http.client.HTTPConnection("127.0.0.1", state.backend_port, timeout=900)
                 c.request(self.command, self.path, body=data, headers=headers)

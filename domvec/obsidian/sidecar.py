@@ -996,6 +996,7 @@ _PLANTABLE = {
     "no-gym-api": ("domvec.obsidian.kernel_objects", "PLANT_NO_GYM_API"),         # G-457
     "lib-tools": ("domvec.dataflow", "PLANT_LIB_TOOLS"),                          # G-459
     "unscoped-code-rag": ("domvec.code_intel", "PLANT_UNSCOPED_CODE_RAG"),        # G-460
+    "no-chunk-media": ("domvec.obsidian.snapshots", "PLANT_NO_CHUNK_MEDIA"),      # G-480 / P-W7
     "prototype-no-code": ("domvec.obsidian.sidecar", "PLANT_PROTOTYPE_NO_CODE"),  # G-105
     "reembed-all": ("domvec.vectors", "PLANT_REEMBED_ALL"),                    # P-N6
     "no-seed": ("domvec.workspace", "PLANT_NO_SEED"),                          # P-N6
@@ -5586,7 +5587,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 # Pictures the sidecar holds are drawn from its copy: the form
                 # renders with the connection down ("Even media", 2026-10-10).
-                base = "http://%s" % (self.headers.get("Host") or "127.0.0.1")
+                base = "http://%s" % (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1")
                 self._send(200, _snaps.localize(self.workspace, doc, base))
             return
 
@@ -5667,6 +5668,9 @@ class _Handler(BaseHTTPRequestHandler):
                 _t = time.perf_counter()
                 payload["html"] = render_lines(payload["lines"],
                                                base=payload.get("url", ""))
+                from . import snapshots as _snaps
+                side_base = "http://%s" % (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1")
+                payload = _snaps.localize_chunk(self.workspace, payload, side_base)
                 ms = dict(payload.get("_ms") or {})
                 ms["html"] = round((time.perf_counter() - _t) * 1000, 1)
                 payload["_ms"] = ms

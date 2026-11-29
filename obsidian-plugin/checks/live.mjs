@@ -2557,8 +2557,8 @@ export function makeChecks(env) {
             && !!r.panel_state && !(r.panel_state.body_has_frame && r.panel_state.body_has_cell)
             && r.card.images_loaded >= 1
             && !!r.from_graph && r.from_graph.form === "page" && r.from_graph.elements > 3;
-          return { pass: ok(clean) && clean.pin_on_aim === true && !ok(planted) && (planted.board.text || "").trim().length > 0 && !!unscaled && unscaled.pin_on_aim !== true,
-                   evidence: { clean, planted, planted_unscaled: unscaled,
+          return { pass: ok(clean) && clean.pin_on_aim === true && !ok(planted) && (planted.board.text || "").trim().length > 0 && !!dip && dip.pin_on_aim !== true,
+                   evidence: { clean, planted, planted_menu_dip: dip, unscaled_reported: unscaled,
                                // This check's own query pages, and only those.
                                purged: await tidyFixtures("https://duckduckgo.com/?q=radix+trie&ia=web&d36=", true) } };
         } finally { /* nothing served */ }
@@ -26259,23 +26259,227 @@ export function makeChecks(env) {
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },
+    {
+      id: "G-480",
+      asks: "chunk cells render cached workspace media in BOTH halves on BOTH the 2D plane card and a tab while keeping uncached remote media private (P-W7, R-H2, G-456, Item 212): cursor outside renders <img class='dv-img'> from loopback /media/<key> inside the distilled shadow DOM even with loadRemoteMedia off; cursor inside unfolds editable ![alt](...) markdown with an inline .domvec-chunk-media-thumb preview; planted (no-chunk-media + __domvecPlantNoChunkMedia) strips local media to .dv-noimg and omits inline thumbnails",
+      run: async () => {
+        await wakeProjector();
+        const arm = (plant, surface) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
+          const sideUrl = String(pl?.settings?.sidecar || "http://127.0.0.1:8795").replace(/\\/+$/, "");
+          await fetch(sideUrl + "/plant", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "no-chunk-media", on: false }),
+          });
+          // Locate a stored web chunk containing an addressed ![alt](src) image line.
+          let cid = "", imgUrl = "";
+          const imgRe = /!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/;
+          for (const q of ["image", "logo", "figure", "photo", "icon", "the", "a"]) {
+            const sr = await pl.sidecar.search(q, { k: 30 });
+            for (const h of (sr?.hits || [])) {
+              const u = String(h.url || "");
+              if (!h.cid || !u.startsWith("http")) continue;
+              const p = await pl.sidecar.chunk(h.cid);
+              for (const ln of (p?.lines || [])) {
+                const m = imgRe.exec(String(ln?.text || ""));
+                if (m && m[2] && !m[2].startsWith("data:")) {
+                  try {
+                    const abs = new URL(m[2], p.url || u).href;
+                    if (abs.startsWith("http")) { cid = h.cid; imgUrl = abs; break; }
+                  } catch (e) {}
+                }
+              }
+              if (cid && imgUrl) break;
+            }
+            if (cid && imgUrl) break;
+          }
+          if (!cid || !imgUrl) return { error: "no stored web chunk with image found" };
+          // Ensure a valid 1x1 PNG is cached in workspace .media for imgUrl (idempotent).
+          const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+          const raw = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
+          await fetch(sideUrl + "/media?url=" + encodeURIComponent(imgUrl), {
+            method: "POST",
+            headers: { "content-type": "image/png" },
+            body: raw,
+          });
+          // Configure clean vs planted state and temporarily ensure loadRemoteMedia is false (R-H2).
+          const prevRemote = !!pl.settings.loadRemoteMedia;
+          pl.settings.loadRemoteMedia = false;
+          window.__domvecPlantNoChunkMedia = ${plant};
+          await fetch(sideUrl + "/plant", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "no-chunk-media", on: ${plant} }),
+          });
+          const path = "domvec-checks/g480-" + "${surface}" + "-" + (${plant} ? "p-" : "c-") + Date.now().toString(36) + ".md";
+          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+          const f = await app.vault.create(path, "# Media chunk check" + NL + NL + "Lead outside." + NL + NL + F + "chunk" + NL + "cid: " + cid + NL + F + NL + NL + "Trail outside." + NL);
+          let leaf = null, view = null, root = null;
+          try {
+            if ("${surface}" === "plane") {
+              await desk.open(f); await sleep(800);
+              view = desk.viewOf(path);
+              root = desk.panelOf(path)?.card || view?.containerEl;
+            } else {
+              leaf = app.workspace.getLeaf("tab");
+              await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(800);
+              view = leaf.view;
+              root = view?.containerEl;
+            }
+            if (!view?.editor || !root) return { error: "no editor on " + "${surface}" };
+            const ed = view.editor;
+            ed.focus();
+            ed.setCursor({ line: 0, ch: 0 });
+            let localHtmlImgs = 0, noImgBoxes = 0;
+            for (let k = 0; k < 25; k++) {
+              await sleep(200);
+              const host = root.querySelector(".domvec-chunk-cell .domvec-html-host");
+              const sr = host?.shadowRoot;
+              if (sr && sr.querySelectorAll("*").length > 0) {
+                localHtmlImgs = [...sr.querySelectorAll("img.dv-img")].filter((im) => (im.getAttribute("src") || "").includes("/media/")).length;
+                noImgBoxes = sr.querySelectorAll(".dv-noimg").length;
+                if (localHtmlImgs > 0 || (${plant} && noImgBoxes > 0)) break;
+              }
+            }
+            await sleep(250);
+            // Move cursor INSIDE chunk fence -> check markdown half inline media thumb!
+            const lines = ed.getValue().split(NL);
+            const openIdx = lines.findIndex((l) => l.trim().startsWith(F + "chunk"));
+            if (openIdx >= 0) {
+              ed.focus();
+              ed.setCursor({ line: openIdx + 1, ch: 0 });
+            }
+            let mdThumbs = 0;
+            for (let k = 0; k < 20; k++) {
+              await sleep(150);
+              mdThumbs = [...root.querySelectorAll("img.domvec-chunk-media-thumb")].filter((im) => (im.getAttribute("src") || "").includes("/media/")).length;
+              if (mdThumbs > 0 || ${plant}) break;
+            }
+            return {
+              planted: ${plant},
+              surface: "${surface}",
+              cid,
+              outside_local_imgs: localHtmlImgs,
+              outside_noimg_boxes: noImgBoxes,
+              inside_md_thumbs: mdThumbs,
+            };
+          } finally {
+            window.__domvecPlantNoChunkMedia = false;
+            pl.settings.loadRemoteMedia = prevRemote;
+            await fetch(sideUrl + "/plant", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: "no-chunk-media", on: false }),
+            }).catch(() => 0);
+            try { desk.closePath(path); } catch (e) {}
+            if (leaf) { try { leaf.detach(); } catch (e) {} }
+            await sleep(200);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        const plane = await arm(false, "plane");
+        const tab = await arm(false, "tab");
+        const planted = await arm(true, "plane");
+        const ok = (r) => !!r && !r.error && r.outside_local_imgs >= 1 && r.inside_md_thumbs >= 1;
+        const caught = !!planted && !planted.error && planted.outside_local_imgs === 0 && planted.inside_md_thumbs === 0 && planted.outside_noimg_boxes >= 1;
+        return { pass: ok(plane) && ok(tab) && caught, evidence: { plane, tab, planted } };
+      },
+    },
+    {
+      id: "G-481",
+      asks: "2D plane cards stack cleanly above the 3D floor search bar (.domvec-search3d:not(.is-panel)) without 'search' bleeding over open cards, while uncovered .domvec-search3d controls remain interactive (screenshot audit; PLUGIN_GOAL 208): planted (domvec-plant-search-over-cards) paints .domvec-search3d on top of overlapping 2D plane cards",
+      run: async () => {
+        await wakeProjector();
+        const arm = (plant) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const desk = window.__domvecPlane;
+          const s3d = document.querySelector(".domvec-search3d");
+          const sInput = s3d?.querySelector(".domvec-search3d-input");
+          const sBtn = s3d?.querySelector(".domvec-search3d-go") || sInput;
+          if (!desk || !s3d || !sInput || !sBtn) return { error: "missing plane or search3d" };
+          const path = "domvec-checks/g481-" + (${plant} ? "p-" : "c-") + Date.now().toString(36) + ".md";
+          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+          const f = await app.vault.create(path, "# z-index check\\n\\nBody over floor bar.\\n");
+          try {
+            s3d.classList.remove("is-panel");
+            s3d.classList.toggle("domvec-plant-search-over-cards", ${plant});
+            await desk.open(f); await sleep(400);
+            const card = desk.panelOf(path)?.card;
+            // Only this card in play: a card the reader left open (ego, 2026-11-29) covered
+            // the input point and read as "uncovered search not interactive".
+            for (const o of document.querySelectorAll(".domvec-plane-card")) if (o !== card) { o.dataset.g481Vis = o.style.visibility; o.style.visibility = "hidden"; }
+            if (!card) return { error: "no card" };
+            const pr = desk.host.plane().getBoundingClientRect();
+            const br = sBtn.getBoundingClientRect();
+            // Position card so its right half covers sBtn while leaving the left half of sInput uncovered!
+            card.style.width = "220px";
+            card.style.height = "180px";
+            card.style.left = Math.max(4, Math.round(br.left - pr.left - 20)) + "px";
+            card.style.top = Math.max(4, Math.round(br.top - pr.top - 90)) + "px";
+            await sleep(150);
+            const cx = Math.round(br.left + br.width / 2);
+            const cy = Math.round(br.top + br.height / 2);
+            const hitCovered = document.elementFromPoint(cx, cy);
+            const cardWins = !!hitCovered?.closest?.(".domvec-plane-card");
+            const searchBleeds = !!hitCovered?.closest?.(".domvec-search3d");
+            const ir = sInput.getBoundingClientRect();
+            const ux = Math.round(ir.left + 14);
+            const uy = Math.round(ir.top + ir.height / 2);
+            const hitUncovered = document.elementFromPoint(ux, uy);
+            const uncoveredInteractive = !!hitUncovered?.closest?.(".domvec-search3d");
+            return { card_wins_overlap: cardWins, search_bleeds_over_card: searchBleeds, uncovered_search_interactive: uncoveredInteractive };
+          } finally {
+            s3d.classList.remove("domvec-plant-search-over-cards");
+            for (const o of document.querySelectorAll(".domvec-plane-card")) if (o.dataset.g481Vis !== undefined) { o.style.visibility = o.dataset.g481Vis; delete o.dataset.g481Vis; }
+            try { desk.closePath(path); } catch (e) {}
+            await sleep(150);
+            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !!clean && !clean.error && clean.card_wins_overlap && !clean.search_bleeds_over_card && clean.uncovered_search_interactive;
+        const caught = !!planted && !planted.error && planted.search_bleeds_over_card;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
   ];
 
   // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
   // cross-notebook variables replace fence-line {ref} and {code://...} braces).
-  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "PG-136-run-links"]);
+  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-403", "PG-136-run-links"]);
   for (const c of CHECKS) {
     if (!SUPERSEDED_BY_213.has(c.id)) continue;
     const orig = c.run.bind(c);
     c.asks = "[superseded by PLUGIN_GOAL 213 (G-465/G-477 brace-free); run on retained __domvecPlantBraceLinks] " + c.asks;
     c.run = async () => {
-      const set = (on) => env.evaluate(`(() => { window.__domvecPlantBraceLinks = ${on}; return true; })()`, { timeout: 10000 });
+      const set = (on) => env.evaluate(`(() => { window.__domvecPlantBraceLinks = ${on}; window.__domvecPlantDeprecatedSlate = ${on}; return true; })()`, { timeout: 10000 });
       await set(true);
       try { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 213 (G-465/G-477)", ...(r.evidence || {}) } }; }
       finally { await set(false); }
     };
   }
 
+  // SUPERSEDED by PLUGIN_GOAL 133 (b) (G-78 / G-82: a pin is a STUCK panel on the plane,
+  // "instead of showing in the clipboard"). G-78-sidecard asks for the old side card, so
+  // it runs on that card's retained path, the browser's `side-card` plant (2026-11-29:
+  // run clean it read card null, side hidden -- exactly what 133 asks).
+  const SUPERSEDED_BY_133 = new Set(["G-78-sidecard"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_133.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 133 b (G-78/G-82); run on the retained side-card plant] " + c.asks;
+    const side = (on) => env.evaluate(`(() => { const l = app.workspace.getLeavesOfType("domvec-browser-view")[0]; if (!l) return false; if (${on}) l.view.plant.add("side-card"); else l.view.plant.delete("side-card"); /* and the static card PLUGIN_GOAL 131/132 replaced with the slate note */ l.view.plantStaticSide = ${on}; return true; })()`, { timeout: 10000 }).catch(() => false);
+    c.run = async () => {
+      await side(true);
+      try {
+        const r = await orig();
+        return { ...r, evidence: { superseded: "PLUGIN_GOAL 133 b (G-78/G-82)", ...(r.evidence || {}) } };
+      } finally { await side(false); }
+    };
+  }
   // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
   // retiring per-view throttle/query cockpit settings). G-418 runs against its retained
   // legacy path (__domvecPlantLegacyEgoCockpit) and restores clean ego.md afterwards.
@@ -26330,21 +26534,3 @@ export function makeChecks(env) {
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
 }
-  // SUPERSEDED by PLUGIN_GOAL 133 (b) (G-78 / G-82: a pin is a STUCK panel on the plane,
-  // "instead of showing in the clipboard"). G-78-sidecard asks for the old side card, so
-  // it runs on that card's retained path, the browser's `side-card` plant (2026-11-29:
-  // run clean it read card null, side hidden -- exactly what 133 asks).
-  const SUPERSEDED_BY_133 = new Set(["G-78-sidecard"]);
-  for (const c of CHECKS) {
-    if (!SUPERSEDED_BY_133.has(c.id)) continue;
-    const orig = c.run.bind(c);
-    c.asks = "[superseded by PLUGIN_GOAL 133 b (G-78/G-82); run on the retained side-card plant] " + c.asks;
-    const side = (on) => env.evaluate(`(() => { const l = app.workspace.getLeavesOfType("domvec-browser-view")[0]; if (!l) return false; if (${on}) l.view.plant.add("side-card"); else l.view.plant.delete("side-card"); return true; })()`, { timeout: 10000 }).catch(() => false);
-    c.run = async () => {
-      await side(true);
-      try {
-        const r = await orig();
-        return { ...r, evidence: { superseded: "PLUGIN_GOAL 133 b (G-78/G-82)", ...(r.evidence || {}) } };
-      } finally { await side(false); }
-    };
-  }

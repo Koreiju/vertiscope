@@ -38,6 +38,7 @@ export interface ParsedChunkFence {
   hasSeparator: boolean;
   markdownLines: string[];
   toolSpecs: ChunkAffordanceTool[];
+  mediaSpecs: { alt: string; src: string; lineOffset: number }[];
 }
 
 export interface ChunkAffordanceTool {
@@ -117,6 +118,7 @@ export function parseChunkFence(source: string): ParsedChunkFence {
   const bodyStart = sepIdx >= 0 ? sepIdx + 1 : (lastHeaderIdx >= 0 ? lastHeaderIdx + 1 : 0);
   const markdownLines: string[] = [];
   const toolSpecs: ChunkAffordanceTool[] = [];
+  const mediaSpecs: { alt: string; src: string; lineOffset: number }[] = [];
 
   if (bodyStart >= 0 && bodyStart < lines.length) {
     for (let i = bodyStart; i < lines.length; i++) {
@@ -142,6 +144,10 @@ export function parseChunkFence(source: string): ParsedChunkFence {
           // Treat malformed JSON as ordinary markdown line.
         }
       }
+      const mImg = /!\[([^\]]*)\]\(([^)\s]+)\)/.exec(tr);
+      if (mImg && mImg[2]) {
+        mediaSpecs.push({ alt: mImg[1] || "media", src: mImg[2], lineOffset: i });
+      }
       markdownLines.push(raw);
     }
   }
@@ -152,6 +158,7 @@ export function parseChunkFence(source: string): ParsedChunkFence {
     hasSeparator: sepIdx >= 0,
     markdownLines,
     toolSpecs,
+    mediaSpecs,
   };
 }
 
@@ -410,10 +417,45 @@ class InlineChunkToolWidget extends WidgetType {
   }
 }
 
+class InlineChunkMediaWidget extends WidgetType {
+  constructor(private alt: string, private src: string) {
+    super();
+  }
+
+  eq(other: InlineChunkMediaWidget): boolean {
+    return this.alt === other.alt && this.src === other.src;
+  }
+
+  toDOM(): HTMLElement {
+    const wrap = document.createElement("span");
+    wrap.className = "domvec-chunk-inline-media";
+    const isLocal = /^(?:data:image\/|blob:|app:|https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/media\/)/i.test(this.src);
+    if (isLocal) {
+      const img = document.createElement("img");
+      img.className = "domvec-chunk-media-thumb";
+      img.src = this.src;
+      img.alt = this.alt;
+      img.referrerPolicy = "no-referrer";
+      wrap.appendChild(img);
+    } else {
+      const tag = document.createElement("span");
+      tag.className = "domvec-chunk-inline-badge";
+      tag.textContent = `▣ ${this.alt || "media"}`;
+      tag.title = this.src;
+      wrap.appendChild(tag);
+    }
+    return wrap;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 /**
- * CM6 extension active when the cursor is INSIDE a ` ```chunk ` fence (`G-456`):
- * renders interactive tool-cell controls beside each `{"chunk": ...}` affordance line
- * while keeping the raw markdown + JSON directly editable!
+ * CM6 extension active when the cursor is INSIDE a ` ```chunk ` fence (`G-456`, `G-480` / `P-W7`):
+ * renders interactive tool-cell controls beside each `{"chunk": ...}` affordance line and
+ * inline media previews beside `![alt](src)` lines while keeping raw markdown directly editable!
  */
 export function chunkCellExtension(
   onEnact: (address: string, action: string, value?: string) => Promise<any>,
@@ -436,27 +478,44 @@ export function chunkCellExtension(
         if (!text.includes("```chunk")) return Decoration.none;
         const curLine0 = doc.lineAt(view.state.selection.main.head).number - 1;
         const fences = findFences(text).filter((f) => /^chunk$/i.test(f.lang));
-        const builder = new RangeSetBuilder<Decoration>();
+        const items: { pos: number; deco: Decoration }[] = [];
+        const allowMedia = !(window as any).__domvecPlantNoChunkMedia;
 
         for (const f of fences) {
-          // Only decorate inline tool widgets while cursor is INSIDE this chunk fence
+          // Only decorate inline tool & media widgets while cursor is INSIDE this chunk fence
           // (when cursor is outside, Live Preview renders `chunkBlockProcessor` page view).
           if (curLine0 < f.openLine || curLine0 > f.closeLine) continue;
           const parsed = parseChunkFence(f.body);
+          if (allowMedia) {
+            for (const m of parsed.mediaSpecs) {
+              const docLineNo = f.openLine + 2 + m.lineOffset;
+              if (docLineNo < 1 || docLineNo > doc.lines) continue;
+              const ln = doc.line(docLineNo);
+              items.push({
+                pos: ln.to,
+                deco: Decoration.widget({
+                  side: 1,
+                  widget: new InlineChunkMediaWidget(m.alt, m.src),
+                }),
+              });
+            }
+          }
           for (const spec of parsed.toolSpecs) {
             const docLineNo = f.openLine + 2 + spec.lineOffset; // 1-based CM6 line number
             if (docLineNo < 1 || docLineNo > doc.lines) continue;
             const ln = doc.line(docLineNo);
-            builder.add(
-              ln.to,
-              ln.to,
-              Decoration.widget({
+            items.push({
+              pos: ln.to,
+              deco: Decoration.widget({
                 side: 1,
                 widget: new InlineChunkToolWidget(spec, ln.from, ln.to, onEnact),
               }),
-            );
+            });
           }
         }
+        items.sort((a, b) => a.pos - b.pos);
+        const builder = new RangeSetBuilder<Decoration>();
+        for (const it of items) builder.add(it.pos, it.pos, it.deco);
         return builder.finish();
       }
     },

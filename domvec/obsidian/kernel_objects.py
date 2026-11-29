@@ -481,9 +481,19 @@ if not %(plant_no_gym)r:
         def links(self):
             out = []
             for l in self.lines:
-                m = _gym_re.search(r"\[([^\]]+)\]\(([^)]+)\)", str(l.get("text") or ""))
+                m = _gym_re.search(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)", str(l.get("text") or ""))
                 if m:
                     out.append({"text": m.group(1), "href": m.group(2), "key": str(l.get("control_key") or l.get("key") or "")})
+            return out
+
+        @property
+        def media(self):
+            """Images and media addressed in this chunk (`![alt](src)` / `(alt)[src]`, `G-480` / `P-W7`)."""
+            out = []
+            for l in self.lines:
+                txt = str(l.get("text") or "")
+                for alt, src in _gym_re.findall(r"!\[([^\]]*)\]\(([^)\s]+)\)", txt):
+                    out.append({"alt": alt, "src": src, "kind": "image", "key": str(l.get("key") or "")})
             return out
 
         def find(self, query=None, kind=None):

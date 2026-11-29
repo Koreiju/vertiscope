@@ -194,6 +194,8 @@ _MEDIA_TYPES = ("image/", "video/", "audio/")
 #: `media/` stay there and are still read -- nothing in the vault moves.
 #: Planted `PLANT_MEDIA_IN_VAULT`: new pictures to `media/`, as before.
 PLANT_MEDIA_IN_VAULT = [False]
+#: Planted (`G-480` / `P-W7`): `/chunk/<cid>` skips localizing cached workspace media in HTML & markdown halves.
+PLANT_NO_CHUNK_MEDIA = [False]
 _MEDIA = ".media"
 _LEGACY_MEDIA = "media"
 
@@ -263,12 +265,13 @@ def has_media(workspace, url: str) -> bool:
 def localize(workspace, doc: Dict, sidecar_base: str) -> Dict:
     """A saved form whose pictures point at the sidecar's copies where it has
     them; the page's own url where it does not."""
+    import html as _html
     import re
     html = str(doc.get("html") or "")
     count = {"local": 0, "remote": 0}
 
     def swap(m):
-        u = m.group(2)
+        u = _html.unescape(m.group(2))
         if has_media(workspace, u):
             count["local"] += 1
             return m.group(1) + sidecar_base.rstrip("/") + "/media/" + media_key(u) + m.group(3)
@@ -285,3 +288,74 @@ def media_urls(html: str) -> List[str]:
     """The absolute picture urls a page form draws."""
     import re
     return sorted({u for u in re.findall(r"""<(?:img|video|audio|source)\b[^>]*?\bsrc=["'](https?://[^"']+)["']""", html or "")})
+
+
+def localize_chunk(workspace, payload: Dict, sidecar_base: str) -> Dict:
+    """Localize cached media URLs across BOTH halves of a chunk payload (`G-480`, `P-W7`).
+
+    Rewrites `<img/video/audio/source src="...">` in `payload["html"]` AND `![alt](src)`
+    in `payload["markdown"]` / `payload["lines"]` to `<sidecar_base>/media/<key>` whenever
+    the workspace holds a cached copy (`has_media`), keeping uncached remote URLs unchanged
+    so `R-H2` (no silent remote fetch) still governs them on the client.
+    """
+    if PLANT_NO_CHUNK_MEDIA[0] or workspace is None or not isinstance(payload, dict):
+        return payload
+    import html as _html
+    import re
+    from urllib.parse import urljoin
+
+    page_url = str(payload.get("url") or "")
+    base = sidecar_base.rstrip("/")
+    out = dict(payload)
+    items: List[Dict] = []
+    seen = set()
+
+    def _local_for(raw_src: str) -> Optional[str]:
+        s = _html.unescape(str(raw_src or "").strip())
+        if not s:
+            return None
+        abs_u = urljoin(page_url, s) if page_url else s
+        if has_media(workspace, abs_u):
+            loc = f"{base}/media/{media_key(abs_u)}"
+            if abs_u not in seen:
+                seen.add(abs_u)
+                items.append({"url": abs_u, "local_url": loc, "cached": True})
+            return loc
+        if s != abs_u and has_media(workspace, s):
+            loc = f"{base}/media/{media_key(s)}"
+            if s not in seen:
+                seen.add(s)
+                items.append({"url": s, "local_url": loc, "cached": True})
+            return loc
+        return None
+
+    def _swap_html(m):
+        loc = _local_for(m.group(2))
+        return (m.group(1) + loc + m.group(3)) if loc else m.group(0)
+
+    md_img_re = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)(\))")
+
+    def _swap_md(m):
+        loc = _local_for(m.group(2))
+        return (m.group(1) + loc + m.group(3)) if loc else m.group(0)
+
+    if isinstance(out.get("html"), str):
+        out["html"] = re.sub(
+            r"""(<(?:img|video|audio|source)\b[^>]*?\bsrc=["'])([^"']+)(["'])""",
+            _swap_html,
+            out["html"],
+        )
+    if isinstance(out.get("markdown"), str):
+        out["markdown"] = md_img_re.sub(_swap_md, out["markdown"])
+    if isinstance(out.get("lines"), list):
+        new_lines = []
+        for ln in out["lines"]:
+            if isinstance(ln, dict) and isinstance(ln.get("text"), str) and "![" in ln["text"]:
+                ln2 = dict(ln)
+                ln2["text"] = md_img_re.sub(_swap_md, ln["text"])
+                new_lines.append(ln2)
+            else:
+                new_lines.append(ln)
+        out["lines"] = new_lines
+    out["media"] = items
+    return out

@@ -153,3 +153,52 @@ def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path
             kernel_objects.PLANT_NO_GYM_API[0] = False
     finally:
         srv.shutdown()
+
+
+def test_chunk_media_localized_in_both_halves_and_exposed_in_gym(tmp_path):
+    """`G-480` / `P-W7`: cached workspace media localizes across HTML + markdown halves while remote stays untouched (`R-H2`)."""
+    from types import SimpleNamespace
+    from domvec.obsidian import snapshots
+
+    ws = SimpleNamespace(path=str(tmp_path / "ws"))
+    cached_url = "https://example.org/assets/diagram.png?w=640&q=75"
+    uncached_url = "https://remote.example.com/pixel.png"
+    saved = snapshots.save_media(ws, cached_url, b"\x89PNG\r\n\x1a\n...", "image/png")
+    assert saved["saved"] is True
+    expected_local = f"http://127.0.0.1:8795/media/{saved['key']}"
+
+    raw_payload = {
+        "cid": "cmedia01",
+        "url": "https://example.org/docs/page",
+        "markdown": "![Diagram](/assets/diagram.png?w=640&q=75)\n![Remote](https://remote.example.com/pixel.png)",
+        "html": '<figure class="dv-fig"><img class="dv-img" src="https://example.org/assets/diagram.png?w=640&amp;q=75"></figure>'
+                '<figure class="dv-fig"><img class="dv-img" src="https://remote.example.com/pixel.png"></figure>',
+        "lines": [
+            {"text": "![Diagram](/assets/diagram.png?w=640&q=75)", "key": "u|x|img[1]"},
+            {"text": "[Overview](https://example.org/docs)", "key": "u|x|a[1]"},
+        ],
+    }
+
+    localized = snapshots.localize_chunk(ws, raw_payload, "http://127.0.0.1:8795")
+    assert expected_local in localized["html"]
+    assert expected_local in localized["markdown"]
+    assert expected_local in localized["lines"][0]["text"]
+    assert uncached_url in localized["html"]
+    assert len(localized["media"]) == 1 and localized["media"][0]["local_url"] == expected_local
+
+    # Planted `PLANT_NO_CHUNK_MEDIA` skips localization (non-vacuity)
+    snapshots.PLANT_NO_CHUNK_MEDIA[0] = True
+    try:
+        unlocalized = snapshots.localize_chunk(ws, raw_payload, "http://127.0.0.1:8795")
+        assert expected_local not in unlocalized["html"]
+        assert expected_local not in unlocalized["markdown"]
+    finally:
+        snapshots.PLANT_NO_CHUNK_MEDIA[0] = False
+
+    # Verify `_ChunkSoup.media` vs `_ChunkSoup.links` separation
+    ns = {}
+    exec(kernel_objects.boot("http://127.0.0.1:9"), ns)
+    ch = ns["Browser"].chunk("cmedia01")
+    ch._payload = localized
+    assert len(ch.media) == 1 and ch.media[0]["src"] == expected_local
+    assert len(ch.links) == 1 and ch.links[0]["href"] == "https://example.org/docs"

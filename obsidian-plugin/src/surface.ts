@@ -311,15 +311,20 @@ export class ChunkSurface extends MarkdownRenderChild {
    */
   private wireDistilled(holder: HTMLElement) {
     if (!this.host.settings.loadRemoteMedia) {
-      // Stripped rather than hidden. A hidden `<img src>` has already been
-      // fetched, which is the exact thing the setting exists to prevent: it
-      // tells the host the page was read again, from a new address.
+      // Stripped rather than hidden for external hosts (R-H2: never contact a remote
+      // server unasked). Cached workspace media served locally by the loopback sidecar
+      // (`http://127.0.0.1:<port>/media/<key>`) or inline `data:` / `blob:` / `app:`
+      // sources never leave the machine and render in place (`G-480` / `P-W7`).
+      const allowLocal = !(window as any).__domvecPlantNoChunkMedia;
       holder.querySelectorAll("img[src]").forEach((node) => {
         const img = node as HTMLImageElement;
+        const src = (img.getAttribute("src") || "").trim();
+        const isLocal = allowLocal && /^(?:data:image\/|blob:|app:|https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/media\/)/i.test(src);
+        if (isLocal) return;
         const box = document.createElement("div");
         box.className = "dv-noimg";
         box.textContent = "▣";
-        box.title = img.getAttribute("src") || "";
+        box.title = src;
         img.replaceWith(box);
       });
     }
