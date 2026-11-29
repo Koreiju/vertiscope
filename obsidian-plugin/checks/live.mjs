@@ -14588,7 +14588,10 @@ export function makeChecks(env) {
             await app.plugins.getPlugin("domvec-bridge").cockpit.open(); await sleep(800);
             const card = [...document.querySelectorAll(".domvec-plane-card")].find((c) => c.querySelector(".cm-content > .HyperMD-header-1"));
             if (!card) return { error: "no card with a heading" };
-            const keepPos = { l: card.style.left, t: card.style.top, r: card.style.right };
+            const keepPos = { l: card.style.left, t: card.style.top, r: card.style.right, w: card.style.width };
+            // A card wider than the plane (460 px on a 445 px pane) is clamped to
+            // x=0 by any drag -- the -200 of run 52. Narrowed for the arm only.
+            card.style.width = "200px";
             card.style.right = "auto"; card.style.left = "200px"; card.style.top = "120px"; await sleep(100);   // mid-plane: no edge clamps the drag
             const h = card.querySelector(".cm-content > .HyperMD-header-1"), r = h.getBoundingClientRect();
             const x = r.left + 20, y = r.top + r.height / 2;
@@ -14599,9 +14602,11 @@ export function makeChecks(env) {
             const l1 = at(); ev("mousedown", h, 0); for (const d of [-10, -30, -60]) { ev("mousemove", window, d); await sleep(30); } ev("mouseup", window, -60); await sleep(150);
             const moved = Math.round(at() - l1);
             if (moved) { ev("mousedown", card.querySelector(".cm-content > .HyperMD-header-1"), 0); for (const d of [10, 30, 60]) { ev("mousemove", window, d); await sleep(30); } ev("mouseup", window, 60); await sleep(150); }
-            Object.assign(card.style, { left: keepPos.l, top: keepPos.t, right: keepPos.r });
+            Object.assign(card.style, { left: keepPos.l, top: keepPos.t, right: keepPos.r, width: keepPos.w });
             const titles = [...document.querySelectorAll(".domvec-plane-card")].map((c) => ({ h1: !!c.querySelector(".cm-content > .HyperMD-header-1:first-child"),
-              shown: !!c.querySelector(".inline-title") && getComputedStyle(c.querySelector(".inline-title")).display !== "none" }));
+              // A panel card draws its name in the head node (Items 65-66: "the
+              // inline title's place: the name drawn once"), not the inline title.
+              shown: [".inline-title", ":scope > .domvec-plane-head .domvec-plane-head-node"].some((s) => { const e = c.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && !!e.textContent.trim(); }) }));
             return { planted: ${planted}, still_dx: still, drag_dx: moved, editable: h.closest("[contenteditable=true]") != null,
                      cards: titles.length, title_rule_ok: titles.every((t) => t.h1 ? !t.shown : t.shown) };
           } finally { window.__domvecPlantNoHeadingGrip = false; }
