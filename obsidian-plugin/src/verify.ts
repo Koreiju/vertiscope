@@ -162,7 +162,16 @@ export class Verifier {
         const port = server.address().port;
         return {
           origin: "http://127.0.0.1:" + port,
-          close: () => new Promise((r) => server.close(r)),
+          // server.close() waits for every open connection; a webview still
+          // showing a fixture (media_kinds.html keeps keep-alive sockets)
+          // never lets go, and the whole suite sat on G-99-media 12+ min
+          // (2026-11-28, runs 1 and 3). Drop the sockets, and never wait
+          // more than 3 s.
+          close: () => new Promise((r) => {
+            server.close(r);
+            try { server.closeIdleConnections?.(); server.closeAllConnections?.(); } catch { /* old node */ }
+            setTimeout(r, 3000);
+          }),
         };
       },
     };
