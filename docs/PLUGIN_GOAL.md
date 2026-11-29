@@ -7954,3 +7954,11 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > we still don't have any ego nodes. the edges should also interpolate over the colors rotating between linked nodes as well
 
 *Read as (224), mine: (a) the ego's own nodes (the vault notes and cells it holds) are missing from the 3D graph as the reader sees it; (b) a link is drawn as a gradient from one end's colour to the other's, and follows those colours as they change.*
+
+
+### 225. The craft is drawn again (2026-11-29)
+
+> [Q: All 45 ego notes ARE in the 3D view, but every one is drawn in one flat white glow, which is the white clump at the bottom right, with no labels and no cells. The ego's 8 cells and 81 outline nodes aren't drawn at all, because the separate 'craft' cluster was retired (G-405). What should 'ego nodes' look like?] Bring back the craft
+> (offered: "Undo the G-405 retirement: draw the ego's separate cluster (notes, cells, trees, dashed links) again.")
+
+*Read as (225), mine: answers 224 (a). The craft (notes, cells, trees, its links) is drawn again; G-405's retirement is reversed. Overrides 182/183/186 on this point only.*

@@ -1209,7 +1209,9 @@ export class Craft {
     // graph view artifacts"): the craft's circles and dashed edges are not
     // drawn; its records stay (I/O, pulses, the vehicle) until G-400 draws the
     // ego as world nodes. Planted `__domvecPlantCraft`: drawn, as before.
-    const retired = !(window as any).__domvecPlantCraft;
+    // DRAWN AGAIN (PLUGIN_GOAL 225, 2026-11-29: "Bring back the craft", over
+    // G-405). Planted `__domvecPlantCraftRetired`: retired, as G-405 had it.
+    const retired = !!(window as any).__domvecPlantCraftRetired;
     const show = !retired && (this.plantAlwaysDrawn || !this.plantHiddenInEgo || !egoView);
     this.group.visible = show;
     this.stats.visible = show;
