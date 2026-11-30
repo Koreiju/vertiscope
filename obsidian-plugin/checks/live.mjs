@@ -2584,7 +2584,16 @@ export function makeChecks(env) {
           // only: at native width the scale it drops is 0.913, 2 px at x=18, so it
           // cannot miss and is no arm there.
           const unscaled = await arm(false, "unscaled-pin");
-          const dip = await arm(false, "menu-dip");
+          // Zoomed for this arm: at Obsidian's zoom 1 there is nothing to divide
+          // out and the planted arm cannot miss (relaunched 2026-11-29: zoom 1,
+          // dip pinned on aim, the check could not pass). Restored after.
+          const z0 = await evaluate(`require("electron").webFrame.getZoomFactor()`);
+          let dip;
+          try {
+            await evaluate(`(require("electron").webFrame.setZoomFactor(1.25), true)`);
+            await new Promise((r) => setTimeout(r, 800));
+            dip = await arm(false, "menu-dip");
+          } finally { await evaluate(`(require("electron").webFrame.setZoomFactor(${JSON.stringify(z0 || 1)}), true)`); }
           const looks = (x, p) => x.frame && x.in_order >= 0.9 && !x.lofi
             && x.title_color === p.title && x.crumb_color === p.crumb_color && x.crumb_deco === p.crumb_deco;
           // One form drawn: the page form ALONE, no editor cell left under it.
