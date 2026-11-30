@@ -1233,12 +1233,26 @@ export class Craft {
     this.bodyStats.orbs = 0;
     if (!this.plantNoBody) {
       const vault = this.host.app.vault.getName();
+      // 238: the craft's colours are ITS OWN 3D space -- the ego's UMAP place
+      // read as RGB over the box of all its places, not the world's colour.
+      // Planted `__domvecPlantCraftWorldColour`: the world's colour, as before.
+      const PL = Object.values(this.places || {}).filter((p: any) => p && p.length === 3 && p.every(Number.isFinite)) as number[][];
+      const lo = [0, 1, 2].map((a) => Math.min(...PL.map((p) => p[a]))), hi = [0, 1, 2].map((a) => Math.max(...PL.map((p) => p[a])));
+      this.colourStats = { own: 0, world: 0 };
+      const ownColour = (n: CraftNode): THREE.Color | null => {
+        if ((window as any).__domvecPlantCraftWorldColour || PL.length < 2) return null;
+        const p = this.places["vault://" + vault + "/" + n.path];
+        if (!p || p.length !== 3 || !p.every(Number.isFinite)) return null;
+        const f = (a: number) => 0.25 + 0.75 * (hi[a] > lo[a] ? (p[a] - lo[a]) / (hi[a] - lo[a]) : 0.5);
+        return new THREE.Color(f(0), f(1), f(2));
+      };
       for (const n of this.nodes) {
         // The ego note itself is an orb too (its links ended in empty space,
         // B-230: 337 units off the nearest orb).
         if (n.kind !== "note" && n.kind !== "ego") continue;
         const w: any = this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(w?.color || CRAFT_COLOUR),
+        const own = ownColour(n); if (own) this.colourStats.own++; else this.colourStats.world++;
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: own || new THREE.Color(w?.color || CRAFT_COLOUR),
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
         s.scale.setScalar(R * 0.22); (s as any).__base = R * 0.22;
         (s as any).__craft = n.id;
@@ -1596,6 +1610,7 @@ export class Craft {
    *  in the camera's plane, kept as an offset from its UMAP place (world units). */
   nudge = new Map<string, { x: number; y: number; z: number }>();
   nodeDragStats = { moved: 0 };
+  colourStats = { own: 0, world: 0 };
   moveNodeBy(id: string, dx: number, dy: number): void {
     const el = this.host.canvas(), cam = this.host.camera();
     if (!el || !cam) return;

@@ -27396,6 +27396,25 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-238c",
+      asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is its ego-UMAP place read as RGB, so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
+          window.__domvecPlantCraftWorldColour = ${planted};
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          try {
+            c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(1500);
+            const orbs = c.body ? c.body.children.filter((s) => s.__orbOf) : [];
+            const cols = new Set(orbs.map((s) => s.material.color.getHexString()));
+            return { planted: ${planted}, orbs: orbs.length, own: c.colourStats.own, world: c.colourStats.world, distinct: cols.size };
+          } finally { window.__domvecPlantCraftWorldColour = false; c.key = ""; if (c.dirty) c.dirty(); }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.orbs > 2 && clean.own >= clean.orbs / 2 && clean.distinct >= clean.own / 2 && planted.own === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {
