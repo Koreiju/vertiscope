@@ -19285,18 +19285,20 @@ export function makeChecks(env) {
             window.dispatchEvent(new MouseEvent("mousemove", { clientX: gx + dx, clientY: gy + dy, bubbles: true }));
             window.dispatchEvent(new MouseEvent("mouseup", { clientX: gx + dx, clientY: gy + dy, bubbles: true }));
             await sleep(400);
-            // Asked through its own header tool, as a reader asks.
-            for (let i = 0; i < 15 && !(c.querySelector(".is-ask") && c.querySelector(".is-ask").style.display !== "none"); i++) await sleep(300);
+            // G-394 (PLUGIN_GOAL 182) replaced the header ask tool with the chat
+            // interface's own input box: the chat note must mount as that
+            // interface; the ask itself is the same desk.askChat it calls.
+            for (let i = 0; i < 20 && !(desk.chats && desk.chats.get(C)); i++) await sleep(200);
             const s0 = { ...desk.chatStats };
-            const ask = c.querySelector(".is-ask");
-            if (!ask || ask.style.display === "none") return { error: "no ask tool" };
+            const ui = desk.chats && desk.chats.get(C);
+            const inputBox = !!(ui && ui.el && ui.el.querySelector(".domvec-chatui-inputbox textarea"));
             const t0 = performance.now();
             const reply = await desk.askChat(C);
             const ms = Math.round(performance.now() - t0);
             const rp = [...app.vault.getMarkdownFiles()].map((f) => f.path).filter((p) => p.startsWith(C.replace(/\.md$/, "") + " reply"));
             made.push(...rp);
             const rcard = rp[0] ? card(rp[0]) : null;
-            return { planted: ${planted}, context_cells: desk.chatStats.context_cells, tokens: desk.chatStats.tokens - s0.tokens,
+            return { planted: ${planted}, chat_ui: !!ui, input_box: inputBox, context_cells: desk.chatStats.context_cells, tokens: desk.chatStats.tokens - s0.tokens,
                      first_token_ms: desk.chatStats.first_token_ms, total_ms: ms, says_tangerine: /tangerine/i.test(reply || ""),
                      reply: String(reply || "").slice(0, 80), response_cell: !!rcard, response_below: !!(rcard && rcard.dataset.magnetTop === C) };
           } finally {
@@ -27177,6 +27179,16 @@ export function makeChecks(env) {
     const orig = c.run.bind(c);
     c.asks = "[superseded by PLUGIN_GOAL 233/234: the fence is the panel's page and markdown forms; see B-5] " + c.asks;
     c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 233/234", ...(r.evidence || {}) } }; };
+  }
+
+  // SUPERSEDED by PLUGIN_GOAL 182 ("ONE chat interface", G-394): the browser
+  // cell has no chat panel of its own any more (`leaf.view.chat` is gone), so
+  // PG-133-chat-panel has nothing to measure. Still run, labelled.
+  for (const c of CHECKS) {
+    if (c.id !== "PG-133-chat-panel") continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 182: one chat interface (G-394); the browser cell has no chat panel] " + c.asks;
+    c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 182 / G-394", ...(r.evidence || {}) } }; };
   }
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
