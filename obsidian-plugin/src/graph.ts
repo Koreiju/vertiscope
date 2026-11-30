@@ -1508,11 +1508,13 @@ export class GraphView extends ItemView {
       }
       const cid = d.covers ? d.covers[a.id] : undefined;
       // Stored before this visit and unchanged: already transformed.
-      if (!a.again && d.settled && d.settled.includes(a.id)) { this.forceSpecs.delete(a.id); continue; }
+      // Planted `__domvecPlantStoredAsPending` (G-91): stored chunks drawn as the diff.
+      const plantSP = !!(window as any).__domvecPlantStoredAsPending;
+      if (!plantSP && !a.again && d.settled && d.settled.includes(a.id)) { this.forceSpecs.delete(a.id); continue; }
       // Already drawn by the projector: not the diff, nothing to draw -- unless
       // its content just CHANGED (`again`), in which case what is drawn is the
       // old content and this stays pending until the new one is placed.
-      if (cid && !a.again && byId.has(cid) && !byId.get(cid).force) { this.forceSpecs.delete(a.id); continue; }
+      if (!plantSP && cid && !a.again && byId.has(cid) && !byId.get(cid).force) { this.forceSpecs.delete(a.id); continue; }
       this.forceSpecs.set(a.id, { parent: a.parent, url: d.url, title: a.title, lines: a.lines,
                                   cid, stale: !!a.again, born: Date.now(), branch: !!(a as any).branch } as any);
       if (a.parent) {

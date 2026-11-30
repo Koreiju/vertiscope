@@ -1973,8 +1973,12 @@ export function makeChecks(env) {
             if (sample(A).proj === 0) { collapsedMs = Date.now() - t1; break; }
             await sleep(250);
           }
+          // Planted: stored chunks drawn as the pending diff -- the defect this measures.
+          let planted = null;
+          window.__domvecPlantStoredAsPending = true;
+          try { planted = await visit(B, 6000); } finally { window.__domvecPlantStoredAsPending = false; }
           try { b.go("about:blank"); } catch (e) {}
-          return { a, b: bb, left_page_collapsed_after_ms: collapsedMs,
+          return { a, b: bb, planted, left_page_collapsed_after_ms: collapsedMs,
                    collapses: (v.collapsed || []).slice(-3) };
         })()`, { timeout: 180000 });
         const ok = (x) => x.first_projected_ms >= 0 && x.first_projected_ms < 1500
@@ -1987,7 +1991,7 @@ export function makeChecks(env) {
           // (The force-node shoving this once caught -- S-7 -- is gone.)
           && x.projected > 0 && x.max_force <= 3 && x.max_diff_boxes <= 3;
         return {
-          pass: ok(got.a) && ok(got.b) && got.left_page_collapsed_after_ms >= 0,
+          pass: ok(got.a) && ok(got.b) && got.left_page_collapsed_after_ms >= 0 && !!got.planted && !ok(got.planted),
           evidence: got,
         };
       },
