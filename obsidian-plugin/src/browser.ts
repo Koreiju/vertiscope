@@ -951,6 +951,8 @@ export class BrowserView extends ItemView {
   mapHeld = 0;
   /** One chunk tree per page, fed by that page's drains. */
   private forceTrees = new Map<string, ForceTree>();
+  /** Trees started afresh because a new document renumbered the ids (G-91). */
+  treeStats = { renewed: 0 };
 
   /** Told by the plugin: force nodes a capture processed and the store did
    *  not keep -- never pending. */
@@ -3111,6 +3113,16 @@ export class BrowserView extends ItemView {
     // capture's round trip, so the graph shows the scan at once.
     if (payload && ((payload.chunks || []).length || (payload.removed || []).length)) {
       let tree = this.forceTrees.get(url);
+      // A tree reads ONE document's sensor ids: a new document renumbers them,
+      // and a tree kept from the last visit compared each new id with
+      // whatever element held that number before -- 45 of 59 force nodes on a
+      // return to Trie flagged `again` (changed) and drawn pending, "Site" and
+      // "Namespaces" among them (G-91, 2026-11-29). A new document, a new tree.
+      // Planted `stale-tree-across-docs`: kept across documents, as before.
+      if (tree && (tree as any).__doc !== undefined && (tree as any).__doc !== this.docSeq
+          && !this.plant.has("stale-tree-across-docs")) {
+        this.forceTrees.delete(url); tree = undefined; this.treeStats.renewed++;
+      }
       if (!tree) {
         tree = new ForceTree(url); this.forceTrees.set(url, tree);
         // A page that began inside a running document continues its stream
@@ -3118,6 +3130,7 @@ export class BrowserView extends ItemView {
         const prev = this.docTrees.get(this.docSeq);
         if (prev && !this.plant.has("no-adopt")) { tree.adopt(prev); this.inPageStats.adopted++; }
       }
+      (tree as any).__doc = this.docSeq;
       this.docTrees.set(this.docSeq, tree);
       if (this.docTrees.size > 8) this.docTrees.delete(this.docTrees.keys().next().value as number);
       const tApply = performance.now();

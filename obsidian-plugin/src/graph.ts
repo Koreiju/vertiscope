@@ -1443,6 +1443,12 @@ export class GraphView extends ItemView {
       || (batch ? (batch.expanded ??= this.expandedUrls(byId)) : this.expandedUrls(byId)).has(d.url);
     for (const a of d.added) {
       if (byId.has(a.id)) continue;
+      // A trie BRANCH is drawn when a pending chunk hangs under it (`ensure`
+      // below, from `d.branches`), never on its own: on a stored page every
+      // chunk settles, and the branches drawn eagerly stood as 15 empty
+      // scaffolding nodes -- the whole "pending diff" of a return to Trie
+      // (G-91, 2026-11-29). Planted `__domvecPlantEagerBranches`: drawn as announced.
+      if ((a as any).branch && d.branches && d.branches[a.id] && !(window as any).__domvecPlantEagerBranches) continue;
       // A page the projector already draws needs no root of its own: the
       // pending diff hangs from its projected page node (C6, C8).
       if (!a.parent && pageNode) {
