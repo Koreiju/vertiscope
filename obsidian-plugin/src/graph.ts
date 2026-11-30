@@ -7674,7 +7674,7 @@ export class GraphView extends ItemView {
     // world scene, the ends were a frame behind the camera the orbs ride on.
     // Planted `__domvecPlantEgoLinksInWorld`: the world scene, world positions.
     const body: any = (this.craft as any)?.body;
-    const local = !(window as any).__domvecPlantEgoLinksInWorld && !!body && body.visible && !!(this.craft as any)?.bodyStats?.shown;
+    const local = !(window as any).__domvecPlantEgoLinksInWorld && !(window as any).__domvecPlantRayToWorldEgo && !!body && body.visible && !!(this.craft as any)?.bodyStats?.shown;
     const orbLocal = (url: string): number[] | null => {
       const path = GraphView.egoPath(url);
       for (const s of body.children) { const o = (s as any).__orbOf; if (o && o.path === path) return [s.position.x, s.position.y, s.position.z]; }
