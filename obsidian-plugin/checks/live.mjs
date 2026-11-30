@@ -27093,6 +27093,38 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-236b",
+      asks: "one click on a craft note opens its panel and it STAYS open (236 b: 'Clicking on nodes opens panels that immediately disappear'); planted __domvecPlantDoubleOpen the orb click opens it and the craft's click closes it",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const c = v.craft, el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
+          window.__domvecPlantDoubleOpen = ${planted}; window.__domvecCraftClickInRun = true;
+          let hit = null;
+          try {
+            for (const n of (c ? c.nodes : []).filter((n) => n.kind === "note" && n.mesh && !c.host.isOpen(n.path))) {
+              const w = new n.mesh.position.constructor(); n.mesh.getWorldPosition(w); w.project(v.graph.camera()); if (w.z > 1) continue;
+              const x = r.left + (w.x + 1) / 2 * r.width, y = r.top + (1 - w.y) / 2 * r.height;
+              if (c.nodeAt(x, y) && c.nodeAt(x, y).id === n.id && document.elementFromPoint(x, y) === el) { hit = { n, x, y }; break; }
+            }
+            if (!hit) return { planted: ${planted}, error: "no clickable craft note" };
+            const o = { clientX: hit.x, clientY: hit.y, button: 0, buttons: 1, bubbles: true, pointerType: "mouse", pointerId: 1 };
+            el.dispatchEvent(new PointerEvent("pointerdown", o));
+            el.dispatchEvent(new PointerEvent("pointerup", { ...o, buttons: 0 }));
+            el.dispatchEvent(new MouseEvent("click", { clientX: hit.x, clientY: hit.y, bubbles: true }));
+            const tl = [];
+            for (let k = 0; k < 8; k++) { await new Promise((res) => setTimeout(res, 250)); tl.push(c.host.isOpen(hit.n.path) ? 1 : 0); }
+            return { planted: ${planted}, path: hit.n.path, timeline: tl, open_at_end: tl[tl.length - 1] === 1 };
+          } finally {
+            window.__domvecPlantDoubleOpen = false; window.__domvecCraftClickInRun = false;
+            if (hit && c.host.isOpen(hit.n.path)) c.host.closePanel(hit.n.path);
+          }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !clean.error && clean.open_at_end && !planted.error && !planted.open_at_end, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-237",
       asks: "hovering a craft note orb previews the note RENDERED, as its billboard draws it (237: 'hovering craft nodes should preview their regular cell billboards'); planted __domvecPlantEgoPreviewRaw it is raw markdown in a monospace box",
       async run() {

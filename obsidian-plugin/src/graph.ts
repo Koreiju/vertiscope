@@ -829,7 +829,9 @@ export class GraphView extends ItemView {
         window.clearTimeout(this.craftClickTimer);
         this.craftClickTimer = window.setTimeout(() => {
           this.craftClickAt = 0;
-          if ((window as any).__domvec?.verify?.state?.()?.running) return;
+          // A run's stray clicks do not open panels; a check that clicks on
+          // purpose says so (`__domvecCraftClickInRun`, B-236b).
+          if ((window as any).__domvec?.verify?.state?.()?.running && !(window as any).__domvecCraftClickInRun) return;
           this.craft?.click(cn);
         }, 330);
         return;
@@ -872,6 +874,12 @@ export class GraphView extends ItemView {
       if ((window as any).__domvecPlantOrbsInert) return;
       const n = this.orbAtScreen(e.clientX, e.clientY);
       if (!n) return;
+      // A craft NODE under the pointer is the craft's own click (pointerup,
+      // above), which opens or closes its panel after the double-click window.
+      // Answered here as well, the panel opened at once and that click then
+      // CLOSED it (236 b, 2026-11-29: "Clicking on nodes opens panels that
+      // immediately disappear"). Planted `__domvecPlantDoubleOpen`.
+      if (!(window as any).__domvecPlantDoubleOpen && this.craft?.nodeAt(e.clientX, e.clientY)) return;
       e.stopPropagation();
       this.orbClicks++;
       void this.includeEgo("vault://" + this.app.vault.getName() + "/" + n.path);
