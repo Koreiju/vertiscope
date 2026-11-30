@@ -3917,7 +3917,7 @@ export function makeChecks(env) {
               const out = { planted: ${planted}, cov, form: e ? e.form : null, saved_form: !!(e && e.savedForm),
                             page_text_has: /Monarch butterflies/.test(text),
                             banners: document.querySelectorAll(".domvec-bb-note").length };
-              v.closeBillboard(pick);
+              v.closeBillboard(n.id); v.closeBillboard(pick);
               return out;
             } finally { v.plantNoSaved = false; }
           })()`, { timeout: 200000 });
@@ -3945,17 +3945,24 @@ export function makeChecks(env) {
               try { b.setLive(true); } catch (e) {}
               await land(PAGE, 30000);
               for (let i = 0; i < 90 && !(b.pipebox.map.url === PAGE && b.pipebox.map.chunks > 0); i++) await sleep(500);
-              const cids = await v.sidecar.pageCids(PAGE);
+              // The store lags the map: wait for the page's chunks to be stored.
+              let cids = await v.sidecar.pageCids(PAGE);
+              for (let i = 0; i < 60 && !(cids && cids.length); i++) { await sleep(500); cids = await v.sidecar.pageCids(PAGE); }
               let pick = null;
               for (const c of cids) { const p = await v.chunkPayload(c); const md = p && p.lines ? p.lines.map((l) => l.text).join(" ") : ""; if (/Aardvark/.test(md) && /Tapir/.test(md)) { pick = c; break; } }
-              if (!pick) return { planted: ${planted}, error: "the hidden menu is not one stored chunk", stored: cids.length };
+              if (!pick) return { planted: ${planted}, error: "the hidden menu is not one stored chunk", stored: cids.length, map: { url: b.pipebox.map.url === PAGE, chunks: b.pipebox.map.chunks } };
               for (const bb of v.billboardState()) v.closeBillboard(bb.id);
               let n = v.graph.graphData().nodes.find((x) => x.id === pick);
               if (!n) { const got = await v.sidecar.place([pick]); if (got && got.nodes) v.absorb(got.nodes, got.edges); n = v.graph.graphData().nodes.find((x) => x.id === pick); }
-              if (!n) return { planted: ${planted}, error: "not placeable" };
+              // New since the fit: drawn as its page's pending node until a refit.
+              if (!n) { for (let i = 0; i < 6 && !n; i++) { for (const [id, sp] of (v.forceSpecs || new Map())) if (sp && sp.cid === pick) { n = v.graph.graphData().nodes.find((x) => x.id === id) || n; } if (!n) await sleep(500); } }
+              // Collapsed page: the chunk at its page's place, as a hover opens it.
+              if (!n) { const pn = v.graph.graphData().nodes.find((x) => x.url === PAGE && x.level === "page");
+                if (pn) n = { id: pick, url: PAGE, level: "chunk", virtual: true, x: pn.x, y: pn.y, z: pn.z || 0 }; }
+              if (!n) return { planted: ${planted}, error: "not placeable", specs: v.forceSpecs ? v.forceSpecs.size : -1 };
               await v.openBillboard(n);
               await sleep(3000);
-              const e = v.billboards.get(pick);
+              const e = v.billboards.get(n.id) || v.billboards.get(pick);
               if (e && e.form !== "page") await v.switchForm(e, "page");
               await sleep(1500);
               const f = e && e.el.querySelector("iframe.domvec-snapshot");
@@ -3963,7 +3970,7 @@ export function makeChecks(env) {
               const items = ["Aardvark", "Cassowary", "Hedgehog", "Pangolin", "Tapir"];
               const out = { planted: ${planted}, form: e ? e.form : null, items_shown: items.filter((w) => text.includes(w)).length, of: items.length,
                             complemented: e ? (e.complemented || 0) : 0, banners: document.querySelectorAll(".domvec-bb-note, .is-unavailable").length };
-              v.closeBillboard(pick);
+              v.closeBillboard(n.id); v.closeBillboard(pick);
               return out;
             } finally { v.plantNoComplement = false; }
           })()`, { timeout: 150000 });
