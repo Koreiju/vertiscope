@@ -2725,6 +2725,17 @@ export function makeChecks(env) {
               // taken after a finished page collapsed into its stored node (G-91).
               if (!best || snap.nodes > best.nodes) best = snap;
             }
+            // SETTLED (T-1, 11-30): fit-placed nodes are spaced by ONE pass once the
+            // stream settles (postTimer, 1.5 s after the last delta) -- mid-stream
+            // they sit on their raw fit by design. Judged after that pass.
+            let settled = null;
+            { const r0 = v.chunkRelaxStats.runs, t0 = Date.now();
+              while (Date.now() - t0 < 20000 && v.chunkRelaxStats.runs === r0) await sleep(250);
+              await sleep(1500);
+              const fs = v.graph.graphData().nodes.filter((n) => n.url === target && Number.isFinite(n.fitX) && Number.isFinite(n.x) && n.level !== "page");
+              let touch = 0;
+              for (const a of fs) { for (const b of fs) { if (b !== a && Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)) < v.drawnRadiusOf(a) + v.drawnRadiusOf(b)) { touch++; break; } } }
+              settled = { relax_ran: v.chunkRelaxStats.runs !== r0, nodes: fs.length, touching: touch, waited_ms: Date.now() - t0 }; }
             // How far the already-drawn streaming nodes moved between updates.
             // Calm reads the HELD motion: each node's one glide to its fit
             // (PLUGIN_GOAL 48) is reported beside it, not hidden and not
@@ -2734,7 +2745,7 @@ export function makeChecks(env) {
             const all = sorted(v.forceStats.jitter.slice(jitter0));
             const jit = sorted(v.forceStats.jitterHeld.slice(held0));
             const gl = sorted(v.forceStats.glide.slice(glide0));
-            return { planted: ${JSON.stringify(plant)} || false, best,
+            return { planted: ${JSON.stringify(plant)} || false, best, settled,
                      calm: { updates: jit.length, move_p50_in_radii: q(jit, 0.5), move_p90_in_radii: q(jit, 0.9),
                              all_moves_p90_in_radii: q(all, 0.9), glides: gl.length, glide_max_in_radii: q(gl, 1),
                              roots_placed: v.projectStats.roots_placed }, spring: { ...v.springSeen }, x_writers: Object.entries(writers).sort((p, q) => q[1] - p[1]).slice(0, 6) };
@@ -2760,6 +2771,8 @@ export function makeChecks(env) {
         // ones only must not touch as drawn (see touching_contract).
         const ok = (x) => !!x.best && (x.best.free_nn_p10_in_radii === null || x.best.free_nn_p10_in_radii >= 3)
           && x.best.touching_contract <= x.best.nodes * 0.05 && x.best.translucent === x.best.nodes;
+          // `settled` (after the post-stream pass) is REPORTED: the legacy plant
+          // settles to 2 of 51 touching, so judging it there could not fail.
         // Calm: between updates the drawn nodes move under one radius (p90).
         const calm = (x) => !!x.calm && x.calm.updates >= 5 && x.calm.move_p90_in_radii !== null && x.calm.move_p90_in_radii <= 1;
         // Calm is REPORTED, not judged (2026-11-29): under Item 141 the hold force is
