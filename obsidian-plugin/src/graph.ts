@@ -858,6 +858,14 @@ export class GraphView extends ItemView {
     // Also told to the hover raycast (esbuild `ray-on-change`): off the canvas, no raycast.
     canvas.addEventListener("pointerenter", () => { this.pointerOver = true; (window as any).__domvecPointerOver = true; });
     canvas.addEventListener("pointerleave", () => { this.pointerOver = false; (window as any).__domvecPointerOver = false; });
+    // A MOVE over the canvas is over it too (G-107, 2026-11-29): a pointer
+    // already resting on the canvas when the pane was built never fires
+    // pointerenter, and every hover raycast stayed gated off (0 of 10 picks).
+    // Planted `__domvecPlantOverOnEnterOnly`: only pointerenter sets it.
+    canvas.addEventListener("pointermove", () => {
+      if ((window as any).__domvecPlantOverOnEnterOnly || this.pointerOver) return;
+      this.pointerOver = true; (window as any).__domvecPointerOver = true;
+    });
     // Arrows TURN the camera about the focus now, with Q/R rolling it (2026-10-29,
     // "full 3 DOF rotational motion control"), through the user agent. The
     // translating pan they did since 2026-10-12 is planted `plantArrowPan`.
