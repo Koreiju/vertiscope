@@ -3985,6 +3985,11 @@ export function makeChecks(env) {
             const p1 = await proj();
             // GROWTH: distinct busy pages until the corpus passes the latent target.
             const target = p1.latent_refit_at || Math.ceil(1.25 * p1.fitted_chunks);
+            // Answerable only where the growth is reachable: on the working store
+            // (66k chunks) the target was ~16k chunks away and the 120 s loop
+            // could never reach it -- the run sat 400 s, re-run up to twice when
+            // the reader acted (G-129 "timeout", 2026-11-29). Said, at once.
+            if (target - (p1.chunks_now || 0) > 3000) return { error: "growth out of reach on this store: run it fresh (confirm fresh:true)", fitted_chunks: p1.fitted_chunks, chunks_now: p1.chunks_now, target };
             const t0 = performance.now();
             let k = 0, pg = p1;
             while (pg.chunks_now < target && performance.now() - t0 < 120000) {
