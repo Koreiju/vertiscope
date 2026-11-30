@@ -8060,3 +8060,9 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Image: a hover preview over a craft orb titled `notebook 4`, its note's raw markdown in monospace -- `## You`, `## Nous Hermes 2 Mistral DPO`, the chat text -- in a plain box.)
 
 *Read as (237), mine: the hover preview of a craft node is the same billboard a cell gets (its rendered form), not the note's raw markdown in a monospace box.*
+
+### 238. Layouts mean different things; the craft's own controls (2026-11-30)
+
+> watch out though on meanings of layouts for different things. we are going with a 3D craft for the ego's computation graph *only*, with our standard embeddings and UMAP being the projection space on an independent set of graph-based nodes that also rotate in their own 3D and color coordinates at an independent and camera-focused view that allows for dragging the graph and zooming in/out while also enabling for clicks and drags in surrounding space to rotate the craft, but the wasd+arrows are for the 3D world navigation only, with a full box overlaid on the 3D craft's UI coverage for dragging to properly bound itself to the craft
+
+*Read as (238), mine: (a) "layout" is per space -- item 217's old layout is the 3D WORLD's; the craft is its own space, the ego's computation graph only; (b) the craft: standard embeddings + UMAP as its projection, its own graph nodes, rotating in its own 3D and colour coordinates, a camera-focused view independent of the world; (c) on the craft: drag moves the graph, wheel zooms in/out; (d) clicks and drags in the SURROUNDING space rotate the craft; (e) W/A/S/D and the arrow keys are the world's navigation only; (f) a full box over the craft's on-screen coverage is the drag region, so the craft's input is bounded by it.*
