@@ -2735,7 +2735,12 @@ export function makeChecks(env) {
               const fs = v.graph.graphData().nodes.filter((n) => n.url === target && Number.isFinite(n.fitX) && Number.isFinite(n.x) && n.level !== "page");
               let touch = 0;
               for (const a of fs) { for (const b of fs) { if (b !== a && Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)) < v.drawnRadiusOf(a) + v.drawnRadiusOf(b)) { touch++; break; } } }
-              settled = { relax_ran: v.chunkRelaxStats.runs !== r0, nodes: fs.length, touching: touch, waited_ms: Date.now() - t0 }; }
+              const rs = v.chunkRelaxStats, ds = v.drawnStats;
+              const one = fs.find((a) => fs.some((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)) < v.drawnRadiusOf(a) + v.drawnRadiusOf(b)));
+              settled = { relax_ran: v.chunkRelaxStats.runs !== r0, nodes: fs.length, touching: touch, waited_ms: Date.now() - t0,
+                relax: { nodes: rs.nodes, before: rs.overlaps_before, after: rs.overlaps_after, moved: rs.moved, relaxed: rs.relaxed, from_store: rs.from_store },
+                split: { free: ds.free, fixed: ds.fixed, clashed: ds.clashed },
+                one: one ? { force: !!one.force, x: Math.round(one.x * 10) / 10, fit: Math.round(one.fitX * 10) / 10, drawnAt: one.drawnAt ? Math.round(one.drawnAt[0] * 10) / 10 : null, half: one.drawnHalf, r: v.drawnRadiusOf(one), glide: !!one.__glide, halo: !!one.__halo } : null }; }
             // How far the already-drawn streaming nodes moved between updates.
             // Calm reads the HELD motion: each node's one glide to its fit
             // (PLUGIN_GOAL 48) is reported beside it, not hidden and not

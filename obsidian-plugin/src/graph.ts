@@ -6180,6 +6180,16 @@ export class GraphView extends ItemView {
       n.projectedAt = performance.now();
       const hsv = got.hsv ? got.hsv[n.id] : null;
       if (hsv) { n.hsv = hsv; n.color = colourOf({ hsv } as any); }
+      // Each /project answer carries the page's WHOLE set: a node already
+      // projected to this same point and spaced by the relax since was glided
+      // back onto its raw fit, undoing the pass (G-93, 11-30: drawn at 290 by
+      // its fit 289, relaxed place 345; 37/37 touching after the pass).
+      // Unchanged: left where it is. Moved: its old relaxed place is dropped
+      // and the post-process spaces it again. Planted `plantReglideProjected`.
+      const same = !this.plantReglideProjected && Number.isFinite(n.fitX)
+        && Math.abs(n.fitX - p[0]) + Math.abs(n.fitY - p[1]) + Math.abs((n.fitZ ?? 0) - p[2]) < 1e-6;
+      if (same) { n0++; continue; }
+      if (!this.plantReglideProjected) { n.drawnAt = undefined; n.drawnHalf = undefined; }
       n.fitX = p[0]; n.fitY = p[1]; n.fitZ = p[2];
       n.__tele = undefined; n.__raw = undefined;
       touched.push(n);
@@ -6191,6 +6201,12 @@ export class GraphView extends ItemView {
     if (got.provisional_page) this.projectStats.provisional_pages++;
     this.fitChunkSizes(data);
     for (const n of touched) this.glide(n, [n.fitX, n.fitY, n.fitZ ?? 0]);
+    // Newly projected nodes are spaced by the ONE post-process (T-1), once
+    // the stream settles -- as a projector delta schedules it.
+    if (touched.length && this.umapAuthority() && !this.plantReglideProjected) {
+      window.clearTimeout(this.postTimer);
+      this.postTimer = window.setTimeout(() => { this.postStats.runs++; this.relaxChunkView(); }, 1500);
+    }
     this.graph.nodeColor(this.graph.nodeColor());
   }
 
@@ -9504,6 +9520,7 @@ export class GraphView extends ItemView {
   /** Planted (133): stuck panels' markdown the static render, as before. */
   plantStaticMarkdown = false;
   plantStuckWaitsBlank = false;
+  plantReglideProjected = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;
   /** The chunk's markdown as a NOTE, opened in a real editor leaf inside the
