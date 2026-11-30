@@ -8026,3 +8026,9 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > also, rendering chunks when the cursor is outside the fence should be the same quality as our original dual-view, same goes for the older markdown view when the cursor is within the fence. no fancy buttons underneath that differ from the the "+chat, +tool, +browser" etc.
 
 *Read as (233), mine: (a) cursor OUTSIDE a ```chunk fence: the page drawn as the 3D chunk panel's page form draws it (the live page's own rendering), not the lower-quality distilled stand-in; (b) cursor INSIDE: the chunk's markdown as the panel's markdown form showed it; (c) the strip under the fence (hint, chat / + ego / triples, 3D) goes: the only buttons are the card's own "+ code / + terminal / + browser cell / + chat / + tool" row. This withdraws batch item 5's foot buttons.*
+
+### 234. The fence keeps the panel's exact page and markdown forms (2026-11-29)
+
+> richard mille and the clipboard flickering. you should have kept the exact same format of our old page-based rendering on our clicked chunk billboard panels when bringing things into our fence  rendering and interactions with ```. Also, the markdown side should be the exact same
+
+*Read as (234), mine: (a) a ```chunk fence, cursor outside, is the CLICKED 3D chunk panel's page form exactly -- same drawing, same interactions -- not an approximation of it; (b) cursor inside, the panel's markdown form exactly (the stuck panel's markdown cell); (c) still open: PG-139 (richardmille renders) and the clipboard flicker, which 231b's grace did not end for the reader.*
