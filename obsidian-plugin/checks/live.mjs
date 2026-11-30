@@ -27022,6 +27022,33 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-236e",
+      asks: "a chunk panel's header carries no chat / + ego / triples buttons (228: they leave the panel; 233: 'no fancy buttons'); planted plantChunkHeadButtons they come back",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const pick = () => v.graph.graphData().nodes.find((x) => x.level !== "page" && x.level !== "path" && !x.force && !x.branch && !String(x.id).startsWith("page:") && !String(x.url || "").startsWith("code://") && !String(x.url || "").startsWith("vault://") && !String(x.id).includes("|"));
+          let n = pick();
+          if (!n) { const pg = v.graph.graphData().nodes.find((x) => x.level === "page" && String(x.url || "").startsWith("http")); if (pg) { await v.unfoldNode(pg); for (let i = 0; i < 30 && !n; i++) { await sleep(300); n = pick(); } } }
+          if (!n) return { error: "no chunk node" };
+          const arm = async (planted) => {
+            v.plantChunkHeadButtons = planted;
+            try {
+              for (const bb of v.billboardState()) v.closeBillboard(bb.id);
+              await v.openBillboard(n); await sleep(600);
+              const el = document.querySelector('.domvec-bb[data-cid="' + n.id + '"] .domvec-bb-head');
+              const out = { head: !!el, chat: el ? el.querySelectorAll(".domvec-bb-chat").length : -1, ego: el ? el.querySelectorAll(".domvec-bb-ego").length : -1, kg: el ? el.querySelectorAll(".domvec-bb-kg").length : -1 };
+              v.closeBillboard(n.id);
+              return out;
+            } finally { v.plantChunkHeadButtons = false; }
+          };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 30000 });
+        const c = r && r.clean, p = r && r.planted;
+        const ok = !!c && c.head && c.chat === 0 && c.ego === 0 && c.kg === 0 && !!p && p.head && (p.chat + p.ego + p.kg) >= 2;
+        return { pass: ok, evidence: r };
+      },
+    },
+    {
       id: "B-69",
       asks: "a link's alpha follows its ends' hover glow (batch row 69): a hovered end draws its half of the link brighter than the sync's alpha, and back when the hover leaves; planted __domvecPlantLinkAlphaFixed it stays at the sync's alpha",
       async run() {
