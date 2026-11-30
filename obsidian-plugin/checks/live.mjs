@@ -21056,6 +21056,28 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-239c",
+      asks: "rule 7 holds at all times; the video sheet is a measured last-resort fallback (239.3): on a page with no <video> nothing is inserted (applied 0, skipped 1); the fallback's reach is counted (videoFallback); planted video-sheet-always it goes into every page",
+      async run() {
+        const fixtures = await serveFixtures();
+        try {
+          const arm = (planted) => evaluate(`(async () => {
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
+            if (${planted}) b.plant.add("video-sheet-always"); else b.plant.delete("video-sheet-always");
+            try {
+              const a0 = b.videoFallback.applied, s0 = b.videoSheets, k0 = b.videoFallback.skipped;
+              b.go(${JSON.stringify(fixtures.origin)} + "/busy_feed.html?words=20&every=99999&rounds=1&b239c=" + Date.now());
+              await sleep(10000);
+              return { planted: ${planted}, applied: b.videoFallback.applied - a0, sheets: b.videoSheets - s0, skipped: b.videoFallback.skipped - k0, reach: { ...b.videoFallback } };
+            } finally { b.plant.delete("video-sheet-always"); }
+          })()`, { timeout: 30000 });
+          const clean = await arm(false), planted = await arm(true);
+          return { pass: clean.applied === 0 && clean.sheets === 0 && clean.skipped === 1 && planted.applied > 0, evidence: { clean, planted } };
+        } finally { await fixtures.close?.(); }
+      },
+    },
+    {
       id: "PG-137-refused-queue",
       asks: "PLUGIN_GOAL 137 (20)/(26): after a sidecar restart, a page left behind whose queued drains the sidecar refuses ('dictionary incomplete') does not block the page shown -- its other queued drains are dropped with the first refusal (they extend the same lost dictionary), its settle kept; planted (refused-one-at-a-time) they stay queued ahead of the shown page",
       async run() {

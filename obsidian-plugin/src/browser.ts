@@ -1417,10 +1417,37 @@ export class BrowserView extends ItemView {
   }
 
   videoSheets = 0;
+  /** 239 (3), 2026-11-30: "Hard rule 7 enforced at all times. injection for
+   *  fallbacks, measurable". The sheet is a LAST RESORT: it goes in only on a
+   *  page that holds a <video> (the one case it exists for), checked at
+   *  dom-ready and again at 3 s and 8 s for late players; every other page
+   *  gets nothing. Counted per host so the fallback's reach is a number.
+   *  Planted `video-sheet-always`: on every page, as before. */
+  videoFallback = { checked: 0, applied: 0, skipped: 0, hosts: [] as string[] };
   private keepVideoComposited(): void {
     const wv: any = this.webview;
     if (!wv || this.plant.has("video-overlay")) return;
-    try { void wv.insertCSS("video { filter: opacity(0.999) !important; }", { cssOrigin: "user" }).then(() => { this.videoSheets++; }).catch(() => 0); } catch { /* gone */ }
+    const put = () => {
+      let host = ""; try { host = new URL(wv.getURL()).host; } catch { /* none */ }
+      this.videoFallback.applied++; if (host && !this.videoFallback.hosts.includes(host)) this.videoFallback.hosts.push(host);
+      try { void wv.insertCSS("video { filter: opacity(0.999) !important; }", { cssOrigin: "user" }).then(() => { this.videoSheets++; }).catch(() => 0); } catch { /* gone */ }
+    };
+    if (this.plant.has("video-sheet-always")) { put(); return; }
+    let url0 = ""; try { url0 = wv.getURL(); } catch { return; }
+    let done = false;
+    const look = async (last: boolean) => {
+      if (done) return;
+      let now = ""; try { now = wv.getURL(); } catch { return; }
+      if (now !== url0) return;
+      let has = false;
+      try { has = !!(await wv.executeJavaScript("!!document.querySelector('video')")); } catch { return; }
+      this.videoFallback.checked++;
+      if (has) { done = true; put(); }
+      else if (last) { done = true; this.videoFallback.skipped++; }
+    };
+    void look(false);
+    window.setTimeout(() => void look(false), 3000);
+    window.setTimeout(() => void look(true), 8000);
   }
 
   private watchScaled(): void {
