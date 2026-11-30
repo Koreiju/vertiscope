@@ -189,6 +189,32 @@ export class Craft {
     return this.planeScale;
   }
   zoomStats = { zooms: 0, scale: 1 };
+  /** The reader's own turn of the craft (236 c): applied before the frame
+   *  the craft rides on, so dragging over the craft turns IT, not the world. */
+  userQ = new THREE.Quaternion();
+  turnStats = { turns: 0 };
+  turnBy(dx: number, dy: number): void {
+    const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * 0.008);
+    const qx = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * 0.008);
+    this.userQ.premultiply(qy).premultiply(qx);
+    this.key = ""; this.turnStats.turns++;
+  }
+  /** Whether a screen point lies over the craft as drawn: the box round its
+   *  orbs on screen, padded (236 c). */
+  regionAt(clientX: number, clientY: number, pad = 24): boolean {
+    const el = this.host.canvas(); if (!el || !this.body || !this.body.visible) return false;
+    const r = el.getBoundingClientRect(), cam = this.host.camera();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0;
+    const v = new THREE.Vector3();
+    for (const s of this.body.children) {
+      if (!(s as any).__orbOf) continue;
+      s.getWorldPosition(v); v.project(cam);
+      if (v.z > 1) continue;
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+      x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy); n++;
+    }
+    return n > 0 && clientX >= x0 - pad && clientX <= x1 + pad && clientY >= y0 - pad && clientY <= y1 + pad;
+  }
   /** The selected craft node (a click), drawn with a ring. */
   selected: string | null = null;
   private selRing: any = null;
@@ -1325,7 +1351,7 @@ export class Craft {
     const tmp = new THREE.Vector3();
     // The inset draws the FLAT layout (the plane facing the lens); the map view the 3D one.
     const zs = this.planeScale;
-    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.q); return { x: at.x + tmp.x, y: at.y + tmp.y, z: at.z + tmp.z }; };
+    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); return { x: at.x + tmp.x, y: at.y + tmp.y, z: at.z + tmp.z }; };
     const kN = (inset ? this.insetNodeScale : 1) * this.planeScale, kL = (inset ? this.insetLabelScale : 1) * this.planeScale;
     (this.stats as any).view = insetMode ? "inset" : this.flatView ? "2d" : "3d";
     for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }

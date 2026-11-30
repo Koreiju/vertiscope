@@ -730,6 +730,31 @@ export class GraphView extends ItemView {
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
     }, { capture: true });
+    // Over the craft, the pointer drives the CRAFT (236 c, 2026-11-29: "When I
+    // hover the mouse over the part where the 3D craft is and click and drag,
+    // I get the same 3D movement effects ... as navigating ... the 3D world
+    // map. This includes zooming"). A drag on its empty space turns the craft
+    // about its own centre; a scroll zooms it. Neither reaches the world's
+    // controls. Planted `__domvecPlantCraftInputToWorld`: the world's, as before.
+    canvas.addEventListener("wheel", (e: WheelEvent) => {
+      if ((window as any).__domvecPlantCraftInputToWorld || !this.craft || e.shiftKey || !this.onScene(e)) return;
+      if (!this.craft.regionAt(e.clientX, e.clientY)) return;
+      const d = e.deltaY || e.deltaX; if (!d) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      this.craft.zoomPlane(Math.exp(-d * 0.0015));
+      this.craftInputStats.wheel++;
+    }, { passive: false, capture: true });
+    canvas.addEventListener("pointerdown", (e: PointerEvent) => {
+      if ((window as any).__domvecPlantCraftInputToWorld || e.button !== 0 || !this.craft || !this.onScene(e)) return;
+      if (!this.craft.regionAt(e.clientX, e.clientY)) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      this.craftInputStats.turns++;
+      let lx = e.clientX, ly = e.clientY;
+      const move = (m: PointerEvent) => { this.craft?.turnBy(m.clientX - lx, m.clientY - ly); lx = m.clientX; ly = m.clientY; };
+      const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
+    }, { capture: true });
     // A double right-click on a halo node deletes it from the halo (G-284).
     canvas.addEventListener("contextmenu", (e: MouseEvent) => {
       const h = this.halo && this.onScene(e) ? this.haloAt(e.clientX, e.clientY) : null;
@@ -7890,6 +7915,8 @@ export class GraphView extends ItemView {
   /** Planted: a click the library's pick misses opens nothing, as before. */
   plantNoClickFallback = false;
   clickFallbackStats = { used: 0, none: 0, presented: 0, glow: 0 };
+  /** Input the craft took for itself (236 c). */
+  craftInputStats = { wheel: 0, turns: 0 };
   // ---- the 3D hover preview (PLUGIN_GOAL 192) ------------------------------
   //
   // "I should be able to view the panel billboard previews when hovering."
