@@ -1160,7 +1160,7 @@ export class Craft {
         const w: any = this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(w?.color || CRAFT_COLOUR),
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        s.scale.setScalar(R * 0.22);
+        s.scale.setScalar(R * 0.22); (s as any).__base = R * 0.22;
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
         this.body.add(s);
@@ -1194,7 +1194,27 @@ export class Craft {
   /** 227: the glowing orbs of the ego's notes, and whether they show. */
   body: any = null;
   plantNoBody = false;
-  bodyStats = { orbs: 0, shown: false };
+  bodyStats = { orbs: 0, shown: false, capped: 0 };
+  /** Batch 95 (219: nodes "sized and separated"): an orb that drifts near the
+   *  camera grew to a third of the pane (screen 200722). Each frame its world
+   *  scale is held so it draws at most `maxPx` across. Planted
+   *  `__domvecPlantOrbsUncapped`. */
+  capOrbs(cam: any, viewH: number, maxPx = 44): void {
+    if (!this.body || !cam || !viewH || (window as any).__domvecPlantOrbsUncapped) return;
+    const tanH = Math.tan(((cam.fov || 50) * Math.PI) / 360), cp = cam.position;
+    let capped = 0;
+    const w = new THREE.Vector3();
+    for (const s of this.body.children) {
+      const base = (s as any).__base || s.scale.x;
+      s.getWorldPosition(w);
+      const d = Math.max(1e-3, w.distanceTo(cp));
+      const px = base / (2 * d * tanH) * viewH;
+      const k = px > maxPx ? maxPx / px : 1;
+      if (k < 1) capped++;
+      s.scale.setScalar(base * k);
+    }
+    this.bodyStats.capped = capped;
+  }
 
   private label(n: CraftNode, R: number): any {
     const c = document.createElement("canvas");

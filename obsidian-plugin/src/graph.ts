@@ -8701,6 +8701,8 @@ export class GraphView extends ItemView {
       this.browseCentroid.frame(g);
         // The craft: the ego computation graph as one unit (items 67-69).
         this.craftFrame();
+        // Batch 95: orbs held to a screen size whatever the camera's distance.
+        try { (this.craft as any)?.capOrbs?.(g.camera(), g.renderer().domElement.clientHeight); } catch { /* no craft yet */ }
         // No long links (137/138): 10% of the cloud's radius, refreshed twice a second.
         if (this.batch && t - this.linkCapAt > 500) {
           this.linkCapAt = t;
