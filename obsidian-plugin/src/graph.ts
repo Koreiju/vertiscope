@@ -742,7 +742,9 @@ export class GraphView extends ItemView {
       e.stopImmediatePropagation(); e.preventDefault();
       this.craft.dragStats.started++;
       let lx = e.clientX, ly = e.clientY;
-      const move = (m: PointerEvent) => { this.craft?.dragBy(m.clientX - lx, m.clientY - ly); lx = m.clientX; ly = m.clientY; };
+      const nid = (cn as any).id;
+      // 239 (1): "hovering on a craft's node and dragging moves it" -- that node.
+      const move = (m: PointerEvent) => { const dx = m.clientX - lx, dy = m.clientY - ly; if ((window as any).__domvecPlantNodeDragMovesCraft) this.craft?.dragBy(dx, dy); else this.craft?.moveNodeBy(nid, dx, dy); lx = m.clientX; ly = m.clientY; };
       const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
@@ -772,6 +774,8 @@ export class GraphView extends ItemView {
     canvas.addEventListener("wheel", (e: WheelEvent) => {
       mouseOff();
       if (plant238() || !this.craft || e.shiftKey || !this.onScene(e)) return;
+      // 239 (1): the wheel works only inside the craft's (hidden) box.
+      if (!this.craft.regionAt(e.clientX, e.clientY)) return;
       const d = e.deltaY || e.deltaX; if (!d) return;
       e.preventDefault(); e.stopImmediatePropagation();
       this.craft.zoomPlane(Math.exp(-d * 0.0015));
@@ -779,16 +783,20 @@ export class GraphView extends ItemView {
     }, { passive: false, capture: true });
     canvas.addEventListener("pointerdown", (e: PointerEvent) => {
       mouseOff();
-      if (plant238() || e.button !== 0 || !this.craft || !this.onScene(e)) return;
+      if (plant238() || (e.button !== 0 && e.button !== 2) || !this.craft || !this.onScene(e)) return;
+      // 239 (1): off the nodes but over the (hidden) box, a drag turns the
+      // craft; a right-drag there moves it in xy. Outside the box the mouse
+      // does nothing to the craft (keys navigate the world).
       const inside = this.craft.regionAt(e.clientX, e.clientY);
-      // Inside: the graph is dragged (the node grab above already did, for a node).
-      if (inside) { e.stopImmediatePropagation(); e.preventDefault(); }
+      if (!inside) return;
+      const pan = e.button === 2;
+      e.stopImmediatePropagation(); e.preventDefault();
       let lx = e.clientX, ly = e.clientY, moved = 0;
       const move = (m: PointerEvent) => {
         const dx = m.clientX - lx, dy = m.clientY - ly; lx = m.clientX; ly = m.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
         if (moved < 4) return;
-        if (inside) { this.craft?.dragBy(dx, dy); this.craftInputStats.drags++; }
+        if (pan) { this.craft?.dragBy(dx, dy); this.craftInputStats.drags++; }
         else { this.craft?.turnBy(dx, dy); this.craftInputStats.turns++; }
       };
       const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
@@ -8001,13 +8009,18 @@ export class GraphView extends ItemView {
     // The library's own hint says the mouse orbits the world; under 238 it does not.
     const ni = host.querySelector(".scene-nav-info") as HTMLElement | null;
     const say = (window as any).__domvecPlantCraftInputToWorld ? "Left-click: rotate, Mouse-wheel/middle-click: zoom, Right-click: pan"
-      : "W/A/S/D + arrows: move the world · drag around the craft: turn it · in its box: drag moves it, wheel zooms";
+      : "W/A/S/D + arrows: move the world · on the craft: drag a node to move it, drag off nodes to turn, right-drag to move, wheel to zoom";
     if (ni && ni.textContent !== say) ni.textContent = say;
-    if (!b || (window as any).__domvecPlantCraftInputToWorld) { if (this.craftBox) this.craftBox.style.display = "none"; return; }
-    if (!this.craftBox || !this.craftBox.isConnected) this.craftBox = host.createDiv({ cls: "domvec-craft-box" });
-    const r = host.getBoundingClientRect(), s = this.craftBox.style;
-    s.display = ""; s.left = (b.x0 - r.left) + "px"; s.top = (b.y0 - r.top) + "px";
-    s.width = (b.x1 - b.x0) + "px"; s.height = (b.y1 - b.y0) + "px";
+    // 239 (1): the box is HIDDEN -- it bounds input, nothing is drawn.
+    // Planted `__domvecPlantCraftBoxShown` draws it again.
+    const show = !!(window as any).__domvecPlantCraftBoxShown;
+    if (!b || !show) { if (this.craftBox) { this.craftBox.remove(); this.craftBox = null as any; } if (!b) return; }
+    else {
+      if (!this.craftBox || !this.craftBox.isConnected) this.craftBox = host.createDiv({ cls: "domvec-craft-box" });
+      const r = host.getBoundingClientRect(), s = this.craftBox.style;
+      s.display = ""; s.left = (b.x0 - r.left) + "px"; s.top = (b.y0 - r.top) + "px";
+      s.width = (b.x1 - b.x0) + "px"; s.height = (b.y1 - b.y0) + "px";
+    }
     this.craftBoxStats.placed++; this.craftBoxStats.last = [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)];
   }
   // ---- the 3D hover preview (PLUGIN_GOAL 192) ------------------------------

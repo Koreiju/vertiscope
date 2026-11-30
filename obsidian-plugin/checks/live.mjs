@@ -27327,53 +27327,72 @@ export function makeChecks(env) {
     },
     {
       id: "B-238",
-      asks: "the craft's own controls (238): inside its box the wheel zooms the craft and a drag moves its graph; a drag in the space AROUND it turns the craft; none of the three moves the world camera (W/A/S/D and arrows are the world's); the box is drawn; planted __domvecPlantCraftInputToWorld the mouse moves the world",
+      asks: "the craft's controls (238 + 239.1): dragging a craft NODE moves that node; over the hidden box but off the nodes a drag turns the craft; a right-drag there moves it in xy; the wheel there zooms; outside the box the mouse does nothing to the craft; the world camera never moves; the box is NOT drawn; planted __domvecPlantCraftInputToWorld + __domvecPlantCraftBoxShown + __domvecPlantNodeDragMovesCraft break it",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
-          window.__domvecPlantCraftInputToWorld = ${planted};
+          window.__domvecPlantCraftInputToWorld = ${planted}; window.__domvecPlantCraftBoxShown = ${planted}; window.__domvecPlantNodeDragMovesCraft = ${planted};
           window.__domvecReaderAt = Date.now();
           const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
           try {
             await sleep(600);
             const c = v.craft, el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
             if (!c || !c.body) return { planted: ${planted}, error: "no craft" };
-            const find = (want) => { for (let k = 0; k < 600; k++) {
+            const find = (want) => { for (let k = 0; k < 800; k++) {
               const x = r.left + 30 + Math.random() * (r.width - 60), y = r.top + 30 + Math.random() * (r.height - 60);
               if (c.regionAt(x, y) === want && !c.nodeAt(x, y) && document.elementFromPoint(x, y) === el) return [x, y]; } return null; };
-            const drag = async (x, y) => {
-              el.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, buttons: 1, bubbles: true, pointerType: "mouse", pointerId: 1 }));
-              for (let i = 1; i <= 8; i++) { const m = { clientX: x + i * 12, clientY: y + i * 4, buttons: 1, bubbles: true, pointerType: "mouse", pointerId: 1 };
+            const findNode = () => { const b = c.regionRect(0); if (!b) return null; for (let k = 0; k < 1500; k++) {
+              const x = b.x0 + Math.random() * (b.x1 - b.x0), y = b.y0 + Math.random() * (b.y1 - b.y0);
+              const n = c.nodeAt(x, y); if (n && document.elementFromPoint(x, y) === el) return [x, y, n.id]; } return null; };
+            const drag = async (x, y, button) => {
+              const bs = button === 2 ? 2 : 1;
+              el.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button, buttons: bs, bubbles: true, cancelable: true, pointerType: "mouse", pointerId: 1 }));
+              for (let i = 1; i <= 8; i++) { const m = { clientX: x + i * 12, clientY: y + i * 4, buttons: bs, bubbles: true, pointerType: "mouse", pointerId: 1 };
                 window.dispatchEvent(new PointerEvent("pointermove", m)); el.dispatchEvent(new PointerEvent("pointermove", m));
                 await new Promise((res) => requestAnimationFrame(res)); }
-              const u = { clientX: x + 96, clientY: y + 32, bubbles: true, pointerType: "mouse", pointerId: 1 };
+              const u = { clientX: x + 96, clientY: y + 32, button, bubbles: true, pointerType: "mouse", pointerId: 1 };
               window.dispatchEvent(new PointerEvent("pointerup", u)); el.dispatchEvent(new PointerEvent("pointerup", u));
               await sleep(300); };
             const cam = v.graph.camera(), p0 = cam.position.clone(), q0 = cam.quaternion.clone();
-            const s0 = c.planeScale, u0 = c.userQ.clone(), st0 = { ...v.craftInputStats };
-            const inside = find(true), outside = find(false);
+            const s0 = c.planeScale, u0 = c.userQ.clone();
+            const outside = find(false);
+            const inside = find(true);
             if (!inside || !outside) return { planted: ${planted}, error: "no point", inside, outside };
-            el.dispatchEvent(new WheelEvent("wheel", { clientX: inside[0], clientY: inside[1], deltaY: -240, bubbles: true, cancelable: true }));
+            // outside first: wheel and drag must do nothing to the craft
+            el.dispatchEvent(new WheelEvent("wheel", { clientX: outside[0], clientY: outside[1], deltaY: -240, bubbles: true, cancelable: true }));
+            await sleep(150);
+            const outside_zoom = Math.round(c.planeScale / s0 * 1000) / 1000;
+            let uB = c.userQ.clone(), d0 = v.craftInputStats.drags; await drag(outside[0], outside[1], 0);
+            const outside_turn = Math.round(c.userQ.angleTo(uB) * 1000) / 1000, outside_drags = v.craftInputStats.drags - d0;
+            // node drag moves THAT node, not the craft
+            const nd = findNode(); let node = null;
+            if (nd) { const at0 = c.where(), m0 = c.nodeDragStats.moved; await drag(nd[0], nd[1], 0);
+              const g = c.nudge.get(nd[2]), at1 = c.where();
+              node = { id: String(nd[2]).slice(0, 40), nudged: g ? Math.round(Math.hypot(g.x, g.y, g.z) * 1e5) / 1e5 : 0, moves: c.nodeDragStats.moved - m0,
+                craft_moved: Math.round(Math.hypot(at1.x - at0.x, at1.y - at0.y, at1.z - at0.z) * 10) / 10 };
+              c.nudge.delete(nd[2]); c.key = ""; }
+            // inside, off nodes: wheel zooms, drag turns, right-drag moves
+            const in1 = find(true) || inside;
+            el.dispatchEvent(new WheelEvent("wheel", { clientX: in1[0], clientY: in1[1], deltaY: -240, bubbles: true, cancelable: true }));
             await sleep(200);
             const zoom = Math.round(c.planeScale / s0 * 1000) / 1000;
-            const in2 = find(true) || inside; await drag(in2[0], in2[1]);
-            const drags = v.craftInputStats.drags - (st0.drags || 0);
-            // Re-picked: the zoom grew the craft's box over the first outside point.
-            const out2 = find(false) || outside; const dragsMid = v.craftInputStats.drags;
-            const uBefore = c.userQ.clone(); await drag(out2[0], out2[1]);
-            const outside_drags = v.craftInputStats.drags - dragsMid;
-            const turned = Math.round(c.userQ.angleTo(uBefore) * 1000) / 1000;
+            const in2 = find(true) || in1; uB = c.userQ.clone(); await drag(in2[0], in2[1], 0);
+            const turned = Math.round(c.userQ.angleTo(uB) * 1000) / 1000;
+            const in3 = find(true) || in2; d0 = v.craftInputStats.drags; await drag(in3[0], in3[1], 2);
+            const right_drags = v.craftInputStats.drags - d0;
             const world = { moved: Math.round(cam.position.distanceTo(p0) * 100) / 100, turned: Math.round(cam.quaternion.angleTo(q0) * 1000) / 1000 };
             const box = document.querySelector(".domvec-craft-box"); const boxShown = !!box && box.style.display !== "none" && box.offsetWidth > 0;
             v.graph.cameraPosition({ x: p0.x, y: p0.y, z: p0.z }, undefined, 0); cam.quaternion.copy(q0);
             c.userQ.copy(u0); c.planeScale = s0; c.key = "";
-            return { planted: ${planted}, zoom, drags, turned, outside_drags, world, box: boxShown };
-          } finally { window.__domvecPlantCraftInputToWorld = false; window.__domvecReaderAt = 0; }
-        })()`, { timeout: 30000 });
+            return { planted: ${planted}, outside_zoom, outside_turn, outside_drags, node, zoom, turned, right_drags, world, box: boxShown };
+          } finally { window.__domvecPlantCraftInputToWorld = false; window.__domvecPlantCraftBoxShown = false; window.__domvecPlantNodeDragMovesCraft = false; window.__domvecReaderAt = 0; }
+        })()`, { timeout: 40000 });
         const clean = await arm(false), planted = await arm(true);
-        const stayed = (x) => !!x.world && x.world.moved < 0.5 && x.world.turned < 0.005;
-        return { pass: !clean.error && stayed(clean) && clean.zoom !== 1 && clean.drags > 0 && clean.turned > 0.05 && clean.box
-                       && !planted.error && !stayed(planted), evidence: { clean, planted } };
+        const ok = (x) => !x.error && !!x.world && x.world.moved < 0.5 && x.world.turned < 0.005 && !x.box
+          && x.outside_zoom === 1 && x.outside_turn < 0.005 && x.outside_drags === 0
+          && !!x.node && x.node.moves > 0 && x.node.nudged > 0 && x.node.craft_moved < 0.5
+          && x.zoom !== 1 && x.turned > 0.05 && x.right_drags > 0;
+        return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
       },
     },
     {

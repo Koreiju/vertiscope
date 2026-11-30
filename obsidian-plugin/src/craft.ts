@@ -1402,7 +1402,7 @@ export class Craft {
     const tmp = new THREE.Vector3();
     // The inset draws the FLAT layout (the plane facing the lens); the map view the 3D one.
     const zs = this.planeScale;
-    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); return { x: at.x + tmp.x, y: at.y + tmp.y, z: at.z + tmp.z }; };
+    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); const g = this.nudge.get(n.id); return { x: at.x + tmp.x + (g ? g.x : 0), y: at.y + tmp.y + (g ? g.y : 0), z: at.z + tmp.z + (g ? g.z : 0) }; };
     const kN = (inset ? this.insetNodeScale : 1) * this.planeScale, kL = (inset ? this.insetLabelScale : 1) * this.planeScale;
     (this.stats as any).view = insetMode ? "inset" : this.flatView ? "2d" : "3d";
     for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }
@@ -1592,6 +1592,23 @@ export class Craft {
     this.dragStats.moved++;
   }
   dragStats = { started: 0, moved: 0 };
+  /** 239 (1): "hovering on a craft's node and dragging moves it" -- that NODE,
+   *  in the camera's plane, kept as an offset from its UMAP place (world units). */
+  nudge = new Map<string, { x: number; y: number; z: number }>();
+  nodeDragStats = { moved: 0 };
+  moveNodeBy(id: string, dx: number, dy: number): void {
+    const el = this.host.canvas(), cam = this.host.camera();
+    if (!el || !cam) return;
+    const r = el.getBoundingClientRect(), at = this.where();
+    const dist = Math.max(1e-3, cam.position.distanceTo(new THREE.Vector3(at.x, at.y, at.z)));
+    const perPx = (2 * dist * Math.tan(((cam.fov || 50) * Math.PI) / 360)) / r.height;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+    const g = this.nudge.get(id) || { x: 0, y: 0, z: 0 };
+    g.x += (right.x * dx - up.x * dy) * perPx; g.y += (right.y * dx - up.y * dy) * perPx; g.z += (right.z * dx - up.z * dy) * perPx;
+    this.nudge.set(id, g);
+    this.key = ""; this.nodeDragStats.moved++;
+  }
 
   /**
    * The WORLD nodes a craft node links to at rank 1 (PLUGIN_GOAL 159: "nodes
