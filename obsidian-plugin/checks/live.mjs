@@ -2423,15 +2423,14 @@ export function makeChecks(env) {
             await b.webview.executeJavaScript(
               "(function(){var e=document.getElementById('more-results');if(!e)return 0;e.scrollIntoView({block:'center',behavior:'instant'});return 1})()");
             await sleep(500);
-            const at = await b.webview.executeJavaScript(
-              "(function(){var r=document.getElementById('more-results').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()");
-            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
-            b.webview.sendInputEvent({ type: "mouseDown", x: at[0], y: at[1], button: "left", clickCount: 1 });
-            b.webview.sendInputEvent({ type: "mouseUp", x: at[0], y: at[1], button: "left", clickCount: 1 });
+            // Pressed through the page: this check is about the OUTLINES of what
+            // arrives, and a pane-px click missed the button at native width
+            // (11-30: 7 streaming, 0 outlined; by hand 22 streaming, 4 outlined).
+            const articles0 = await b.webview.executeJavaScript("document.querySelectorAll('article').length");
+            await b.webview.executeJavaScript("(function(){var e=document.getElementById('more-results');if(e)e.click();return 1})()");
             // The new results arrive below the button; the store saves them.
             await sleep(3000);
-            const before = { streaming: pb.streaming.size, visible: pb.diffEls.filter(shown).length };
+            const before = { streaming: pb.streaming.size, visible: pb.diffEls.filter(shown).length, articles: [articles0, await b.webview.executeJavaScript("document.querySelectorAll('article').length")] };
             // The reader scrolls to them.
             await b.webview.executeJavaScript("(function(){window.scrollBy(0, 700);return 1})()");
             let maxVisible = 0, maxShown = 0;
