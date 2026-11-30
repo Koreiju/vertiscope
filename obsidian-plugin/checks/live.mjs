@@ -18370,6 +18370,9 @@ export function makeChecks(env) {
             out.chain = await until(chain, 8000);
             out.chain_edges = [linked(ids[0], ids[1]), linked(ids[1], ids[2]), linked(ids[2], ids[3])];
             // Planted: the same notes, the links not drawn.
+            // Settle first: a build already running started BEFORE the plant and
+            // would count as the planted build while drawing the old edges.
+            await until(() => !c.building, 15000);
             c.plantNoNoteLinks = true; const b0 = c.stats.builds; c.dirty();
             await until(() => c.stats.builds > b0 && !c.building, 15000);
             out.planted_nolinks = { builds: c.stats.builds - b0, chain: chain(), nodes: ids.every((id) => c.nodes.some((n) => n.id === id)) };
