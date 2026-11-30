@@ -1835,10 +1835,19 @@ export function makeChecks(env) {
       id: "G-90",
       asks: "one drain, two outputs, one clock: the diff outlined on the page and in the 3D graph, both fast",
       async run() {
+        const fixtures = await serveFixtures();
         const got = await evaluate(`(async () => {
           const b = (app.workspace.getLeavesOfType("domvec-browser-view")[0] || {}).view;
           const v = (app.workspace.getLeavesOfType("domvec-graph-view")[0] || {}).view;
           const pb = b && b.pipebox;
+          // Run alone, there were no drains to score (overlay n 0, placed n 0:
+          // a vacuous window, legacy triage 2026-11-29). It now makes its own:
+          // the busy feed, 40 rounds at 120 ms.
+          if (b && pb && pb.diffLatencies.length < 10) {
+            const url = ${JSON.stringify(fixtures.origin)} + "/busy_feed.html?every=120&rounds=40&g90=" + Date.now();
+            b.go(url);
+            await new Promise((r) => setTimeout(r, 2500 + 40 * 120 + 2500));
+          }
           const q = (xs, p) => { if (!xs || !xs.length) return null; const s = xs.slice().sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10; };
           // Frames here: a covered window is throttled to one a second, and a
           // paint time taken then measures the throttle (2026-09-27).
@@ -1873,7 +1882,7 @@ export function makeChecks(env) {
                          stages: t ? Object.fromEntries(["pump_wait", "absorb.queued", "absorb.pre", "absorb.apply", "absorb.transient", "absorb.covers", "absorb.flash_prep", "overlay.place", "overlay_placed", "drain_to_overlay"]
                                .filter((k) => typeof t.stages[k] === "number").map((k) => [k, Math.round(t.stages[k] * 10) / 10])) : null }; }),
           };
-        })()`);
+        })()`, { timeout: 60000 });
         const flowing = got.frame_ms_p50 < 50;
         return {
           // Measured over every drain of the run -- the seeding and C8 -- from
