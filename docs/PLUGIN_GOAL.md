@@ -8040,3 +8040,15 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Image: the bottom of the `browser` card on the plane -- `boxes false`, `scope live` slate rows over a tall empty area.)
 
 *Read as (235), mine: (a) the reload storm is not over; (b) the `browser` slate card (url / back / forward / scan / live / boxes / scope rows) is not a cell the reader defined -- the nearest is a formally defined TOOL cell, and it should become one (a ```tool fence for the browser), with no empty tail; (c) keep working; the open list is performance (flicker, rendering, fence accuracy against the requirements, my own visual judgement against the original designs) and features (a fully working 2D computation graph: tools, quantized models, code, markdown, rendering fences, full VS Code-grade editing in interactive code fences and their tool-cell counterparts).*
+
+### 236. The craft is erratic and takes the world's mouse; outdated chunk panels; over-slop (2026-11-29)
+
+> the "craft", if in 2D, has an extremely erratic layout that continues to chaotically scatter every time I'm dragging a panel. Clicking on nodes opens panels that immediately disappear. The "craft" is supposed to be a 3D egocentric UMAP projector, like our world map, but stationary to the camera's origin. When I hover the mouse over the part where the 3D craft is and click and drag, I get the same 3D movement effects from the mouse as navigating with the mouse in the 3D world map. This includes zooming in and out when the region of the screen containing the craft are hovered or not. Also, links between craft notes significantly lags and is not truly attached to the UI elements of the rest of the craft's graph. clicking and dragging the 3D map also jostles the craft's links while the nodes stay in-place.
+
+> i still see the outdated chunk panels
+
+> i also see too much overslopping on whatever the original data was. both on numbered field representations and in whatever the hell this both used to be and is supposed to be
+
+(Images: (1) the craft's orbs scattered, links fanning from one point, one orb ringed; (2) a chunk billboard with the old header `https://w… – chat · + ego · × triples · markdown` over a Netflix FAQ chunk; (3) a `prompts of l2-1795831161917` billboard: numbered gutter fields (157, 120), timestamp headings, "from … · given …", prompt -> reply link lines, "(replied)".)
+
+*Read as (236), mine: (a) the craft's layout must hold still -- dragging a card must not re-scatter it; (b) a click on a craft node opens a panel that STAYS; (c) the craft is a 3D egocentric UMAP projector, fixed to the camera's origin: the pointer over the craft drives the craft, not the world (no world rotate or zoom from there); (d) craft links are drawn from the craft nodes' own positions in the same frame -- no lag, and the world camera's motion does not jostle them; (e) the old chunk billboard header (chat / + ego / triples / markdown) is still shown and must go (233); (f) the chat prompt notes and numbered gutter fields add decoration beyond the original data -- strip them back to the data.*

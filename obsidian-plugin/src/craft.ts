@@ -61,6 +61,9 @@ export interface V3 { x: number; y: number; z: number }
 
 export interface CraftHost {
   app: App;
+  /** Called the moment the orbs are placed, so lines between them are placed
+   *  from the same frame's positions (236 d). */
+  afterOrbs?(): void;
   scene(): any;
   camera(): any;
   canvas(): HTMLElement | null;
@@ -1328,6 +1331,10 @@ export class Craft {
     for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }
     // The body's orbs (227) at their notes' places, as the meshes are.
     if (this.body) for (const s of this.body.children) { const n = (s as any).__orbOf; if (n) { const p = pos(n); s.position.set(p.x, p.y, p.z); } }
+    // The links between them, from these same positions, this same frame
+    // (236 d: a frame behind, they trailed the turning camera by ~5 units).
+    // Planted `__domvecPlantEgoLinksPolled` keeps them on the graph's tick.
+    if (this.body && !(window as any).__domvecPlantEgoLinksPolled) { try { this.host.afterOrbs?.(); } catch { /* the graph's to say */ } }
     {
       const sel = this.selected ? byId.get(this.selected) : null;
       if (sel && sel.mesh) {

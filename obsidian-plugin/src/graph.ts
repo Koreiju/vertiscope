@@ -7615,25 +7615,46 @@ export class GraphView extends ItemView {
       this.egoLinkGroup = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
       this.egoLinkGroup.name = "domvec-ego-links";
     }
-    if (this.egoLinkGroup.parent !== g.scene()) g.scene().add(this.egoLinkGroup);
+    // In the craft's OWN body, beside its orbs, in the body's coordinates
+    // (236 d, 2026-11-29: "links between craft notes significantly lags and is
+    // not truly attached ... dragging the 3D map also jostles the craft's
+    // links while the nodes stay in-place"). Read as world positions in the
+    // world scene, the ends were a frame behind the camera the orbs ride on.
+    // Planted `__domvecPlantEgoLinksInWorld`: the world scene, world positions.
+    const body: any = (this.craft as any)?.body;
+    const local = !(window as any).__domvecPlantEgoLinksInWorld && !!body && body.visible && !!(this.craft as any)?.bodyStats?.shown;
+    const orbLocal = (url: string): number[] | null => {
+      const path = GraphView.egoPath(url);
+      for (const s of body.children) { const o = (s as any).__orbOf; if (o && o.path === path) return [s.position.x, s.position.y, s.position.z]; }
+      return null;
+    };
+    const host = local ? body : g.scene();
+    if (this.egoLinkGroup.parent !== host) { this.egoLinkGroup.parent?.remove(this.egoLinkGroup); host.add(this.egoLinkGroup); }
+    this.egoLinkGroup.frustumCulled = false;
     const pos = new Float32Array(pairs.length * 6), col = new Float32Array(pairs.length * 6);
     // Batch 68 (230): between the ORBS the reader sees when the craft draws
     // them, each a gradient from one note's colour to the other's. Planted
     // `__domvecPlantRayToWorldEgo`: the world nodes, one colour.
     const toOrb = !(window as any).__domvecPlantRayToWorldEgo;
     const glow = new THREE.Color(EGO_GLOW);
-    pairs.forEach(([a, b], i) => {
-      const pa = (toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z];
-      const pb = (toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z];
+    // A pair is drawn only when BOTH ends are: a missing orb read as the
+    // body's origin and fanned links out of one point (236, image 1).
+    let i = -1, skipped = 0;
+    pairs.forEach(([a, b]) => {
+      const pa = local ? orbLocal(String(a.url)) : ((toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z]);
+      const pb = local ? orbLocal(String(b.url)) : ((toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z]);
+      if (!pa || !pb) { skipped++; return; }
+      i++;
       pos.set([pa[0], pa[1], pa[2] ?? 0, pb[0], pb[1], pb[2] ?? 0], i * 6);
       let ca = glow, cb = glow;
       if (toOrb) { try { ca = new THREE.Color(a.color || EGO_GLOW); cb = new THREE.Color(b.color || EGO_GLOW); } catch { /* glow */ } }
       col.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], i * 6);
     });
-    this.egoLinkGroup.geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    this.egoLinkGroup.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    this.egoLinkGroup.geometry.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, (i + 1) * 6), 3));
+    this.egoLinkGroup.geometry.setAttribute("color", new THREE.BufferAttribute(col.subarray(0, (i + 1) * 6), 3));
     this.egoLinkGroup.geometry.computeBoundingSphere();
-    this.egoWorldStats.edges = pairs.length;
+    this.egoWorldStats.edges = i + 1;
+    (this.egoWorldStats as any).links_local = local; (this.egoWorldStats as any).links_skipped = skipped;
   }
   /** `vault://<vault>/<path>` -> the note's vault path. */
   static egoPath(url: string): string { return url.replace(/^vault:\/\/[^/]+\//, ""); }
@@ -7705,6 +7726,7 @@ export class GraphView extends ItemView {
     if (!this.craft) {
       this.craft = new Craft({
         app: this.app,
+        afterOrbs: () => { if (this.egoPairCache.length) this.placeEgoLinks(); },
         scene: () => (this.graph as any)?.scene(),
         camera: () => (this.graph as any)?.camera(),
         canvas: () => (this.graph as any)?.renderer()?.domElement || null,

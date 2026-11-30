@@ -27054,6 +27054,45 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-236d",
+      asks: "the craft's links sit ON their orbs in every drawn frame while the camera turns (236 d: 'links between craft notes significantly lags and is not truly attached'); planted __domvecPlantEgoLinksPolled (links placed on the graph's tick, a frame behind) they are off",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          window.__domvecPlantEgoLinksPolled = ${planted};
+          try {
+            await new Promise((r) => setTimeout(r, 800));
+            const cam = v.graph.camera();
+            const measure = () => {
+              const L = v.egoLinkGroup, body = v.craft && v.craft.body;
+              if (!L || !body) return null;
+              L.updateMatrixWorld(true);
+              const pa = L.geometry.getAttribute("position"); if (!pa || !pa.count) return null;
+              const orbs = []; body.children.forEach((s) => { if (s.__orbOf) { const w = new s.position.constructor(); s.getWorldPosition(w); orbs.push(w); } });
+              let worst = 0;
+              for (let i = 0; i < pa.count; i++) {
+                const p = new cam.position.constructor(pa.getX(i), pa.getY(i), pa.getZ(i)).applyMatrix4(L.matrixWorld);
+                let best = Infinity; for (const o of orbs) best = Math.min(best, p.distanceTo(o));
+                worst = Math.max(worst, best);
+              }
+              return { ends: pa.count, worst };
+            };
+            // The camera turns, as the reader's drag or the idle turn turns it.
+            const p0 = cam.position.clone(); let worst = 0, ends = 0, frames = 0;
+            for (let k = 0; k < 20; k++) {
+              v.graph.cameraPosition({ x: p0.x + k * 3, y: p0.y, z: p0.z }, undefined, 0);
+              await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+              const m = measure(); if (m) { worst = Math.max(worst, m.worst); ends = m.ends; frames++; }
+            }
+            v.graph.cameraPosition({ x: p0.x, y: p0.y, z: p0.z }, undefined, 0);
+            return { planted: ${planted}, frames, ends, worst_end_off: Math.round(worst * 1000) / 1000, local: v.egoWorldStats.links_local };
+          } finally { window.__domvecPlantEgoLinksPolled = false; }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.frames >= 10 && clean.ends > 0 && clean.worst_end_off < 0.05 && planted.worst_end_off > 0.5, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {
