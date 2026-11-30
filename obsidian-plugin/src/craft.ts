@@ -760,7 +760,14 @@ export class Craft {
     // Much smaller and more compact (PLUGIN_GOAL 149, 2026-11-08: "The ego in
     // 3d could be much smaller and more compact"): 6% of the world's radius,
     // was 22%. Planted `plantLargeCraft`: the old size.
-    const R = this.plantLargeCraft ? Math.max(10, w.r * 0.22) : Math.max(2, w.r * 0.03);
+    const R0 = this.plantLargeCraft ? Math.max(10, w.r * 0.22) : Math.max(2, w.r * 0.03);
+    // HELD (236 a, 2026-11-29): R followed the world's radius at every layout,
+    // and the world's radius moves with every node the world moves -- with
+    // nothing touched, a re-layout moved 89 of 135 craft nodes, and dragging
+    // a card (a re-layout) scattered the whole craft. Re-sized only when the
+    // world's size moves by a quarter. Planted `__domvecPlantLiveRadius`.
+    if ((window as any).__domvecPlantLiveRadius || !(this.heldR > 0) || Math.abs(R0 - this.heldR) > 0.25 * this.heldR) this.heldR = R0;
+    const R = this.heldR;
     this.stats.radius = Math.round(R);
     const vault = this.host.app.vault.getName();
     // Places from the EGO's own projection by knowledge key (item 76): a
@@ -873,6 +880,14 @@ export class Craft {
   /** Planted: labels offset along the world's x and y, not the craft's frame. */
   plantLabelWorldOffset = false;
   plantNoRelax = false;
+  /** The craft's radius, held between layouts (236 a). */
+  heldR = 0;
+  /** Layouts that kept the last result because no home moved (236 a). */
+  relaxHeld = 0;
+  /** Each node's last relaxed place and the home it came from (236 a). */
+  relaxMemo = new Map<string, { home: V3; out: V3 }>();
+  /** Nodes started warm, all layouts (236 a). */
+  relaxWarm = 0;
   relaxStats: any = { from_plane: 0, iters: 0, overlaps_before: 0, overlaps_after: 0, flat_overlaps_before: 0, flat_overlaps_after: 0, max_shift: 0 };
 
   /**
@@ -908,6 +923,35 @@ export class Craft {
       const norm = (dx: number, dy: number, dz: number) => box ? P4(dx, dy) : Math.hypot(dx, dy, dz);
       const P = nodes.map((n) => ({ ...(n as any)[key] }));
       const home = P.map((p) => ({ ...p }));
+      // WARM (236 a, 2026-11-29: the craft "continues to chaotically scatter
+      // every time I'm dragging a panel"): a node whose home did not move since
+      // the last layout starts where it settled then, and that place is its
+      // spring's rest -- so one card dragged moves its own nodes and whatever
+      // they now touch, not the whole craft. Planted `__domvecPlantColdRelax`.
+      const cold = !!(window as any).__domvecPlantColdRelax;
+      // A node whose home did not move is PINNED where it settled: only the
+      // moved card's own nodes move, to clear what they now touch (236 a).
+      const pinned = nodes.map(() => false);
+      nodes.forEach((n, i) => {
+        const prev = this.relaxMemo.get(key + "|" + n.id);
+        if (cold || !prev) return;
+        if (Math.abs(prev.home.x - home[i].x) + Math.abs(prev.home.y - home[i].y) + Math.abs(prev.home.z - home[i].z) > 1e-6) return;
+        P[i] = { ...prev.out }; home[i] = { ...prev.out }; pinned[i] = true;
+        this.relaxWarm++;
+      });
+      const homeIn = nodes.map((n) => ({ ...(n as any)[key] }));
+      // Nothing's home moved: the last layout stands. The relax does not
+      // converge (300 iterations, overlaps left), and re-running it from its
+      // own result crept 84 of 135 nodes with nothing touched (236 a).
+      const allWarm = !cold && nodes.length > 0 && nodes.every((n, i) => {
+        const prev = this.relaxMemo.get(key + "|" + n.id);
+        return !!prev && Math.abs(prev.home.x - homeIn[i].x) + Math.abs(prev.home.y - homeIn[i].y) + Math.abs(prev.home.z - homeIn[i].z) <= 1e-6;
+      });
+      if (allWarm) {
+        nodes.forEach((n, i) => { (n as any)[key] = { ...this.relaxMemo.get(key + "|" + n.id)!.out }; });
+        this.relaxHeld++;
+        return { before: 0, after: 0, it: 0, ms: 0 };
+      }
       const overlaps = () => { let c = 0; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const dx = (P[j].x - P[i].x) / AX, dy = (P[j].y - P[i].y) / AY, dz = flat ? 0 : (P[j].z - P[i].z) / AZ; if (norm(dx, dy, dz) < 1) c++; } return c; };
       const before = overlaps();
       let it = 0;
@@ -936,6 +980,7 @@ export class Craft {
         }
         for (let i = 0; i < P.length; i++) {
           if (nodes[i].kind === "ego") continue;   // the ego is the centre; others move about it
+          if (pinned[i]) continue;
           P[i].x += F[i].x; P[i].y += F[i].y; if (!flat) P[i].z += F[i].z;
           // The boundary: nothing past BOUND from the centre.
           const r = Math.hypot(P[i].x, P[i].y, flat ? 0 : P[i].z);
@@ -944,7 +989,7 @@ export class Craft {
         if (!hit && it > 20) break;
       }
       let ms = 0;
-      nodes.forEach((n, i) => { ms = Math.max(ms, Math.hypot(P[i].x - home[i].x, P[i].y - home[i].y, P[i].z - home[i].z)); (n as any)[key] = P[i]; });
+      nodes.forEach((n, i) => { ms = Math.max(ms, Math.hypot(P[i].x - home[i].x, P[i].y - home[i].y, P[i].z - home[i].z)); (n as any)[key] = P[i]; this.relaxMemo.set(key + "|" + n.id, { home: homeIn[i], out: { ...P[i] } }); });
       return { before, after: overlaps(), it, ms };
     };
     // STRICT 2D: a note with a card on the plane takes the card's place (the

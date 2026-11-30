@@ -27093,6 +27093,91 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-237",
+      asks: "hovering a craft note orb previews the note RENDERED, as its billboard draws it (237: 'hovering craft nodes should preview their regular cell billboards'); planted __domvecPlantEgoPreviewRaw it is raw markdown in a monospace box",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const c = v.craft, el = v.graph.renderer().domElement, r = el.getBoundingClientRect(), cam = v.graph.camera();
+          const out = {};
+          for (const plant of [false, true]) {
+            window.__domvecPlantEgoPreviewRaw = plant; v.clearEgoBoard();
+            let hit = null;
+            for (const s of (c && c.body ? c.body.children : [])) {
+              const o = s.__orbOf; if (!o || o.kind !== "note") continue;
+              const w = new s.position.constructor(); s.getWorldPosition(w); w.project(cam); if (w.z > 1) continue;
+              const x = r.left + (w.x + 1) / 2 * r.width, y = r.top + (1 - w.y) / 2 * r.height;
+              if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+              hit = { o, x, y }; break;
+            }
+            const k = plant ? "planted" : "clean";
+            if (!hit) { out[k] = { error: "no note orb on screen" }; continue; }
+            v.egoHover(hit.x, hit.y); await new Promise((res) => setTimeout(res, 1200));
+            const b = document.querySelector(".domvec-ego-billboard");
+            const raw = (b && b.textContent || "").includes(String.fromCharCode(96, 96, 96));
+            out[k] = { note: hit.o.path, board: !!b, rendered: !!(b && b.querySelector(".markdown-rendered")), raw_fences: raw };
+            v.clearEgoBoard();
+          }
+          window.__domvecPlantEgoPreviewRaw = false;
+          return out;
+        })()`, { timeout: 30000 });
+        const ok = got && got.clean && got.clean.board && got.clean.rendered && got.planted && got.planted.board && !got.planted.rendered;
+        return { pass: !!ok, evidence: got };
+      },
+    },
+    {
+      id: "B-236a",
+      asks: "dragging one plane card moves only that card's craft nodes (and what they now touch), not the whole craft (236 a: 'continues to chaotically scatter every time I'm dragging a panel'); planted __domvecPlantColdRelax the others scatter",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const c = v.craft;
+          window.__domvecPlantColdRelax = ${planted};
+          try {
+            const desk = window.__domvecPlane;
+            let cards = [...document.querySelectorAll(".domvec-plane-card")].filter((e) => e.dataset.path && e.offsetWidth);
+            const opened = [];
+            if (c && desk && cards.length < 2) {
+              // The craft's own notes, as cards: a card the craft does not draw moves nothing.
+              for (const n of c.nodes.filter((n) => n.kind === "note" && n.path).slice(0, 3)) {
+                const f = app.vault.getAbstractFileByPath(n.path);
+                if (f && !desk.panelOf(n.path)) { await desk.open(f); opened.push(n.path); await new Promise((r) => setTimeout(r, 500)); }
+              }
+              cards = [...document.querySelectorAll(".domvec-plane-card")].filter((e) => e.dataset.path && e.offsetWidth);
+            }
+            window.__b236aOpened = opened;
+            if (!c || !cards.length) return { planted: ${planted}, error: "no craft or no plane card", cards: cards.length };
+            const card = cards[0], path = card.dataset.path;
+            c.replane(); await new Promise((r) => setTimeout(r, 300));
+            c.replane();   // settled twice: the memo holds this layout
+            const snap = () => new Map(c.nodes.filter((n) => n.flat).map((n) => [n.id, { x: n.flat.x, y: n.flat.y, path: n.path }]));
+            const before = snap();
+            const x0 = parseFloat(card.style.left) || 0;
+            card.style.left = (x0 + 60) + "px";
+            c.replane();
+            const after = snap();
+            card.style.left = x0 + "px"; c.replane();
+            const R = (c.stats && c.stats.radius) || 10;
+            let moved = 0, others = 0, worst = 0;
+            for (const [id, p] of before) {
+              if (p.path === path) continue;
+              const q = after.get(id); if (!q) continue;
+              others++;
+              const d = Math.hypot(q.x - p.x, q.y - p.y) / R;
+              worst = Math.max(worst, d); if (d > 0.05) moved++;
+            }
+            return { planted: ${planted}, card: path, others, others_moved: moved, worst_in_R: Math.round(worst * 100) / 100, warm: c.relaxWarm };
+          } finally {
+            window.__domvecPlantColdRelax = false;
+            for (const p of window.__b236aOpened || []) { try { window.__domvecPlane.closePath(p); } catch (e) {} }
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !clean.error && clean.others >= 3 && clean.others_moved <= Math.max(1, Math.floor(clean.others * 0.2))
+                       && !planted.error && planted.others_moved > clean.others_moved, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-236c",
       asks: "a scroll and a drag over the craft move the CRAFT (zoom, turn) and leave the world camera where it was (236 c); planted __domvecPlantCraftInputToWorld they move the world",
       async run() {

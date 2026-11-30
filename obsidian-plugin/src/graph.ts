@@ -420,7 +420,7 @@ export class GraphView extends ItemView {
    * node on the plane or relegates it (the craft's own click). Planted
    * `plantNoEgoBillboard`: the hover shows nothing.
    */
-  egoBillboardStats = { shown: 0, last: null as null | { id: string; kind: string; level: number; lines: number } };
+  egoBillboardStats = { shown: 0, rendered: 0, last: null as null | { id: string; kind: string; level: number; lines: number } };
   plantNoEgoBillboard = false;
   private egoHoverId = "";
   private egoHoverTimer = 0;
@@ -517,8 +517,25 @@ export class GraphView extends ItemView {
     const b = document.body.createDiv({ cls: "domvec-ego-billboard" });
     b.dataset.node = cn.id; b.dataset.level = String(level);
     b.createDiv({ cls: "domvec-ego-billboard-head", text: title });
-    const pre = b.createEl("pre");
-    pre.setText(lines.join("\n") || "(empty)");
+    // RENDERED, as the note's own billboard draws it (237, 2026-11-30:
+    // "hovering craft nodes should preview their regular cell billboards") --
+    // not its raw markdown in a monospace box. A note shows its text (front
+    // matter dropped, first 80 lines); a cell its lines; the ego its notes.
+    // Planted `__domvecPlantEgoPreviewRaw`: the raw <pre>, as before.
+    if ((window as any).__domvecPlantEgoPreviewRaw) {
+      const pre = b.createEl("pre");
+      pre.setText(lines.join("\n") || "(empty)");
+    } else {
+      let md = lines.join("\n");
+      if (cn.kind === "note" && cn.path) {
+        const f: any = this.app.vault.getAbstractFileByPath(cn.path);
+        if (f && f.extension) md = (await this.app.vault.cachedRead(f)).replace(/^---[\s\S]*?\n---\n?/, "").split("\n").slice(0, 80).join("\n");
+      }
+      if (this.egoHoverId !== cn.id) { b.remove(); return; }
+      const box = b.createDiv({ cls: "domvec-ego-billboard-body markdown-rendered" });
+      await MarkdownRenderer.render(this.app, md || "*(empty)*", box, cn.path || "", this);
+      this.egoBillboardStats.rendered = (this.egoBillboardStats.rendered || 0) + 1;
+    }
     b.style.left = x + 18 + "px"; b.style.top = y + 18 + "px";
     this.egoBoard = b;
     this.egoBillboardStats.shown++;

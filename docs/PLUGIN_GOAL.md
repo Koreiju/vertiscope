@@ -8052,3 +8052,11 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Images: (1) the craft's orbs scattered, links fanning from one point, one orb ringed; (2) a chunk billboard with the old header `https://w… – chat · + ego · × triples · markdown` over a Netflix FAQ chunk; (3) a `prompts of l2-1795831161917` billboard: numbered gutter fields (157, 120), timestamp headings, "from … · given …", prompt -> reply link lines, "(replied)".)
 
 *Read as (236), mine: (a) the craft's layout must hold still -- dragging a card must not re-scatter it; (b) a click on a craft node opens a panel that STAYS; (c) the craft is a 3D egocentric UMAP projector, fixed to the camera's origin: the pointer over the craft drives the craft, not the world (no world rotate or zoom from there); (d) craft links are drawn from the craft nodes' own positions in the same frame -- no lag, and the world camera's motion does not jostle them; (e) the old chunk billboard header (chat / + ego / triples / markdown) is still shown and must go (233); (f) the chat prompt notes and numbered gutter fields add decoration beyond the original data -- strip them back to the data.*
+
+### 237. Craft hover previews the note's regular billboard (2026-11-30)
+
+> hovering craft nodes should preview their regular cell billboards
+
+(Image: a hover preview over a craft orb titled `notebook 4`, its note's raw markdown in monospace -- `## You`, `## Nous Hermes 2 Mistral DPO`, the chat text -- in a plain box.)
+
+*Read as (237), mine: the hover preview of a craft node is the same billboard a cell gets (its rendered form), not the note's raw markdown in a monospace box.*
