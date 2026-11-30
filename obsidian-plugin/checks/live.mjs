@@ -26971,6 +26971,30 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-69",
+      asks: "a link's alpha follows its ends' hover glow (batch row 69): a hovered end draws its half of the link brighter than the sync's alpha, and back when the hover leaves; planted __domvecPlantLinkAlphaFixed it stays at the sync's alpha",
+      async run() {
+        const r = await env.evaluate(`(async () => { ${GV}
+          const L = v.batch.drawnLinks.find((l) => !l.color && typeof l.__a === "number" && l.__a < 0.9 && !l.__long && !l.source.hovered && !l.target.hovered);
+          if (!L) return { error: "no untyped drawn link" };
+          const read = () => { const i = v.batch.drawnLinks.indexOf(L), A = v.batch.lineCol.array; return { s: Math.round(A[i * 8 + 3] * 100) / 100, t: Math.round(A[i * 8 + 7] * 100) / 100 }; };
+          const arm = async (planted) => {
+            window.__domvecPlantLinkAlphaFixed = planted;
+            const r0 = read(); L.source.hovered = true; v.batchDirty = true; await sleep(300); const r1 = read();
+            L.source.hovered = false; v.batchDirty = true; await sleep(300); const r2 = read();
+            window.__domvecPlantLinkAlphaFixed = false;
+            return { base: Math.round(L.__a * 100) / 100, before: r0, hovered: r1, after: r2 };
+          };
+          try { return { clean: await arm(false), planted: await arm(true), lit_stat: v.batch.linkGlowStats }; }
+          finally { window.__domvecPlantLinkAlphaFixed = false; L.source.hovered = false; }
+        })()`, { timeout: 30000 });
+        const c = r && r.clean, p = r && r.planted;
+        const ok = !!c && c.hovered.s > c.base + 0.2 && c.hovered.t <= c.base + 0.01 && c.after.s <= c.base + 0.01
+          && !!p && p.hovered.s <= p.base + 0.01;
+        return { pass: ok, evidence: r };
+      },
+    },
+    {
       id: "B-231",
       asks: "a hover panel the sweep closed is not reopened within 4 s without the reader moving (231, batch 3); planted __domvecPlantHoverReopen it reopens",
       async run() {

@@ -341,6 +341,9 @@ export class SceneBatch {
   /** Links longer than this are not drawn (set by the view from the cloud's size). */
   maxLinkLen = Infinity;
   linkStats = { drawn: 0, hidden: 0, cap: 0 };
+  /** A node's hover glow, 0..1 (set by the graph); links brighten by it (row 69). */
+  glowOf: ((n: any) => number) | null = null;
+  linkGlowStats = { lit: 0 };
   /** A link's opacity set in place (a memory-link toggle), no resync. */
   setLinkAlpha(l: any, a: number): boolean {
     const i = this.drawnLinks.indexOf(l);
@@ -856,6 +859,11 @@ export class SceneBatch {
       // turned on and off with a gesture ... semi translucent or solid"):
       // solid when on, faint when switched off.
       const a = (l as any).memory === true ? 0.95 : (l as any).memory === false ? 0.05 : (lineAlpha ? lineAlpha(l) : this.linkAlpha);
+      (l as any).__a = a;
+      // Row 69: each end lit by its node's hover glow (also on a sync: a hover
+      // marks the batch dirty, which syncs rather than running the frame pass).
+      const gf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
+      const aS = gf ? a + (1 - a) * Math.min(1, gf(s)) : a, aT = gf ? a + (1 - a) * Math.min(1, gf(t)) : a;
       // A typed edge (G-241: a code CALLS / INHERITS) carries its own colour.
       if (l.color) {
         const c = this.colour(l.color), la = l.alpha ?? 0.85;
@@ -868,11 +876,11 @@ export class SceneBatch {
         // follows the nodes' colours as they change. Planted
         // `__domvecPlantFlatLinks`: one flat grey, as before.
         const cs = this.colour(s.color || t.color), ct = this.colour(t.color || s.color);
-        this.lineCol.setXYZW(nl * 2, cs.r, cs.g, cs.b, a);
-        this.lineCol.setXYZW(nl * 2 + 1, ct.r, ct.g, ct.b, a);
+        this.lineCol.setXYZW(nl * 2, cs.r, cs.g, cs.b, aS);
+        this.lineCol.setXYZW(nl * 2 + 1, ct.r, ct.g, ct.b, aT);
       } else {
-        this.lineCol.setXYZW(nl * 2, 0.87, 0.87, 0.87, a);
-        this.lineCol.setXYZW(nl * 2 + 1, 0.87, 0.87, 0.87, a);
+        this.lineCol.setXYZW(nl * 2, 0.87, 0.87, 0.87, aS);
+        this.lineCol.setXYZW(nl * 2 + 1, 0.87, 0.87, 0.87, aT);
       }
       nl++;
     }
@@ -936,7 +944,8 @@ export class SceneBatch {
     let hidden = 0;
     const lc = this.lineCol.array as Float32Array;
     const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
-    let recoloured = false;
+    let recoloured = false, lit = 0;
+    const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
       const s = links[j].source, t = links[j].target;
       const dx = t.x - s.x, dy = t.y - s.y, dz = (t.z || 0) - (s.z || 0);
@@ -959,7 +968,17 @@ export class SceneBatch {
         lc[q + 4] = ct.r; lc[q + 5] = ct.g; lc[q + 6] = ct.b;
         recoloured = true;
       }
+      // Batch row 69: a link's alpha follows its ends' hover glow, each end
+      // lit by its own node's glow, back to the sync's alpha as it fades.
+      // Planted `__domvecPlantLinkAlphaFixed`: alpha stays as the sync set it.
+      if (glowOf && !L.color && typeof L.__a === "number") {
+        const base = L.__a, q = j * 8;
+        const as = base + (1 - base) * Math.min(1, glowOf(s)), at = base + (1 - base) * Math.min(1, glowOf(t));
+        if (lc[q + 3] !== as || lc[q + 7] !== at) { lc[q + 3] = as; lc[q + 7] = at; recoloured = true; }
+        if (as > base || at > base) lit++;
+      }
     }
+    this.linkGlowStats = { lit };
     if (recoloured) this.lineCol.needsUpdate = true;
     this.linkStats = { drawn: links.length - hidden, hidden, cap: Math.round(cap * 10) / 10 };
     for (const m of [this.opaque, this.clear, this.glass]) this.full(m.offset);

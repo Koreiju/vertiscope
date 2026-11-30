@@ -8720,6 +8720,7 @@ export class GraphView extends ItemView {
     }, { passive: true });
     host.addEventListener("pointerleave", () => this.hover3dLeave(), { passive: true });
     this.batch = new SceneBatch(graph.scene(), graph.renderer(), (src) => this.decoded(src));
+    this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
     this.frameGaps = [];
     this.callsPerFrame = [];
     this.lastFrameAt = 0;
