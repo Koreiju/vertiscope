@@ -1441,6 +1441,7 @@ export class GraphView extends ItemView {
     // force tree is the only immediate picture of the scan.
     const drawHere = this.layoutMode !== "projector" || !pageNode
       || (batch ? (batch.expanded ??= this.expandedUrls(byId)) : this.expandedUrls(byId)).has(d.url);
+    let pageMates: any[] | null = null;
     for (const a of d.added) {
       if (byId.has(a.id)) continue;
       // A trie BRANCH is drawn when a pending chunk hangs under it (`ensure`
@@ -1496,16 +1497,29 @@ export class GraphView extends ItemView {
       const p = to ? byId.get(to) : null;
       // Where it belongs, not a random jitter: a spring length from its
       // parent, in the next direction of a Fibonacci sphere of its siblings.
-      const k = (this.childCount.get(to) || 0);
+      // A FREE slot: nothing spaces streaming nodes after they are placed
+      // (the map is the authority, so the stream never reheats and the
+      // sibling push never runs: spring calls 0 in G-93), and cousins under
+      // neighbouring trie branches landed on one another -- nn p10 0.3 radii.
+      // The next slot is taken until one clears every streaming node of this
+      // page by the sibling clearance. Planted `__domvecPlantAnySlot`.
+      const slot = (k: number) => {
+        const zz = 1 - 2 * ((k % 32) + 0.5) / 32, rr = Math.sqrt(Math.max(0, 1 - zz * zz));
+        const th = k * Math.PI * (3 - Math.sqrt(5));
+        // Shell by shell: 32 directions per shell, one BASE further out each
+        // (sibling 33 landed ON sibling 1, G-93 run 44). Planted `__domvecPlantOneShell`.
+        const R = STREAM.BASE * ((window as any).__domvecPlantOneShell ? 1 : 1 + Math.floor(k / 32));
+        return [rr * Math.cos(th) * R, rr * Math.sin(th) * R, zz * R];
+      };
+      let k = (this.childCount.get(to) || 0);
+      let off = slot(k);
+      if (p && !(window as any).__domvecPlantAnySlot) {
+        const clear = 2 * STREAM.RADIUS * STREAM.SAFETY + STREAM.MARGIN;
+        const mates = pageMates ??= nodes.filter((m: any) => m.force && m.url === d.url && Number.isFinite(m.x));
+        const busy = (o: number[]) => mates.some((m: any) => Math.hypot(m.x - ((p.x ?? 0) + o[0]), m.y - ((p.y ?? 0) + o[1]), (m.z ?? 0) - ((p.z ?? 0) + o[2])) < clear);
+        for (let tries = 0; tries < 96 && busy(off); tries++) { k++; off = slot(k); this.slotStats.skipped++; }
+      }
       this.childCount.set(to, k + 1);
-      const zz = 1 - 2 * ((k % 32) + 0.5) / 32, rr = Math.sqrt(Math.max(0, 1 - zz * zz));
-      const th = k * Math.PI * (3 - Math.sqrt(5));
-      // Shell by shell: 32 directions per shell, and sibling 33 landed ON
-      // sibling 1 at the same radius -- 90 of 120 streaming nodes touching
-      // under one parent (G-93 run 44, nn p10 0.1 radii). Each further 32
-      // go one BASE further out. Planted `__domvecPlantOneShell`.
-      const R = STREAM.BASE * ((window as any).__domvecPlantOneShell ? 1 : 1 + Math.floor(k / 32));
-      const off = [rr * Math.cos(th) * R, rr * Math.sin(th) * R, zz * R];
       const jitter = (i: number) => (p ? off[i] : (Math.random() - 0.5) * 6);
       const page = !a.parent;
       // A branch of the page's patricia trie: a small interior node the
@@ -1519,6 +1533,7 @@ export class GraphView extends ItemView {
         x: (p?.x ?? 0) + jitter(0), y: (p?.y ?? 0) + jitter(1), z: (p?.z ?? 0) + jitter(2),
       };
       nodes.push(n);
+      if (pageMates) pageMates.push(n);
       byId.set(n.id, n);
       if (p) links.push({ source: p.id, target: n.id, force: true });
     }
@@ -1569,6 +1584,8 @@ export class GraphView extends ItemView {
 
   /** Children placed under each parent so far, for the newcomers' directions. */
   private childCount = new Map<string, number>();
+  /** Slots passed over because a streaming node of the page already sat there (G-93). */
+  slotStats = { skipped: 0 };
 
   /** Every force node drawn: what a redraw needs to put it back. */
   private forceSpecs = new Map<string, { parent: string; url: string; title: string;
