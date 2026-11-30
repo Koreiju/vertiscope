@@ -1921,7 +1921,15 @@ export function makeChecks(env) {
             const drift = proj.filter((n) => typeof n.fitX === "number")
               .map((n) => Math.hypot(n.x - n.fitX, n.y - n.fitY, (n.z || 0) - (n.fitZ || 0)));
             drift.sort((x, y) => x - y);
-            return { proj: proj.length, force: mine.filter((n) => n.force).length,
+            // Pending AND already stored (or changed): the defect. Pending with no
+            // stored chunk behind it is content new since the store -- the page
+            // moving (Wikipedia's dated donation banner, 2026-11-29: 20-27 nodes on
+            // some landings and none on others). Reported, not judged.
+            const map = b.pipebox && b.pipebox.map;
+            const specOf = (n) => (v.forceSpecs && v.forceSpecs.get(n.id)) || {};
+            const pend = mine.filter((n) => n.force && !n.branch && n.level !== "page");
+            const storedPend = pend.filter((n) => { const sp = specOf(n); return sp.stale || (sp.cid && map && map.stored && map.stored.has(sp.cid)); }).length;
+            return { proj: proj.length, force: storedPend, page_new: pend.length - storedPend, force_all: mine.filter((n) => n.force).length,
                      boxes: b.pipebox ? b.pipebox.diffEls.filter(shown).length : 0,
                      drift: drift.length ? Math.max(...drift) : 0,
                      drift95: drift.length ? drift[Math.floor(drift.length * 0.95)] : 0 };
@@ -1929,15 +1937,17 @@ export function makeChecks(env) {
           const visit = async (url, ms) => {
             b.go("about:blank"); await sleep(600);
             const t0 = Date.now(); b.go(url);
+            let maxNew = 0, maxAll = 0;
             let first = -1, maxForce = 0, maxBoxes = 0, maxDrift = 0, maxDrift95 = 0, last = null;
             while (Date.now() - t0 < ms) {
               const s = sample(url); last = s;
               if (first < 0 && s.proj > 0) first = Date.now() - t0;
+              maxNew = Math.max(maxNew, s.page_new); maxAll = Math.max(maxAll, s.force_all);
               maxForce = Math.max(maxForce, s.force); maxBoxes = Math.max(maxBoxes, s.boxes);
               maxDrift = Math.max(maxDrift, s.drift); maxDrift95 = Math.max(maxDrift95, s.drift95);
               await sleep(150);
             }
-            return { url, first_projected_ms: first, projected: last.proj, max_force: maxForce,
+            return { url, first_projected_ms: first, projected: last.proj, max_force: maxForce, max_page_new: maxNew, max_force_all: maxAll,
                      max_diff_boxes: maxBoxes, max_drift: Math.round(maxDrift * 10) / 10,
                      // p95 across a sample's nodes: a node whose transform
                      // position just moved in the stream reads as "drift"
