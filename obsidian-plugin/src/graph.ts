@@ -1500,7 +1500,12 @@ export class GraphView extends ItemView {
       this.childCount.set(to, k + 1);
       const zz = 1 - 2 * ((k % 32) + 0.5) / 32, rr = Math.sqrt(Math.max(0, 1 - zz * zz));
       const th = k * Math.PI * (3 - Math.sqrt(5));
-      const off = [rr * Math.cos(th) * STREAM.BASE, rr * Math.sin(th) * STREAM.BASE, zz * STREAM.BASE];
+      // Shell by shell: 32 directions per shell, and sibling 33 landed ON
+      // sibling 1 at the same radius -- 90 of 120 streaming nodes touching
+      // under one parent (G-93 run 44, nn p10 0.1 radii). Each further 32
+      // go one BASE further out. Planted `__domvecPlantOneShell`.
+      const R = STREAM.BASE * ((window as any).__domvecPlantOneShell ? 1 : 1 + Math.floor(k / 32));
+      const off = [rr * Math.cos(th) * R, rr * Math.sin(th) * R, zz * R];
       const jitter = (i: number) => (p ? off[i] : (Math.random() - 0.5) * 6);
       const page = !a.parent;
       // A branch of the page's patricia trie: a small interior node the
