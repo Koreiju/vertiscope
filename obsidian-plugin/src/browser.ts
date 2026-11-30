@@ -575,6 +575,7 @@ export class BrowserView extends ItemView {
     });
     // The document is ready to read once dom-ready fires, whatever the network
     // is still doing; a new main-frame navigation (not an in-page one) resets it.
+    view.addEventListener("will-navigate", (e: any) => { try { const u = new URL(String(e.url)); if (u.href === new URL(view.getURL()).href) this.onWillNavigate(u.href); } catch { /* not a url */ } });
     view.addEventListener("dom-ready", () => { this.domReady = true; this.fitDesktopWidth(); this.keepWindowsInCell(); this.keepVideoComposited(); this.watchScaled(); });
     // Armed on NAVIGATION: a page that hangs never reaches dom-ready.
     view.addEventListener("did-navigate", () => { window.setTimeout(() => this.watchScaled(), 300); });
@@ -1390,6 +1391,29 @@ export class BrowserView extends ItemView {
    * by the fold), so the page's document is not written. Planted
    * `video-overlay`: no sheet, the page blank again.
    */
+  /**
+   * 235 (a), 2026-11-29: "reloading is still happening". richardmille.com
+   * reloads ITSELF when its viewport changes size; our desktop-width zoom
+   * changed it on every load, so it reloaded ~4x/s (will-navigate 19 in 4 s
+   * scaled, 0 at native width) and the capture/graph churn made the whole app
+   * flicker. A URL the page re-navigates to itself more than 3 times in 3 s
+   * gets its host shown at native width for good: 3 self-reloads within 4 s (it ran at 1/s as well as 4/s). Planted `no-reload-guard`.
+   */
+  reloadGuard = { trips: 0, last: "" };
+  private selfNavs: number[] = [];
+  private selfNavUrl = "";
+  private onWillNavigate(url: string): void {
+    if (this.plant.has("no-reload-guard")) return;
+    const now = performance.now();
+    if (url !== this.selfNavUrl) { this.selfNavUrl = url; this.selfNavs = []; }
+    this.selfNavs = this.selfNavs.filter((t) => now - t < 4000); this.selfNavs.push(now);
+    if (this.selfNavs.length < 3) return;
+    let host = ""; try { host = new URL(url).host; } catch { return; }
+    if (!host || this.nativeHosts.has(host)) return;
+    this.nativeHosts.add(host); this.reloadGuard.trips++; this.reloadGuard.last = host; this.selfNavs = [];
+    this.fitDesktopWidth();
+  }
+
   videoSheets = 0;
   private keepVideoComposited(): void {
     const wv: any = this.webview;

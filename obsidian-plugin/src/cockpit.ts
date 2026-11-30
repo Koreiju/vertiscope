@@ -617,13 +617,17 @@ export class Cockpit {
     for (const l of leaves) {
       const v: any = l.view;
       const on = isSlate(this.app, v?.file || null);
-      (l as any).containerEl?.toggleClass?.("domvec-slate", on);
+      // Written only when it differs (235: the leaf's class list was rewritten
+      // 8x/s with no change). Planted `__domvecPlantDecorateChurn`.
+      const ce: HTMLElement | undefined = (l as any).containerEl;
+      const churn = !!(window as any).__domvecPlantDecorateChurn;
+      if (ce && (churn || ce.classList.contains("domvec-slate") !== on)) ce.toggleClass("domvec-slate", on);
       // A NOTEBOOK's markdown is a slate (PLUGIN_GOAL 131-132: "the slate is
       // the markdown part of the notebook"): its lines outside the code fences
       // take the slate's form and gestures; the fences stay cells. Planted
       // `__domvecPlantNotebookPlain`: notebooks' markdown plain, as before.
       const nb = !on && isNotebook(this.app, v?.file || null) && !(window as any).__domvecPlantNotebookPlain;
-      (l as any).containerEl?.toggleClass?.("domvec-nb-slate", nb);
+      if (ce && (churn || ce.classList.contains("domvec-nb-slate") !== nb)) ce.toggleClass("domvec-nb-slate", nb);
       if ((on || nb) && v.contentEl && !this.slateHooked.has(v.contentEl)) this.hookSlate(v);
       if (on || nb) this.restoreFolds(v);
       if (v?.file?.path === COCKPIT_PATH && v.contentEl && !this.hooked.has(v.contentEl)) this.hook(v);

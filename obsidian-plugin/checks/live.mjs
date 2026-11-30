@@ -26928,6 +26928,53 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-235a",
+      asks: "a page that reloads itself when its viewport resizes (richardmille.com under our desktop-width zoom) settles: after the guard trips, no self-reloads in the next 4 s (235 a: 'reloading is still happening'); planted no-reload-guard it keeps reloading",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view, wv = b.webview;
+          if (${planted}) b.plant.add("no-reload-guard"); else b.plant.delete("no-reload-guard");
+          b.nativeHosts.delete("www.richardmille.com"); const t0 = b.reloadGuard.trips;
+          try {
+            b.go("about:blank"); await sleep(1000);
+            b.go("https://www.richardmille.com/"); await sleep(9000);
+            let n = 0; const h = () => n++; wv.addEventListener("will-navigate", h);
+            await sleep(4000); wv.removeEventListener("will-navigate", h);
+            return { planted: ${planted}, self_reloads_4s: n, trips: b.reloadGuard.trips - t0 };
+          } finally { b.plant.delete("no-reload-guard"); b.go("about:blank"); await sleep(800); }
+        })()`, { timeout: 40000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !clean.error && clean.self_reloads_4s === 0 && clean.trips >= 1 && !planted.error && planted.self_reloads_4s > 3, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-235b",
+      asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
+      async run() {
+        const r = await env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const arm = async (plant) => {
+            window.__domvecPlantDecorateChurn = plant; window.__domvecPlantMiniRebuild = plant;
+            try {
+              await sleep(600);
+              let leaf = 0, mini = 0;
+              const mo = new MutationObserver((ms) => { for (const m of ms) {
+                if (m.type === "attributes" && m.target.classList?.contains("workspace-leaf") && m.target.closest(".domvec-plane-card")) leaf++;
+                if (m.type === "childList" && m.target.classList?.contains("domvec-pipebox-mini")) mini++; } });
+              mo.observe(document.body, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
+              await sleep(3000); mo.disconnect();
+              return { leaf_rewrites: leaf, badge_rebuilds: mini };
+            } finally { window.__domvecPlantDecorateChurn = false; window.__domvecPlantMiniRebuild = false; }
+          };
+          const cards = document.querySelectorAll(".domvec-plane-card .workspace-leaf").length;
+          return { cards, clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 20000 });
+        const c = r?.clean, p = r?.planted;
+        return { pass: !!c && r.cards > 0 && c.leaf_rewrites === 0 && c.badge_rebuilds <= 2 && p.leaf_rewrites > 5 && p.badge_rebuilds > 2, evidence: r };
+      },
+    },
+    {
       id: "B-fit",
       asks: "a plane card given a tall height (restored or resized) keeps it while its text is long, and its height does not flip back and forth (2026-11-29: 'all panel sizes are now flickering down and compacted'); planted __domvecPlantFitFlicker it is cut to the default ceiling",
       async run() {

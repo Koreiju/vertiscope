@@ -83,6 +83,8 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
 export class PipelineBox {
   readonly el: HTMLElement;
   private mini: HTMLElement;
+  private miniKey = "";
+  miniRebuilds = 0;
   private full: HTMLElement;
   private outline: HTMLElement;
   /** Boxes outlining the last drain's diff (`G-90`), reused drain to drain. */
@@ -1049,18 +1051,25 @@ export class PipelineBox {
     const healthy = s && proj && drawable > 0 && proj.chunks >= drawable && proj.hub;
 
     // ---- collapsed: one line -------------------------------------------
-    this.mini.empty();
-    const dot = this.mini.createSpan({ cls: "domvec-pipebox-dot" });
-    dot.addClass(!s ? "is-idle" : healthy ? "is-ok" : "is-warn");
-    if (!s || !url || url === "about:blank") {
-      this.mini.createSpan({ text: "pipeline idle" });
-    } else {
+    // Rebuilt only when what it says changes (235: "the bottoms of the panels
+    // are still flickering" -- it emptied and re-made its spans every tick).
+    // Planted `__domvecPlantMiniRebuild`.
+    const cls = !s ? "is-idle" : healthy ? "is-ok" : "is-warn";
+    let text = "pipeline idle";
+    if (s && url && url !== "about:blank") {
       const parts: string[] = [];
       if (lastSeen) parts.push(fmt(lastSeen.stages.end_to_end));
       parts.push(proj && proj.forceAll
         ? `${proj.force} in the force tree`
         : `${proj ? proj.chunks : "?"}/${drawable} in graph`);
-      this.mini.createSpan({ text: parts.join(" · ") });
+      text = parts.join(" · ");
+    }
+    const key = cls + "|" + text;
+    if (key !== this.miniKey || (window as any).__domvecPlantMiniRebuild) {
+      this.miniKey = key; this.miniRebuilds++;
+      this.mini.empty();
+      this.mini.createSpan({ cls: "domvec-pipebox-dot " + cls });
+      this.mini.createSpan({ text });
     }
 
     this.expanded = this.userOpen || this.peek;
