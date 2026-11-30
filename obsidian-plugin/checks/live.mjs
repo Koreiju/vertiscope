@@ -3462,6 +3462,13 @@ export function makeChecks(env) {
       id: "G-113",
       asks: "hovering a chunk on the page flies the 3D camera to THAT chunk on THIS page (its stored copy or its streamed chunk -- never a dedup lead on another page, PLUGIN_GOAL 162) and opens its panel at once with content, the outline fits inside the page, and the panel closes when the hover ends -- a planted no-focus arm does none of it",
       async run() {
+        // The flight on hover is the fly-to panel mode's (graph.ts hover path);
+        // set it for this check and give the reader back their own mode.
+        const was = await evaluate(`(() => { const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view; if (!v) return null; const w = v.panelsOn; if (w !== "flyto") v.setPanelsOn("flyto"); return w; })()`);
+        try { return await this.run0(); }
+        finally { if (was && was !== "flyto") await evaluate(`(() => { const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view; if (v) v.setPanelsOn(${JSON.stringify(was)}); })()`); }
+      },
+      async run0() {
         // 2026-10-06: "hovering overlays should zoom-focus the camera in the
         // 3D editor on the specific chunk ... when this flying happens, this
         // also opens the panels on the 3D side, but closes them when the
