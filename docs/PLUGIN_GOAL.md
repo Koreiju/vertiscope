@@ -8032,3 +8032,11 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > richard mille and the clipboard flickering. you should have kept the exact same format of our old page-based rendering on our clicked chunk billboard panels when bringing things into our fence  rendering and interactions with ```. Also, the markdown side should be the exact same
 
 *Read as (234), mine: (a) a ```chunk fence, cursor outside, is the CLICKED 3D chunk panel's page form exactly -- same drawing, same interactions -- not an approximation of it; (b) cursor inside, the panel's markdown form exactly (the stuck panel's markdown cell); (c) still open: PG-139 (richardmille renders) and the clipboard flicker, which 231b's grace did not end for the reader.*
+
+### 235. Reloading continues; the browser slate card is not one of the cells; no stopping (2026-11-29)
+
+> reloading is still happening. bottom fields of this confusing panel that doesn't match any of the cells i've described (closest match, but far from it, is a formally defined tool cell).stopping here is no excuse. there are tons of bugs on performance (flickers, rendering issues, accuracy of fenced rendering with specified requirements, your own manual evaluation of the result and the original vision of the requirements for designs) and features ( a fully functioning 2D computation graph, including tools, quantized models, code, markdown, rendering fences, vscode full extensions in fenced code cells when interactive and their tool cell counterparts for code editing tools, etc).
+
+(Image: the bottom of the `browser` card on the plane -- `boxes false`, `scope live` slate rows over a tall empty area.)
+
+*Read as (235), mine: (a) the reload storm is not over; (b) the `browser` slate card (url / back / forward / scan / live / boxes / scope rows) is not a cell the reader defined -- the nearest is a formally defined TOOL cell, and it should become one (a ```tool fence for the browser), with no empty tail; (c) keep working; the open list is performance (flicker, rendering, fence accuracy against the requirements, my own visual judgement against the original designs) and features (a fully working 2D computation graph: tools, quantized models, code, markdown, rendering fences, full VS Code-grade editing in interactive code fences and their tool-cell counterparts).*
