@@ -4799,8 +4799,13 @@ export class GraphView extends ItemView {
       // A HOVER preview is the same editor too (PLUGIN_GOAL 133: one panel
       // for billboards, code panels and cells) -- its open cost measured in
       // `cellStats.hover_ms`. Planted `plantHoverStatic`: the light render.
-      const hoverCell = !entry.el.hasClass("is-stuck") && !this.plantHoverStatic && !this.plantStaticMarkdown;
-      if (entry.el.hasClass("is-stuck") && !this.plantStaticMarkdown) {
+      // A STUCK panel too draws the light render first and swaps its editor in
+      // once mounted: awaiting the mount on an emptied body left a pinned
+      // panel blank for the editor's cold open (D-36 planted arm, 11-30:
+      // board text "" ~1 s after the pin). Planted `plantStuckWaitsBlank`.
+      const stuck = entry.el.hasClass("is-stuck");
+      const hoverCell = (!stuck || !this.plantStuckWaitsBlank) && !this.plantHoverStatic && !this.plantStaticMarkdown;
+      if (stuck && this.plantStuckWaitsBlank && !this.plantStaticMarkdown) {
         const cellMd = this.chunkMarkdown(entry.payload);
         if (await this.mountCell(entry, body, cellMd)) { (entry.formLog = entry.formLog || []).push({ form: "markdown-cell", fresh, fallback, at: Math.round(performance.now() - (entry.openedAt || 0)), form_was: entry.form }); return true; }
       }
@@ -4830,6 +4835,7 @@ export class GraphView extends ItemView {
           host.remove();
           const box = body.querySelector(".domvec-bb-cell") as HTMLElement | null;
           if (box) box.style.display = "";
+          if (stuck) (entry.formLog = entry.formLog || []).push({ form: "markdown-cell", fresh, fallback, at: Math.round(performance.now() - (entry.openedAt || 0)), form_was: entry.form });
           this.cellStats.hover++; this.cellStats.hover_ms = Math.round(performance.now() - t0);
         });
       }
@@ -9497,6 +9503,7 @@ export class GraphView extends ItemView {
   }
   /** Planted (133): stuck panels' markdown the static render, as before. */
   plantStaticMarkdown = false;
+  plantStuckWaitsBlank = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;
   /** The chunk's markdown as a NOTE, opened in a real editor leaf inside the
