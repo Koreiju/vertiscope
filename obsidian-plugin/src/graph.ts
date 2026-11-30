@@ -4559,6 +4559,23 @@ export class GraphView extends ItemView {
     return "markdown";
   }
 
+  /** 234 (b): the chunk panel's MARKDOWN form, drawn into any host -- the same
+   *  chunkMarkdown and the same Obsidian renderer the panel uses, links to the
+   *  browser cell. Read-only, as 151 asks of a cell's markdown view. */
+  async drawChunkMarkdown(host: HTMLElement, cid: string): Promise<boolean> {
+    const payload: any = await this.chunkPayload(cid);
+    const md = payload ? this.chunkMarkdown(payload) : "";
+    host.empty();
+    if (!md.trim()) { host.setText("(no lines stored for this chunk)"); return false; }
+    const box = host.createDiv({ cls: "domvec-bb-md markdown-rendered" });
+    await MarkdownRenderer.render(this.app, md, box, "", this);
+    box.querySelectorAll("a").forEach((a: HTMLAnchorElement) => {
+      a.onclick = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation();
+        const h = a.getAttribute("href") || a.getAttribute("data-href") || ""; if (/^https?:/.test(h)) this.onNavigate(h); };
+    });
+    return true;
+  }
+
   private async completePageSnapshot(entry: any): Promise<any | null> {
     const id = entry.node.id;
     const payload: any = entry.payload || (await this.chunkPayload(id));

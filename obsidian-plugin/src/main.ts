@@ -86,7 +86,7 @@ import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote } from "./chatcell";
 import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
-import { chunkBlockProcessor, chunkCellExtension, executeChunkFenceOnExit } from "./chunkcell";
+import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
 import { slateLint, slateLintStats } from "./slatelint";
 import { EditorView as CmView } from "@codemirror/view";
@@ -447,6 +447,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEditorExtension(linkGesture(this.gesture));
     this.registerEditorExtension(toolHistoryExtension());
     this.registerEditorExtension(chunkCellExtension((addr, act, val) => this.enact(addr, act, val)));
+    this.registerEditorExtension(chunkMarkdownInsideField(this.app));
     this.registerEditorExtension(chunkGutter()); this.registerEditorExtension(problemExtension);
     // G-447 / G-450 / G-460 (PLUGIN_GOAL 200 e, 201 c, 207 e): VS Code-grade completions,
     // signature help, hover docs, go-to-definition, cross-notebook F2 rename & references,

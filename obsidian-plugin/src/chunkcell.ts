@@ -18,7 +18,7 @@
  * affordance tool-cell hydration so `G-456`'s non-vacuity check catches it.
  */
 
-import { RangeSetBuilder } from "@codemirror/state";
+import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -54,6 +54,7 @@ export interface ChunkAffordanceTool {
 export const chunkCellStats = {
   rendered_page: 0,
   rendered_dual: 0,
+  md_inside: 0,
   hydrated: 0,
   inline_tools_drawn: 0,
   enacted: 0,
@@ -582,4 +583,58 @@ export async function executeChunkFenceOnExit(
   });
 
   return ran;
+}
+
+/**
+ * 234 (b), 2026-11-29: "the markdown side should be the exact same" -- with the
+ * cursor INSIDE a ```chunk fence, the stored markdown below `---` is drawn as
+ * the 3D chunk panel's markdown form (GraphView.drawChunkMarkdown, the same
+ * renderer), read-only as 151 asks; the `cid:` header stays editable, so the
+ * cursor has a line to sit on. A block replace needs a StateField (a view
+ * plugin may not replace across lines). Planted `__domvecPlantFenceRawInside`:
+ * the raw source lines, as before.
+ */
+class ChunkMarkdownWidget extends WidgetType {
+  constructor(private app: App, private cid: string) { super(); }
+  eq(o: ChunkMarkdownWidget): boolean { return o.cid === this.cid; }
+  toDOM(): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "domvec-chunk-md-inside";
+    el.dataset.cid = this.cid;
+    const gv: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+    if (gv && typeof gv.drawChunkMarkdown === "function") { void gv.drawChunkMarkdown(el, this.cid).then(() => { chunkCellStats.md_inside++; }); }
+    else el.setText("(open the 3D view to draw this chunk's markdown)");
+    return el;
+  }
+  ignoreEvent(): boolean { return false; }
+}
+
+export function chunkMarkdownInsideField(app: App) {
+  const build = (state: EditorState): DecorationSet => {
+    if ((window as any).__domvecPlantFenceRawInside || (window as any).__domvecPlantNoChunkCell) return Decoration.none;
+    const doc = state.doc, text = doc.toString();
+    if (!text.includes("```chunk")) return Decoration.none;
+    const cur = doc.lineAt(state.selection.main.head).number - 1;
+    const b = new RangeSetBuilder<Decoration>();
+    for (const f of findFences(text).filter((x) => /^chunk$/i.test(x.lang))) {
+      if (cur < f.openLine || cur > f.closeLine) continue;
+      const parsed = parseChunkFence(f.body);
+      if (!parsed.cid) continue;
+      // Body lines are 1-based openLine+2 .. closeLine; the first `---` ends the header.
+      let sep = -1;
+      for (let n = f.openLine + 2; n <= f.closeLine && n <= doc.lines; n++) if (doc.line(n).text.trim() === "---") { sep = n; break; }
+      if (sep < 0 || sep + 1 > f.closeLine) continue;
+      // The cursor ON a body line would be swallowed: keep it on the header.
+      if (cur + 1 > sep) continue;
+      const from = doc.line(sep + 1).from, to = doc.line(Math.min(f.closeLine, doc.lines)).to;
+      if (to <= from) continue;
+      b.add(from, to, Decoration.replace({ block: true, widget: new ChunkMarkdownWidget(app, parsed.cid) }));
+    }
+    return b.finish();
+  };
+  return StateField.define<DecorationSet>({
+    create: (s) => build(s),
+    update: (v, tr) => (tr.docChanged || tr.selection ? build(tr.state) : v),
+    provide: (f) => EditorView.decorations.from(f),
+  });
 }

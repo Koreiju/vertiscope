@@ -26871,7 +26871,7 @@ export function makeChecks(env) {
         const arm = (planted, surface) => env.evaluate(`(async () => { ${GV}
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
-          window.__domvecPlantDistilledFence = ${planted}; window.__domvecPlantFenceCodeFace = ${planted};
+          window.__domvecPlantDistilledFence = ${planted}; window.__domvecPlantFenceCodeFace = ${planted}; window.__domvecPlantFenceRawInside = ${planted};
           // A web chunk the 3D world draws (the store's own cid, not a unit).
           const wn = v.graph.graphData().nodes.find((x) => x.level === "chunk" && /^https?:/.test(String(x.url || "")) && !String(x.id).includes("|") && !String(x.id).startsWith("page:"));
           let cid = wn ? String(v.storedCidOf ? v.storedCidOf(String(wn.id)) : wn.id) : "";
@@ -26881,7 +26881,7 @@ export function makeChecks(env) {
             const h = (sr?.hits || []).find((x) => x.cid && /^https?:/.test(String(x.url || "")));
             if (h) { cid = String(h.cid); break; }
           }
-          if (!cid) { window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false; return { error: "no web chunk" }; }
+          if (!cid) { window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false; window.__domvecPlantFenceRawInside = false; return { error: "no web chunk" }; }
           const path = "domvec-checks/b5 ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           const f = await app.vault.create(path, "# b5" + NL + NL + F + "chunk" + NL + "cid: " + cid + NL + F + NL + NL + "tail" + NL);
           let leaf = null, out = { surface: "${surface}" };
@@ -26902,9 +26902,13 @@ export function makeChecks(env) {
               const lines = Array.from(root.querySelectorAll(".cm-line.domvec-chunk-src"));
               out.src_lines = lines.length;
               out.src_font = lines[0] ? getComputedStyle(lines[0]).fontFamily.slice(0, 40) : "";
+              await sleep(900);
+              const inside = root.querySelector(".domvec-chunk-md-inside");
+              out.md_inside = inside ? (inside.querySelector(".markdown-rendered") ? "rendered" : "empty") : "";
+              out.raw_visible = Array.from(root.querySelectorAll(".cm-line")).some((l) => /^[ ]*[{]"chunk":/.test(l.textContent || ""));
               ed.setCursor({ line: 0, ch: 0 }); }
           } finally {
-            window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false;
+            window.__domvecPlantDistilledFence = false; window.__domvecPlantFenceCodeFace = false; window.__domvecPlantFenceRawInside = false;
             try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
             await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
@@ -26912,7 +26916,7 @@ export function makeChecks(env) {
         })()`, { timeout: 40000 });
         const ev = {};
         for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
-        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !!c?.cell && c.foot === 0 && (c.drawn === "frame" || c.drawn === "md") && c.src_lines > 0 && !/mono/i.test(c.src_font) && !!p?.cell && p.dual === "" && p.src_lines === 0; };
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !!c?.cell && c.foot === 0 && (c.drawn === "frame" || c.drawn === "md") && c.md_inside === "rendered" && !!p?.cell && p.dual === "" && p.md_inside === ""; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
       },
     },
@@ -27098,6 +27102,18 @@ export function makeChecks(env) {
     const orig = c.run.bind(c);
     c.asks = "[superseded by PLUGIN_GOAL 158: the ego is a toolspace notebook; no k/n rows retained] " + c.asks;
     c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 158", ...(r.evidence || {}) } }; };
+  }
+
+  // SUPERSEDED by PLUGIN_GOAL 233/234 (2026-11-29): G-456 asked for the
+  // distilled shadow-DOM stand-in outside the fence and raw lines with inline
+  // tool widgets inside; the user then asked for the clicked panel's exact page
+  // and markdown forms. B-5 holds the new contract. G-456 still runs, labelled,
+  // so its evidence keeps saying what it finds.
+  for (const c of CHECKS) {
+    if (c.id !== "G-456") continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 233/234: the fence is the panel's page and markdown forms; see B-5] " + c.asks;
+    c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 233/234", ...(r.evidence || {}) } }; };
   }
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
