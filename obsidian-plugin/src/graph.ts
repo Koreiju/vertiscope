@@ -4249,15 +4249,18 @@ export class GraphView extends ItemView {
       cell.onpointerdown = (e: PointerEvent) => e.stopPropagation();
       cell.onclick = (e: MouseEvent) => { e.stopPropagation(); void this.onPrototype?.(String(node.id)); };
     }
+    // 233 / 236 e: no buttons under or on a chunk panel beyond the card's own
+    // row -- chat, + ego and triples left the header (the pull, the ego tag
+    // and the extraction stay as functions). Planted `plantChunkHeadButtons`.
     // Any chunk pulled into the notebook's chat (P-N7).
-    if (node.level !== "page" && !String(node.id || "").startsWith("page:")) {
+    if (this.plantChunkHeadButtons && node.level !== "page" && !String(node.id || "").startsWith("page:")) {
       const pull = head.createSpan({ cls: "domvec-bb-cell domvec-bb-chat", text: "chat" });
       pull.setAttr("aria-label", "pull this chunk into the notebook's chat");
       pull.onpointerdown = (e: PointerEvent) => e.stopPropagation();
       pull.onclick = (e: MouseEvent) => { e.stopPropagation(); void this.onPullToChat?.(String(node.id)); };
     }
     // The ego tag (item 74b): this chunk into the ego set, or out of it.
-    if (node.level !== "page" && !String(node.id || "").startsWith("page:")) {
+    if (this.plantChunkHeadButtons && node.level !== "page" && !String(node.id || "").startsWith("page:")) {
       const cid = String(node.id);
       const tag = head.createSpan({ cls: "domvec-bb-cell domvec-bb-ego" });
       const paint = () => { const on = this.egoTags.has(cid) || this.egoTags.has(this.storedCidOf(cid)); tag.setText(on ? "ego ✓" : "+ ego"); tag.toggleClass("is-on", on); };
@@ -4380,7 +4383,7 @@ export class GraphView extends ItemView {
     // A chunk's knowledge-graph triples, drawn as nodes hung from it (G-264,
     // G-260): Triplex over a web chunk's prose, the compact code KG for a
     // `code://` chunk. A field in the panel, not a verb typed anywhere.
-    if (!this.plantNoKg && !String(node.id).includes("|") && !String(node.id).startsWith("f:")) {
+    if (this.plantChunkHeadButtons && !this.plantNoKg && !String(node.id).includes("|") && !String(node.id).startsWith("f:")) {
       const kg = head.createSpan({ cls: "domvec-bb-kg", text: "triples" });
       kg.setAttr("aria-label", "extract this chunk's knowledge-graph triples and draw them");
       kg.onpointerdown = (e: PointerEvent) => e.stopPropagation();
@@ -9520,6 +9523,7 @@ export class GraphView extends ItemView {
   /** Planted (133): stuck panels' markdown the static render, as before. */
   plantStaticMarkdown = false;
   plantStuckWaitsBlank = false;
+  plantChunkHeadButtons = false;
   plantReglideProjected = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;

@@ -9095,7 +9095,7 @@ export function makeChecks(env) {
             for (const bb of v.billboardState()) v.closeBillboard(bb.id);
             await v.openBillboard(node);
             const ctl = (cls) => document.querySelector('.domvec-bb[data-cid="' + cid + '"] .' + cls);
-            await until(() => !!ctl("domvec-bb-chat"), 8000);
+            await until(() => !!ctl("domvec-bb-cell"), 8000);
             const made0 = plugin.prototypeStats.made;
             ctl("domvec-bb-cell").click();
             await until(() => plugin.prototypeStats.made > made0, 8000);
@@ -9106,7 +9106,7 @@ export function makeChecks(env) {
             // 3. The same chunk panel pulled into THIS note's chat.
             const chat = plugin.nbChats.forView(leaf.view);
             await chat.reset();
-            ctl("domvec-bb-chat").click();
+            await v.onPullToChat(cid); // 233/236 e: the header button is gone; the pull stays
             await until(() => chat.pins.some((p) => p.cid === cid), 5000);
             out.pinned = chat.pins.map((p) => p.cid);
             await chat.send("Reply with the single word ok.");
@@ -9118,7 +9118,7 @@ export function makeChecks(env) {
             chat.plantDropPins = true;
             try {
               await chat.reset();
-              ctl("domvec-bb-chat").click();
+              await v.onPullToChat(cid); // 233/236 e: the header button is gone; the pull stays
               await until(() => chat.pins.length > 0, 5000);
               await chat.send("Reply with the single word ok.");
               const tp = await turnsOf(nb.path);
