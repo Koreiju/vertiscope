@@ -7998,6 +7998,11 @@ export class GraphView extends ItemView {
   craftBoxStats = { placed: 0, last: null as null | number[] };
   private placeCraftBox(): void {
     const host = this.contentEl; const b = this.craft?.regionRect();
+    // The library's own hint says the mouse orbits the world; under 238 it does not.
+    const ni = host.querySelector(".scene-nav-info") as HTMLElement | null;
+    const say = (window as any).__domvecPlantCraftInputToWorld ? "Left-click: rotate, Mouse-wheel/middle-click: zoom, Right-click: pan"
+      : "W/A/S/D + arrows: move the world · drag around the craft: turn it · in its box: drag moves it, wheel zooms";
+    if (ni && ni.textContent !== say) ni.textContent = say;
     if (!b || (window as any).__domvecPlantCraftInputToWorld) { if (this.craftBox) this.craftBox.style.display = "none"; return; }
     if (!this.craftBox || !this.craftBox.isConnected) this.craftBox = host.createDiv({ cls: "domvec-craft-box" });
     const r = host.getBoundingClientRect(), s = this.craftBox.style;
