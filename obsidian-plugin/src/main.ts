@@ -517,10 +517,12 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         this.chatCellStats.last = { ...cells, after: prev };
       }
       const name = (p: string) => p.split("/").pop()!.replace(/\.md$/, "");
-      const entry = `## ${at}` + NL + NL + `> ${prompt.replace(/\n/g, NL + "> ")}` + NL + NL
-        + `from ${toNote}` + given + NL + NL
-        + (cells ? `${mdLink(cells.prompt)} -> ${mdLink(cells.reply)}` + NL + NL : "")
-        + "*(awaiting the reply)*" + NL;
+      // Item 236 f: with chat cells the index is a list of links -- the prompt,
+      // its context and the reply live in the cells, not copied here again.
+      const entry = cells
+        ? `- ${at} ${mdLink(cells.prompt)} -> ${mdLink(cells.reply)}` + NL
+        : `## ${at}` + NL + NL + `> ${prompt.replace(/\n/g, NL + "> ")}` + NL + NL
+          + `from ${toNote}` + given + NL + NL + "*(awaiting the reply)*" + NL;
       const f = this.app.vault.getAbstractFileByPath(path);
       if (f instanceof TFile) await this.app.vault.process(f, (t) => t.replace(/\s*$/, "") + NL + NL + entry);
       else await this.app.vault.create(path, `# prompts of ${toNote}` + NL + NL + entry);
@@ -544,7 +546,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (replyCell) {
         // The reply in its own cell; the index points at it, not a second copy.
         await swap(replyCell, "", body);
-        await swap(path, "## " + stamp, reply ? "*(replied)*" : body);
       } else await swap(path, "## " + stamp, body);
       // What the model was actually GIVEN, on the prompt's own cell (159:
       // "whether or not we have context control correct"): how much was new

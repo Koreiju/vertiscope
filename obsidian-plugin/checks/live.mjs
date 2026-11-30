@@ -18282,8 +18282,14 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(prompts);
             out.prompts_note = !!f;
             const text = f ? await app.vault.read(f) : "";
-            out.has_prompt = text.includes("g305 " + st);
-            out.links_back = text.includes("[[" + nb.split("/").pop().replace(/\\.md$/, "") + "]]");
+            const cellP = plugin.chatCellStats && plugin.chatCellStats.last && plugin.chatCellStats.last.prompt;
+            const cf = cellP ? app.vault.getAbstractFileByPath(cellP) : null;
+            const ctext = cf ? await app.vault.read(cf) : "";
+            out.has_prompt = (ctext || text).includes("g305 " + st);
+            // Item 236 f: the index links the cells and does not copy the prompt again.
+            out.index_dup = !!ctext && text.includes("g305 " + st);
+            out.links_back = text.includes("(" + encodeURI(nb) + ")") || text.includes("[[" + nb.split("/").pop().replace(/\\.md$/, "") + "]]");
+            out.cell = cellP || null;
             out.reply_filled = f ? !text.includes("*(awaiting the reply)*") : false;
             c.dirty();
             out.craft_has_prompts = await until(() => c.nodes.some((n) => n.kind === "note" && n.path === prompts), 12000);
@@ -18301,7 +18307,7 @@ export function makeChecks(env) {
         })()`, { timeout: 120000 });
         const clean = await arm(false);
         const planted = await arm(true);
-        const ok = (x) => !!x && x.prompts_note && x.has_prompt && x.links_back && x.craft_has_prompts && x.ego_has_prompts && x.craft_has_md && x.ego_has_md;
+        const ok = (x) => !!x && x.prompts_note && x.has_prompt && !x.index_dup && x.links_back && x.craft_has_prompts && x.ego_has_prompts && x.craft_has_md && x.ego_has_md;
         return { pass: ok(clean) && !!planted && !planted.prompts_note, evidence: { clean, planted } };
       },
     },
@@ -18345,15 +18351,16 @@ export function makeChecks(env) {
             const nm = (n, k) => base + " chat " + String(n).padStart(3, "0") + " " + k;
             out.cells = [P1, R1, P2, R2].filter((x) => x !== null).length;
             out.p1_prompt = !!P1 && P1.includes("g366 " + st);
+            const lk = (t, pre, n) => t.includes(pre + "[[" + n + "]]") || t.includes(pre + "[" + n + "](") || t.includes(encodeURI(n) + ".md)");
             out.p1_first = !!P1 && P1.includes("first turn");
-            out.r1_answers = !!R1 && R1.includes("answers [[" + nm(1, "prompt") + "]]");
-            out.p2_after = !!P2 && P2.includes("after [[" + nm(1, "reply") + "]]");
-            out.r2_answers = !!R2 && R2.includes("answers [[" + nm(2, "prompt") + "]]");
+            out.r1_answers = !!R1 && lk(R1, "answers ", nm(1, "prompt"));
+            out.p2_after = !!P2 && lk(P2, "after ", nm(1, "reply"));
+            out.r2_answers = !!R2 && lk(R2, "answers ", nm(2, "prompt"));
             out.r1_filled = !!R1 && !R1.includes("*(awaiting the reply)*") && R1.length > 60;
             out.p1_sent = P1 ? (/sent: (\\d+) new to the chat, (\\d+) already in it/.exec((await read(cell(1, "prompt"))) || "") || []).slice(1).map(Number) : null;
             out.p2_sent = (/sent: (\\d+) new to the chat, (\\d+) already in it/.exec((await read(cell(2, "prompt"))) || "") || []).slice(1).map(Number);
             const I = await read(index);
-            out.index_links = !!I && I.includes("[[" + nm(1, "prompt") + "]] -> [[" + nm(1, "reply") + "]]") && I.includes("[[" + nm(2, "reply") + "]]");
+            out.index_links = !!I && lk(I, "", nm(1, "prompt")) && lk(I, "", nm(1, "reply")) && lk(I, "", nm(2, "reply"));
             // The craft: the four notes, and the chain between them as link edges.
             const ids = [cell(1, "prompt"), cell(1, "reply"), cell(2, "prompt"), cell(2, "reply")].map((p) => "craft:" + p);
             const linked = (a, b) => c.edges.some((e) => e.kind === "link" && ((e.a === a && e.b === b) || (e.a === b && e.b === a)));
