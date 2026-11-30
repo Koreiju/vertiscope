@@ -38,6 +38,9 @@ export const toolCellStats = {
 export interface ToolCellHost {
   sidecarBase: () => string;
   carryAsk: (ask: any) => Promise<any>;
+  /** The fence this cell lives in: ```tool, or ```browser (239 (2): "we render
+   *  the browser cell the exact same as a tool cell, but it gets a dedicated fence"). */
+  lang?: string;
 }
 
 /** Insert `historyLine` directly above the ` ```tool ` fence at `openLine`, and optionally update its body to `newFenceBody`. */
@@ -47,11 +50,12 @@ export async function writeToolStepToNote(
   openLineHint: number,
   newFenceBody: string | null,
   historyLine: string | null,
+  lang = "tool",
 ): Promise<boolean> {
   let wrote = false;
   await app.vault.process(file, (raw) => {
     const lines = raw.replace(/\r\n/g, NL).split(NL);
-    const fences = findFences(lines.join(NL)).filter((f) => f.lang.toLowerCase() === "tool");
+    const fences = findFences(lines.join(NL)).filter((f) => f.lang.toLowerCase() === lang);
     if (!fences.length) return raw;
     const f = fences.find((x) => x.openLine === openLineHint) || fences[fences.length - 1];
     if (newFenceBody !== null && newFenceBody.trim()) {
@@ -107,7 +111,14 @@ export async function executeToolFenceOnExit(
 
 /** Markdown code-block processor for ` ```tool ` (`G-421` + `G-453`). */
 export function toolBlockProcessor(app: App, host: ToolCellHost) {
+  const lang = host.lang || "tool";
   return async (src: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
+    // A ```browser fence holds a url (or browser args): the browser tool's call.
+    if (lang === "browser") {
+      const s = src.trim();
+      if (!s.startsWith("{")) src = JSON.stringify({ browser: { url: (s.split("\n")[0] || "").trim() } });
+      else { try { const j = JSON.parse(s); if (!j.browser) src = JSON.stringify({ browser: j }); } catch { /* left as written */ } }
+    }
     if ((window as any).__domvecPlantNoToolPanel) {
       el.createEl("pre", { text: src });
       return;
@@ -116,7 +127,7 @@ export function toolBlockProcessor(app: App, host: ToolCellHost) {
     const base = host.sidecarBase().trim().replace(/[/]+$/, "");
     const info = ctx.getSectionInfo(el);
     const openLine = info?.lineStart ?? -1;
-    const session = `${ctx.sourcePath || "note"}#tool`;
+    const session = `${ctx.sourcePath || "note"}#${lang}`;
 
     const paint = async (payload: { source?: string; call?: any }) => {
       el.empty();
@@ -267,14 +278,14 @@ export function toolBlockProcessor(app: App, host: ToolCellHost) {
         for (const a of res.asks || []) await host.carryAsk(a);
         const f = ctx.sourcePath ? app.vault.getAbstractFileByPath(ctx.sourcePath) : null;
         if (f instanceof TFile) {
-          await writeToolStepToNote(app, f, openLine, res.fence || null, res.history_line || null);
+          await writeToolStepToNote(app, f, openLine, res.fence || null, res.history_line || null, lang);
         }
       } else if (payload.call && res.navigated && res.fence && !(window as any).__domvecPlantNavKeepsFence) {
         // back/forward: the fence IS the frame shown (the note and the view agree;
         // leaving the fence re-calls what is on screen). No history line -- a
         // step through the stack is not a new call.
         const f = ctx.sourcePath ? app.vault.getAbstractFileByPath(ctx.sourcePath) : null;
-        if (f instanceof TFile) await writeToolStepToNote(app, f, openLine, res.fence, null);
+        if (f instanceof TFile) await writeToolStepToNote(app, f, openLine, res.fence, null, lang);
       }
     };
 

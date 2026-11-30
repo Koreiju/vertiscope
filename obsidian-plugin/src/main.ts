@@ -424,7 +424,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.desk.revealIn = async (host, ref) => { const v = this.desk.viewOf(host); return v ? this.cockpit.toggleReveal(v, ref) : "none"; };
     this.register(this.cockpit.installHold());
     try {
-      this.registerMarkdownCodeBlockProcessor(BROWSER_FENCE, browserFence(this.app));
+      this.registerMarkdownCodeBlockProcessor(BROWSER_FENCE, browserFence(this.app, toolBlockProcessor(this.app, {
+        sidecarBase: () => this.settings.sidecar, carryAsk: (a) => this.carryAnyAsk(a), lang: BROWSER_FENCE })));
     } catch (e) {
       console.warn("domvec: a stale `browser` fence processor is still registered; keeping it", e);
     }

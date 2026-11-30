@@ -146,10 +146,16 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
 
 /** The fence processor: one browser cell per ```browser block. Planted
  *  `__domvecPlantNoNotebookBrowser`: the url stays a plain code block. */
-export function browserFence(app: App) {
+export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement, ctx: any) => any) {
   return (source: string, el: HTMLElement, ctx: { sourcePath: string; addChild: (c: MarkdownRenderChild) => void }) => {
-    const url = (source.trim().split(/\r?\n/)[0] || "about:blank").trim();
+    const first = (source.trim().split(/\r?\n/)[0] || "about:blank").trim();
+    let url = first;
+    if (first.startsWith("{")) { try { const j = JSON.parse(source); url = String((j.browser || j).url || "about:blank"); } catch { url = "about:blank"; } }
     if ((window as any).__domvecPlantNoNotebookBrowser) { el.createEl("pre", { text: source }); return; }
+    // 239 (2): the cell is drawn exactly as a tool cell (the browser tool's
+    // card: back/forward, chunks, search, prev/next chunk), its live page
+    // below. Planted `__domvecPlantBrowserFenceBare`: the page alone, as before.
+    if (toolCell && !(window as any).__domvecPlantBrowserFenceBare) void toolCell(source, el.createDiv({ cls: "domvec-nb-browser-tool" }), ctx);
     const frame = el.createDiv({ cls: "domvec-nb-browser" });
     frame.setAttr("data-url", url);
     ctx.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath));

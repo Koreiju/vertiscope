@@ -27415,6 +27415,36 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-239b",
+      asks: "a ```browser fence renders exactly as a tool cell (239.2: 'we render the browser cell the exact same as a tool cell, but it gets a dedicated fence'): the browser tool's card (back/forward, chunks, search + call, prev/next chunk) over its live page, with the same classes a ```tool {browser} cell draws; planted __domvecPlantBrowserFenceBare the page alone",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantBrowserFenceBare = ${planted};
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const folder = "domvec-checks";
+          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+          const body = "# b239" + NL + NL + F + "browser" + NL + "about:blank" + NL + F + NL + NL + F + "tool" + NL + JSON.stringify({ browser: { url: "about:blank" } }) + NL + F + NL;
+          const file = await app.vault.create(folder + "/b239 " + (${planted} ? "p" : "c") + Date.now() + ".md", body);
+          const leaf = window.__domvecPlane.leaf();
+          try {
+            await leaf.openFile(file, { state: { mode: "preview" } });
+            const root = leaf.view.containerEl;
+            const sig = (el) => el ? [...el.querySelectorAll("[class*=domvec-tool]")].map((e) => [...e.classList].filter((c) => c.startsWith("domvec-tool")).join(".")).join(",") : "";
+            let bw = null, tl = null;
+            for (let i = 0; i < 40; i++) { await sleep(250);
+              const blocks = [...root.querySelectorAll(".markdown-preview-view .block-language-browser, .markdown-preview-view .block-language-tool")];
+              bw = blocks.find((b) => b.classList.contains("block-language-browser")); tl = blocks.find((b) => b.classList.contains("block-language-tool"));
+              if (bw && tl && bw.querySelector(".domvec-tool-cell, .domvec-tool-panel") && tl.querySelector(".domvec-tool-cell, .domvec-tool-panel")) break; }
+            const s1 = sig(bw && bw.querySelector(".domvec-nb-browser-tool")), s2 = sig(tl);
+            return { planted: ${planted}, browser_card: s1, tool_card: s2, same: !!s1 && s1 === s2, page: !!(bw && bw.querySelector(".domvec-nb-browser")), path: file.path };
+          } finally { window.__domvecPlantBrowserFenceBare = false; }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.same && clean.page && clean.browser_card.includes("domvec-tool-bar") && !planted.same && planted.page, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {
