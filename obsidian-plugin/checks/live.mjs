@@ -2692,6 +2692,20 @@ export function makeChecks(env) {
                 nn_p50_in_radii: Math.round((nn[Math.floor(nn.length * 0.5)] / r) * 10) / 10,
                 overlapping: nn.filter((d) => d < 2 * r).length,
                 translucent: ns.filter((n) => { const a = v.drawnAs(n); return a.translucent && a.alpha < 0.6; }).length };
+              // Item 217's contract (batch row 35): a node the relax placed at its fit
+              // is spaced by its DRAWN radius (the old, strict-scale layout), only a
+              // free streaming node by the stream radius. One radius for both read
+              // 60 of 90 relaxed nodes as touching when the relax had cleared them.
+              { const R = (n) => Number.isFinite(n.fitX) ? v.drawnRadiusOf(n) : r;
+                let touch = 0; const freeNn = [];
+                for (const a of ns) { let hit = false, m = Infinity;
+                  for (const b of ns) { if (b === a) continue; const d = Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+                    if (d < R(a) + R(b)) hit = true; if (!Number.isFinite(b.fitX)) m = Math.min(m, d); }
+                  if (hit) touch++; if (!Number.isFinite(a.fitX)) freeNn.push(m); }
+                freeNn.sort((x, y) => x - y);
+                snap.fit_placed = ns.filter((n) => Number.isFinite(n.fitX)).length;
+                snap.touching_contract = touch;
+                snap.free_nn_p10_in_radii = freeNn.length ? Math.round((freeNn[Math.floor(freeNn.length * 0.1)] / r) * 10) / 10 : null; }
               // Where the collapse comes from (2026-11-29): parent links, distance to parent, pins.
               { const gd = v.graph.graphData(), byId = new Map(gd.nodes.map((n) => [n.id, n])), par = new Map(); let unresolved = 0;
                 for (const l of gd.links) { const t = typeof l.target === "object" ? l.target.id : l.target; const src = typeof l.source === "object" ? l.source : byId.get(l.source); if (typeof l.source !== "object") unresolved++; if (src) par.set(t, src); }
@@ -2702,6 +2716,10 @@ export function makeChecks(env) {
                 snap.no_parent = ns.filter((n) => !par.get(n.id)).length;
                 snap.parent_dist_p50_in_radii = pd.length ? Math.round(pd[pd.length >> 1] * 10) / 10 : null;
                 snap.pinned = ns.filter((n) => Number.isFinite(n.fx)).length;
+                // Who the parentless are (11-30: 40 of 70, overlapping == pinned).
+                snap.orphan_sample = ns.filter((n) => !par.get(n.id)).slice(0, 6).map((n) => { const sp = v.forceSpecs && v.forceSpecs.get(n.id);
+                  return { id: String(n.id).slice(-24), level: n.level, branch: !!n.branch, pinned: Number.isFinite(n.fx), spec_parent: sp ? String(sp.parent || "").slice(-24) : null,
+                           parent_drawn: !!(sp && sp.parent && byId.get(sp.parent)), cid: sp && sp.cid ? String(sp.cid).slice(0, 8) : null, stale: !!(sp && sp.stale) }; });
                 snap.distinct_parents = new Set(ns.map((n) => par.get(n.id) && par.get(n.id).id).filter(Boolean)).size; }
               // The EARLIEST snapshot at the peak count (2026-11-29): ">=" kept the last,
               // taken after a finished page collapsed into its stored node (G-91).
@@ -2738,8 +2756,10 @@ export function makeChecks(env) {
         } finally { /* nothing served */ }
         // Spread: the closest tenth of nodes still >= 3 radii from their
         // nearest neighbour (a visible gap), under 5% touching; all translucent.
-        const ok = (x) => !!x.best && x.best.nn_p10_in_radii >= 3
-          && x.best.overlapping <= x.best.nodes * 0.05 && x.best.translucent === x.best.nodes;
+        // Under 217's contract: free streaming nodes keep the stream gap, relaxed
+        // ones only must not touch as drawn (see touching_contract).
+        const ok = (x) => !!x.best && (x.best.free_nn_p10_in_radii === null || x.best.free_nn_p10_in_radii >= 3)
+          && x.best.touching_contract <= x.best.nodes * 0.05 && x.best.translucent === x.best.nodes;
         // Calm: between updates the drawn nodes move under one radius (p90).
         const calm = (x) => !!x.calm && x.calm.updates >= 5 && x.calm.move_p90_in_radii !== null && x.calm.move_p90_in_radii <= 1;
         // Calm is REPORTED, not judged (2026-11-29): under Item 141 the hold force is
