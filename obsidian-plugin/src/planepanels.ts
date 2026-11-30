@@ -369,7 +369,12 @@ export class PlaneDesk {
       // full. Planted `__domvecPlantCascade`: the cascade always.
       const n = this.panels.length;
       card.style.right = "auto";
-      const spot = (window as any).__domvecPlantCascade ? null : this.freeSpot(plane, card);
+      // Beside the card it links to, when one is open (batch 55); planted
+      // `__domvecPlantFarFromLink`: the first free slot, wherever it is.
+      const lc = (window as any).__domvecPlantFarFromLink ? null : this.linkedCardOf(file.path);
+      const near = lc ? { x: lc.offsetLeft, y: lc.offsetTop } : null;
+      const spot = (window as any).__domvecPlantCascade ? null : this.freeSpot(plane, card, 380, 240, 16, near);
+      this.placeStats[near && spot ? "near_link" : spot ? "free" : "cascade"]++;
       card.style.left = `${spot ? spot.x : 12 + 28 * (n % 8)}px`;
       card.style.top = `${spot ? spot.y : 44 + 28 * (n % 8)}px`;
       const slate = isSlate(this.app, file) && (file.path.startsWith("domvec-checks/") || !!(window as any).__domvecPlantDeprecatedSlate);
@@ -1657,7 +1662,18 @@ export class PlaneDesk {
   /** The view of a note on the plane, if one is open there. */
   /** A slot on `plane` (plane coordinates) where a card of the usual size
    *  overlaps no other card, scanning row by row; null when there is none. */
-  freeSpot(plane: HTMLElement, self: HTMLElement | null = null, w = 380, h = 240, gap = 16): { x: number; y: number } | null {
+  /** Batch 55 (219: "placed ... closer link to the graph"): the open card a
+   *  note links to or is linked from, read from Obsidian's resolved links. */
+  linkedCardOf(path: string): HTMLElement | null {
+    const rl: any = (this.app.metadataCache as any).resolvedLinks || {};
+    for (const q of this.panels) {
+      const qp = (q as any).card?.dataset?.path; if (!qp || qp === path) continue;
+      if ((rl[path] && rl[path][qp]) || (rl[qp] && rl[qp][path])) return (q as any).card;
+    }
+    return null;
+  }
+  placeStats = { near_link: 0, free: 0, cascade: 0 };
+  freeSpot(plane: HTMLElement, self: HTMLElement | null = null, w = 380, h = 240, gap = 16, near: { x: number; y: number } | null = null): { x: number; y: number } | null {
     const pr = plane.getBoundingClientRect();
     const boxes = Array.from(plane.querySelectorAll(":scope > .domvec-plane-card")).filter((c) => c !== self).map((c) => {
       const r = (c as HTMLElement).getBoundingClientRect();
@@ -1671,14 +1687,16 @@ export class PlaneDesk {
     const cover = (x: number, y: number) => boxes.reduce((s, b) => s
       + Math.max(0, Math.min(x + w + gap, b.x + b.w) - Math.max(x, b.x - gap)) * Math.max(0, Math.min(y + h + gap, b.y + b.h) - Math.max(y, b.y - gap)), 0);
     let best: { x: number; y: number } | null = null, least = Infinity;
+    let nearest: { x: number; y: number } | null = null, nd = Infinity;
     for (let y = 44; y + h <= H || y === 44; y += 32) {
       for (let x = 12; x + w <= W || x === 12; x += 32) {
         const c = cover(x, y);
+        if (c === 0 && near) { const d = Math.hypot(x - near.x, y - near.y); if (d < nd) { nd = d; nearest = { x, y }; } continue; }
         if (c === 0) return { x, y };
         if (c < least) { least = c; best = { x, y }; }
       }
     }
-    return best;
+    return nearest || best;
   }
 
   viewOf(path: string): MarkdownView | null {

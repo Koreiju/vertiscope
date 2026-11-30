@@ -26917,6 +26917,81 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-fit",
+      asks: "a plane card given a tall height (restored or resized) keeps it while its text is long, and its height does not flip back and forth (2026-11-29: 'all panel sizes are now flickering down and compacted'); planted __domvecPlantFitFlicker it is cut to the default ceiling",
+      async run() {
+        const r = await env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const desk = window.__domvecPlane, NL = String.fromCharCode(10);
+          const arm = async (plant) => {
+            const p = "domvec-checks/bfit " + Date.now().toString(36) + (plant ? "p" : "c") + ".md";
+            const f = await app.vault.create(p, "# fit" + NL + Array.from({ length: 80 }, (_, i) => "line " + i + " of a long note that wraps across the card width a little").join(NL + NL) + NL);
+            window.__domvecPlantFitFlicker = plant;
+            try {
+              await desk.open(f); await sleep(700);
+              const card = desk.panelOf(p).card;
+              card.style.height = "700px"; await sleep(1500);
+              const hs = []; const mo = new MutationObserver(() => hs.push(card.style.height));
+              mo.observe(card, { attributes: true, attributeFilter: ["style"] });
+              // Nudge the content the way a reader does: type, which reflows.
+              const v = desk.viewOf(p); if (v?.editor) { v.editor.replaceRange("more ", { line: 2, ch: 0 }); }
+              await sleep(2500); mo.disconnect();
+              return { h: Math.round(card.getBoundingClientRect().height), changes: hs.length, distinct: new Set(hs).size };
+            } finally {
+              window.__domvecPlantFitFlicker = false;
+              try { desk.closePath(p); } catch (e) {} await sleep(200);
+              const x = app.vault.getAbstractFileByPath(p); if (x) await app.vault.delete(x).catch(() => 0);
+            }
+          };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 40000 });
+        const c = r?.clean, p = r?.planted;
+        return { pass: !!c && c.h >= 650 && c.changes <= 1 && !!p && p.changes >= 2, evidence: r };
+      },
+    },
+    {
+      id: "B-55",
+      asks: "a note opened on the plane while a card it links to is open lands in the free slot nearest that card, covering no card (219, batch 55); planted __domvecPlantFarFromLink the first free slot wherever it is",
+      async run() {
+        const r = await env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const desk = window.__domvecPlane, NL = String.fromCharCode(10), T = Date.now().toString(36);
+          const plane = document.querySelector(".domvec-plane"); if (!desk || !plane) return { error: "no plane" };
+          const arm = async (plant) => {
+            const a = "domvec-checks/b55 a " + T + (plant ? "p" : "c") + ".md", b = "domvec-checks/b55 b " + T + (plant ? "p" : "c") + ".md";
+            const fb = await app.vault.create(b, "# b" + NL);
+            const fa = await app.vault.create(a, "# a" + NL + NL + "[[" + b.replace(/[.]md$/, "") + "]]" + NL);
+            for (let k = 0; k < 20 && !(app.metadataCache.resolvedLinks[a] || {})[b]; k++) await sleep(150);
+            window.__domvecPlantFarFromLink = plant;
+            try {
+              await desk.open(fb); await sleep(500);
+              const cb = desk.panelOf(b).card;
+              // Move the linked card to the far right so "nearest" is not the first slot.
+              cb.style.left = Math.max(12, plane.clientWidth - cb.offsetWidth - 20) + "px"; cb.style.top = "60px"; await sleep(200);
+              await desk.open(fa); await sleep(600);
+              const ca = desk.panelOf(a).card;
+              const ra = ca.getBoundingClientRect(), rb = cb.getBoundingClientRect();
+              const others = Array.from(plane.querySelectorAll(":scope > .domvec-plane-card")).filter((c) => c !== ca && c.getBoundingClientRect().width > 0);
+              const covers = others.filter((c) => { const q = c.getBoundingClientRect(); return Math.min(ra.right, q.right) - Math.max(ra.left, q.left) > 4 && Math.min(ra.bottom, q.bottom) - Math.max(ra.top, q.top) > 4; }).length;
+              return { dist: Math.round(Math.hypot(ra.left - rb.left, ra.top - rb.top)), covers };
+            } finally {
+              window.__domvecPlantFarFromLink = false;
+              for (const p of [a, b]) { try { desk.closePath(p); } catch (e) {} }
+              await sleep(200); for (const p of [a, b]) { const x = app.vault.getAbstractFileByPath(p); if (x) await app.vault.delete(x).catch(() => 0); }
+            }
+          };
+          // The reader's own cards can fill the plane, and then no slot is free
+          // for either arm: hide them for the measurement, restore after.
+          const mine = Array.from(plane.querySelectorAll(":scope > .domvec-plane-card")).filter((c) => c.style.display !== "none");
+          mine.forEach((c) => { c.dataset.b55Display = c.style.display; c.style.display = "none"; });
+          try { return { clean: await arm(false), planted: await arm(true), stats: desk.placeStats }; }
+          finally { mine.forEach((c) => { c.style.display = c.dataset.b55Display || ""; delete c.dataset.b55Display; }); }
+        })()`, { timeout: 40000 });
+        const c = r?.clean, p = r?.planted;
+        return { pass: !!c && !c.error && c.covers === 0 && !!p && c.dist < p.dist, evidence: r };
+      },
+    },
+    {
       id: "B-74",
       asks: "the 3D search does not rank the repo's own docs into the world (222, batch 74); planted plantOwnDocs it does",
       async run() {

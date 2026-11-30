@@ -4533,8 +4533,15 @@ export class GraphView extends ItemView {
       const b: any = ((window as any).__domvecActiveBrowser?.() ?? this.app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view);
       return b && typeof b.snapshotChunk === "function" ? b.snapshotChunk(c, u, again) : Promise.resolve(false);
     });
+    // The latest draw into a host owns it: a fence re-rendered while an
+    // earlier draw was still awaiting appended both (the "Help:IPA/English"
+    // line twice, screenshot 192432). Planted `__domvecPlantFenceDoubleDraw`.
+    const seq = String((Number((host as any).dataset.drawSeq) || 0) + 1);
+    host.dataset.drawSeq = seq;
+    const stale = () => host.dataset.drawSeq !== seq && !(window as any).__domvecPlantFenceDoubleDraw;
     try { await ask(cid, url, false); } catch { /* not open in the cell */ }
     const snap = await this.completePageSnapshot(entry);
+    if (stale()) return "";
     host.empty();
     if (snap) {
       renderSnapshot(host, snap, { maxHeight: 520, onLink: (h) => this.onNavigate(h), cid, onAct: (rec) => this.onAct(cid, rec) });
@@ -4544,6 +4551,7 @@ export class GraphView extends ItemView {
     if (!md.trim()) return "";
     const box = host.createDiv({ cls: "domvec-bb-md markdown-rendered" });
     await MarkdownRenderer.render(this.app, md, box, "", this);
+    if (stale()) { box.remove(); return ""; }
     box.querySelectorAll("a").forEach((a: HTMLAnchorElement) => {
       a.onclick = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation();
         const h = a.getAttribute("href") || a.getAttribute("data-href") || ""; if (/^https?:/.test(h)) this.onNavigate(h); };

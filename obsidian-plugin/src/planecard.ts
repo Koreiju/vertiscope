@@ -54,18 +54,44 @@ export function clampToPlane(card: HTMLElement, plane: HTMLElement): boolean {
  */
 export function fitToContent(card: HTMLElement, stats?: any): () => void {
   let raf = 0;
+  const hist: { h: number; t: number }[] = [];
+  // A hand resize (the card's edge or corner) sets the reader's height.
+  const up = () => { if (card.dataset.resizing !== "1" && card.style.height) card.dataset.userH = String(card.offsetHeight); };
+  card.addEventListener("pointerup", up, true);
+  // Any height not set by this fit (a restored size, a drag, the cockpit's
+  // own sizing) is the card's own: it raises the ceiling.
+  let lastSet = "";
+  const own = new MutationObserver(() => {
+    const h = card.style.height;
+    if (h && h !== lastSet && !(window as any).__domvecPlantFitFlicker) card.dataset.userH = String(parseFloat(h) || card.offsetHeight);
+  });
+  own.observe(card, { attributes: true, attributeFilter: ["style"] });
   const fit = () => {
     raf = 0;
     if ((window as any).__domvecPlantFixedCardHeight || card.hasClass("is-collapsed")) return;
     const scroller = card.querySelector(".cm-scroller, .markdown-preview-view") as HTMLElement | null;
     const sizer = card.querySelector(".cm-sizer, .markdown-preview-sizer") as HTMLElement | null;
     if (!scroller || !sizer || !card.offsetHeight) return;
-    const ceiling = parseFloat(card.dataset.maxH || "") || card.offsetHeight;
-    if (!card.dataset.maxH) card.dataset.maxH = String(ceiling);
+    // 2026-11-29: "all panel sizes are now flickering down and compacted".
+    // Two causes, both ended here. (1) A card the reader made (or found)
+    // taller than the default ceiling was cut down to it: the ceiling is now
+    // the larger of the default and the card's own height when first fitted
+    // or last resized by hand (`data-user-h`). (2) Fitting changed the width
+    // the text wrapped at, which changed the content height, which fitted
+    // again: a card that flips back to a height it held within the last
+    // second is frozen there instead. Planted `__domvecPlantFitFlicker`.
+    const plant = !!(window as any).__domvecPlantFitFlicker;
+    if (!card.dataset.userH) card.dataset.userH = String(card.offsetHeight);
+    const base = parseFloat(card.dataset.maxH || "") || card.offsetHeight;
+    if (!card.dataset.maxH) card.dataset.maxH = String(base);
+    const ceiling = plant ? base : Math.max(base, parseFloat(card.dataset.userH) || 0);
     const chrome = card.offsetHeight - scroller.clientHeight;
     const want = Math.max(80, Math.min(ceiling, Math.ceil(chrome + sizer.offsetHeight + 8)));
     if (Math.abs(want - card.offsetHeight) > 2) {
-      card.style.height = `${want}px`;
+      const now = performance.now();
+      if (!plant && hist.some((h) => Math.abs(h.h - want) <= 2 && now - h.t < 1000)) { if (stats) stats.flips_held = (stats.flips_held || 0) + 1; return; }
+      hist.push({ h: card.offsetHeight, t: now }); if (hist.length > 4) hist.shift();
+      card.style.height = `${want}px`; lastSet = card.style.height;
       if (stats) stats.fitted = (stats.fitted || 0) + 1;
     }
   };
@@ -81,7 +107,7 @@ export function fitToContent(card: HTMLElement, stats?: any): () => void {
   const mo = new MutationObserver(attach);
   mo.observe(card, { childList: true, subtree: true });
   attach();
-  return () => { ro.disconnect(); mo.disconnect(); if (raf) cancelAnimationFrame(raf); };
+  return () => { ro.disconnect(); mo.disconnect(); own.disconnect(); card.removeEventListener("pointerup", up, true); if (raf) cancelAnimationFrame(raf); };
 }
 
 /** How near, in px, a dropped card's edge must come to another's to snap. */
