@@ -747,27 +747,50 @@ export class GraphView extends ItemView {
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
     }, { capture: true });
-    // Over the craft, the pointer drives the CRAFT (236 c, 2026-11-29: "When I
-    // hover the mouse over the part where the 3D craft is and click and drag,
-    // I get the same 3D movement effects ... as navigating ... the 3D world
-    // map. This includes zooming"). A drag on its empty space turns the craft
-    // about its own centre; a scroll zooms it. Neither reaches the world's
-    // controls. Planted `__domvecPlantCraftInputToWorld`: the world's, as before.
+    // THE CRAFT'S CONTROLS (238, 2026-11-30: "an independent and camera-focused
+    // view that allows for dragging the graph and zooming in/out while also
+    // enabling for clicks and drags in surrounding space to rotate the craft,
+    // but the wasd+arrows are for the 3D world navigation only, with a full box
+    // overlaid on the 3D craft's UI coverage for dragging"). Inside the craft's
+    // box a drag moves its graph and the wheel zooms it; a drag in the space
+    // around it turns the craft; the mouse no longer turns or zooms the world
+    // (its orbit controls are off -- the keys are its navigation). A press
+    // that does not move is still a click on whatever is under it.
+    // Planted `__domvecPlantCraftInputToWorld`: 236 c's split, the world's mouse.
+    const plant238 = () => !!(window as any).__domvecPlantCraftInputToWorld;
+    const mouseOff = () => {
+      const ctl: any = this.graph?.controls?.();
+      if (!ctl) return;
+      const off = !plant238() && !!this.craft;
+      if ("enableRotate" in ctl) ctl.enableRotate = !off;
+      if ("enableZoom" in ctl) ctl.enableZoom = !off;
+      if ("enablePan" in ctl) ctl.enablePan = !off;
+      if ("noRotate" in ctl) ctl.noRotate = off;
+      if ("noZoom" in ctl) ctl.noZoom = off;
+      if ("noPan" in ctl) ctl.noPan = off;
+    };
     canvas.addEventListener("wheel", (e: WheelEvent) => {
-      if ((window as any).__domvecPlantCraftInputToWorld || !this.craft || e.shiftKey || !this.onScene(e)) return;
-      if (!this.craft.regionAt(e.clientX, e.clientY)) return;
+      mouseOff();
+      if (plant238() || !this.craft || e.shiftKey || !this.onScene(e)) return;
       const d = e.deltaY || e.deltaX; if (!d) return;
       e.preventDefault(); e.stopImmediatePropagation();
       this.craft.zoomPlane(Math.exp(-d * 0.0015));
       this.craftInputStats.wheel++;
     }, { passive: false, capture: true });
     canvas.addEventListener("pointerdown", (e: PointerEvent) => {
-      if ((window as any).__domvecPlantCraftInputToWorld || e.button !== 0 || !this.craft || !this.onScene(e)) return;
-      if (!this.craft.regionAt(e.clientX, e.clientY)) return;
-      e.stopImmediatePropagation(); e.preventDefault();
-      this.craftInputStats.turns++;
-      let lx = e.clientX, ly = e.clientY;
-      const move = (m: PointerEvent) => { this.craft?.turnBy(m.clientX - lx, m.clientY - ly); lx = m.clientX; ly = m.clientY; };
+      mouseOff();
+      if (plant238() || e.button !== 0 || !this.craft || !this.onScene(e)) return;
+      const inside = this.craft.regionAt(e.clientX, e.clientY);
+      // Inside: the graph is dragged (the node grab above already did, for a node).
+      if (inside) { e.stopImmediatePropagation(); e.preventDefault(); }
+      let lx = e.clientX, ly = e.clientY, moved = 0;
+      const move = (m: PointerEvent) => {
+        const dx = m.clientX - lx, dy = m.clientY - ly; lx = m.clientX; ly = m.clientY;
+        moved += Math.abs(dx) + Math.abs(dy);
+        if (moved < 4) return;
+        if (inside) { this.craft?.dragBy(dx, dy); this.craftInputStats.drags++; }
+        else { this.craft?.turnBy(dx, dy); this.craftInputStats.turns++; }
+      };
       const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
@@ -7803,7 +7826,7 @@ export class GraphView extends ItemView {
     if (!this.craft) {
       this.craft = new Craft({
         app: this.app,
-        afterOrbs: () => { if (this.egoPairCache.length) this.placeEgoLinks(); },
+        afterOrbs: () => { if (this.egoPairCache.length) this.placeEgoLinks(); this.placeCraftBox(); },
         scene: () => (this.graph as any)?.scene(),
         camera: () => (this.graph as any)?.camera(),
         canvas: () => (this.graph as any)?.renderer()?.domElement || null,
@@ -7968,7 +7991,20 @@ export class GraphView extends ItemView {
   plantNoClickFallback = false;
   clickFallbackStats = { used: 0, none: 0, presented: 0, glow: 0 };
   /** Input the craft took for itself (236 c). */
-  craftInputStats = { wheel: 0, turns: 0 };
+  craftInputStats = { wheel: 0, turns: 0, drags: 0 };
+  /** 238 f: the box over the craft's on-screen coverage -- its drag region,
+   *  drawn so the reader sees where the craft's mouse ends. */
+  private craftBox: HTMLElement | null = null;
+  craftBoxStats = { placed: 0, last: null as null | number[] };
+  private placeCraftBox(): void {
+    const host = this.contentEl; const b = this.craft?.regionRect();
+    if (!b || (window as any).__domvecPlantCraftInputToWorld) { if (this.craftBox) this.craftBox.style.display = "none"; return; }
+    if (!this.craftBox || !this.craftBox.isConnected) this.craftBox = host.createDiv({ cls: "domvec-craft-box" });
+    const r = host.getBoundingClientRect(), s = this.craftBox.style;
+    s.display = ""; s.left = (b.x0 - r.left) + "px"; s.top = (b.y0 - r.top) + "px";
+    s.width = (b.x1 - b.x0) + "px"; s.height = (b.y1 - b.y0) + "px";
+    this.craftBoxStats.placed++; this.craftBoxStats.last = [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)];
+  }
   // ---- the 3D hover preview (PLUGIN_GOAL 192) ------------------------------
   //
   // "I should be able to view the panel billboard previews when hovering."

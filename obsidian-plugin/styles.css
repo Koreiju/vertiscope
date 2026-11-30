@@ -1841,3 +1841,8 @@ body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
 /* 236 f: a panel's markdown cell shows the data, not the chunker's token
    counts -- the chunk gutter stays in notes (P-N8), not in 3D panels. */
 .domvec-bb .domvec-chunk-gutter { display: none; }
+
+/* 238 f: the craft's drag region, drawn over its on-screen coverage. Events
+   pass through to the canvas, which decides by the same box. */
+.domvec-craft-box { position: absolute; pointer-events: none; z-index: 3;
+  border: 1px dashed var(--background-modifier-border-hover); border-radius: 6px; }

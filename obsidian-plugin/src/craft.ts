@@ -202,7 +202,13 @@ export class Craft {
   /** Whether a screen point lies over the craft as drawn: the box round its
    *  orbs on screen, padded (236 c). */
   regionAt(clientX: number, clientY: number, pad = 24): boolean {
-    const el = this.host.canvas(); if (!el || !this.body || !this.body.visible) return false;
+    const b = this.regionRect(pad);
+    return !!b && clientX >= b.x0 && clientX <= b.x1 && clientY >= b.y0 && clientY <= b.y1;
+  }
+  /** The craft's on-screen box (238 f: "a full box overlaid on the 3D craft's
+   *  UI coverage for dragging"), padded; null when nothing of it is drawn. */
+  regionRect(pad = 24): { x0: number; y0: number; x1: number; y1: number } | null {
+    const el = this.host.canvas(); if (!el || !this.body || !this.body.visible) return null;
     const r = el.getBoundingClientRect(), cam = this.host.camera();
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0;
     const v = new THREE.Vector3();
@@ -213,7 +219,7 @@ export class Craft {
       const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
       x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy); n++;
     }
-    return n > 0 && clientX >= x0 - pad && clientX <= x1 + pad && clientY >= y0 - pad && clientY <= y1 + pad;
+    return n > 0 ? { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad } : null;
   }
   /** The selected craft node (a click), drawn with a ring. */
   selected: string | null = null;
