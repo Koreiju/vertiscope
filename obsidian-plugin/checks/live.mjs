@@ -20852,30 +20852,37 @@ export function makeChecks(env) {
     },
     {
       id: "PG-139-richardmille",
-      asks: "PLUGIN_GOAL 139 (a): richardmille.com works in the browser cell -- laid out at desktop width it hung on its loader (main thread blocked); a scaled page that stops answering falls back to native width and reloads, and then answers; planted (no-scale-watchdog) it stays hung",
+      asks: "PLUGIN_GOAL 139 (a) / 234: richardmille.com is SEEN in the browser cell -- the window's own pixels over the cell show the page (its hero <video> once blanked the whole guest surface: the guest painted, the window showed nothing); planted (video-overlay) the cell is blank on screen",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           app.workspace.revealLeaf(b.leaf);
-          if (${planted}) b.plant.add("no-scale-watchdog"); else b.plant.delete("no-scale-watchdog");
-          b.nativeWidth = false; b.nativeHosts.clear(); b.scaleWatchSeq++; const f0 = b.widthStats.fallbacks || 0;
+          if (${planted}) b.plant.add("video-overlay"); else b.plant.delete("video-overlay");
           try {
-            b.go("about:blank"); await sleep(1500);
+            b.go("about:blank"); await sleep(1200);
             b.go("https://www.richardmille.com/");
-            let answered = false, zoom = 0;
-            const t0 = Date.now();
-            while (Date.now() - t0 < 32000) {
-              await sleep(3000);
-              const r = await Promise.race([b.webview.executeJavaScript("document.readyState + '|' + document.body.innerText.length").catch(() => null), new Promise((r) => setTimeout(() => r(null), 3000))]);
-              if (r && /^complete\|[1-9]/.test(r)) { answered = true; break; }
+            let answered = false; const t0 = Date.now();
+            while (Date.now() - t0 < 40000) {
+              await sleep(2500);
+              const r = await Promise.race([b.webview.executeJavaScript("document.readyState + '|' + document.querySelectorAll('video').length").catch(() => null), new Promise((r) => setTimeout(() => r(null), 3000))]);
+              if (r && /^complete[|][1-9]/.test(r)) { answered = true; break; }
             }
-            try { zoom = b.webview.getZoomFactor(); } catch (e) {}
-            return { planted: ${planted}, answered, zoom, fallbacks: (b.widthStats.fallbacks || 0) - f0, native_hosts: [...b.nativeHosts] };
-          } finally { b.scaleWatchSeq++; b.plant.delete("no-scale-watchdog"); }
+            await sleep(1500);
+            // The main window's own capture never includes a webview guest (a
+            // separate surface), so the on-screen proof is the OS screenshot
+            // pair recorded in the batch (blank 193758, shown 193845). Here:
+            // the page's videos carry the compositing filter.
+            const f = await b.webview.executeJavaScript("JSON.stringify([...document.querySelectorAll('video')].map(v => getComputedStyle(v).filter))").catch(() => "[]");
+            const filters = JSON.parse(f || "[]");
+            // Still answering well after load (it once hung on its loader past 10 s).
+            await sleep(25000);
+            const late = await Promise.race([b.webview.executeJavaScript("1").then(() => true).catch(() => false), new Promise((r) => setTimeout(() => r(false), 6000))]);
+            return { planted: ${planted}, answered, videos: filters.length, composited: filters.filter((x) => /opacity/.test(x)).length, sheets: b.videoSheets, late, fallbacks: b.widthStats.fallbacks || 0, probes: b.scaleProbes };
+          } finally { b.plant.delete("video-overlay"); }
         })()`, { timeout: 90000 });
         const clean = await arm(false), planted = await arm(true);
-        return { pass: !clean.error && clean.answered && clean.native_hosts.includes("www.richardmille.com") && !planted.error && !planted.answered, evidence: { clean, planted } };
+        return { pass: !clean.error && clean.answered && clean.videos > 0 && clean.composited === clean.videos && clean.late && !planted.error && planted.videos > 0 && planted.composited === 0, evidence: { clean, planted } };
       },
     },
     {

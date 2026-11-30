@@ -575,7 +575,7 @@ export class BrowserView extends ItemView {
     });
     // The document is ready to read once dom-ready fires, whatever the network
     // is still doing; a new main-frame navigation (not an in-page one) resets it.
-    view.addEventListener("dom-ready", () => { this.domReady = true; this.fitDesktopWidth(); this.keepWindowsInCell(); });
+    view.addEventListener("dom-ready", () => { this.domReady = true; this.fitDesktopWidth(); this.keepWindowsInCell(); this.keepVideoComposited(); this.watchScaled(); });
     // Armed on NAVIGATION: a page that hangs never reaches dom-ready.
     view.addEventListener("did-navigate", () => { window.setTimeout(() => this.watchScaled(), 300); });
     // DESKTOP WIDTH (2026-11-07: "rendering is degraded compared to the natural
@@ -1380,6 +1380,23 @@ export class BrowserView extends ItemView {
    * no answer in 5 s: that host goes native and reloads. Planted
    * `no-scale-watchdog`: it stays hung.
    */
+  /**
+   * PLUGIN_GOAL 139 / 234 ("richard mille"): a page with a <video> was drawn
+   * BLANK in the cell -- the guest painted (its own capture showed the page),
+   * but Chromium promoted the video to a hardware overlay plane and the whole
+   * guest surface vanished from the window. A filter keeps the video in the
+   * compositor. Applied as a USER-origin stylesheet through Electron (not a
+   * node or attribute in the page's DOM, invisible to its scripts, never read
+   * by the fold), so the page's document is not written. Planted
+   * `video-overlay`: no sheet, the page blank again.
+   */
+  videoSheets = 0;
+  private keepVideoComposited(): void {
+    const wv: any = this.webview;
+    if (!wv || this.plant.has("video-overlay")) return;
+    try { void wv.insertCSS("video { filter: opacity(0.999) !important; }", { cssOrigin: "user" }).then(() => { this.videoSheets++; }).catch(() => 0); } catch { /* gone */ }
+  }
+
   private watchScaled(): void {
     const wv: any = this.webview;
     if (!wv || this.plant.has("no-scale-watchdog")) return;
@@ -1391,18 +1408,26 @@ export class BrowserView extends ItemView {
     // ONE watch at a time: a newer page (or a reload) cancels the last.
     window.clearTimeout(this.scaleWatch);
     const token = ++this.scaleWatchSeq;
-    this.scaleWatch = window.setTimeout(async () => {
+    // Probed at 10, 20 and 30 s (2026-11-29: richardmille answered at 10 s
+    // and blocked after it, so one probe passed a page that then hung on its
+    // loader). Planted `one-scale-probe`: the single 10 s probe.
+    let probes = 0;
+    const probe = async () => {
       if (token !== this.scaleWatchSeq || this.plant.has("no-scale-watchdog")) return;
       let now = ""; try { now = wv.getURL(); } catch { return; }
       if (now !== url) return;
       const ok = await Promise.race([wv.executeJavaScript("1").then(() => true).catch(() => true), new Promise((r) => window.setTimeout(() => r(false), 5000))]);
+      probes++; this.scaleProbes++;
+      if (ok && probes < 3 && !this.plant.has("one-scale-probe")) { this.scaleWatch = window.setTimeout(probe, 10000); return; }
       if (ok || token !== this.scaleWatchSeq || this.nativeHosts.has(host)) return;
       this.nativeHosts.add(host);
       this.widthStats.fallbacks = (this.widthStats.fallbacks || 0) + 1;
       this.fitDesktopWidth();
       try { wv.reload(); } catch { /* gone */ }
-    }, 10000);
+    };
+    this.scaleWatch = window.setTimeout(probe, 10000);
   }
+  scaleProbes = 0;
 
   /** Scale the page so it lays out at desktop width (or native, toggled). */
   fitDesktopWidth(): void {
