@@ -1923,6 +1923,7 @@ def _page_controls(workspace, url: str) -> Dict[str, object]:
 
 #: Planted (2026-10-12): lines zipped with the anchors by position.
 _PLANT_POSITIONAL_ANCHORS = [False]
+_PLANT_SERVE_BLOBS = [False]
 #: Planted (2026-10-12): a capture skips a chunk whose MARKDOWN is unchanged,
 #: whatever its addresses did.
 _PLANT_SKIP_BY_MD = [False]
@@ -1975,6 +1976,15 @@ def chunk_payload(workspace, cid: str) -> Optional[Dict]:
     # `_reflow` maps one line to one line, so the positional `anchors`
     # alignment below is untouched.
     texts = _reflow(stored.md).splitlines()
+    # A STORED chunk written before the projection learned to skip encoded
+    # payloads (PLUGIN_GOAL 223, `markdown._is_encoded_blob`) still holds one:
+    # transcanadahighway's 172-char base64 token was a chunk's whole markdown
+    # and drew as raw text in its panel (2026-11-30). Served blank here, line
+    # for line, so the anchors' alignment holds; the store keeps it.
+    # Planted `_PLANT_SERVE_BLOBS`: served as stored.
+    if not _PLANT_SERVE_BLOBS[0]:
+        from domvec.markdown import _is_encoded_blob
+        texts = ["" if _is_encoded_blob(t) else t for t in texts]
 
     # An affordance is usually not the address the line is stored under.
     #
