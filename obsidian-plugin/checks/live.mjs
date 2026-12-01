@@ -27583,6 +27583,36 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-240e",
+      asks: "a plane card holding tool / browser cells does not jump at its bottom (2026-11-30: 'flickering at the very bottom of the cell panel which keeps hiding the + buttons'): scrolled up and down while the editor re-estimates its fence heights (a ~250 px swing it owns), the card's + row stays in view on every frame (held at the scroller's bottom); planted domvec-plant-cellbar-scrolls it scrolls with the note and leaves the view",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          document.body.classList.toggle("domvec-plant-cellbar-scrolls", ${planted});
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const folder = "domvec-checks";
+          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+          let body = "# b240e" + NL + NL;
+          for (let i = 0; i < 3; i++) body += F + "tool" + NL + JSON.stringify({ browser: { url: "about:blank" } }) + NL + F + NL + NL + "para " + i + NL + NL;
+          body += F + "browser" + NL + "about:blank" + NL + F + NL;
+          const file = await app.vault.create(folder + "/b240e " + (${planted} ? "p" : "c") + Date.now() + ".md", body);
+          const desk = window.__domvecPlane;
+          try {
+            await desk.open(file, {}); await sleep(3500);
+            const card = desk.panelOf(file.path).card, sc = card.querySelector(".cm-scroller");
+            const sh = [], seen = [];
+            const inView = () => { const b = card.querySelector(".domvec-cellbar"), br = b && b.getBoundingClientRect(), cr = sc.getBoundingClientRect(); return !!br && br.height > 0 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1; };
+            for (let i = 0; i < 40; i++) { sc.scrollTop = i % 4 < 2 ? sc.scrollHeight : Math.max(0, sc.scrollHeight - 900); await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r)); sh.push(sc.scrollHeight); seen.push(inView() ? 1 : 0); }
+            sc.scrollTop = sc.scrollHeight; await sleep(1200); sc.scrollTop = sc.scrollHeight; await sleep(300);
+            const b = card.querySelector(".domvec-cellbar"), br = b && b.getBoundingClientRect(), cr = sc.getBoundingClientRect();
+            return { planted: ${planted}, swing: Math.max(...sh) - Math.min(...sh), heights: [...new Set(sh)].slice(0, 8), bar_in_view: !!br && br.height > 0 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1, frames_in_view: seen.reduce((a, b) => a + b, 0) / seen.length };
+          } finally { document.body.classList.remove("domvec-plant-cellbar-scrolls"); try { desk.closePath(file.path); } catch (e) {} }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.frames_in_view === 1 && clean.bar_in_view && planted.frames_in_view < 0.9, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {

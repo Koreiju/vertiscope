@@ -1851,3 +1851,10 @@ body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
 .domvec-search3d-scopes { display: flex; gap: 4px; margin-right: 6px; }
 .domvec-search3d-scope { font-size: 11px; padding: 2px 8px; height: auto; opacity: 0.45; }
 .domvec-search3d-scope.is-on { opacity: 1; color: var(--text-accent); }
+
+/* 2026-11-30 ("flickering at the very bottom of the cell panel which keeps
+   hiding the '+' buttons"): on a plane card the + row is held at the bottom
+   of the card's scroller, so the editor's re-estimated fence heights cannot
+   carry it out of view. Planted body.domvec-plant-cellbar-scrolls. */
+.domvec-plane-card .domvec-cellbar { position: sticky; bottom: 0; z-index: 4; background: var(--background-primary); margin-bottom: 0; padding-bottom: 0.4em; }
+body.domvec-plant-cellbar-scrolls .domvec-plane-card .domvec-cellbar { position: static; }
