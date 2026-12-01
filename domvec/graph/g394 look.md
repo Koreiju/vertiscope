@@ -1,12 +1,4 @@
----
-domvec: chat
----
-
-## You
-
-please provide simple code for a graph of friends
-
-## Nous Hermes 2 Mistral DPO
+> **You** please provide simple code for a graph of friends
 
 Here is a small **networkx** sketch:
 
@@ -19,3 +11,6 @@ print(graph.number_of_edges())
 ```
 
 Add more edges the same way.
+
+```chat
+```

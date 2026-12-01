@@ -27472,6 +27472,91 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-243",
+      asks: "a chat is a ```chat FENCE in a standard note, drawn in the standard plane card (2026-11-30: 'chat panels also follow a standard fence way of existing ... each of our different types of cells still exist on the same unified space and panel type'): '+ chat cell' makes a note with a ```chat fence, it opens as a plain note card (no is-chat, no .domvec-chatui) with the ```chat cell drawn inside; planted __domvecPlantChatPanel the separate chat panel",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantChatPanel = ${planted};
+          const d = window.__domvecPlane, before = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
+          let path = "";
+          try {
+            // through the plane's own retrieval bar, as a reader picks it
+            const input = document.querySelector(".domvec-plane-retrieve");
+            if (!input) return { planted: ${planted}, error: "no retrieval bar" };
+            input.focus(); input.value = "chat cell"; input.dispatchEvent(new Event("input", { bubbles: true }));
+            await sleep(300);
+            // the row whose KIND is "cell" -- the bar's first row is "browse <query>", a web search
+            const hit = [...document.querySelectorAll(".domvec-plane-retrieve-hit")].find((r) =>
+              r.querySelector(".domvec-plane-retrieve-kind")?.textContent.trim() === "cell" && r.textContent.includes("chat cell"));
+            if (!hit) return { planted: ${planted}, error: "no chat cell entry", list: document.querySelector(".domvec-plane-retrieve-list")?.textContent.slice(0, 120) };
+            hit.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            const browsed = !!document.querySelector(".domvec-browse-card");
+            input.value = ""; input.blur();
+            for (let i = 0; i < 30 && !path; i++) { await sleep(200); path = app.vault.getMarkdownFiles().map((f) => f.path).find((p) => !before.has(p)) || ""; }
+            if (!path) return { planted: ${planted}, error: "no note made" };
+            await sleep(2500);
+            const text = await app.vault.adapter.read(path);
+            const card = [...document.querySelectorAll(".domvec-plane-card")].find((c) => c.dataset.path === path);
+            return { planted: ${planted}, browsed, fence: text.includes(String.fromCharCode(96).repeat(3) + "chat"),
+              frontmatter_chat: /domvec: chat/.test(text), card: !!card,
+              is_chat_panel: !!card && (card.classList.contains("is-chat") || !!card.querySelector(".domvec-chatui")),
+              chat_cell: !!card && !!card.querySelector(".domvec-chat-cell") };
+          } finally {
+            window.__domvecPlantChatPanel = false;
+            document.querySelectorAll(".domvec-browse-card").forEach((c) => c.remove());
+            if (path) { try { d.closePath(path); } catch {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, false); }
+          }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = (x) => !x.error && !x.browsed && x.fence && !x.frontmatter_chat && x.card && !x.is_chat_panel && x.chat_cell;
+        return { pass: ok(clean) && !ok(planted) && planted.is_chat_panel, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-244",
+      asks: "retrieval results are an interactive FENCE with tools, not a card of their own (2026-11-30: 'whatever this is is just wrong. this shouldn't exist' ... 'perhaps retrieval results are their own kind of interactive fences as well. everything an interactive fence with tools'): a query typed in the plane's cell bar offers a 'search' row; picking it makes a standard note holding a ```tool {search} cell, drawn as a tool cell in a plain card; no browse card opens; planted __domvecPlantBrowseCard the browse row and its card come back",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await sleep(400);   // a previous arm's blur empties the list 150 ms after it
+          window.__domvecPlantBrowseCard = ${planted};
+          const input = document.querySelector(".domvec-plane-retrieve");
+          const before = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
+          let path = "";
+          try {
+            if (!input) return { planted: ${planted}, error: "no cell bar" };
+            input.focus(); input.value = "humanities"; input.dispatchEvent(new Event("input", { bubbles: true }));
+            await sleep(200);
+            const rows = [...document.querySelectorAll(".domvec-plane-retrieve-hit")];
+            const kinds = rows.map((r) => r.querySelector(".domvec-plane-retrieve-kind")?.textContent.trim());
+            const row = rows.find((r) => /^(search|browse)$/.test(r.querySelector(".domvec-plane-retrieve-kind")?.textContent.trim() || ""));
+            if (!row) return { planted: ${planted}, error: "no query row", kinds };
+            row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            for (let k = 0; k < 20 && !path; k++) { await sleep(200); path = app.vault.getMarkdownFiles().map((f) => f.path).find((q) => !before.has(q)) || ""; }
+            // wait FOR the tool cell (up to 8 s), not a fixed 2 s: its render time varies
+            let card = null;
+            for (let k = 0; k < 40 && path; k++) { card = [...document.querySelectorAll(".domvec-plane-card")].find((c) => c.dataset.path === path) || null;
+              if (card && card.querySelector(".domvec-tool-cell")) break; await sleep(200); }
+            const text = path ? await app.vault.adapter.read(path) : "";
+            const shown = [...document.querySelectorAll(".domvec-browse-card")].filter((c) => c.offsetWidth > 0).length;
+            return { planted: ${planted}, kinds: [...new Set(kinds)], note: !!path,
+              search_fence: /"search"/.test(text) && text.includes(String.fromCharCode(96).repeat(3) + "tool"),
+              tool_cell: !!card && !!card.querySelector(".domvec-tool-cell"), browse_cards: shown };
+          } finally {
+            window.__domvecPlantBrowseCard = false;
+            if (input) { input.value = ""; input.blur(); }
+            // the app's own close: removing the element left its poll timer running and the card came back
+            if (!window.__domvecPlantCheckLeaks) try { app.plugins.plugins["domvec-bridge"].browseCard.close(); } catch {}
+            if (path) { try { window.__domvecPlane.closePath(path); } catch {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, false); }
+          }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = (x) => !x.error && x.note && x.search_fence && x.tool_cell && x.browse_cards === 0;
+        return { pass: ok(clean) && !ok(planted) && planted.browse_cards > 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-238c",
       asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is its ego-UMAP place read as RGB, so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
       async run() {

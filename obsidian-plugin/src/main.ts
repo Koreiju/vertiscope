@@ -1143,6 +1143,12 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     shownUrl: () => { const b: any = this.activeBrowser(); try { return String((typeof b?.shownUrl === "function" ? b.shownUrl() : b?.webview?.getURL()) || ""); } catch { return ""; } },
   });
   openBrowseCard(query = "", scope = "web"): HTMLElement | null {
+    // RETIRED (2026-11-30: "whatever this is is just wrong. this shouldn't
+    // exist ... incorrect to our standard notebook cells with specialized
+    // interactive fences and tools"): a results list on a card of its own is
+    // not a cell. The web is searched from the search bar's web scope.
+    // Planted `__domvecPlantBrowseCard`: the card opens again.
+    if (!(window as any).__domvecPlantBrowseCard) return null;
     const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
     const plane = g && typeof g.plane === "function" ? g.plane() : null;
     return plane ? this.browseCard.open(plane, query, scope) : null;

@@ -225,7 +225,13 @@ export class PlaneDesk {
       // one of the primary jupyter level notebook cells"): its note carries
       // `domvec: chat`, so its head shows `ask`. Planted `plantNoChatEntry`.
       ...(this.plantNoChatEntry ? [] : [{ label: "chat cell", kind: "cell", act: () => {
-        void this.create("notebook", { text: ["---", "domvec: chat", "---", "", "Ask here; snap cells to my edges for context.", ""].join(String.fromCharCode(10)) });
+        // A chat is a ```chat FENCE in a standard note (2026-11-30: "chat panels
+        // also follow a standard fence way of existing"). Planted
+        // __domvecPlantChatPanel: the `domvec: chat` note and its own panel.
+        const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+        void this.create("notebook", { text: (window as any).__domvecPlantChatPanel
+          ? ["---", "domvec: chat", "---", "", "Ask here; snap cells to my edges for context.", ""].join(NL)
+          : ["# chat", "", F + "chat", F, ""].join(NL) });
       } }]),
     ];
     let seq = 0;
@@ -244,9 +250,19 @@ export class PlaneDesk {
       const hits = general.filter((g) => !q || g.label.includes(q));
       // G-205: any query can be BROWSED -- the retrieval artifact, on its own
       // card, ranked at web scope (the card's picker widens or narrows it).
-      if (q.length >= 2 && this.host.openBrowse) {
+      // 2026-11-30: "perhaps retrieval results are their own kind of interactive
+      // fences as well. everything an interactive fence with tools." A query
+      // becomes a standard note holding a ```tool {"search"} cell; its results
+      // are that cell's output. Planted `__domvecPlantBrowseCard`: the old
+      // results card (retired: "this shouldn't exist").
+      if (q.length >= 2) {
         const raw = input.value.trim();
-        hits.unshift({ label: raw, kind: "browse", act: () => { this.host.openBrowse!(raw, "web"); } });
+        if ((window as any).__domvecPlantBrowseCard && this.host.openBrowse)
+          hits.unshift({ label: raw, kind: "browse", act: () => { this.host.openBrowse!(raw, "web"); } });
+        else hits.unshift({ label: raw, kind: "search", act: () => {
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          void this.create("notebook", { text: ["# search " + raw, "", F + "tool", JSON.stringify({ search: { query: raw } }), F, ""].join(NL) });
+        } });
       }
       // What needs no lookup is shown AT ONCE: the code nodes and the mined
       // types follow when they come (mining reads every address row, ~5 s
@@ -297,7 +313,7 @@ export class PlaneDesk {
     if (!path.startsWith("domvec-checks/")) void this.attachToEgo(f.path, text);
     // A new note's frontmatter is not cached yet: a terminal is known by its text.
     if (text === TERMINAL_TEXT) return this.open(f, { mount: (c) => this.terminalMount(c) });
-    if (/^---\r?\ndomvec: chat\r?\n/.test(text)) return this.open(f, { mount: (c) => this.chatMount(c, f) });
+    if ((window as any).__domvecPlantChatPanel && /^---\r?\ndomvec: chat\r?\n/.test(text)) return this.open(f, { mount: (c) => this.chatMount(c, f) });
     return this.open(f);
   }
 
@@ -986,6 +1002,11 @@ export class PlaneDesk {
    *  its context the panels magnetized to it (134), a piece pulled out of
    *  it landing as its own panel where it is dropped. */
   isChatNote(file: TFile): boolean {
+    // RETIRED as a panel type (2026-11-30: "each of our different types of cells
+    // still exist on the same unified space and panel type"): a chat note is a
+    // standard note whose ```chat fence draws the conversation. Planted
+    // __domvecPlantChatPanel: the separate chat panel.
+    if (!(window as any).__domvecPlantChatPanel) return false;
     return String(this.app.metadataCache.getFileCache(file)?.frontmatter?.domvec || "") === "chat";
   }
   chats = new Map<string, ChatUI>();

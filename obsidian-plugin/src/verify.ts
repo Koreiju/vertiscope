@@ -305,6 +305,8 @@ export class Verifier {
    */
   checkCeilingMs = 20 * 60 * 1000;
   plantNoCheckCeiling = false;
+  plantNoLeakAudit = false;
+  leakStats = { checks: 0, last: null as any };
 
   private async runChecks(chosen: any[], wakeProjector: () => Promise<any>): Promise<void> {
     this.state.total = chosen.length;
@@ -343,6 +345,20 @@ export class Verifier {
         this.state.current = check.id;
         // Each check starts from the same UI, whatever the last one left.
         const reset = await this.isolate();
+        // What the reader can SEE before the check: a check that leaves any of
+        // it changed has leaked into the app (2026-11-30: a planted arm left a
+        // browse card open and polling; "your tests and observability skills
+        // need a lot of improvement"). Planted `plantNoLeakAudit`.
+        const seen = () => {
+          const vis = (sel: string) => Array.from(document.querySelectorAll(sel)).filter((e) => (e as HTMLElement).offsetWidth > 0);
+          return {
+            cards: vis(".domvec-plane-card").map((c) => (c as HTMLElement).dataset.path || "?"),
+            browse: vis(".domvec-browse-card").length,
+            notes: (this.app as any).vault.getMarkdownFiles().map((f: any) => f.path)
+              .filter((p: string) => !p.startsWith("domvec-checks/") && !p.startsWith("domvec/chunks/")),
+          };
+        };
+        const ui0 = this.plantNoLeakAudit ? null : seen();
         const t0 = performance.now();
         let got: any;
         try {
@@ -368,6 +384,20 @@ export class Verifier {
           id: check.id, asks: check.asks, pass: !!got?.pass,
           evidence: got?.evidence ?? null, ms: Math.round(performance.now() - t0),
         };
+        if (ui0) {
+          await new Promise((r) => window.setTimeout(r, 600));   // a poll that re-draws a removed card shows by now
+          const ui1 = seen();
+          const leaked = {
+            cards: ui1.cards.filter((c) => !ui0.cards.includes(c)),
+            browse: Math.max(0, ui1.browse - ui0.browse),
+            notes: ui1.notes.filter((n: string) => !ui0.notes.includes(n)),
+          };
+          if (leaked.cards.length || leaked.browse || leaked.notes.length) {
+            this.leakStats.checks++; this.leakStats.last = { id: check.id, ...leaked };
+            result.pass = false;
+            result.evidence = { ...(result.evidence || {}), leaked_ui: leaked };
+          }
+        }
         // A check that parks the browser cell (live capture off, to purge its
         // fixture) must not leave it parked: S-12 did, and the NEXT fresh run
         // seeded twelve pages that were never captured -- 0 pages stored after

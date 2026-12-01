@@ -1,5 +1,4 @@
----
-domvec: chat
----
-Hello? 
+Hello?
 
+```chat
+```

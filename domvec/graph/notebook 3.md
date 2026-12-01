@@ -1,7 +1,4 @@
----
-domvec: chat
----
+Why is peter thiel so gay?
 
-Why is peter thiel so gay? 
-
-
+```chat
+```
