@@ -766,13 +766,17 @@ export class GraphView extends ItemView {
     const mouseOff = () => {
       const ctl: any = this.graph?.controls?.();
       if (!ctl) return;
-      const off = !plant238() && !!this.craft;
+      // The world's mouse stays ON: a drag off the craft's box orbits the
+      // world (2026-11-30: "i can no longer click and drag" ... "dragging now
+      // only works on the craft"); the box's capture listeners take presses
+      // inside it first. Planted `__domvecPlantWorldMouseOff`: 238's off.
+      const off = !plant238() && !!this.craft && !!(window as any).__domvecPlantWorldMouseOff;
       if ("enableRotate" in ctl) ctl.enableRotate = !off;
       // The wheel off the craft zooms the world as it normally would (2026-11-30:
       // "scrolling to zoom as would normally be the case has degraded"); over
       // the craft's box the craft's own wheel takes it first. Planted
       // `__domvecPlantNoWorldWheel`: the world's zoom off too.
-      const zoomOff = off && !!(window as any).__domvecPlantNoWorldWheel;
+      const zoomOff = !!this.craft && !!(window as any).__domvecPlantNoWorldWheel;
       if ("enableZoom" in ctl) ctl.enableZoom = !zoomOff;
       if ("enablePan" in ctl) ctl.enablePan = !off;
       if ("noRotate" in ctl) ctl.noRotate = off;
@@ -795,14 +799,12 @@ export class GraphView extends ItemView {
       // 239 (1): off the nodes but over the (hidden) box, a drag turns the
       // craft; a right-drag there moves it in xy. Outside the box the mouse
       // does nothing to the craft (keys navigate the world).
-      // 238: "clicks and drags in surrounding space to rotate the craft" -- so
-      // outside the box a left-drag turns it too, without taking the press
-      // (a click there still reaches the world's node). 2026-11-30: "i can no
-      // longer click and drag". Planted `__domvecPlantDragBoxOnly`: box only.
+      // Outside the box the press is the WORLD's: its orbit controls turn and
+      // pan the camera (2026-11-30: "dragging now only works on the craft").
       const inside = this.craft.regionAt(e.clientX, e.clientY);
-      if (!inside && ((window as any).__domvecPlantDragBoxOnly || e.button !== 0)) return;
-      const pan = inside && e.button === 2;
-      if (inside) { e.stopImmediatePropagation(); e.preventDefault(); }
+      if (!inside) return;
+      const pan = e.button === 2;
+      e.stopImmediatePropagation(); e.preventDefault();
       let lx = e.clientX, ly = e.clientY, moved = 0;
       const move = (m: PointerEvent) => {
         const dx = m.clientX - lx, dy = m.clientY - ly; lx = m.clientX; ly = m.clientY;
@@ -8039,7 +8041,7 @@ export class GraphView extends ItemView {
     // The library's own hint says the mouse orbits the world; under 238 it does not.
     const ni = host.querySelector(".scene-nav-info") as HTMLElement | null;
     const say = (window as any).__domvecPlantCraftInputToWorld ? "Left-click: rotate, Mouse-wheel/middle-click: zoom, Right-click: pan"
-      : "W/A/S/D + arrows: move the world · on the craft: drag a node to move it, drag off nodes to turn, right-drag to move, wheel to zoom";
+      : "W/A/S/D + arrows or drag: move the world · on the craft: drag a node to move it, drag off nodes to turn, right-drag to move, wheel to zoom";
     if (ni && ni.textContent !== say) ni.textContent = say;
     // 239 (1): the box is HIDDEN -- it bounds input, nothing is drawn.
     // Planted `__domvecPlantCraftBoxShown` draws it again.

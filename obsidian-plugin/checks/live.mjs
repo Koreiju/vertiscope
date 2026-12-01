@@ -27354,19 +27354,22 @@ export function makeChecks(env) {
     },
     {
       id: "B-238",
-      asks: "the craft's controls (238 + 239.1, + 2026-11-30 'scrolling to zoom as would normally be the case has degraded' / 'clicking and dragging the craft now also doesn't work' / 'collapsed to a 2D plane'): the wheel OFF the craft zooms the world; over the hidden box the wheel zooms the craft and the world stays; grabbing a craft node and dragging moves the CRAFT in xy; off the nodes over the box a drag turns it; a drag off the craft does not turn it; the craft has depth (its orbs spread toward the camera); the box is NOT drawn; planted __domvecPlantNoWorldWheel + __domvecPlantNodeDragMovesNode + __domvecPlantCraftFlat + __domvecPlantCraftBoxShown break it",
+      asks: "the craft's controls (238 + 239.1, + 2026-11-30 'scrolling to zoom as would normally be the case has degraded' / 'clicking and dragging the craft now also doesn't work' / 'collapsed to a 2D plane'): the wheel OFF the craft zooms the world; over the hidden box the wheel zooms the craft and the world stays; grabbing a craft node and dragging moves the CRAFT in xy; off the nodes over the box a drag turns it; a drag off the craft does not turn it but orbits the WORLD ('dragging now only works on the craft'); the craft has depth (its orbs spread toward the camera); the box is NOT drawn; planted __domvecPlantNoWorldWheel + __domvecPlantNodeDragMovesNode + __domvecPlantCraftFlat + __domvecPlantCraftBoxShown + __domvecPlantWorldMouseOff break it",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
-          const P = ["__domvecPlantNoWorldWheel", "__domvecPlantNodeDragMovesNode", "__domvecPlantCraftFlat", "__domvecPlantCraftBoxShown"];
-          for (const k of P) window[k] = ${planted};
+          const P = ["__domvecPlantNoWorldWheel", "__domvecPlantNodeDragMovesNode", "__domvecPlantCraftFlat", "__domvecPlantCraftBoxShown", "__domvecPlantWorldMouseOff"];
+          for (const k of P) window[k] = (k === ${JSON.stringify(planted || "")});
           window.__domvecReaderAt = Date.now();
           const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
           const c = v.craft;
+          const was = v.agent.mode;
           try {
-            c.key = ""; await sleep(800);
+            // the craft is drawn in the map view (in the ego view the graph IS the ego, B-242)
+            if (v.agent.mode !== "map") v.agent.setMode("map");
+            c.key = ""; await sleep(1200);
             const el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
-            if (!c || !c.body) return { planted: ${planted}, error: "no craft" };
+            if (!c || !c.body) return { planted: ${JSON.stringify(planted)}, error: "no craft" };
             const find = (want) => { for (let k = 0; k < 800; k++) {
               const x = r.left + 30 + Math.random() * (r.width - 60), y = r.top + 30 + Math.random() * (r.height - 60);
               if (c.regionAt(x, y) === want && !c.nodeAt(x, y) && document.elementFromPoint(x, y) === el) return [x, y]; } return null; };
@@ -27393,14 +27396,17 @@ export function makeChecks(env) {
             const sdz = Math.sqrt(zs.reduce((a, z) => a + (z - m) ** 2, 0) / Math.max(1, zs.length)), sdx = Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) / Math.max(1, xs.length));
             const depth = Math.round(sdz / Math.max(1e-9, sdx) * 1000) / 1000;
             const outside = find(false), inside = find(true);
-            if (!inside || !outside) return { planted: ${planted}, error: "no point", depth };
+            if (!inside || !outside) return { planted: ${JSON.stringify(planted)}, error: "no point", depth };
             // the wheel off the craft: the world zooms, the craft does not
             await wheel(outside);
             const world_wheel = Math.round(cam.position.distanceTo(p0) * 100) / 100, outside_zoom = Math.round(c.planeScale / s0 * 1000) / 1000;
             back(); await sleep(200);
             // a drag off the craft does not turn it
-            let uB = c.userQ.clone(); await drag(outside[0], outside[1]);
+            let uB = c.userQ.clone(); const pD = cam.position.clone(), qD = cam.quaternion.clone();
+            await drag(outside[0], outside[1]);
             const outside_turn = Math.round(c.userQ.angleTo(uB) * 1000) / 1000;
+            // ... and it orbits the WORLD (2026-11-30: "dragging now only works on the craft")
+            const world_drag = Math.round((cam.position.distanceTo(pD) + cam.quaternion.angleTo(qD) * 100) * 100) / 100;
             back(); await sleep(200);
             // grab a node and drag: the craft moves
             const nd = findNode(); let node = null;
@@ -27415,14 +27421,54 @@ export function makeChecks(env) {
             const turned = Math.round(c.userQ.angleTo(uB) * 1000) / 1000;
             const box = document.querySelector(".domvec-craft-box"); const boxShown = !!box && box.style.display !== "none" && box.offsetWidth > 0;
             back(); c.userQ.copy(u0); c.planeScale = s0; c.key = "";
-            return { planted: ${planted}, depth, world_wheel, outside_zoom, outside_turn, node, zoom, world_on_craft_wheel, turned, box: boxShown };
-          } finally { for (const k of P) window[k] = false; window.__domvecReaderAt = 0; c.key = ""; }
+            return { planted: ${JSON.stringify(planted)}, depth, world_wheel, outside_zoom, outside_turn, world_drag, node, zoom, world_on_craft_wheel, turned, box: boxShown };
+          } finally { for (const k of P) window[k] = false; window.__domvecReaderAt = 0; c.key = ""; if (v.agent.mode !== was) v.agent.setMode(was); }
         })()`.split("new THREE_V()").join("new (v.graph.camera().position.constructor)()"), { timeout: 40000 });
-        const clean = await arm(false), planted = await arm(true);
-        const ok = (x) => !x.error && !x.box && x.world_wheel > 0.5 && x.outside_zoom === 1 && x.outside_turn < 0.005
+        const clean = await arm(false);
+        const names = ["__domvecPlantNoWorldWheel", "__domvecPlantNodeDragMovesNode", "__domvecPlantCraftFlat", "__domvecPlantCraftBoxShown", "__domvecPlantWorldMouseOff"];
+        const planted = {}; for (const n of names) planted[n] = await arm(n);
+        const ok = (x) => !x.error && !x.box && x.world_wheel > 0.5 && x.outside_zoom === 1 && x.outside_turn < 0.005 && x.world_drag > 0.5
           && !!x.node && x.node.drags > 0 && x.node.moved_px > 20
           && x.zoom !== 1 && x.world_on_craft_wheel < 0.5 && x.turned > 0.05 && x.depth > 0.2;
-        return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
+        // each plant ALONE must break it: one combined arm cannot show which part is measured
+        return { pass: ok(clean) && names.every((n) => !ok(planted[n])), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-242",
+      asks: "one representation of the craft (2026-11-30: 'no difference in the way we represent craft nodes ... this incorrect planar graph of nodes that's also there for no reason'): in the ego view every craft node is a world node and the craft's own copy is NOT drawn; in the map view the craft is still drawn; planted __domvecPlantCraftTwice draws the copy in the ego view",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const was = v.agent.mode;
+          window.__domvecPlantCraftTwice = ${planted};
+          const drawn = () => { let k = 0; if (c.group && c.group.visible && c.body && c.body.visible) for (const s of c.body.children) if (s.visible && s.__orbOf) k++; return k; };
+          try {
+            if (v.agent.mode !== "ego") v.agent.setMode("ego"); c.key = "";
+            // the ego view's world arrives over a sync or two: read it once it holds still
+            let paths = [], as_world = -1, last = -2;
+            for (let i = 0; i < 20 && !(as_world === last && as_world === paths.length); i++) {
+              await sleep(600); last = as_world;
+              const ids = new Set(v.graph.graphData().nodes.map((n) => n.url || n.id));
+              // Denominator: the craft's nodes outside a run. Check scratch notes join the
+              // ego only DURING a run (the craft's own isCheckScratch); reported, not scored.
+              const old = (p) => !c.isCheckScratch(p);
+              paths = c.nodes.map((n) => n.path).filter(Boolean).filter(old);
+              as_world = paths.filter((p) => ids.has(p) || ids.has("vault://domvec/" + p)).length; }
+            const young = c.nodes.filter((n) => n.path).length - paths.length;
+            const ego_copy = drawn();
+            const idsNow = new Set(v.graph.graphData().nodes.map((n) => n.url || n.id));
+            const miss = c.nodes.filter((n) => n.path && !idsNow.has(n.path) && !idsNow.has("vault://domvec/" + n.path));
+            const missing = {}; for (const n of miss) { const k = n.kind + ":" + String(n.path).split("/")[0]; missing[k] = (missing[k] || 0) + 1; }
+            v.agent.setMode("map"); c.key = ""; await sleep(1200);
+            const map_drawn = drawn();
+            return { planted: ${planted}, craft_nodes: paths.length, as_world, run_scratch_not_scored: young, ego_copy, map_drawn, skips: c.bodyStats.twiceSkips, missing, missing_sample: miss.slice(0, 4).map((n) => n.path) };
+          } finally { window.__domvecPlantCraftTwice = false; if (v.agent.mode !== was) v.agent.setMode(was); c.key = ""; }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = (x) => x.craft_nodes > 0 && x.as_world === x.craft_nodes && x.ego_copy === 0 && x.map_drawn > 0;
+        return { pass: ok(clean) && !ok(planted) && planted.ego_copy > 0, evidence: { clean, planted } };
       },
     },
     {

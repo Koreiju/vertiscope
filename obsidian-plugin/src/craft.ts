@@ -170,6 +170,8 @@ export class Craft {
    */
   plantCheckNotesOnEgo = false;
   private builtDuringRun = false;
+  /** A check's scratch note: on the ego only during a run (or while open). */
+  isCheckScratch(path: string): boolean { return path.startsWith(CHECKS_FOLDER + "/") || /^domvec\/graph\/(g\d+|pg\d+|t\d+|flip )/i.test(path); }
   private checksRunning(): boolean { return !!(window as any).__domvec?.verify?.state?.()?.running; }
   /** Planted (G-318): the code graph's modules are not the ego's. */
   plantNoCodeNet = false;
@@ -459,7 +461,7 @@ export class Craft {
       const notePyDefs = new Map<string, { noteId: string; cellByDef: Map<string, string>; cellRefs: { cid: string; refs: Set<string> }[] }>();
       for (const f of app.vault.getMarkdownFiles()) {
         if (f.path === COCKPIT_PATH) continue;
-        const isCheckScratch = f.path.startsWith(CHECKS_FOLDER + "/") || /^domvec\/graph\/(g\d+|pg\d+|t\d+|flip )/i.test(f.path);
+        const isCheckScratch = this.isCheckScratch(f.path);
         if (!this.plantCheckNotesOnEgo && !run && isCheckScratch && !this.host.isOpen(f.path)) { keptOff++; continue; }
         const cache = app.metadataCache.getFileCache(f);
         const kind = String(cache?.frontmatter?.domvec || "");
@@ -1300,7 +1302,7 @@ export class Craft {
   /** 227: the glowing orbs of the ego's notes, and whether they show. */
   body: any = null;
   plantNoBody = false;
-  bodyStats = { orbs: 0, shown: false, capped: 0 };
+  bodyStats = { orbs: 0, shown: false, capped: 0, twiceSkips: 0 };
   /** Batch 95 (219: nodes "sized and separated"): an orb that drifts near the
    *  camera grew to a third of the pane (screen 200722). Each frame its world
    *  scale is held so it draws at most `maxPx` across. Planted
@@ -1382,7 +1384,14 @@ export class Craft {
     const show = !retired && (this.plantAlwaysDrawn || !this.plantHiddenInEgo || !egoView);
     // Retired, the group still carries the BODY (227): visible, with every
     // other child hidden, so the orbs move with the vehicle.
-    const bodyOn = retired && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    // In the ego view the graph IS the ego, drawn as world nodes from its own
+    // embedding + UMAP; a second, flat copy of the same nodes is not drawn
+    // (2026-11-30: "no difference in the way we represent craft nodes ... this
+    // incorrect planar graph of nodes that's also there for no reason").
+    // Planted `__domvecPlantCraftTwice`: the copy drawn.
+    const twice = !egoView || !!(window as any).__domvecPlantCraftTwice;
+    const bodyOn = retired && twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    if (!twice) this.bodyStats.twiceSkips++;
     this.group.visible = show || bodyOn;
     for (const c of this.group.children) c.visible = c === this.body ? (bodyOn || show) : show;
     this.bodyStats.shown = bodyOn;

@@ -8100,3 +8100,15 @@ Also logged against the same day (user screenshots): flicker at the bottom of a 
 > panels like these shouldn't exist decomposed. they should exist in their resolved full cells
 
 (Shown against a plane panel titled "prompt 1 of pn10 notebook 1795933001334" -- a chat turn's prompt written out as its own note, with "the chat's first turn", "context: 1 item · given pn10 notebook ...", "sent: 1 new to the chat ...".)
+
+### 242. World vs craft drag; one representation of the craft (2026-11-30)
+
+> i can no longer click and drag
+
+> dragging now only works on the craft. you're not paying a morsel of close enough attention on the harness, tests, observability, and test-correctness. could be sloppy code that needs organizing.
+
+> world vs craft drag and 3D navigation in general
+
+> there should also be no difference in the way we represent craft nodes. I see a regular 3D graph, which must come from a standard embedding and UMAP projector, and then this incorrect planar graph of nodes that's also there for no reason. have some sense of organization.
+
+(First two: a drag off the craft orbited nothing -- the world's orbit controls had been switched off under 238 -- and the interim fix turned the craft instead of the world.)
