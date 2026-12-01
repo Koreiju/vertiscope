@@ -3328,6 +3328,8 @@ export class BrowserView extends ItemView {
 
   /** Landing map loads that failed and were asked again. */
   mapRetries = 0;
+  remapTimer = 0;
+  remapStats = { reads: 0, nodes: 0 };
 
   /** Host tasks that handled a pushed drain, [start, end] on the epoch clock. */
   private hostBusy: [number, number, number, number][] = [];
@@ -3763,6 +3765,24 @@ export class BrowserView extends ItemView {
       // The chunks this drain rewrote, and the elements they draw.
       if (this.pipebox && this.pipebox.map.url === url) {
         this.pipebox.map.patch((reply as any).map_delta);
+        // A re-visited page's saved chunks are mostly duplicates of copies
+        // stored before; the projector never places a duplicate, so nothing
+        // replaced its folded stream (G-97, 2026-11-30: 0 drawn of 157). The
+        // landing map was read before anything was stored: read it again once
+        // the capture settles, and draw the copies it now serves for this page.
+        // Planted `dup-page-empty` (no re-read).
+        if (!this.plant.has("dup-page-empty") && (reply as any).map_delta && Object.keys((reply as any).map_delta).length) {
+          window.clearTimeout(this.remapTimer);
+          const map = this.pipebox.map;
+          this.remapTimer = window.setTimeout(() => {
+            if (map.url !== url || this.session !== url) return;
+            void map.load(this.sidecar, url).then(() => {
+              if (map.url !== url || this.session !== url || !map.nodes.length) return;
+              this.remapStats.reads++; this.remapStats.nodes += map.nodes.length;
+              this.onChunks(map.nodes, [], "");
+            });
+          }, 1500);
+        }
       }
       // The ONE diff of this capture (retired / renamed / known), applied to
       // the chunk map and the pins here and handed to every graph view --

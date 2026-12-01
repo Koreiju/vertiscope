@@ -959,6 +959,9 @@ export function makeChecks(env) {
             const got = await Promise.all(cids.slice(i, i + 8).map((c) => fetch(base + "/chunk/" + c).then((r) => r.json()).catch(() => null)));
             for (const ch of got) {
               if (!ch) continue;
+              // The page's OWN chunks: /page_map also names the stored copy a
+              // duplicate is drawn as, which is another page's chunk.
+              if (ch.url && ch.url !== url) continue;
               read++;
               // A line's TEXT only: its key carries the address, and with it
               // every chunk read as distinct (2026-09-28, a vacuous first run).
@@ -971,7 +974,11 @@ export function makeChecks(env) {
           store = { chunks: cids.length, read, distinct: seen.size, extra_copies: extra,
                     share_extra: read ? Math.round((extra / read) * 1000) / 1000 : null };
         }
-        return { plant: ${JSON.stringify(plant)} || "clean", url, life: v.lifecycleState(url), store };
+        // Every projected chunk drawn, whatever its page: a re-visited page's chunks are
+        // duplicates drawn once as their stored copy (G-25), so the page alone cannot
+        // supply G-97's denominator (2026-11-30: 186 of 188 dup_of).
+        const all = v.lifecycleState("");
+        return { plant: ${JSON.stringify(plant)} || "clean", url, life: v.lifecycleState(url), all: { projected_drawn: all.projected_drawn, off_fit_colliders: all.off_fit_colliders }, store };
       } finally {
         v.plantLateCollapse = false;
         v.plantScatter = false;
@@ -2216,8 +2223,14 @@ export function makeChecks(env) {
       async run() {
         const r = await streamLife();
         const ok = (x) => !!x && x.projected_drawn >= 10 && x.off_fit_colliders.p90 !== null && x.off_fit_colliders.p90 <= 2;
-        return { pass: ok(r.clean.life) && !ok(r.scatter.life),
-                 evidence: { clean: r.clean, planted_scatter: r.scatter,
+        // The page's own chunks when it has 10 drawn from the fit; otherwise every
+        // projected chunk drawn (a re-visited page is duplicates of its stored copy).
+        const pick = (x) => x && x.life && x.life.projected_drawn >= 10 ? { on: "page", ...x.life } : { on: "all", ...(x && x.all) };
+        const sc = { clean: pick(r.clean), scatter: pick(r.scatter) };
+        return { pass: ok(sc.clean) && !ok(sc.scatter),
+                 evidence: { scored: { clean: { on: sc.clean.on, n: sc.clean.projected_drawn, off: sc.clean.off_fit_colliders },
+                                       scatter: { on: sc.scatter.on, n: sc.scatter.projected_drawn, off: sc.scatter.off_fit_colliders } },
+                             clean: r.clean, planted_scatter: r.scatter,
                              bar: ">= 10 projected chunks drawn, p90 distance from their fit position <= 2 colliders" } };
       },
     },

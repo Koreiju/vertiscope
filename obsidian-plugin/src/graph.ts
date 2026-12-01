@@ -11053,6 +11053,13 @@ export class GraphView extends ItemView {
         built.x = (built.x ?? 0) + j(); built.y = (built.y ?? 0) + j(); built.z = (built.z ?? 0) + j();
       }
       const existing = byId.get(node.cid);
+      // The plant reaches a node already drawn too: a re-visited page's copies
+      // arrive as EXISTING nodes, and a plant on new ones only read as clean
+      // (G-97, 2026-11-30: planted p90 2.02 beside clean 3.21).
+      if (this.plantScatter && existing && node.level !== "page") {
+        const j = () => (Math.random() - 0.5) * 60;
+        existing.x = (existing.x ?? 0) + j(); existing.y = (existing.y ?? 0) + j(); existing.z = (existing.z ?? 0) + j();
+      }
       if (existing) {
         const posMoved = Math.hypot((existing.fitX ?? existing.x ?? 0) - built.fitX,
                                     (existing.fitY ?? existing.y ?? 0) - built.fitY,

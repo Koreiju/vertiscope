@@ -973,6 +973,7 @@ _PLANTABLE = {
     "no-declump": ("domvec.obsidian.layout", "PLANT_NO_DECLUMP"),            # 137(6)
     "lead-in-python": ("domvec.graphstore", "PLANT_LEAD_IN_PYTHON"),         # 143 fit read
     "zero-group-dropped": ("domvec.graphstore", "PLANT_ZERO_GROUP_DROPPED"),  # G-270 drawable set
+    "dup-page-empty": ("domvec.obsidian.sidecar", "PLANT_DUP_PAGE_EMPTY"),  # 2026-11-30 re-visited page drawn empty
     "no-reconcile": ("domvec.obsidian.projector", "PLANT_NO_RECONCILE"),     # G-270
     "incremental-refit": ("domvec.obsidian.projector", "PLANT_INCREMENTAL_REFIT"),  # 173 b
     "no-gpu-gate": ("domvec.gpu_gate", "PLANT_NO_GATE"),                  # G-385
@@ -1924,6 +1925,10 @@ def _page_controls(workspace, url: str) -> Dict[str, object]:
 #: Planted (2026-10-12): lines zipped with the anchors by position.
 _PLANT_POSITIONAL_ANCHORS = [False]
 _PLANT_SERVE_BLOBS = [False]
+
+#: Planted (2026-11-30): a re-visited page's duplicate chunks are not served
+#: by /page_map as their stored copy -- the page lands with no chunk drawn.
+PLANT_DUP_PAGE_EMPTY = [False]
 #: Planted (2026-10-12): a capture skips a chunk whose MARKDOWN is unchanged,
 #: whatever its addresses did.
 _PLANT_SKIP_BY_MD = [False]
@@ -6345,8 +6350,39 @@ class _Handler(BaseHTTPRequestHandler):
                     hsv = {m[0]: proj.hsv.get(m[0]) for m in meta}
                     page_at = proj.page_pos.get(url)
                     page_hsv = proj.page_hsv.get(url)
+                # A re-visited page's chunks are mostly DUPLICATES of a copy
+                # stored from another visit (G-25): drawn once, as that copy.
+                # Skipping them drew the browsed page with no chunk at all --
+                # G-97 measured 186 of 188 dup_of and 0 drawn (2026-11-30).
+                # Served here as the copy they are, for this page. Planted
+                # PLANT_DUP_PAGE_EMPTY: skipped, as before.
+                lead = {}
+                if not PLANT_DUP_PAGE_EMPTY[0]:
+                    for cid, _m, _c, dup_of, _dn, group_of, _gn in meta:
+                        t = dup_of or (group_of if group_of and group_of != cid else "")
+                        if t:
+                            lead[cid] = t
+                    if lead:
+                        got = self.workspace.store._rows(
+                            "MATCH (c:Chunk) WHERE c.cid IN $ids RETURN c.cid, c.md, c.chars, "
+                            "c.dup_of, c.dup_n, c.group_of, c.group_n", {"ids": sorted(set(lead.values()))})
+                        with proj.lock:
+                            for g in got:
+                                pos[g[0]] = proj.pos.get(g[0])
+                                hsv[g[0]] = proj.hsv.get(g[0])
+                        # The copy stands for the duplicate's anchors on THIS
+                        # page: the pane's stale sweep (`chunks` keys) and the
+                        # overlay both read it from here.
+                        for d, t in lead.items():
+                            if d in chunks:
+                                chunks.setdefault(t, [])
+                                chunks[t] = sorted(set(chunks[t]) | set(chunks[d]))
+                        seen_lead = set()
+                        meta = [m for m in meta if m[0] not in lead] + [
+                            g for g in got if not (g[0] in seen_lead or seen_lead.add(g[0]))]
+                leads = set(lead.values())
                 for cid, md_text, chars, dup_of, dup_n, group_of, group_n in meta:
-                    if dup_of or (group_of and group_of != cid):
+                    if cid not in leads and (dup_of or (group_of and group_of != cid)):
                         continue
                     at = pos.get(cid)
                     if at is None:
