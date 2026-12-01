@@ -1846,3 +1846,8 @@ body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
    pass through to the canvas, which decides by the same box. */
 .domvec-craft-box { position: absolute; pointer-events: none; z-index: 3;
   border: 1px dashed var(--background-modifier-border-hover); border-radius: 6px; }
+
+/* 240: the search scopes -- ego / world / web, each independent. */
+.domvec-search3d-scopes { display: flex; gap: 4px; margin-right: 6px; }
+.domvec-search3d-scope { font-size: 11px; padding: 2px 8px; height: auto; opacity: 0.45; }
+.domvec-search3d-scope.is-on { opacity: 1; color: var(--text-accent); }

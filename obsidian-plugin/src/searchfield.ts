@@ -191,6 +191,9 @@ export class SearchField {
   private onClear: () => void;
   /** Told when the reader presses search: the web half (item 107). */
   onSubmit: (query: string) => void = () => {};
+  /** The three independent scopes (240). */
+  scopes = { ego: true, world: true, web: true };
+  onScopes: (s: { ego: boolean; world: boolean; web: boolean }) => void = () => {};
   /** Every query typed, whichever path answers it (tiered or single): the
    *  graph's per-query work. The tiered path (G-210) never reached the
    *  graph's `searchAsk`, so its plants and its store-following stopped
@@ -427,8 +430,26 @@ export class SearchField {
     this.input.type = "text";
     this.input.placeholder = "search";
     this.input.spellcheck = false;
+    // THE SCOPES (240, 2026-11-30: "we'd have three toggles, each independent;
+    // ego, web, and world"). ego: the craft's part of the db; world: the db
+    // without it; both: the full db; web: the browser's web search. Planted
+    // `__domvecPlantNoScopes`: no toggles, every search everything.
+    {
+      const scopes = row.createDiv({ cls: "domvec-search3d-scopes" });
+      for (const k of ["ego", "world", "web"] as const) {
+        const b = scopes.createEl("button", { cls: "domvec-search3d-scope is-on", text: k });
+        b.dataset.scope = k;
+        b.title = k === "ego" ? "search the ego (the craft's part of the db)" : k === "world" ? "search the world (the db without the ego)" : "search the web in the browser cell";
+        b.addEventListener("click", (e) => {
+          e.preventDefault(); e.stopPropagation();
+          this.scopes[k] = !this.scopes[k]; b.toggleClass("is-on", this.scopes[k]);
+          this.onScopes(this.scopes);
+          if (this.input.value.trim() && k !== "web") { this.query = ""; void this.run(); }
+        });
+      }
+    }
     this.button = row.createEl("button", { cls: "domvec-search3d-go", text: "search" });
-    this.button.title = "search the web too";
+    this.button.title = "search";
     this.button.addEventListener("click", () => { void this.submit(); });
     this.count = row.createDiv({ cls: "domvec-search3d-count" });
     const num = (v: number) => {

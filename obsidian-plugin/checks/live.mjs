@@ -27495,6 +27495,33 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-240b",
+      asks: "the main search bar has three independent scopes, ego / world / web (240: 'we'd have three toggles, each independent; ego, web, and world' -- world the db without the ego, both the full db): ego-only and world-only answer disjoint sets, neither answers nothing, and with web off the browser cell is not asked; planted __domvecPlantNoScopes every search asks everything (the toggles do nothing)",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantNoScopes = ${planted};
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const sf = v.searchField;
+          try {
+            // rebuild the field's row under the plant: read the chips as drawn now
+            const chip = (k) => sf.el.querySelector('.domvec-search3d-scope[data-scope="' + k + '"]');
+            const set = async (ego, world, web) => { for (const [k, on] of [["ego", ego], ["world", world], ["web", web]]) if (sf.scopes[k] !== on) chip(k).click(); await sleep(1200); };
+            const ask = async () => { sf.input.value = "notebook"; sf.query = ""; await sf.run(); await sleep(400); return (sf.hits || []).map((h) => h.cid); };
+            await set(true, true, true); const both = await ask();
+            await set(true, false, true); const ego = await ask();
+            await set(false, true, true); const world = await ask();
+            await set(false, false, true); const none = await ask();
+            await set(true, true, false); const w0 = v.searchStats.web_asked; sf.input.value = "notebook b240"; await sf.submit(); await sleep(300); const web_off_asked = v.searchStats.web_asked - w0;
+            const overlap = ego.filter((c) => world.includes(c)).length;
+            return { planted: false, chips: !!chip("ego"), both: both.length, ego: ego.length, world: world.length, none: none.length, overlap, web_off_asked };
+          } finally { window.__domvecPlantNoScopes = false; for (const k of ["ego", "world", "web"]) { if (!sf.scopes[k]) { const c = sf.el.querySelector('.domvec-search3d-scope[data-scope="' + k + '"]'); if (c) c.click(); } } sf.input.value = ""; await sf.run(); }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.chips && clean.both > 0 && clean.ego > 0 && clean.world > 0 && clean.overlap === 0 && clean.none === 0 && clean.web_off_asked === 0 && !(planted.overlap === 0 && planted.none === 0 && planted.web_off_asked === 0), evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {

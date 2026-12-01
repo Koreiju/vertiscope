@@ -972,6 +972,8 @@ export class GraphView extends ItemView {
     // The web half on the search BUTTON (and Enter) only -- typing never
     // reaches the browser cell (item 107).
     this.searchField.onSubmit = (q) => {
+      // 240: the web toggle off, the browser cell is not asked.
+      if (this.searchField && !this.searchField.scopes.web && !(window as any).__domvecPlantNoScopes) { this.followStore(q); return; }
       this.searchStats.web_asked++;
       // The browser cell is an INPUT of the search node while this query
       // stands (G-372: "the browser cell when web is on").
@@ -980,6 +982,12 @@ export class GraphView extends ItemView {
     };
     // Per query, on BOTH paths (tiered and single): counted, the store
     // followed, and the plants applied where the field really asks.
+    // 240: ego / world toggles -> the db scope ("web" is the sidecar's name
+    // for the world without the ego's notes).
+    this.searchField.onScopes = (s) => {
+      this.searchScopeStats.changes++;
+      this.setSearchWhere(s.ego && s.world ? "" : s.ego ? "ego" : s.world ? "web" : "none");
+    };
     this.searchField.onAsked = (q) => {
       this.searchStats.asked++;
       if (this.plantWebOnType) { this.searchStats.web_asked++; this.onWebSearch(q); }
@@ -7243,9 +7251,10 @@ export class GraphView extends ItemView {
    * path (pages first) ranks pages, which know nothing of the ego set.
    */
   searchWhere = "";
+  searchScopeStats = { changes: 0, empty: 0 };
   private tiersSaved: any = null;
   setSearchWhere(where: string): boolean {
-    const w = where === "ego" || where === "web" ? where : "";
+    const w = where === "ego" || where === "web" || where === "none" ? where : "";
     if (w === this.searchWhere) return false;
     if (!this.tiersSaved && this.searchField?.tiers) this.tiersSaved = this.searchField.tiers;
     this.searchWhere = w;
@@ -7257,11 +7266,14 @@ export class GraphView extends ItemView {
   similarEncoderCalls = -1;
   private async searchAsk(query: string, total: number, ref?: string): Promise<FieldAnswer | null> {
     const t0 = performance.now();
+    // 240: neither ego nor world on -- the db is not asked.
+    const noScopes = !!(window as any).__domvecPlantNoScopes;
+    if (!ref && !noScopes && this.searchWhere === "none") { this.searchScopeStats.empty++; return { hits: [], n: 0 }; }
     // Counting, store-following and the plants are the field's onAsked /
     // onAnswered now, which both of its paths call.
     const got: any = ref
       ? await this.sidecar.search("", { k: total, ref })
-      : await this.sidecar.search(query, { k: total, where: this.searchWhere });
+      : await this.sidecar.search(query, { k: total, where: noScopes || this.searchWhere === "none" ? "" : this.searchWhere });
     if (!got) return null;
     if (ref) this.similarEncoderCalls = Number(got.encoder_calls ?? -1);
     // Batch 74 (222): the repo's own docs are not ranked into the 3D world
