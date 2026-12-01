@@ -8082,3 +8082,15 @@ them when it was written. Their bearing on the 2D editor is assessed in
 (Asked: 1 = 238's craft controls; 2 = the browser card's cell type (235); 3 = the richardmille CSS injection vs hard rule 7; 4 = row 50, `domvec/browser 2.md`; 5 = row 51, remote image links in old chunk notes; 6 = where to start on the 2D computation graph and quantized-model cells; 7 = PG-137-move-tab, whose planted defect no longer reproduces.)
 
 *Read as (239), mine: (1) over a craft NODE a drag moves that node; over the craft's box but off the nodes a drag rotates the craft; the wheel in the box moves the craft's camera along its normal (distance); the box itself is hidden; (2) the browser cell renders exactly as a tool cell, under its own ```browser fence; (3) rule 7 holds always -- a page injection only as a measured last-resort fallback where a page provably needs it (richardmille); (4) delete `domvec/browser 2.md`; (5) rewriting remote image links is approved provided every image is still there afterwards; (6) the 2D plane is for craft-SELECTED nodes, whose cells stick to it and show their links (craft, cells, down to code and markdown links, browser chunk fences); the tool space is a slim, atomic, chainable API for SLMs ("smolapi" style), chat models are themselves tool calls typed by their GGUF i/o, strata by i/o type (chat / decision / rdf: Nous Hermes 2 Mistral DPO by default, GPT4All models selectable, Triplex, JEV), system prompts as linked markdown cells, @-calls bring a tool's call space into a prompt; full VS Code editing UI while typing code fences -- further design to be discussed; (7) PG-137-move-tab stays unless its defect can be tested again.*
+
+### 240. Scroll, drag, depth; the ego panel; search scopes (2026-11-30)
+
+> scrolling to zoom as would normally be the case has degraded. please find the bux, fix it, write the test, and verify in mcp.
+
+> also, the craft is in 3D and rotate-able, but collapsed to a 2D plane which I'm suspicious of.
+
+> clicking and dragging the craft now also doesn't work, all broken. please fix while adhering to verbatim, requirements, code blast radius, and priorities and overall design vision.
+
+> also, the ego panel can now be collapsible into the craft's 3D graph and openable in the 2D plane by selecting its corresponding node. there are no special marks for the ego. we can add a search toggle in our main search bar that selects different scopes like ego, db, browser, webpage. We include tools and cell-based data in our db, with the ego being a special subset of what we search in the db corresponding to the craft. searching for regular db only returns results from "the world", so that you need to toggle both ego and world to get the full db query. and plus, we search the "web" not the "browser", so we'd have three toggles, each independent; ego, web, and world.
+
+Also logged against the same day (user screenshots): flicker at the bottom of a plane cell panel hides its + buttons; a web page panel still shows chat / + ego / triples; that panel draws raw base64 text instead of its picture.

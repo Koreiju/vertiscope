@@ -179,6 +179,11 @@ export class Craft {
    *  is in 3D ... We still want the 3D representation, but also be able to
    *  convert to our 2D plane more strictly"). 3D: the spatial layout. */
   flatView = true;
+  /** 238 (2026-11-30: "a 3D craft for the ego's computation graph only ...
+   *  that also rotate in their own 3D"): the camera-focused craft keeps its
+   *  ego-UMAP depth; the flat layout only when the reader asks for "ego 2D".
+   *  Planted `__domvecPlantCraftFlat`: flat whenever inset, as before. */
+  spatial = true;
   /** The 2D plane's own zoom (158: "pinching and unpinching actions or shift
    *  scroll should zoom in and out on the 2D graph plane"): positions, nodes
    *  and labels together; the 3D view's scroll zoom is untouched. */
@@ -1416,7 +1421,7 @@ export class Craft {
     const tmp = new THREE.Vector3();
     // The inset draws the FLAT layout (the plane facing the lens); the map view the 3D one.
     const zs = this.planeScale;
-    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); const g = this.nudge.get(n.id); return { x: at.x + tmp.x + (g ? g.x : 0), y: at.y + tmp.y + (g ? g.y : 0), z: at.z + tmp.z + (g ? g.z : 0) }; };
+    const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat && (!this.spatial || (window as any).__domvecPlantCraftFlat) ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); const g = this.nudge.get(n.id); return { x: at.x + tmp.x + (g ? g.x : 0), y: at.y + tmp.y + (g ? g.y : 0), z: at.z + tmp.z + (g ? g.z : 0) }; };
     const kN = (inset ? this.insetNodeScale : 1) * this.planeScale, kL = (inset ? this.insetLabelScale : 1) * this.planeScale;
     (this.stats as any).view = insetMode ? "inset" : this.flatView ? "2d" : "3d";
     for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }

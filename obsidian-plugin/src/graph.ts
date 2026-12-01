@@ -667,10 +667,10 @@ export class GraphView extends ItemView {
       helpButton(bar, "? tools", "The cell-level tools (README, first table)", () => readmeTools(this.app));
     }
     // The ego graph as the 2D plane or in 3D (158).
-    const egoView = bar.createEl("button", { text: "ego 2D" });
+    const egoView = bar.createEl("button", { text: "ego 3D" });
     egoView.addClass("domvec-ego-view-toggle");
     egoView.setAttr("aria-label", "Ego graph: the flat 2D plane facing you, or its 3D layout");
-    egoView.onclick = () => { if (!this.craft) return; this.craft.flatView = !this.craft.flatView; (this.craft as any).key = ""; egoView.setText(this.craft.flatView ? "ego 2D" : "ego 3D"); };
+    egoView.onclick = () => { if (!this.craft) return; this.craft.spatial = !this.craft.spatial; (this.craft as any).key = ""; egoView.setText(this.craft.spatial ? "ego 3D" : "ego 2D"); };
     const side = bar.createEl("button", { text: "sidecar ○" });
     side.addClass("domvec-sidecar-trigger");
     side.setAttr("title", "Click: verify or start the sidecar · Right-click: start / restart / stop menu");
@@ -743,8 +743,11 @@ export class GraphView extends ItemView {
       this.craft.dragStats.started++;
       let lx = e.clientX, ly = e.clientY;
       const nid = (cn as any).id;
-      // 239 (1): "hovering on a craft's node and dragging moves it" -- that node.
-      const move = (m: PointerEvent) => { const dx = m.clientX - lx, dy = m.clientY - ly; if ((window as any).__domvecPlantNodeDragMovesCraft) this.craft?.dragBy(dx, dy); else this.craft?.moveNodeBy(nid, dx, dy); lx = m.clientX; ly = m.clientY; };
+      // 239 (1): "hovering on a craft's node and dragging moves it ... dragging
+      // adjusts xy" -- the craft, in the camera's plane (as 2026-11-14's "drag
+      // the ego graph when grabbing one of the nodes"). Planted
+      // `__domvecPlantNodeDragMovesNode`: only that node moves.
+      const move = (m: PointerEvent) => { const dx = m.clientX - lx, dy = m.clientY - ly; if ((window as any).__domvecPlantNodeDragMovesNode) this.craft?.moveNodeBy(nid, dx, dy); else { this.craft?.dragBy(dx, dy); this.craftInputStats.drags++; } lx = m.clientX; ly = m.clientY; };
       const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); };
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
@@ -765,10 +768,15 @@ export class GraphView extends ItemView {
       if (!ctl) return;
       const off = !plant238() && !!this.craft;
       if ("enableRotate" in ctl) ctl.enableRotate = !off;
-      if ("enableZoom" in ctl) ctl.enableZoom = !off;
+      // The wheel off the craft zooms the world as it normally would (2026-11-30:
+      // "scrolling to zoom as would normally be the case has degraded"); over
+      // the craft's box the craft's own wheel takes it first. Planted
+      // `__domvecPlantNoWorldWheel`: the world's zoom off too.
+      const zoomOff = off && !!(window as any).__domvecPlantNoWorldWheel;
+      if ("enableZoom" in ctl) ctl.enableZoom = !zoomOff;
       if ("enablePan" in ctl) ctl.enablePan = !off;
       if ("noRotate" in ctl) ctl.noRotate = off;
-      if ("noZoom" in ctl) ctl.noZoom = off;
+      if ("noZoom" in ctl) ctl.noZoom = zoomOff;
       if ("noPan" in ctl) ctl.noPan = off;
     };
     canvas.addEventListener("wheel", (e: WheelEvent) => {
