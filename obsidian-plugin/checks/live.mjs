@@ -20944,7 +20944,7 @@ export function makeChecks(env) {
     },
     {
       id: "PG-137-move-tab",
-      asks: "PLUGIN_GOAL 137 (24): moving the 3D view's tab into another split (as a drag does) leaves the app working -- no errors from the browser cells while their moved webviews re-attach, and the graph still draws its nodes; planted (tick-unguarded) the capture tick throws every interval",
+      asks: "PLUGIN_GOAL 137 (24): moving the 3D view's tab into another split and the browser's tab beside it (as drags do; the browser's webview re-attaches) leaves the app working -- no errors from the browser cells while their moved webviews re-attach, and the graph still draws its nodes; planted (tick-unguarded) the capture tick throws every interval",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20957,7 +20957,12 @@ export function makeChecks(env) {
             const n0 = gl.view.graph ? gl.view.graph.graphData().nodes.length : 0;
             const split = app.workspace.createLeafBySplit(bl, ${planted} ? "horizontal" : "vertical");
             const target = split.parent, idx = target.children.indexOf(split);
-            gl.parent.removeChild(gl); target.insertChild(idx, gl); split.detach();
+            gl.parent.removeChild(gl); target.insertChild(idx, gl); split.detach(); /* the BROWSER's webview re-attaches too (the 11-07 defect: its tick threw until dom-ready) */ { const s2 = app.workspace.createLeafBySplit(gl, "vertical"); const t2 = s2.parent, i2 = t2.children.indexOf(s2); bl.parent.removeChild(bl); t2.insertChild(i2, bl); s2.detach(); }
+            // The re-attach window is ~100 ms and the capture tick rarely lands in it, so
+            // the tick is also run INSIDE it: each cell's webview held detached, its tick
+            // called (the guard returns; unguarded, isLoading throws).
+            for (const b of bs) { const wv = b.webview; const p = wv && wv.parentElement; if (!p) continue; const nx = wv.nextSibling; p.removeChild(wv);
+              try { await b.tick(); } catch (e) { errs++; } finally { p.insertBefore(wv, nx); } }
             await sleep(5000);
             const v = gl.view, cv = v.graph && v.graph.renderer && v.graph.renderer().domElement;
             return { planted: ${planted}, errors: errs, nodes_before: n0, nodes_after: v.graph ? v.graph.graphData().nodes.length : 0, canvas: cv ? [cv.clientWidth, cv.clientHeight] : null, attached: document.contains(gl.containerEl) };
