@@ -285,7 +285,7 @@ function noteStream(app: App, f: TFile, hintLine: number | undefined, prompt: st
   };
 }
 
-async function writeTurnAboveChatFence(
+export async function writeTurnAboveChatFence(
   app: App,
   f: TFile,
   hintLine: number | undefined,

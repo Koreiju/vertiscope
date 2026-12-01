@@ -41,6 +41,7 @@ import {
 import { installHarness } from "./harness";
 import { TERMINAL_VIEW, TerminalView } from "./terminal";
 import { CODE_VIEW, CodeView } from "./codeview";
+import { steadyFenceField } from "./fenceheight";
 import { BROWSER_FENCE, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
 import {
   RunHost, RunRequest, livePreviewRunButtons, readingViewRunButtons,
@@ -84,7 +85,7 @@ import { slateFolds } from "./slatefold";
 import { markerHide } from "./markerhide";
 import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
-import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote } from "./chatcell";
+import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
 import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
 import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
@@ -467,6 +468,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }));
     // A note's trees checked as the Python module they are (PLUGIN_GOAL 62).
     this.registerEditorExtension(slateLint(() => this.sidecar));
+    // Steady tool / browser cells over the whole note (2026-11-30: "pretty jittery").
+    {
+      const toolHost = { sidecarBase: () => this.settings.sidecar, carryAsk: (a: any) => this.carryAnyAsk(a) };
+      this.registerEditorExtension(steadyFenceField(this.app, {
+        tool: toolBlockProcessor(this.app, toolHost),
+        [BROWSER_FENCE]: browserFence(this.app, toolBlockProcessor(this.app, { ...toolHost, lang: BROWSER_FENCE })),
+      }));
+    }
     (window as any).__domvecSlateLint = slateLintStats;
     // The notebook chat (L-2..L-9): a panel at the selected cell's foot; the
     // cursor landing on a new cell is a new rewind, a scroll is not.
@@ -479,6 +488,23 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // page. The reply follows when it comes. Planted `plantPromptsUnkept`.
     this.nbChats.record = async (note, prompt, context) => {
       if (this.plantPromptsUnkept || !note) return null;
+      // 241 (2026-11-30): "panels like these shouldn't exist decomposed. they
+      // should exist in their resolved full cells." The turn is written INTO
+      // the notebook, above its ```chat cell, in the chat cell's own form
+      // (`> **You** ...`, then the reply) -- no prompt / reply / index notes.
+      // Planted `plantChatDecomposed`: the 159 / G-305 notes, as before.
+      if (!this.plantChatDecomposed) {
+        const nf = this.app.vault.getAbstractFileByPath(note);
+        if (!(nf instanceof TFile)) return null;
+        const F3 = "`".repeat(3), NL3 = "\n";
+        const text = await this.app.vault.read(nf);
+        if (!/^```chat\b/m.test(text)) await this.app.vault.process(nf, (t) => t.replace(/\s*$/, "") + NL3 + NL3 + F3 + "chat" + NL3 + F3 + NL3);
+        const stamp = "t" + Date.now();
+        const turn = `> **You** ${prompt.replace(/\n/g, NL3 + "> ")}` + NL3 + NL3 + `*(awaiting the reply)*<!--${stamp}-->` + NL3 + NL3;
+        await writeTurnAboveChatFence(this.app, nf, undefined, turn);
+        this.chatCellStats.inline = (this.chatCellStats.inline || 0) + 1;
+        return note + "#inline#" + stamp;
+      }
       const folder = PLANE_FOLDER;
       if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => undefined);
       const base = note.split("/").pop()!.replace(/\.md$/, "");
@@ -534,6 +560,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.nbChats.recordReply = async (at, reply, error, sent) => {
       const [path, stamp, replyCell, promptCell] = at.split("#");
       const AWAIT = "*(awaiting the reply)*";
+      if (stamp === "inline") {
+        // 241: the reply replaces its own placeholder in the notebook.
+        const nf = this.app.vault.getAbstractFileByPath(path);
+        const mark = AWAIT + "<!--" + replyCell + "-->";
+        const body = reply ? reply.trim() : `*(no reply: ${error})*`;
+        if (nf instanceof TFile) await this.app.vault.process(nf, (t) => t.includes(mark) ? t.replace(mark, body) : t);
+        return;
+      }
       const swap = async (p: string, from: string, body: string) => {
         const f = this.app.vault.getAbstractFileByPath(p);
         if (!(f instanceof TFile)) return;
@@ -1844,7 +1878,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   promptStats = { kept: 0, last: null as any };
   /** Planted (159 chat cells): a turn lives only in the prompts index, as before. */
   plantChatOneNote = false;
-  chatCellStats = { turns: 0, last: null as any };
+  chatCellStats: { turns: number; last: any; inline?: number } = { turns: 0, last: null as any };
+  /** 241: the 159 / G-305 decomposed prompt / reply / index notes. */
+  plantChatDecomposed = false;
   unnestStats = { made: 0, last: null as any };
   /** A python block's typed rows under it, wherever it is drawn (182). */
   onRowsFence(pre: HTMLElement, req: RunRequest): Promise<void> {

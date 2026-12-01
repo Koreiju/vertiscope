@@ -27663,6 +27663,37 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-241",
+      asks: "a chat turn lives in its resolved full cell, not decomposed (241: 'panels like these shouldn't exist decomposed. they should exist in their resolved full cells'): a notebook chat turn writes no prompt / reply / prompts-index notes; the notebook holds the turn above its chat cell as '> **You** ...' with the reply in place of its placeholder; planted plantChatDecomposed the prompt and reply notes are written again",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const plugin = app.plugins.getPlugin("domvec-bridge"); const chats = window.__domvecNbChats;
+          plugin.plantChatDecomposed = ${planted};
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const folder = "domvec-checks";
+          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+          const base = "b241 " + (${planted} ? "p" : "c") + Date.now();
+          const path = folder + "/" + base + ".md";
+          const f = await app.vault.create(path, "# b241" + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
+          const leaf = window.__domvecPlane.leaf();
+          const before = app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base + " chat") || x.basename === "prompts " + base).length;
+          try {
+            await leaf.openFile(f, { state: { mode: "source", source: false } }); app.workspace.setActiveLeaf(leaf, { focus: true }); await sleep(1200);
+            leaf.view.editor.setCursor({ line: 3, ch: 0 }); chats.onCursor(); await sleep(400);
+            const chat = chats.forActive(); if (!chat) return { planted: ${planted}, error: "no chat" };
+            await chat.send("Reply with the single word ok.");
+            await sleep(1500);
+            const made = app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base + " chat") || x.basename === "prompts " + base).length - before;
+            const text = await app.vault.read(f);
+            return { planted: ${planted}, notes_made: made, you_in_note: text.includes("> **You** Reply with the single word ok."), awaiting_left: text.includes("awaiting the reply"), chat_fence: text.includes(F + "chat") };
+          } finally { plugin.plantChatDecomposed = false; }
+        })()`, { timeout: 90000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !clean.error && clean.notes_made === 0 && clean.you_in_note && !clean.awaiting_left && clean.chat_fence && planted.notes_made > 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {

@@ -8094,3 +8094,9 @@ them when it was written. Their bearing on the 2D editor is assessed in
 > also, the ego panel can now be collapsible into the craft's 3D graph and openable in the 2D plane by selecting its corresponding node. there are no special marks for the ego. we can add a search toggle in our main search bar that selects different scopes like ego, db, browser, webpage. We include tools and cell-based data in our db, with the ego being a special subset of what we search in the db corresponding to the craft. searching for regular db only returns results from "the world", so that you need to toggle both ego and world to get the full db query. and plus, we search the "web" not the "browser", so we'd have three toggles, each independent; ego, web, and world.
 
 Also logged against the same day (user screenshots): flicker at the bottom of a plane cell panel hides its + buttons; a web page panel still shows chat / + ego / triples; that panel draws raw base64 text instead of its picture.
+
+### 241. No decomposed prompt / reply panels (2026-11-30)
+
+> panels like these shouldn't exist decomposed. they should exist in their resolved full cells
+
+(Shown against a plane panel titled "prompt 1 of pn10 notebook 1795933001334" -- a chat turn's prompt written out as its own note, with "the chat's first turn", "context: 1 item · given pn10 notebook ...", "sent: 1 new to the chat ...".)
