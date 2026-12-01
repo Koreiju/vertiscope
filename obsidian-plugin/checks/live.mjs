@@ -27557,6 +27557,42 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-245",
+      asks: "a card holds still while its note is scrolled (2026-11-30: 'more flickering', the bottom 'x : type = 1' row jumping): scrolling a notebook card up and down for 6 s moves neither the card's height nor its bottom strip by more than 4 px after the first second; planted __domvecPlantFitShrinks the card refits to the editor's moving estimate",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantFitShrinks = ${planted};
+          const d = window.__domvecPlane;
+          const f = app.vault.getAbstractFileByPath("domvec/graph/notebook 1.md");
+          if (!f) return { planted: ${planted}, error: "no notebook 1" };
+          const wasOpen = [...document.querySelectorAll(".domvec-plane-card")].some((c) => c.dataset.path === f.path);
+          try {
+            if (!wasOpen) { await d.open(f); await sleep(2500); }
+            const card = [...document.querySelectorAll(".domvec-plane-card")].find((c) => c.dataset.path === f.path);
+            const sc = card && card.querySelector(".cm-scroller");
+            if (!sc) return { planted: ${planted}, error: "no scroller" };
+            if (sc.scrollHeight <= sc.clientHeight + 20) return { planted: ${planted}, error: "card does not scroll", sh: sc.scrollHeight, ch: sc.clientHeight };
+            sc.scrollTop = 0; await sleep(300);
+            const hs = [], tops = []; let dir = 1; const t0 = performance.now();
+            await new Promise((res) => { const step = () => {
+              sc.scrollTop += dir * 40;
+              if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) dir = -1; if (sc.scrollTop <= 0) dir = 1;
+              if (performance.now() - t0 > 1000) { hs.push(card.offsetHeight); const st = card.querySelector(":scope > .domvec-rows"); if (st) tops.push(Math.round(st.getBoundingClientRect().top - card.getBoundingClientRect().top)); }
+              performance.now() - t0 < 6000 ? requestAnimationFrame(step) : res(); }; step(); });
+            const span = (xs) => xs.length ? Math.max(...xs) - Math.min(...xs) : 0;
+            return { planted: ${planted}, frames: hs.length, height_span: span(hs), strip_span: span(tops), strip_frames: tops.length };
+          } finally {
+            window.__domvecPlantFitShrinks = false;
+            if (!wasOpen) { try { d.closePath(f.path); } catch {} }
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = (x) => !x.error && x.frames > 30 && x.height_span <= 4 && x.strip_span <= 4;
+        return { pass: ok(clean) && !ok(planted) && planted.height_span > 40, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-238c",
       asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is its ego-UMAP place read as RGB, so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
       async run() {

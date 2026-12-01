@@ -52,6 +52,26 @@ export function clampToPlane(card: HTMLElement, plane: HTMLElement): boolean {
  * card follows its editor's content, so folding a heading shrinks the card and
  * unfolding grows it back. Planted `__domvecPlantFixedCardHeight`: fixed.
  */
+/**
+ * The ONE rule both card fitters obey (this file's `fitToContent` and
+ * `PlaneDesk.fit`, which sizes to the editor's RENDERED lines every 400 ms):
+ * a card SHRINKS only when its note's text changed (its size on disk); growing
+ * is free. The rendered extent and the editor's height map are estimates that
+ * move as the card scrolls -- scrolling resized a card 120 <-> 360 px
+ * (2026-11-30, "more flickering"). Records the size each resize was made at.
+ * Planted `__domvecPlantFitShrinks`: every refit allowed.
+ */
+export function fitMayResize(card: HTMLElement, want: number, stats?: any): boolean {
+  const f: any = (window as any).app?.vault?.getAbstractFileByPath?.(card.dataset.path || "");
+  const size = f?.stat ? String(f.stat.size) : "";
+  if (want < card.offsetHeight - 2 && !(window as any).__domvecPlantFitShrinks && size && card.dataset.fitSize === size) {
+    if (stats) stats.shrink_held = (stats.shrink_held || 0) + 1;
+    return false;
+  }
+  if (Math.abs(want - card.offsetHeight) > 2) card.dataset.fitSize = size;
+  return true;
+}
+
 export function fitToContent(card: HTMLElement, stats?: any): () => void {
   let raf = 0;
   const hist: { h: number; t: number }[] = [];
@@ -87,6 +107,12 @@ export function fitToContent(card: HTMLElement, stats?: any): () => void {
     const ceiling = plant ? base : Math.max(base, parseFloat(card.dataset.userH) || 0);
     const chrome = card.offsetHeight - scroller.clientHeight;
     const want = Math.max(80, Math.min(ceiling, Math.ceil(chrome + sizer.offsetHeight + 8)));
+    // (3) 2026-11-30, "more flickering": scrolling a card resized it 120 <->
+    // 360 px in 8 s, the bottom row jumping with it. The editor's height is
+    // an ESTIMATE that moves as fences enter and leave its viewport; the
+    // note did not change. So a card only SHRINKS when its note's text did
+    // (its size on disk); growing stays free. Planted `__domvecPlantFitShrinks`.
+    if (!fitMayResize(card, want, stats)) return;
     if (Math.abs(want - card.offsetHeight) > 2) {
       const now = performance.now();
       if (!plant && hist.some((h) => Math.abs(h.h - want) <= 2 && now - h.t < 1000)) { if (stats) stats.flips_held = (stats.flips_held || 0) + 1; return; }

@@ -30,7 +30,7 @@ import { TERMINAL_VIEW } from "./terminal";
  */
 import { App, Component, MarkdownRenderer, MarkdownView, TFile } from "obsidian";
 import { compileNote } from "./compilenote";
-import { chunkNoteState, clampToPlane, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
+import { chunkNoteState, clampToPlane, fitMayResize, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
 import { isSlate, COCKPIT_PATH } from "./cockpit";
 import { ChatUI, type Piece } from "./chatui";
@@ -759,6 +759,7 @@ export class PlaneDesk {
     const max = Math.max(160, plane.clientHeight * 0.85);
     const h = Math.round(Math.min(max, Math.max(120, head + f.content + 12)));
     if (Math.abs(h - (p.fitH ?? -1)) <= 2 && Math.abs(p.card.offsetHeight - h) <= 2) return;
+    if (!fitMayResize(p.card, h, this.foldStats)) return;
     p.fitH = h;
     p.card.style.height = h + "px";
     this.foldStats.fits++;
