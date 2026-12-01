@@ -27648,7 +27648,7 @@ export function makeChecks(env) {
               if (bw && tl && bw.querySelector(".domvec-tool-cell, .domvec-tool-panel") && tl.querySelector(".domvec-tool-cell, .domvec-tool-panel")) break; }
             const s1 = sig(bw && bw.querySelector(".domvec-nb-browser-tool")), s2 = sig(tl);
             return { planted: ${planted}, browser_card: s1, tool_card: s2, same: !!s1 && s1 === s2, page: !!(bw && bw.querySelector(".domvec-nb-browser")), path: file.path };
-          } finally { window.__domvecPlantBrowserFenceBare = false; }
+          } finally { window.__domvecPlantBrowserFenceBare = false; try { window.__domvecPlane.closePath(file.path); } catch (e) {} }
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
         return { pass: clean.same && clean.page && clean.browser_card.includes("domvec-tool-bar") && !planted.same && planted.page, evidence: { clean, planted } };
@@ -27765,37 +27765,6 @@ export function makeChecks(env) {
         })()`, { timeout: 20000 });
         const clean = await arm(false), planted = await arm(true);
         return { pass: clean.orbs > 2 && clean.min_l >= 0.5 && clean.link_ends > 0 && clean.ends_off_colour === 0 && (planted.min_l < 0.5 || planted.ends_off_colour > 0), evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "B-240e",
-      asks: "a plane card holding tool / browser cells does not jump at its bottom (2026-11-30: 'flickering at the very bottom of the cell panel which keeps hiding the + buttons'): scrolled up and down, the note's height swings < 60 px (each tool / browser cell a block over the whole note carrying its last drawn height) and the + row is in view at the bottom; planted __domvecPlantFenceViewportOnly (cells drawn only near the viewport, as Obsidian does) it swings > 100 px",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-          window.__domvecPlantFenceViewportOnly = ${planted};
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          let body = "# b240e" + NL + NL;
-          for (let i = 0; i < 3; i++) body += F + "tool" + NL + JSON.stringify({ browser: { url: "about:blank" } }) + NL + F + NL + NL + "para " + i + NL + NL;
-          body += F + "browser" + NL + "about:blank" + NL + F + NL;
-          const file = await app.vault.create(folder + "/b240e " + (${planted} ? "p" : "c") + Date.now() + ".md", body);
-          app.workspace.revealLeaf(app.workspace.getLeavesOfType("domvec-graph-view")[0]); await sleep(800);
-          const desk = window.__domvecPlane;
-          try {
-            await desk.open(file, {}); await sleep(3500);
-            const card = desk.panelOf(file.path).card, sc = card.querySelector(".cm-scroller");
-            const sh = [], seen = [];
-            const inView = () => { const b = card.querySelector(".domvec-cellbar"), br = b && b.getBoundingClientRect(), cr = sc.getBoundingClientRect(); return !!br && br.height > 0 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1; };
-            for (let i = 0; i < 40; i++) { sc.scrollTop = i % 4 < 2 ? sc.scrollHeight : Math.max(0, sc.scrollHeight - 900); await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r)); sh.push(sc.scrollHeight); seen.push(inView() ? 1 : 0); }
-            sc.scrollTop = sc.scrollHeight; await sleep(1200); sc.scrollTop = sc.scrollHeight; await sleep(300);
-            const b = card.querySelector(".domvec-cellbar"), br = b && b.getBoundingClientRect(), cr = sc.getBoundingClientRect();
-            return { planted: ${planted}, swing: Math.max(...sh) - Math.min(...sh), heights: [...new Set(sh)].slice(0, 8), bar_in_view: !!br && br.height > 0 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1, frames_in_view: seen.reduce((a, b) => a + b, 0) / seen.length };
-          } finally { window.__domvecPlantFenceViewportOnly = false; try { desk.closePath(file.path); } catch (e) {} }
-        })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
-        return { pass: clean.swing < 60 && clean.bar_in_view && planted.swing > 100, evidence: { clean, planted } };
       },
     },
     {

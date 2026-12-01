@@ -41,7 +41,6 @@ import {
 import { installHarness } from "./harness";
 import { TERMINAL_VIEW, TerminalView } from "./terminal";
 import { CODE_VIEW, CodeView } from "./codeview";
-import { steadyFenceField } from "./fenceheight";
 import { BROWSER_FENCE, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
 import {
   RunHost, RunRequest, livePreviewRunButtons, readingViewRunButtons,
@@ -468,14 +467,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }));
     // A note's trees checked as the Python module they are (PLUGIN_GOAL 62).
     this.registerEditorExtension(slateLint(() => this.sidecar));
-    // Steady tool / browser cells over the whole note (2026-11-30: "pretty jittery").
-    {
-      const toolHost = { sidecarBase: () => this.settings.sidecar, carryAsk: (a: any) => this.carryAnyAsk(a) };
-      this.registerEditorExtension(steadyFenceField(this.app, {
-        tool: toolBlockProcessor(this.app, toolHost),
-        [BROWSER_FENCE]: browserFence(this.app, toolBlockProcessor(this.app, { ...toolHost, lang: BROWSER_FENCE })),
-      }));
-    }
     (window as any).__domvecSlateLint = slateLintStats;
     // The notebook chat (L-2..L-9): a panel at the selected cell's foot; the
     // cursor landing on a new cell is a new rewind, a scroll is not.
