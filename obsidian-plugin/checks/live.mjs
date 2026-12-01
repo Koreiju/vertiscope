@@ -27608,6 +27608,54 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-247",
+      asks: "a BROWSER tab dragged onto the 2D editor plane becomes a browser cell there (2026-12-01: 'I should be able to drag a browser tab into the 2D editor. I think I've said this before'): the plane's drop handler accepts the browser tab, a browser card opens near the drop point on the tab's url, and the tab closes (it MOVED); planted __domvecPlantNoBrowserTabDrag leaves the tab and opens nothing",
+      async run() {
+        const arm = (plant) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const U = (w) => { try { return w?.getURL?.() || ""; } catch { return ""; } };
+          const plugin = app.plugins.getPlugin("domvec-bridge");
+          const plane = plugin.desk.host.plane();
+          window.__domvecPlantNoBrowserTabDrag = ${plant ? "true" : "false"};
+          const before = new Set([...plane.querySelectorAll(".domvec-plane-card")].map((c) => c.dataset.path));
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.setViewState({ type: "domvec-browser-view", active: true });
+          for (let i = 0; i < 40 && !leaf.view?.webview; i++) await sleep(100);
+          const url = "https://example.com/";
+          let tabUrl = "";
+          for (let i = 0; i < 50 && !/example/.test(tabUrl); i++) { try { leaf.view.go?.(url); } catch {} await sleep(200); tabUrl = U(leaf.view.webview); }
+          let opened = null, tabGone = false, near = null, cardUrl = "";
+          try {
+            leaf.tabHeaderEl.dispatchEvent(new DragEvent("dragstart", { bubbles: true }));
+            const r = plane.getBoundingClientRect(), at = { x: Math.round(r.width * 0.4), y: Math.round(r.height * 0.4) };
+            const cb = plane.__domvecTabDropCb;
+            const hover = cb ? cb({ clientX: r.left + at.x, clientY: r.top + at.y }, {}, true) : null;
+            if (cb) cb({ clientX: r.left + at.x, clientY: r.top + at.y }, {}, false);
+            for (let i = 0; i < 40; i++) {
+              await sleep(100);
+              opened = [...plane.querySelectorAll(".domvec-plane-card")].find((c) => !before.has(c.dataset.path) && /browser/.test(c.dataset.path || "")) || null;
+              tabGone = !app.workspace.getLeavesOfType("domvec-browser-view").includes(leaf);
+              if (opened && tabGone) break;
+            }
+            if (opened) {
+              const cr = opened.getBoundingClientRect();
+              near = Math.round(Math.hypot(cr.left - r.left - at.x, cr.top - r.top - at.y));
+              const bp = [plugin.browserPanel, ...(plugin.browserPanels || [])].find((b) => b && b.path === opened.dataset.path);
+              for (let i = 0; i < 60 && bp && !/example/.test(cardUrl); i++) { cardUrl = U(bp.view?.()?.webview); await sleep(100); }
+            }
+            return { plant: ${JSON.stringify(plant ? "__domvecPlantNoBrowserTabDrag" : "clean")}, handler: !!cb, hover_action: hover?.action || null, tabUrl, opened: opened?.dataset.path || null, near_px: near, cardUrl, tabGone };
+          } finally {
+            window.__domvecPlantNoBrowserTabDrag = false;
+            if (opened) plugin.desk.closePath(opened.dataset.path);
+            try { leaf.detach(); } catch {}
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = (x) => x.handler && !!x.opened && x.tabGone && x.near_px != null && x.near_px < 80 && /example\.com/.test(x.cardUrl);
+        return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-246",
       asks: "the link LOD pass is cheap at rest (2026-12-01: 'massive lag'; profiled: pxPerUnitAt read the camera through the graph's accessors and clientHeight per link END, 950 ms self in 4 s idle): one refreshLinkLod over every drawn link takes under 2 ms at p95 of 30 runs, and under a third of the planted time; planted __domvecPlantPxPerCallLayout the per-call reads",
       async run() {

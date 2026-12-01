@@ -45,6 +45,22 @@ export function acceptTabDrops(app: App, plane: HTMLElement, open: (f: TFile, at
   const cb = (evt: DragEvent, draggable: any, isOver: boolean) => {
     if ((window as any).__domvecPlantNoTabDrag) return;
     const f: TFile | null = draggable?.file instanceof TFile ? draggable.file : null;
+    // A BROWSER tab carries no file (2026-12-01: "I should be able to drag a
+    // browser tab into the 2D editor"): it becomes a browser cell on the plane
+    // at the drop point, on the same url, and the tab closes -- it MOVED.
+    // Planted `__domvecPlantNoBrowserTabDrag`: Obsidian's default (the tab
+    // merges into whichever group is under the pointer).
+    const bl: any = !f && dragged && performance.now() - dragged.at < 60000 && dragged.leaf.view?.getViewType?.() === "domvec-browser-view" ? dragged.leaf : null;
+    if (bl && !(window as any).__domvecPlantNoBrowserTabDrag) {
+      if (isOver) return { action: "Open as a browser cell on the 2D plane", dropEffect: "move", hoverEl: plane, hoverClass: "is-being-dragged-over" };
+      const r = plane.getBoundingClientRect(), at = { x: evt.clientX - r.left, y: evt.clientY - r.top };
+      let url = "";
+      try { url = String(bl.view?.webview?.getURL?.() || ""); } catch { /* not attached yet */ }
+      url = url || String(bl.view?.url || "");
+      void dropBrowserLeaf(app, bl, url, at);
+      dragged = null;
+      return;
+    }
     if (!f || f.extension !== "md") return;
     if (isOver) return { action: "Open on the 2D plane", dropEffect: "move", hoverEl: plane, hoverClass: "is-being-dragged-over" };
     const r = plane.getBoundingClientRect();
@@ -65,6 +81,26 @@ export function acceptTabDrops(app: App, plane: HTMLElement, open: (f: TFile, at
     dm?.handleDrop?.(plane, host.__domvecTabDropTramp2);
   }
   host.__domvecTabDropCb = host.__domvecTabDropTramp2;
+}
+
+/** A browser tab dropped on the plane at `at`: a browser cell there on its url; the tab closes. */
+export async function dropBrowserLeaf(app: App, leaf: WorkspaceLeaf, url: string, at: { x: number; y: number }): Promise<string> {
+  const plugin: any = (app as any).plugins?.getPlugin?.("domvec-bridge");
+  if (!plugin?.openBrowserInstance) return "";
+  const bp: any = await plugin.openBrowserInstance();
+  // A fresh cell's webview is not attached yet: `go` reports false until it is.
+  if (url && /^https?:/.test(url)) {
+    for (let i = 0; i < 50; i++) { if (await bp.go?.(url)) break; await new Promise((r) => setTimeout(r, 100)); }
+  }
+  const p: any = plugin.desk?.panelOf?.(bp.path);
+  if (p?.card) {
+    p.card.style.right = "auto";
+    p.card.style.left = `${Math.round(at.x + 18)}px`;
+    p.card.style.top = `${Math.round(at.y - 24)}px`;
+  }
+  try { leaf.detach(); } catch { /* gone */ }
+  tabDragStats.in++; tabDragStats.last = "in browser " + (bp.path || "") + " " + url;
+  return bp.path || "";
 }
 
 /** A card dropped at (x, y): over a tab bar, it opens there as a tab; true when taken. */
