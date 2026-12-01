@@ -8834,12 +8834,24 @@ export class GraphView extends ItemView {
     this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
     // Link LOD (2026-11-30): pixels per world unit at a point, from the camera.
     {
+      // Called per link END (915 links: ~1,800 calls a pass). It read the
+      // camera and canvas through the graph's accessors and `clientHeight` (a
+      // layout read) on every call: 950 ms self + 401 ms accessor time in 4 s
+      // AT REST (2026-12-01, "massive lag": frames 22 ms apart, render 0.5 ms).
+      // The camera and canvas are fixed objects; the height x fov factor is
+      // re-read at most every 250 ms. Planted `__domvecPlantPxPerCallLayout`.
       const tmpV = new THREE.Vector3();
+      let cam: any = null, k = 0, kAt = -1e9;
       this.batch.pxPerUnitAt = (x: number, y: number, z: number) => {
-        const cam: any = (this.graph as any)?.camera?.(), el = (this.graph as any)?.renderer?.()?.domElement;
-        if (!cam || !el || !el.clientHeight) return 1e6;
-        const d = Math.max(1e-3, tmpV.set(x, y, z).distanceTo(cam.position));
-        return el.clientHeight / (2 * d * Math.tan(((cam.fov || 50) * Math.PI) / 360));
+        const now = performance.now();
+        if ((window as any).__domvecPlantPxPerCallLayout || !cam || now - kAt > 250) {
+          cam = (this.graph as any)?.camera?.();
+          const el = (this.graph as any)?.renderer?.()?.domElement;
+          k = cam && el && el.clientHeight ? el.clientHeight / (2 * Math.tan(((cam.fov || 50) * Math.PI) / 360)) : 0;
+          kAt = now;
+        }
+        if (!cam || !k) return 1e6;
+        return k / Math.max(1e-3, tmpV.set(x, y, z).distanceTo(cam.position));
       };
     }
     this.frameGaps = [];

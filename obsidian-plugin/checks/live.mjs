@@ -27606,6 +27606,26 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-246",
+      asks: "the link LOD pass is cheap at rest (2026-12-01: 'massive lag'; profiled: pxPerUnitAt read the camera through the graph's accessors and clientHeight per link END, 950 ms self in 4 s idle): one refreshLinkLod over every drawn link takes under 2 ms at p95 of 30 runs, and under a third of the planted time; planted __domvecPlantPxPerCallLayout the per-call reads",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          window.__domvecPlantPxPerCallLayout = ${planted};
+          try {
+            const links = (v.batch.drawnLinks || []).length;
+            const t = [];
+            for (let i = 0; i < 30; i++) { const a = performance.now(); for (let r = 0; r < 20; r++) v.batch.refreshLinkLod(); t.push((performance.now() - a) / 20); await new Promise((r) => requestAnimationFrame(r)); }
+            t.sort((a, b) => a - b);
+            return { planted: ${planted}, links, p50: Math.round(t[15] * 100) / 100, p95: Math.round(t[28] * 100) / 100 };
+          } finally { window.__domvecPlantPxPerCallLayout = false; }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = clean.links >= 30 && clean.p95 < 2 && clean.p95 < planted.p95 / 3;
+        return { pass: ok, evidence: { clean, planted, bar: ">= 30 links; clean p95 < 2 ms and < planted / 3" } };
+      },
+    },
+    {
       id: "B-238c",
       asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is its ego-UMAP place read as RGB, so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
       async run() {

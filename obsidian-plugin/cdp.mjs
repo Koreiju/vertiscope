@@ -619,6 +619,19 @@ if (process.argv[1] &&
                                                        profile: args.includes("--profile") }), null, 1));
     process.exit(0);
   }
+  if (args[0] === "--idle-profile") {
+    // V8 samples the main thread for N seconds with NO gesture: what keeps the
+    // app busy at rest (2026-12-01: "massive lag", frames 22 ms apart at p50
+    // with the graph's own render at 0.5 ms and no long task over 50 ms).
+    const secs = Number(args[1]) || 4;
+    const prof = await session({ emulate: false });
+    try {
+      await prof.send("Profiler.enable"); await prof.send("Profiler.setSamplingInterval", { interval: 250 }); await prof.send("Profiler.start");
+      await new Promise((r) => setTimeout(r, secs * 1000));
+      console.log(JSON.stringify(profileTop((await prof.send("Profiler.stop")).profile, 20), null, 1));
+    } finally { try { await prof.send("Profiler.disable"); } catch {} prof.close(); }
+    process.exit(0);
+  }
   if (args[0] === "--watch-hang") {
     console.log(JSON.stringify(await watchHang({ seconds: Number(args[1]) || 300 }), null, 1));
     process.exit(0);
