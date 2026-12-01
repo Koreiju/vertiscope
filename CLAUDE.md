@@ -78,6 +78,21 @@ DOM — deduplicated, tracked, updated — in **millisecond range** and in
 
 7. **Nothing is written into the page; nothing is transmitted.**
 
+## Before any visible change: grep the verbatim
+
+The user has repeated the same bans many times, and they keep coming back.
+Before shipping or reporting, take a screenshot. For every element on it that
+is not the reader's own data, grep `docs/PLUGIN_GOAL.md` for it. Standing
+bans:
+
+- numbered gutter fields and token counts (236 f);
+- browser slate, browse card and browser stats chrome (235 b, 2026-11-30, 2026-12-01);
+- statistics panels and overlays that take up space;
+- jitter, erratic motion and lag.
+
+A ban gets a live check with a planted arm, so that it cannot silently return.
+Every check is audited for erratic motion (`Verifier.watchMotion`).
+
 ## How to know a measurement is real
 
 Two rules earned the hard way here, both binding:

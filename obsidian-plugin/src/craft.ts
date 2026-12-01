@@ -357,6 +357,7 @@ export class Craft {
    *  ego when moving around", 2026-11-14). Now it is placed in the scene's
    *  onBeforeRender, after the camera has moved for that frame. */
   plantInsetOnTick = false;
+  private flickerN = 0;
   insetStats = { render_places: 0, tick_places: 0, plane_places: 0 };
   private hookedScene: any = null;
   /** Planted (146): the craft's map never turns with the heading. */
@@ -1423,7 +1424,11 @@ export class Craft {
     if (insetMode) { if (fromRender) this.insetStats.render_places++; else this.insetStats.tick_places++; }
     else if (facing && !this.plantPlaneOnWorld && fromRender) this.insetStats.plane_places++;
     const inset = insetMode || ahead || (facing && !this.plantPlaneOnWorld) ? this.inset() : null;
-    const at = inset ? inset.at : this.where();
+    const at = inset ? { ...inset.at } : this.where();
+    // Planted (B-248, the motion audit's 3D arm): the craft jumps every other draw.
+    if ((window as any).__domvecPlantCraftFlicker && fromRender && (this.flickerN = (this.flickerN || 0) + 1) % 2) {
+      const r = this.stats.radius || 10; at.x += r * 0.3; at.y += r * 0.3;
+    }
     this.stats.anchor = { x: Math.round(at.x), y: Math.round(at.y), z: Math.round(at.z) };
     // Pulses move every frame, before the redraw key can skip it (G-331).
     this.stepPulses(at);

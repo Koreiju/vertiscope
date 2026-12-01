@@ -449,7 +449,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEditorExtension(toolHistoryExtension());
     this.registerEditorExtension(chunkCellExtension((addr, act, val) => this.enact(addr, act, val)));
     this.registerEditorExtension(chunkMarkdownInsideField(this.app));
-    this.registerEditorExtension(chunkGutter()); this.registerEditorExtension(problemExtension);
+    // 236 (f), 2026-11-29 + 2026-12-01 "Why the fuck are there numbers again":
+    // the numbered chunk gutter is decoration over the reader's data. Off;
+    // planted `__domvecPlantChunkGutter` (read at load) brings it back.
+    if ((window as any).__domvecPlantChunkGutter) this.registerEditorExtension(chunkGutter());
+    this.registerEditorExtension(problemExtension);
     // G-447 / G-450 / G-460 (PLUGIN_GOAL 200 e, 201 c, 207 e): VS Code-grade completions,
     // signature help, hover docs, go-to-definition, cross-notebook F2 rename & references,
     // comment toggle, indent, and diagnostics, adaptive strictly to runnable fenced code cells.
@@ -1176,7 +1180,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     moved: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; g?.craft?.replane?.(); },
     // A panel on the plane gets at once what a tab gets from the workspace's
     // layout events, which a leaf outside the tree never fires.
-    openBrowser: () => { void this.openBrowserInstance(); },
+    openBrowser: () => { void this.openBrowserFence(); },
     headerClick: (path) => { void this.halo.toggle(path); },
     intoCraft: (path) => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; return !!g?.flyToCraft?.(path); },
     chatStream: (prompt: string, ctx: string[], onTok: (t: string) => void, meta?: any) =>
@@ -1283,6 +1287,23 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.browserPanels.push(bp);
     await bp.open();
     return bp;
+  }
+
+  /** A browser on the plane: a standard note holding a ```browser FENCE on
+   *  `url`, drawn as a tool cell (235 b; 2026-12-01 "the browser slop is still
+   *  there"). Every way of putting a browser on the plane comes here -- the
+   *  plane's `browser cell`, a link's new tab, a dropped browser tab. Planted
+   *  `__domvecPlantBrowserSlate`: the slate cockpit card instead. */
+  async openBrowserFence(url = "", title = "browser", at?: { x: number; y: number }): Promise<string> {
+    if ((window as any).__domvecPlantBrowserSlate) { const bp = await this.openBrowserInstance(); if (url) void bp.go(url); return bp.path; }
+    const name = title.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim().slice(0, 60) || "browser";
+    const text = `# ${name}\n\n\`\`\`browser\n${url || "about:blank"}\n\`\`\`\n`;
+    const before = new Set(this.app.vault.getMarkdownFiles().map((f) => f.path));
+    await this.desk.create("notebook", { text });
+    const path = this.app.vault.getMarkdownFiles().map((f) => f.path).find((p) => !before.has(p)) || "";
+    const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
+    if (f && at) await this.desk.open(f as any, { at });
+    return path;
   }
 
   /** `+ browser`: the default browser if it is not on the plane, else a NEW

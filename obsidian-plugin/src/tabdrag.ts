@@ -86,18 +86,12 @@ export function acceptTabDrops(app: App, plane: HTMLElement, open: (f: TFile, at
 /** A browser tab dropped on the plane at `at`: a browser cell there on its url; the tab closes. */
 export async function dropBrowserLeaf(app: App, leaf: WorkspaceLeaf, url: string, at: { x: number; y: number }): Promise<string> {
   const plugin: any = (app as any).plugins?.getPlugin?.("domvec-bridge");
-  if (!plugin?.openBrowserInstance) return "";
-  const bp: any = await plugin.openBrowserInstance();
-  // A fresh cell's webview is not attached yet: `go` reports false until it is.
-  if (url && /^https?:/.test(url)) {
-    for (let i = 0; i < 50; i++) { if (await bp.go?.(url)) break; await new Promise((r) => setTimeout(r, 100)); }
-  }
-  const p: any = plugin.desk?.panelOf?.(bp.path);
-  if (p?.card) {
-    p.card.style.right = "auto";
-    p.card.style.left = `${Math.round(at.x + 18)}px`;
-    p.card.style.top = `${Math.round(at.y - 24)}px`;
-  }
+  if (!plugin?.openBrowserFence) return "";
+  // 235 (b): a browser on the plane is a ```browser FENCE in a standard note
+  // (drawn as a tool cell, B-239b) -- never the slate browser card.
+  let title = "browser";
+  try { title = String((leaf.view as any)?.webview?.getTitle?.() || "") || "browser"; } catch { /* not attached */ }
+  const bp = { path: await plugin.openBrowserFence(url, title, at) };
   try { leaf.detach(); } catch { /* gone */ }
   tabDragStats.in++; tabDragStats.last = "in browser " + (bp.path || "") + " " + url;
   return bp.path || "";

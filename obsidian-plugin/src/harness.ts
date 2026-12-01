@@ -138,6 +138,8 @@ export function installHarness(app: App, sidecarBase: () => string) {
 
   // ---- the boundary ----
   const w = window as any;
+  // The motion audit's planted arm (B-248) drives the verifier's own sampler.
+  w.__domvecVerifier = verifier;
   // **The guard holds the TRACE, not a boolean.**
   //
   // A plain `__domvecFetchWrapped` flag survived a plugin reload while the

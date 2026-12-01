@@ -931,11 +931,7 @@ export class BrowserView extends ItemView {
    *  own group and hid the plane behind it, every panel on it measuring 0px. */
   private async openInNewTab(url: string): Promise<void> {
     const plugin: any = (this.app as any).plugins?.getPlugin?.("domvec-bridge");
-    if (plugin?.openBrowserInstance && plugin.desk?.host?.plane?.()) {
-      const bp = await plugin.openBrowserInstance();
-      bp.go(url);
-      return;
-    }
+    if (plugin?.openBrowserFence && plugin.desk?.host?.plane?.()) { await plugin.openBrowserFence(url); return; }
     const leaf = this.app.workspace.getLeaf("tab");
     await leaf.setViewState({ type: "domvec-browser-view", active: true });
     const v: any = leaf.view;

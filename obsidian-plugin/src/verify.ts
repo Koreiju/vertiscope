@@ -308,6 +308,110 @@ export class Verifier {
   plantNoLeakAudit = false;
   leakStats = { checks: 0, last: null as any };
 
+  /**
+   * Erratic motion, audited through EVERY check (2026-12-01: "watch out for any
+   * and all erratic motion throughout a test of all objects and interfaces, 3D,
+   * 2D, panels, features, boundaries"). Each frame samples every visible plane
+   * card's box, the craft's screen box and the world camera. A FLICKER is a
+   * value that leaves and comes straight back -- frame t differs from t-1 by
+   * more than the tolerance while t+1 is back within 1 of t-1 -- which no
+   * gesture a check drives produces (moves, zooms and jumps are one-way). An
+   * object with `minFlickers` or more fails the check with `erratic_motion`.
+   * Planted `plantNoMotionAudit`: not watched. `plantMotionJitter`: the
+   * first card shakes 1 frame in 2 (the audit's own planted arm, B-248).
+   */
+  plantNoMotionAudit = false;
+  plantMotionJitter = false;
+  plantMotionLag = false;
+  motionStats = { checks: 0, flagged: 0, last: null as any };
+  motionTolPx = 3;
+  minFlickers = 3;
+
+  watchMotion(): () => { frames: number; objects: number; erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[]; lag: any } {
+    const series = new Map<string, number[][]>();
+    const times: number[] = [];
+    let frames = 0, raf = 0, alive = true, brk = false;
+    const breaks = new Set<number>();   // a frame after a pause the audit took itself: no gap measured
+    const own = this.plantMotionJitter || this.plantMotionLag || !!(window as any).__domvecPlantCraftFlicker;
+    const t0 = performance.now();
+    const put = (k: string, v: number[], f: number) => {
+      let s = series.get(k); if (!s) { s = []; series.set(k, s); }
+      s[f] = v;
+    };
+    const tick = () => {
+      if (!alive) return;
+      // The audit's own planted shake is not the app's motion: only the sampler
+      // started under the plant watches through it.
+      if ((this.plantMotionJitter || this.plantMotionLag || (window as any).__domvecPlantCraftFlicker) && !own) { brk = true; raf = requestAnimationFrame(tick); return; }
+      // Planted (B-248's lag arm): every frame blocks the main thread 80 ms.
+      if (own && this.plantMotionLag) { const b = performance.now(); while (performance.now() - b < 80) { /* block */ } }
+      const f = frames++;
+      times[f] = Math.round(performance.now() - t0);
+      if (brk) { breaks.add(f); brk = false; }
+      document.querySelectorAll(".domvec-plane-card").forEach((el, i) => {
+        const c = el as HTMLElement;
+        if (!c.offsetWidth) return;
+        if (own && this.plantMotionJitter && i === 0) c.style.translate = f % 2 ? "9px 0" : "";
+        const r = c.getBoundingClientRect();
+        put("card " + (c.dataset.path || i), [r.left, r.top, r.width, r.height], f);
+      });
+      // 3D: sampled as DRAWN (in the scene's after-render, below) -- read here,
+      // a camera a check moved since the last draw paired with the craft's
+      // last-drawn place reads as a 5 px one-frame flicker nobody saw.
+      if (drawn) { if (drawn.craft) put("craft box", drawn.craft, f); if (drawn.cam) put("world camera", drawn.cam, f); }
+      raf = requestAnimationFrame(tick);
+    };
+    let drawn: { craft?: number[]; cam?: number[] } | null = null;
+    const gv: any = (this.app as any).workspace.getLeavesOfType?.("domvec-graph-view")?.[0]?.view;
+    let scene: any = null, prevAfter: any = null;
+    try { scene = gv?.graph?.scene?.(); } catch { scene = null; }
+    if (scene) {
+      prevAfter = scene.onAfterRender;
+      scene.onAfterRender = (...args: any[]) => {
+        try { if (typeof prevAfter === "function") prevAfter.apply(scene, args); } catch { /* theirs */ }
+        try {
+          const rr = gv.craft?.regionRect?.(0), p = gv.graph.camera()?.position;
+          drawn = { craft: rr ? [rr.x0, rr.y0, rr.x1, rr.y1] : undefined, cam: p ? [p.x, p.y, p.z] : undefined };
+        } catch { /* graph going */ }
+      };
+    }
+    raf = requestAnimationFrame(tick);
+    return () => {
+      alive = false; cancelAnimationFrame(raf);
+      if (scene) scene.onAfterRender = prevAfter;
+      document.querySelectorAll(".domvec-plane-card").forEach((el) => { (el as HTMLElement).style.translate = ""; });
+      const erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[] = [];
+      for (const [what, s] of series) {
+        let flickers = 0, amp = 0; const at: number[] = [];
+        for (let f = 1; f + 1 < s.length; f++) {
+          const a = s[f - 1], b = s[f], c = s[f + 1];
+          if (!a || !b || !c) continue;
+          for (let d = 0; d < b.length; d++) {
+            const out = Math.abs(b[d] - a[d]);
+            if (out > this.motionTolPx && Math.abs(c[d] - a[d]) <= 1) {
+              flickers++; amp = Math.max(amp, Math.round(out)); if (at.length < 5) at.push(times[f]);
+              break;
+            }
+          }
+        }
+        if (flickers >= this.minFlickers) erratic.push({ what, flickers, amp, at_ms: at });
+      }
+      // LAG (2026-12-01: "along with erratic motion you're also detecting for
+      // lag and latency while time profiling"): the gaps between drawn frames.
+      // A check drives work on the main thread, so the bar is on what a reader
+      // would feel: frames over 100 ms (a visible hitch) more than 5% of the
+      // time, or any frame over 500 ms (a freeze).
+      const gaps = times.slice(1).map((t, i) => breaks.has(i + 1) ? -1 : t - times[i]).filter((g) => g >= 0).sort((a, b) => a - b);
+      const q = (p: number) => gaps.length ? gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))] : 0;
+      const hitches = gaps.filter((g) => g > 100).length;
+      const lag = { p50: q(0.5), p95: q(0.95), max: gaps.length ? gaps[gaps.length - 1] : 0, hitches,
+                    hitch_frac: gaps.length ? Math.round((hitches / gaps.length) * 1000) / 1000 : 0 };
+      const lagging = gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
+      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: [] });
+      return { frames, objects: series.size, erratic, lag };
+    };
+  }
+
   private async runChecks(chosen: any[], wakeProjector: () => Promise<any>): Promise<void> {
     this.state.total = chosen.length;
     this.stopWhy = "";
@@ -359,6 +463,7 @@ export class Verifier {
           };
         };
         const ui0 = this.plantNoLeakAudit ? null : seen();
+        const motion = this.plantNoMotionAudit ? null : this.watchMotion();
         const t0 = performance.now();
         let got: any;
         try {
@@ -384,6 +489,17 @@ export class Verifier {
           id: check.id, asks: check.asks, pass: !!got?.pass,
           evidence: got?.evidence ?? null, ms: Math.round(performance.now() - t0),
         };
+        if (motion) {
+          const m = motion();
+          this.motionStats.checks++;
+          // Every check's frame timing is in its evidence, pass or fail.
+          result.evidence = { ...(result.evidence || {}), frame_ms: m.lag };
+          if (m.erratic.length) {
+            this.motionStats.flagged++; this.motionStats.last = { id: check.id, ...m };
+            result.pass = false;
+            result.evidence = { ...(result.evidence || {}), erratic_motion: m };
+          }
+        }
         if (ui0) {
           await new Promise((r) => window.setTimeout(r, 600));   // a poll that re-draws a removed card shows by now
           const ui1 = seen();

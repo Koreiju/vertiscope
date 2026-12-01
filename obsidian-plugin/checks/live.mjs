@@ -27609,7 +27609,7 @@ export function makeChecks(env) {
     },
     {
       id: "B-247",
-      asks: "a BROWSER tab dragged onto the 2D editor plane becomes a browser cell there (2026-12-01: 'I should be able to drag a browser tab into the 2D editor. I think I've said this before'): the plane's drop handler accepts the browser tab, a browser card opens near the drop point on the tab's url, and the tab closes (it MOVED); planted __domvecPlantNoBrowserTabDrag leaves the tab and opens nothing",
+      asks: "a BROWSER tab dragged onto the 2D editor plane becomes a browser cell there (2026-12-01: 'I should be able to drag a browser tab into the 2D editor. I think I've said this before'): the plane's drop handler accepts the browser tab, a standard note holding a ```browser fence on the tab's url opens near the drop point, drawn as a TOOL cell, never the slate browser card (235 b), and the tab closes (it MOVED); planted __domvecPlantNoBrowserTabDrag leaves the tab and opens nothing",
       async run() {
         const arm = (plant) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27624,35 +27624,79 @@ export function makeChecks(env) {
           const url = "https://example.com/";
           let tabUrl = "";
           for (let i = 0; i < 50 && !/example/.test(tabUrl); i++) { try { leaf.view.go?.(url); } catch {} await sleep(200); tabUrl = U(leaf.view.webview); }
-          let opened = null, tabGone = false, near = null, cardUrl = "";
+          let opened = null, tabGone = false, near = null, rects = null, cardUrl = "", fenceText = "", toolCell = false, slate = false;
           try {
             leaf.tabHeaderEl.dispatchEvent(new DragEvent("dragstart", { bubbles: true }));
+            // the reader drops onto a plane they can SEE
+            app.workspace.revealLeaf(app.workspace.getLeavesOfType("domvec-graph-view")[0]); await sleep(400);
             const r = plane.getBoundingClientRect(), at = { x: Math.round(r.width * 0.4), y: Math.round(r.height * 0.4) };
             const cb = plane.__domvecTabDropCb;
             const hover = cb ? cb({ clientX: r.left + at.x, clientY: r.top + at.y }, {}, true) : null;
             if (cb) cb({ clientX: r.left + at.x, clientY: r.top + at.y }, {}, false);
             for (let i = 0; i < 40; i++) {
               await sleep(100);
-              opened = [...plane.querySelectorAll(".domvec-plane-card")].find((c) => !before.has(c.dataset.path) && /browser/.test(c.dataset.path || "")) || null;
+              opened = [...plane.querySelectorAll(".domvec-plane-card")].find((c) => !before.has(c.dataset.path)) || null;
               tabGone = !app.workspace.getLeavesOfType("domvec-browser-view").includes(leaf);
               if (opened && tabGone) break;
             }
             if (opened) {
               const cr = opened.getBoundingClientRect();
-              near = Math.round(Math.hypot(cr.left - r.left - at.x, cr.top - r.top - at.y));
-              const bp = [plugin.browserPanel, ...(plugin.browserPanels || [])].find((b) => b && b.path === opened.dataset.path);
-              for (let i = 0; i < 60 && bp && !/example/.test(cardUrl); i++) { cardUrl = U(bp.view?.()?.webview); await sleep(100); }
+              // the card COVERS the drop point (the plane's clamp may shift a tall card)
+              const dx = r.left + at.x, dy = r.top + at.y;
+              near = Math.round(Math.hypot(Math.max(cr.left - dx, 0, dx - cr.right), Math.max(cr.top - dy, 0, dy - cr.bottom)));
+              rects = { drop: [dx, dy].map(Math.round), card: [cr.left, cr.top, cr.right, cr.bottom].map(Math.round), plane: [r.left, r.top, r.width, r.height].map(Math.round) };
+              const nf = app.vault.getAbstractFileByPath(opened.dataset.path);
+              fenceText = nf ? await app.vault.read(nf) : "";
+              cardUrl = fenceText.slice(fenceText.lastIndexOf("browser") + 7).trim().split(/\\s+/)[0] || "";
+              for (let i = 0; i < 40 && !opened.querySelector(".domvec-tool-cell"); i++) await sleep(100);
+              toolCell = !!opened.querySelector(".domvec-tool-cell");
+              slate = !!opened.querySelector(".domvec-slate, .domvec-browser-slate") || opened.dataset.path.startsWith("domvec/browser");
             }
-            return { plant: ${JSON.stringify(plant ? "__domvecPlantNoBrowserTabDrag" : "clean")}, handler: !!cb, hover_action: hover?.action || null, tabUrl, opened: opened?.dataset.path || null, near_px: near, cardUrl, tabGone };
+            return { plant: ${JSON.stringify(plant ? "__domvecPlantNoBrowserTabDrag" : "clean")}, handler: !!cb, hover_action: hover?.action || null, tabUrl, opened: opened?.dataset.path || null, near_px: near, rects, cardUrl, tabGone, toolCell, slate };
           } finally {
             window.__domvecPlantNoBrowserTabDrag = false;
-            if (opened) plugin.desk.closePath(opened.dataset.path);
+            if (opened) { const op = opened.dataset.path; plugin.desk.closePath(op); const nf = app.vault.getAbstractFileByPath(op); if (nf && !op.startsWith("domvec/browser")) await app.vault.delete(nf); }
             try { leaf.detach(); } catch {}
           }
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
-        const ok = (x) => x.handler && !!x.opened && x.tabGone && x.near_px != null && x.near_px < 80 && /example\.com/.test(x.cardUrl);
+        const ok = (x) => x.handler && !!x.opened && x.tabGone && x.near_px != null && x.near_px < 80 && /example\.com/.test(x.cardUrl) && x.toolCell && !x.slate;
         return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-248",
+      asks: "the erratic-motion audit that wraps EVERY check can fail (2026-12-01: 'watch out for any and all erratic motion throughout a test of all objects and interfaces, 3D, 2D, panels, features, boundaries'): with a card open on the plane and the world camera and craft drawn, 2 s of rest reads 0 erratic objects; planted plantMotionJitter (the first card shakes 9 px every other frame) is caught as a flicker on that card; a one-way 300 px move of the card is NOT a flicker; planted __domvecPlantCraftFlicker (the craft jumps every other DRAW) is caught on the craft box, sampled as drawn; planted plantMotionLag (80 ms blocked per frame) is caught as LAG, and rest is not",
+      async run() {
+        const arm = (mode) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const V = window.__domvecVerifier, plugin = app.plugins.getPlugin("domvec-bridge");
+          app.workspace.revealLeaf(app.workspace.getLeavesOfType("domvec-graph-view")[0]); await sleep(400);
+          const path = "domvec-checks/b248 motion.md";
+          let f = app.vault.getAbstractFileByPath(path);
+          if (!f) f = await app.vault.create(path, "# b248 motion\\n\\nstill\\n");
+          await plugin.desk.open(f, { at: { x: 200, y: 200 } }); await sleep(800);
+          V.plantMotionJitter = ${JSON.stringify(mode)} === "jitter";
+          window.__domvecPlantCraftFlicker = ${JSON.stringify(mode)} === "craft";
+          V.plantMotionLag = ${JSON.stringify(mode)} === "lag";
+          try {
+            const stop = V.watchMotion();
+            await sleep(50);
+            if (${JSON.stringify(mode)} === "move") {
+              const c = plugin.desk.panelOf(path).card;
+              for (let i = 0; i < 30; i++) { c.style.left = (parseFloat(c.style.left) + 10) + "px"; await sleep(16); }
+            }
+            await sleep(2000);
+            const m = stop();
+            return { mode: ${JSON.stringify(mode)}, frames: m.frames, objects: m.objects, erratic: m.erratic, lag: m.lag };
+          } finally { V.plantMotionJitter = false; V.plantMotionLag = false; window.__domvecPlantCraftFlicker = false; plugin.desk.closePath(path); }
+        })()`, { timeout: 30000 });
+        const rest = await arm("rest"), move = await arm("move"), jitter = await arm("jitter"), craft = await arm("craft"), lag = await arm("lag");
+        const caught = jitter.erratic.some((e) => /^card /.test(e.what) && e.amp >= 9);
+        const sawCard = (x) => x.objects >= 3;
+        const caught3d = craft.erratic.some((e) => e.what === "craft box");
+        return { pass: rest.frames > 30 && sawCard(rest) && sawCard(move) && rest.erratic.length === 0 && move.erratic.length === 0 && caught && caught3d && lag.erratic.some((e) => e.what === "frames (lag)") && !rest.erratic.some((e) => e.what === "frames (lag)"),
+                 evidence: { rest, move, planted_jitter: jitter, planted_craft_flicker: craft, planted_lag: lag } };
       },
     },
     {
