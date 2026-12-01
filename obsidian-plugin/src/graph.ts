@@ -602,6 +602,10 @@ export class GraphView extends ItemView {
     const again = bar.createEl("button", { text: "refit" });
     const recentre = bar.createEl("button", { text: "recentre" });
     recentre.onclick = () => this.reframe?.();
+    // "snap to craft" (2026-12-01): the world's camera stays where it is; the
+    // craft comes back to rest in front of it (place, zoom, turn undone).
+    const snapCraft = bar.createEl("button", { text: "snap to craft", attr: { "aria-label": "bring the ego craft back to its rest in front of the camera; the world view does not move" } });
+    snapCraft.onclick = () => { this.craft?.snap(); };
     // Which geometry the fit runs in (`G-18`). A switch rather than a
     // setting, because the two are a thing to compare: the quaternion fit
     // keeps about half as many of the encoder's neighbourhoods on the corpus

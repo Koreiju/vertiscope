@@ -27449,39 +27449,41 @@ export function makeChecks(env) {
     },
     {
       id: "B-242",
-      asks: "one representation of the craft (2026-11-30: 'no difference in the way we represent craft nodes ... this incorrect planar graph of nodes that's also there for no reason'): in the ego view every craft node is a world node and the craft's own copy is NOT drawn; in the map view the craft is still drawn; planted __domvecPlantCraftTwice draws the copy in the ego view",
+      asks: "the ego craft is its OWN embedding projector, independent of the 3D world, stationary to the camera (8046: 'a 3D egocentric UMAP projector, like our world map, but stationary to the camera's origin'; 8066: 'an independent set of graph-based nodes that also rotate in their own 3D and color coordinates at an independent and camera-focused view'; 2026-12-01: 'an embedding projector that's independent of our 3D world' ... 'snap to craft' like recentre but different): drawn in BOTH views; moving the world camera leaves the craft's screen box where it was; after a drag + zoom + turn, 'snap to craft' puts its box back at rest; planted __domvecPlantCraftTwice hides it in the ego view, __domvecPlantCraftWorldFrame turns it in the world's heading frame (a camera move then shifts it)",
       async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
-          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const arm = (plant) => evaluate(`(async () => {
+          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]; app.workspace.revealLeaf(g);
+          const v = g.view, c = v.craft, cam = v.graph.camera();
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const P = ["__domvecPlantCraftTwice", "__domvecPlantCraftWorldFrame"];
+          for (const k of P) window[k] = (k === ${JSON.stringify(plant || "")});
           const was = v.agent.mode;
-          window.__domvecPlantCraftTwice = ${planted};
-          const drawn = () => { let k = 0; if (c.group && c.group.visible && c.body && c.body.visible) for (const s of c.body.children) if (s.visible && s.__orbOf) k++; return k; };
+          const R = () => { const r = c.regionRect(0); return r ? [r.x0, r.y0, r.x1, r.y1].map(Math.round) : null; };
+          const orbs = () => c.body && c.body.visible && c.group.visible ? c.body.children.filter((s) => s.__orbOf && s.visible).length : 0;
+          const off = (a, b) => a && b ? Math.max(...a.map((x, i) => Math.abs(x - b[i]))) : 9999;
           try {
-            if (v.agent.mode !== "ego") v.agent.setMode("ego"); c.key = "";
-            // the ego view's world arrives over a sync or two: read it once it holds still
-            let paths = [], as_world = -1, last = -2;
-            for (let i = 0; i < 20 && !(as_world === last && as_world === paths.length); i++) {
-              await sleep(600); last = as_world;
-              const ids = new Set(v.graph.graphData().nodes.map((n) => n.url || n.id));
-              // Denominator: the craft's nodes outside a run. Check scratch notes join the
-              // ego only DURING a run (the craft's own isCheckScratch); reported, not scored.
-              const old = (p) => !c.isCheckScratch(p);
-              paths = c.nodes.map((n) => n.path).filter(Boolean).filter(old);
-              as_world = paths.filter((p) => ids.has(p) || ids.has("vault://domvec/" + p)).length; }
-            const young = c.nodes.filter((n) => n.path).length - paths.length;
-            const ego_copy = drawn();
-            const idsNow = new Set(v.graph.graphData().nodes.map((n) => n.url || n.id));
-            const miss = c.nodes.filter((n) => n.path && !idsNow.has(n.path) && !idsNow.has("vault://domvec/" + n.path));
-            const missing = {}; for (const n of miss) { const k = n.kind + ":" + String(n.path).split("/")[0]; missing[k] = (missing[k] || 0) + 1; }
-            v.agent.setMode("map"); c.key = ""; await sleep(1200);
-            const map_drawn = drawn();
-            return { planted: ${planted}, craft_nodes: paths.length, as_world, run_scratch_not_scored: young, ego_copy, map_drawn, skips: c.bodyStats.twiceSkips, missing, missing_sample: miss.slice(0, 4).map((n) => n.path) };
-          } finally { window.__domvecPlantCraftTwice = false; if (v.agent.mode !== was) v.agent.setMode(was); c.key = ""; }
-        })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
-        const ok = (x) => x.craft_nodes > 0 && x.as_world === x.craft_nodes && x.ego_copy === 0 && x.map_drawn > 0;
-        return { pass: ok(clean) && !ok(planted) && planted.ego_copy > 0, evidence: { clean, planted } };
+            c.snap(); c.key = "";
+            v.agent.setMode("map"); await sleep(1500); const map_orbs = orbs();
+            v.agent.setMode("ego"); await sleep(1500); const ego_orbs = orbs();
+            // the world camera moves; the craft's box stays
+            const rest = R(), p0 = cam.position.clone();
+            v.graph.cameraPosition({ x: p0.x + 150, y: p0.y + 60, z: p0.z }, undefined, 0); await sleep(600);
+            const after_cam = R();
+            v.graph.cameraPosition({ x: p0.x, y: p0.y, z: p0.z }, undefined, 0); await sleep(400);
+            // its own turn: the orbs' rotation changes, the camera's does not
+            const q0 = c.q.clone().multiply(c.userQ); c.turnBy(200, 0); await sleep(400);
+            const own_turn = Math.round(c.q.clone().multiply(c.userQ).angleTo(q0) * 1000) / 1000;
+            c.dragBy(250, 150); c.zoomPlane(2.5); await sleep(500);
+            const moved = R();
+            const btn = document.querySelector('button[aria-label^="bring the ego craft"]');
+            if (btn) btn.click(); await sleep(600);
+            return { plant: ${JSON.stringify(plant || "clean")}, map_orbs, ego_orbs, rest, after_cam, cam_shift_px: off(rest, after_cam),
+                     own_turn, moved, moved_px: off(rest, moved), snapped: R(), snap_px: off(rest, R()), button: !!btn };
+          } finally { for (const k of P) window[k] = false; c.snap(); v.agent.setMode(was); }
+        })()`, { timeout: 30000 });
+        const clean = await arm(""), hidden = await arm("__domvecPlantCraftTwice"), pinned = await arm("__domvecPlantCraftWorldFrame");
+        const ok = (x) => x.map_orbs > 0 && x.ego_orbs > 0 && x.cam_shift_px <= 3 && x.own_turn > 0.1 && x.moved_px > 40 && x.snap_px <= 3 && x.button;
+        return { pass: ok(clean) && !ok(hidden) && !ok(pinned), evidence: { clean, planted_hidden: hidden, planted_world_frame: pinned } };
       },
     },
     {

@@ -349,6 +349,7 @@ export class Craft {
   plantPlaneOnWorld = false;
   /** Placed on the camera: the first-person inset, or the 2D plane in any view. */
   onCamera(): boolean {
+    if (!(window as any).__domvecPlantCraftInset) return !this.plantNoInset;   // carried ahead of the lens in both views, own orientation (8046, 8066)
     return (this.host.mode() === "ego" && !this.plantNoInset) || (this.flatView && !this.plantPlaneOnWorld);
   }
   /** Planted: the inset placed on the TICK with a rounded redraw key, as it
@@ -1358,7 +1359,7 @@ export class Craft {
       const prev = scene.onBeforeRender;
       scene.onBeforeRender = (...args: any[]) => {
         try { if (typeof prev === "function") prev.apply(scene, args); } catch { /* theirs */ }
-        if (this.group?.visible && ((this.host.mode() === "ego" && !this.plantNoInset) || this.flatView) && !this.plantInsetOnTick) {
+        if (this.group?.visible && this.onCamera() && !this.plantInsetOnTick) {
           try {
             this.frame(true);
             // The renderer updated world matrices BEFORE calling this hook:
@@ -1384,12 +1385,13 @@ export class Craft {
     const show = !retired && (this.plantAlwaysDrawn || !this.plantHiddenInEgo || !egoView);
     // Retired, the group still carries the BODY (227): visible, with every
     // other child hidden, so the orbs move with the vehicle.
-    // In the ego view the graph IS the ego, drawn as world nodes from its own
-    // embedding + UMAP; a second, flat copy of the same nodes is not drawn
-    // (2026-11-30: "no difference in the way we represent craft nodes ... this
-    // incorrect planar graph of nodes that's also there for no reason").
-    // Planted `__domvecPlantCraftTwice`: the copy drawn.
-    const twice = !egoView || !!(window as any).__domvecPlantCraftTwice;
+    // The craft is drawn in BOTH views, as a 3D projection in the world
+    // (2026-12-01: "our ego craft as a 3D projection (like we used to have)
+    // completely disappeared" -- 714ff27 hid it in the ego view on a misread
+    // of 11-30's "incorrect planar graph", which was the SCREEN-PINNED inset,
+    // not the craft). Planted `__domvecPlantCraftTwice` now means the OLD
+    // fault: hidden in the ego view.
+    const twice = !egoView || !(window as any).__domvecPlantCraftTwice;
     const bodyOn = retired && twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
     if (!twice) this.bodyStats.twiceSkips++;
     this.group.visible = show || bodyOn;
@@ -1401,16 +1403,26 @@ export class Craft {
     // First person (2026-11-14): an INSET -- ahead of the camera and below the
     // centre, sized to a fixed angle, facing the lens -- so the ego is always
     // in view without filling it. Third person keeps the chase anchor.
-    const insetMode = egoView && !this.plantNoInset;
+    // 2026-11-30 "this incorrect planar graph of nodes": the inset (and the
+    // 2D-plane placement) pins the craft to the screen facing the lens. It is
+    // now placed in the WORLD at its anchor, a 3D object that turns on its own.
+    // Planted `__domvecPlantCraftInset`: the screen-pinned placement.
+    const pinned = !!(window as any).__domvecPlantCraftInset;
+    const insetMode = pinned && egoView && !this.plantNoInset;
     // The inset is placed by the render hook only (see above), at full
     // precision every frame; the tick's call does the rest of the frame work.
     // Facing the camera (the inset, or the 2D view anywhere): placed by the
     // render hook only, since its frame turns with the camera every frame.
-    const facing = insetMode || this.flatView;
-    if (facing && !fromRender && !this.plantInsetOnTick) return;
+    const facing = insetMode || (pinned && this.flatView);
+    // First person the camera IS at the ego node, so the world anchor is the
+    // lens (measured 2026-12-01: 1 unit away, nothing visible). The craft is
+    // carried AHEAD of the camera -- the inset's place -- but keeps its own
+    // 3D orientation (heading + the reader's turn), not the lens's.
+    const ahead = !this.plantNoInset && !pinned;   // BOTH views: "stationary to the camera's origin" (8046)
+    if ((facing || ahead) && !fromRender && !this.plantInsetOnTick) return;
     if (insetMode) { if (fromRender) this.insetStats.render_places++; else this.insetStats.tick_places++; }
-    else if (this.flatView && !this.plantPlaneOnWorld && fromRender) this.insetStats.plane_places++;
-    const inset = insetMode || (this.flatView && !this.plantPlaneOnWorld) ? this.inset() : null;
+    else if (facing && !this.plantPlaneOnWorld && fromRender) this.insetStats.plane_places++;
+    const inset = insetMode || ahead || (facing && !this.plantPlaneOnWorld) ? this.inset() : null;
     const at = inset ? inset.at : this.where();
     this.stats.anchor = { x: Math.round(at.x), y: Math.round(at.y), z: Math.round(at.z) };
     // Pulses move every frame, before the redraw key can skip it (G-331).
@@ -1421,8 +1433,14 @@ export class Craft {
     // second, for the world's nodes its I/O lines end on.
     // The heading turns the craft's frame: its map's +z points along it.
     const h = this.plantFixedFrame ? null : this.host.heading?.();
-    if (inset) this.q.copy(inset.q);
-    else if (this.flatView) this.q.copy(this.host.camera().quaternion);
+    // Ahead, the frame is the LENS's ("stationary to the camera's origin",
+    // 8046): a world-camera move leaves the craft as drawn, and only the
+    // reader's own turn (userQ) rotates it. Measured 2026-12-01: a heading
+    // frame shifted the box 19 px on a camera move. Planted
+    // `__domvecPlantCraftWorldFrame`: the heading (world) frame.
+    const worldFrame = ahead && !!(window as any).__domvecPlantCraftWorldFrame;
+    if (inset && !worldFrame) this.q.copy(inset.q);
+    else if (facing) this.q.copy(this.host.camera().quaternion);
     else if (h && Number.isFinite(h.x) && Math.hypot(h.x, h.y, h.z) > 1e-6) {
       const L = Math.hypot(h.x, h.y, h.z);
       this.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(h.x / L, h.y / L, h.z / L));
@@ -1431,7 +1449,7 @@ export class Craft {
     const key = `${Math.round(at.x)},${Math.round(at.y)},${Math.round(at.z)}|${this.q.x.toFixed(3)},${this.q.y.toFixed(3)},${this.q.z.toFixed(3)},${this.q.w.toFixed(3)}|${open.join(",")}|${sig.length}|${this.nodes.length}|${Math.floor(performance.now() / 1000)}`;
     // The inset redraws every frame: a key rounded to whole units held it
     // still under small camera moves and then snapped it (the shake).
-    if (key === this.key && !(facing && !this.plantInsetOnTick)) return;
+    if (key === this.key && !((facing || ahead) && !this.plantInsetOnTick)) return;
     this.key = key;
     const byId = new Map(this.nodes.map((n) => [n.id, n]));
     const tmp = new THREE.Vector3();
@@ -1601,6 +1619,17 @@ export class Craft {
     const hits = rc.intersectObjects(meshes, false);
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;
+  }
+
+  /** "snap to craft" (2026-12-01: 'like "recenter" but different'): the
+   *  world camera stays; the CRAFT returns to its rest in front of it --
+   *  its place, its zoom and its own turn undone. */
+  snapStats = { snaps: 0 };
+  snap(): void {
+    this.insetShift = { x: 0, y: -0.4 }; this.planeShift = { x: 0, y: 0 }; this.mapShift = { x: 0, y: 0, z: 0 };
+    this.planeScale = 1; this.zoomStats.scale = 1;
+    this.userQ.identity(); this.nudge.clear();
+    this.key = ""; this.snapStats.snaps++;
   }
 
   /** Drag the whole craft by a node: in the inset, its place on screen; in
