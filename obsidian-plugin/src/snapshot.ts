@@ -178,6 +178,8 @@ try { (window as any).__domvecSnapshotConfig = snapshotConfig; } catch { /* no w
 /** Read-only, for the live checks: the snapshot held for a chunk id. */
 try { (window as any).__domvecSnapshotGet = (cid: string) => getSnapshot(cid); } catch { /* no window */ }
 
+export const snapshotStats = { contrast_fixed: 0 };
+(window as any).__domvecSnapshotStats = snapshotStats;
 export function renderSnapshot(host: HTMLElement, snap: Snapshot,
                                opts: {
                                  maxHeight?: number;
@@ -200,8 +202,25 @@ export function renderSnapshot(host: HTMLElement, snap: Snapshot,
   frame.style.width = "100%";
   frame.style.border = "0";
   frame.style.display = "block";
-  frame.style.background = snap.bg;
-  const css = "html,body{margin:0;padding:0;background:" + snap.bg + ";color:" + snap.color +
+  // READABLE (2026-11-30, "buggy chunk fence rendering": a duckduckgo chunk
+  // drew rgb(34,34,34) text on rgb(24,24,24) -- the page's dark ink over the
+  // app's dark fallback, an empty-looking box). Ink and ground too close in
+  // luminance: the ground flips to whichever of white / dark the ink reads
+  // on. Planted `__domvecPlantSnapshotLowContrast`: the ground as captured.
+  let bg = snap.bg;
+  const lum = (c: string): number | null => {
+    const m = /rgba?\(\s*([0-9.]+)[ ,]+([0-9.]+)[ ,]+([0-9.]+)/.exec(String(c || ""));
+    if (!m) return null;
+    const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
+  };
+  const li = lum(snap.color), lb = lum(snap.bg);
+  if (li !== null && lb !== null && !(window as any).__domvecPlantSnapshotLowContrast) {
+    const ratio = (Math.max(li, lb) + 0.05) / (Math.min(li, lb) + 0.05);
+    if (ratio < 3) { bg = li < 0.5 ? "rgb(255, 255, 255)" : "rgb(24, 24, 24)"; snapshotStats.contrast_fixed++; }
+  }
+  frame.style.background = bg;
+  const css = "html,body{margin:0;padding:0;background:" + bg + ";color:" + snap.color +
     ";font:" + snap.font + ";overflow-x:hidden;}body{padding:8px 10px;box-sizing:border-box;}" +
     // A reset FIRST: the snapshot leaves out values equal to their plain
     // default (margin 0, text-decoration none) to stay small, so the frame's

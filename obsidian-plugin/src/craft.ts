@@ -1248,8 +1248,15 @@ export class Craft {
         if ((window as any).__domvecPlantCraftWorldColour || PL.length < 2) return null;
         const p = this.places["vault://" + vault + "/" + n.path];
         if (!p || p.length !== 3 || !p.every(Number.isFinite)) return null;
-        const f = (a: number) => 0.25 + 0.75 * (hi[a] > lo[a] ? (p[a] - lo[a]) / (hi[a] - lo[a]) : 0.5);
-        return new THREE.Color(f(0), f(1), f(2));
+        const f = (a: number) => (hi[a] > lo[a] ? (p[a] - lo[a]) / (hi[a] - lo[a]) : 0.5);
+        // Bright enough to see (2026-11-30: a place near the RGB cube's dark
+        // corner drew a near-black glow, the links ending on nothing): the
+        // place picks the hue and saturation, lightness held at 0.62.
+        // Planted `__domvecPlantCraftDarkColour`: the raw cube, as built.
+        if ((window as any).__domvecPlantCraftDarkColour) return new THREE.Color(0.25 + 0.75 * f(0), 0.25 + 0.75 * f(1), 0.25 + 0.75 * f(2));
+        const col = new THREE.Color(f(0), f(1), f(2)), hsl = { h: 0, s: 0, l: 0 };
+        col.getHSL(hsl);
+        return new THREE.Color().setHSL(hsl.h, Math.max(0.45, hsl.s), 0.62);
       };
       for (const n of this.nodes) {
         // The ego note itself is an orb too (its links ended in empty space,

@@ -27429,7 +27429,7 @@ export function makeChecks(env) {
           window.__domvecPlantCraftWorldColour = ${planted};
           const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
           try {
-            c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(1500);
+            c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(3000);
             const orbs = c.body ? c.body.children.filter((s) => s.__orbOf) : [];
             const cols = new Set(orbs.map((s) => s.material.color.getHexString()));
             return { planted: ${planted}, orbs: orbs.length, own: c.colourStats.own, world: c.colourStats.world, distinct: cols.size };
@@ -27519,6 +27519,67 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         const clean = await arm(false), planted = await arm(true);
         return { pass: clean.chips && clean.both > 0 && clean.ego > 0 && clean.world > 0 && clean.overlap === 0 && clean.none === 0 && clean.web_off_asked === 0 && !(planted.overlap === 0 && planted.none === 0 && planted.web_off_asked === 0), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-240c",
+      asks: "a chunk fence's page form is readable (2026-11-30 'buggy chunk fence rendering': a duckduckgo chunk drew rgb(34,34,34) ink on rgb(24,24,24) -- an empty-looking box): the drawn ground and ink have contrast ratio >= 3 for the chunks of a dark-ink page; planted __domvecPlantSnapshotLowContrast the ground is the captured one and the ratio falls under 3",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantSnapshotLowContrast = ${planted};
+          const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const lum = (c) => { const m = /rgba?[(]\s*([0-9.]+)[ ,]+([0-9.]+)[ ,]+([0-9.]+)/.exec(String(c || "")); if (!m) return null;
+            const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]); };
+          const url = "https://duckduckgo.com/?q=notebook+b240&ia=web";
+          const ratios = [];
+          try {
+            for (const cid of [url + "#120", url + "#1", url + "#2"].map((c) => "f:" + c)) {
+              const d = document.body.createDiv(); d.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:-1";
+              try {
+                const form = await gv.drawChunkForms(d, cid, url); await sleep(800);
+                const fr = d.querySelector("iframe.domvec-snapshot"); const body = fr && fr.contentDocument && fr.contentDocument.body;
+                if (form !== "page" || !body) continue;
+                const cs = fr.contentWindow.getComputedStyle(body); if (/rgba[(][^)]*,[ ]*0[)]/.test(cs.backgroundColor) || /rgba[(][^)]*,[ ]*0[)]/.test(cs.color)) continue; const a = lum(cs.color), b = lum(cs.backgroundColor);
+                if (a === null || b === null) continue;
+                ratios.push(Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100);
+              } finally { d.remove(); }
+            }
+            return { planted: ${planted}, ratios, min: ratios.length ? Math.min(...ratios) : null, fixed: (window.__domvecSnapshotStats || {}).contrast_fixed };
+          } finally { window.__domvecPlantSnapshotLowContrast = false; }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.min !== null && clean.min >= 3 && planted.min !== null && planted.min < 3, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-240d",
+      asks: "the craft's links end on orbs the reader can see (2026-11-30, 'I bet you can spot what's wrong with this image (it's the links)': ego links ended on near-black glows): every craft orb's lightness >= 0.5, and each ego link's end is coloured as the orb it ends on; planted __domvecPlantCraftDarkColour + __domvecPlantEgoLinkWorldColour the darkest orb is under 0.5 or the ends differ from their orbs",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantCraftDarkColour = ${planted}; window.__domvecPlantEgoLinkWorldColour = ${planted};
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
+          try {
+            c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(3000);
+            const orbs = c.body ? c.body.children.filter((s) => s.__orbOf) : [];
+            const hsl = { h: 0, s: 0, l: 0 };
+            const ls = orbs.map((s) => { s.material.color.getHSL(hsl); return hsl.l; });
+            const L = c.body.children.find((o) => o.name === "domvec-ego-links");
+            let ends = 0, off = 0;
+            if (L && L.geometry.attributes.color) {
+              const P = L.geometry.attributes.position, C = L.geometry.attributes.color;
+              for (let i = 0; i < P.count; i++) {
+                const o = orbs.find((s) => Math.hypot(s.position.x - P.getX(i), s.position.y - P.getY(i), s.position.z - P.getZ(i)) < 1e-3);
+                if (!o) continue; ends++;
+                const k = o.material.color; if (Math.abs(k.r - C.getX(i)) + Math.abs(k.g - C.getY(i)) + Math.abs(k.b - C.getZ(i)) > 0.02) off++;
+              }
+            }
+            return { planted: ${planted}, orbs: orbs.length, min_l: ls.length ? Math.round(Math.min(...ls) * 1000) / 1000 : null, link_ends: ends, ends_off_colour: off };
+          } finally { window.__domvecPlantCraftDarkColour = false; window.__domvecPlantEgoLinkWorldColour = false; c.key = ""; if (c.dirty) c.dirty(); }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.orbs > 2 && clean.min_l >= 0.5 && clean.link_ends > 0 && clean.ends_off_colour === 0 && (planted.min_l < 0.5 || planted.ends_off_colour > 0), evidence: { clean, planted } };
       },
     },
     {

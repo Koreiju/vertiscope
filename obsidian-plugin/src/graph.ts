@@ -7776,6 +7776,12 @@ export class GraphView extends ItemView {
       pos.set([pa[0], pa[1], pa[2] ?? 0, pb[0], pb[1], pb[2] ?? 0], i * 6);
       let ca = glow, cb = glow;
       if (toOrb) { try { ca = new THREE.Color(a.color || EGO_GLOW); cb = new THREE.Color(b.color || EGO_GLOW); } catch { /* glow */ } }
+      // The ends coloured as their ORBS are drawn (B-238c's own colours), not
+      // the world's. Planted `__domvecPlantEgoLinkWorldColour`.
+      if (local && !(window as any).__domvecPlantEgoLinkWorldColour) {
+        const oc = (url: string) => { const path = GraphView.egoPath(url); for (const s of body.children) { const o = (s as any).__orbOf; if (o && o.path === path) return (s as any).material?.color; } return null; };
+        ca = oc(String(a.url)) || ca; cb = oc(String(b.url)) || cb;
+      }
       col.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], i * 6);
     });
     this.egoLinkGroup.geometry.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, (i + 1) * 6), 3));
