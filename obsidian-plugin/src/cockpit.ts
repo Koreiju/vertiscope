@@ -526,6 +526,19 @@ export class Cockpit {
     await leaf.openFile(f, { state: { mode: "source", source: false } });
     this.planeLeaf = leaf;
     this.card = card;
+    // 240 (2026-11-30): "the ego panel can now be collapsible into the craft's
+    // 3D graph and openable in the 2D plane by selecting its corresponding
+    // node. there are no special marks for the ego." The same close control
+    // every plane card has; closed, the ego is its craft node alone, and a
+    // click on that node opens it here again (`openPanel`). Remembered closed
+    // across reloads (DOCKED_KEY forgotten). Planted `__domvecPlantEgoNoFold`.
+    if (!(window as any).__domvecPlantEgoNoFold) {
+      const x = card.createSpan({ cls: "domvec-plane-cell-tool is-exit domvec-ego-fold", text: "×" });
+      x.title = "close this card (its craft node opens it again)";
+      x.style.cssText = "position:absolute;top:4px;right:8px;z-index:6;cursor:pointer";
+      x.onmousedown = (e) => e.stopPropagation();
+      x.onclick = (e) => { e.preventDefault(); e.stopPropagation(); this.egoFoldStats.folded++; this.undock(true); };
+    }
     // Draggable by its header node, contained in the plane (item 57).
     this.undrag = makeDraggable(card, plane, "domvec-plane-card:ego", this.placeStats);
     decorateCard(card, f.path);   // the card: slot (G-240): +chat and any other decoration
@@ -586,6 +599,7 @@ export class Cockpit {
   /** Off the plane (its graph closed, or the plugin unloading). */
   placeStats: PlaceStats = { drags: 0, clamped: 0 };
   private undrag: (() => void) | null = null;
+  egoFoldStats = { folded: 0 };
   undock(forget = false): void {
     this.undrag?.(); this.undrag = null;
     try { this.planeLeaf?.detach(); } catch { /* gone */ }

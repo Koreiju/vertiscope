@@ -27470,6 +27470,31 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-240a",
+      asks: "the ego panel folds into the craft and opens on the 2D plane by selecting its node (240: 'the ego panel can now be collapsible into the craft's 3D graph and openable in the 2D plane by selecting its corresponding node. there are no special marks for the ego'): its card's close control removes it, it stays closed past the 2 s re-dock, the craft keeps its ego node, and opening that node brings the card back; planted __domvecPlantEgoNoFold the card has no close control",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantEgoNoFold = ${planted};
+          const cp = app.plugins.getPlugin("domvec-bridge").cockpit, v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          try {
+            cp.undock(true); await sleep(300); await cp.open(); await sleep(800);
+            const shown0 = !!(cp.card && cp.card.isConnected);
+            const x = cp.card && cp.card.querySelector(".domvec-ego-fold");
+            if (x) x.click(); await sleep(3000);
+            const closed = !document.querySelector(".domvec-cockpit-card");
+            const egoNode = !!(v.craft && v.craft.nodes.find((n) => n.kind === "ego"));
+            const en = v.craft && v.craft.nodes.find((n) => n.kind === "ego");
+            v.craft.host.openPanel("domvec/ego.md", 0, en); await sleep(1500);
+            const reopened = !!document.querySelector(".domvec-cockpit-card");
+            return { planted: ${planted}, shown0, control: !!x, closed, egoNode, reopened };
+          } finally { window.__domvecPlantEgoNoFold = false; cp.undock(); await cp.open(); }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.shown0 && clean.control && clean.closed && clean.egoNode && clean.reopened && !planted.closed, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {
