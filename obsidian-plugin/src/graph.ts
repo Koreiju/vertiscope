@@ -795,10 +795,14 @@ export class GraphView extends ItemView {
       // 239 (1): off the nodes but over the (hidden) box, a drag turns the
       // craft; a right-drag there moves it in xy. Outside the box the mouse
       // does nothing to the craft (keys navigate the world).
+      // 238: "clicks and drags in surrounding space to rotate the craft" -- so
+      // outside the box a left-drag turns it too, without taking the press
+      // (a click there still reaches the world's node). 2026-11-30: "i can no
+      // longer click and drag". Planted `__domvecPlantDragBoxOnly`: box only.
       const inside = this.craft.regionAt(e.clientX, e.clientY);
-      if (!inside) return;
-      const pan = e.button === 2;
-      e.stopImmediatePropagation(); e.preventDefault();
+      if (!inside && ((window as any).__domvecPlantDragBoxOnly || e.button !== 0)) return;
+      const pan = inside && e.button === 2;
+      if (inside) { e.stopImmediatePropagation(); e.preventDefault(); }
       let lx = e.clientX, ly = e.clientY, moved = 0;
       const move = (m: PointerEvent) => {
         const dx = m.clientX - lx, dy = m.clientY - ly; lx = m.clientX; ly = m.clientY;
