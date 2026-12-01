@@ -358,6 +358,7 @@ export class Craft {
    *  onBeforeRender, after the camera has moved for that frame. */
   plantInsetOnTick = false;
   private flickerN = 0;
+  private exactKey = "";
   insetStats = { render_places: 0, tick_places: 0, plane_places: 0 };
   private hookedScene: any = null;
   /** Planted (146): the craft's map never turns with the heading. */
@@ -1454,7 +1455,17 @@ export class Craft {
     const key = `${Math.round(at.x)},${Math.round(at.y)},${Math.round(at.z)}|${this.q.x.toFixed(3)},${this.q.y.toFixed(3)},${this.q.z.toFixed(3)},${this.q.w.toFixed(3)}|${open.join(",")}|${sig.length}|${this.nodes.length}|${Math.floor(performance.now() / 1000)}`;
     // The inset redraws every frame: a key rounded to whole units held it
     // still under small camera moves and then snapped it (the shake).
-    if (key === this.key && !((facing || ahead) && !this.plantInsetOnTick)) return;
+    // Camera-placed (facing / ahead): redrawn only when its EXACT placement
+    // moved -- the full-precision anchor, frame, turn, zoom and nudges. At rest
+    // nothing moves and nothing is rebuilt (2026-12-01 lag: the craft rebuilt
+    // its geometry every frame, ~20% of an idle main thread). Planted
+    // `__domvecPlantCraftRedrawEveryFrame`: the every-frame rebuild.
+    if (facing || ahead) {
+      const uq = this.userQ;
+      const exact = `${at.x},${at.y},${at.z}|${this.q.x},${this.q.y},${this.q.z},${this.q.w}|${uq.x},${uq.y},${uq.z},${uq.w}|${this.planeScale}|${this.nudge.size}:${[...this.nudge.values()].map((g) => g.x + g.y + g.z).join(",")}|${this.selected}|${key}`;
+      if (exact === this.exactKey && !(window as any).__domvecPlantCraftRedrawEveryFrame && !this.plantInsetOnTick) return;
+      this.exactKey = exact;
+    } else if (key === this.key) return;
     this.key = key;
     const byId = new Map(this.nodes.map((n) => [n.id, n]));
     const tmp = new THREE.Vector3();

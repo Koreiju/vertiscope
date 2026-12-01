@@ -27701,6 +27701,9 @@ export function makeChecks(env) {
     },
     {
       id: "B-246",
+      // A micro-benchmark: it blocks the main thread on purpose (60 timed loops),
+      // so its own frame gaps are its load, not the app's lag.
+      lagExempt: "synchronous benchmark loops",
       asks: "the link LOD pass is cheap at rest (2026-12-01: 'massive lag'; profiled: pxPerUnitAt read the camera through the graph's accessors and clientHeight per link END, 950 ms self in 4 s idle): one refreshLinkLod over every drawn link takes under 2 ms at p95 of 30 runs, and under a third of the planted time; planted __domvecPlantPxPerCallLayout the per-call reads",
       async run() {
         const arm = (planted) => evaluate(`(async () => {

@@ -323,6 +323,7 @@ export class Verifier {
   plantNoMotionAudit = false;
   plantMotionJitter = false;
   plantMotionLag = false;
+  private motionTmp: any = null;
   motionStats = { checks: 0, flagged: 0, last: null as any };
   motionTolPx = 3;
   minFlickers = 3;
@@ -358,10 +359,13 @@ export class Verifier {
       // 3D: sampled as DRAWN (in the scene's after-render, below) -- read here,
       // a camera a check moved since the last draw paired with the craft's
       // last-drawn place reads as a 5 px one-frame flicker nobody saw.
-      if (drawn) { if (drawn.craft) put("craft box", drawn.craft, f); if (drawn.cam) put("world camera", drawn.cam, f); }
+      if (drawn) {
+        if (drawn.craft) put("craft box", drawn.craft, f); if (drawn.cam) put("world camera", drawn.cam, f);
+        if (drawn.objs) for (const k in drawn.objs) put(k, drawn.objs[k], f);
+      }
       raf = requestAnimationFrame(tick);
     };
-    let drawn: { craft?: number[]; cam?: number[] } | null = null;
+    let drawn: { craft?: number[]; cam?: number[]; objs?: Record<string, number[]> } | null = null;
     const gv: any = (this.app as any).workspace.getLeavesOfType?.("domvec-graph-view")?.[0]?.view;
     let scene: any = null, prevAfter: any = null;
     try { scene = gv?.graph?.scene?.(); } catch { scene = null; }
@@ -370,8 +374,31 @@ export class Verifier {
       scene.onAfterRender = (...args: any[]) => {
         try { if (typeof prevAfter === "function") prevAfter.apply(scene, args); } catch { /* theirs */ }
         try {
-          const rr = gv.craft?.regionRect?.(0), p = gv.graph.camera()?.position;
-          drawn = { craft: rr ? [rr.x0, rr.y0, rr.x1, rr.y1] : undefined, cam: p ? [p.x, p.y, p.z] : undefined };
+          const cam = gv.graph.camera(), rr = gv.craft?.regionRect?.(0), p = cam?.position;
+          // Every drawn object, as screen pixels at draw time: world nodes
+          // (up to 600) and the craft's orbs, each its own series.
+          const el = gv.graph.renderer().domElement, W = el.clientWidth, H = el.clientHeight;
+          const objs: Record<string, number[]> = {};
+          if (!this.motionTmp) this.motionTmp = cam.position.clone();
+          const proj = (o: any, k: string) => {
+            if (!o || !o.visible) return;
+            o.getWorldPosition(this.motionTmp); this.motionTmp.project(cam);
+            if (Math.abs(this.motionTmp.x) > 1.2 || Math.abs(this.motionTmp.y) > 1.2 || this.motionTmp.z > 1) return;
+            objs[k] = [(this.motionTmp.x + 1) * W / 2, (1 - this.motionTmp.y) * H / 2];
+          };
+          let k = 0;
+          // World nodes are drawn in an instanced batch (no per-node object):
+          // their own coordinates are what the batch draws.
+          for (const n of gv.graph.graphData().nodes as any[]) {
+            if (k >= 600) break;
+            if (!Number.isFinite(n.x)) continue;
+            this.motionTmp.set(n.x, n.y, n.z || 0).project(cam);
+            if (Math.abs(this.motionTmp.x) > 1.2 || Math.abs(this.motionTmp.y) > 1.2 || this.motionTmp.z > 1) continue;
+            objs["node " + n.id] = [(this.motionTmp.x + 1) * W / 2, (1 - this.motionTmp.y) * H / 2]; k++;
+          }
+          const orbs = gv.craft?.body?.children || [];
+          for (let i = 0; i < orbs.length; i++) if ((orbs[i] as any).__orbOf) proj(orbs[i], "craft orb " + ((orbs[i] as any).__orbOf.id || i));
+          drawn = { craft: rr ? [rr.x0, rr.y0, rr.x1, rr.y1] : undefined, cam: p ? [p.x, p.y, p.z] : undefined, objs };
         } catch { /* graph going */ }
       };
     }
@@ -395,6 +422,21 @@ export class Verifier {
           }
         }
         if (flickers >= this.minFlickers) erratic.push({ what, flickers, amp, at_ms: at });
+        else {
+          // SHAKE: the motion reverses direction again and again (each step
+          // over 1.5 px), the jitter a one-frame test misses. A drag or a turn
+          // reverses a handful of times at most; 8 is the bar.
+          let rev = 0, ramp = 0; const rat: number[] = [];
+          for (let f = 2; f < s.length; f++) {
+            const a = s[f - 2], b = s[f - 1], c = s[f];
+            if (!a || !b || !c) continue;
+            for (let d = 0; d < Math.min(2, c.length); d++) {
+              const d1 = b[d] - a[d], d2 = c[d] - b[d];
+              if (d1 * d2 < 0 && Math.abs(d1) > 1.5 && Math.abs(d2) > 1.5) { rev++; ramp = Math.max(ramp, Math.round(Math.abs(d2))); if (rat.length < 5) rat.push(times[f]); break; }
+            }
+          }
+          if (rev >= 8) erratic.push({ what: what + " (shake)", flickers: rev, amp: ramp, at_ms: rat });
+        }
       }
       // LAG (2026-12-01: "along with erratic motion you're also detecting for
       // lag and latency while time profiling"): the gaps between drawn frames.
@@ -494,6 +536,8 @@ export class Verifier {
           this.motionStats.checks++;
           // Every check's frame timing is in its evidence, pass or fail.
           result.evidence = { ...(result.evidence || {}), frame_ms: m.lag };
+          // A check that blocks on purpose names why; its lag is reported, not failed.
+          if (check.lagExempt) { m.erratic = m.erratic.filter((e: any) => e.what !== "frames (lag)"); result.evidence = { ...(result.evidence || {}), lag_exempt: check.lagExempt }; }
           if (m.erratic.length) {
             this.motionStats.flagged++; this.motionStats.last = { id: check.id, ...m };
             result.pass = false;
