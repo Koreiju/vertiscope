@@ -27619,6 +27619,50 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-240f",
+      asks: "no world link ends on a node that is not drawn (2026-11-30: 'not sure why the links are broken ... they seem like links on empty web nodes'): after a batch sync every drawn link's two ends hold a drawn instance; planted __domvecPlantLinksToUndrawn links run to nodes the look skipped",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantLinksToUndrawn = ${planted};
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, b = v.batch;
+          try {
+            v.batchDirty = true; await sleep(1500);
+            const ok = (n) => n && n.__bi !== undefined && b.slots[n.__bm] && b.slots[n.__bm][n.__bi] === n;
+            let bad = 0; for (const l of b.drawnLinks) if (!ok(l.source) || !ok(l.target)) bad++;
+            return { planted: ${planted}, links: b.drawnLinks.length, ends_undrawn: bad, skipped: b.undrawnLinkSkips };
+          } finally { window.__domvecPlantLinksToUndrawn = false; v.batchDirty = true; }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.links > 0 && clean.ends_undrawn === 0 && planted.ends_undrawn > 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-240g",
+      asks: "a link does not run to a node too small to see (2026-11-30: 'not sure why the links are broken ... they seem like links on empty web nodes' -- chunk orbs 1.7 units wide at 1,230 units drew ~1 px): a link with an end drawn under ~2.6 px is faded under alpha 0.03, ends over 5 px keep their alpha, and flying closer brings the link back; planted __domvecPlantLinksToSpecks every link keeps the sync's alpha",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          window.__domvecPlantLinksToSpecks = ${planted};
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, b = v.batch;
+          app.workspace.revealLeaf(v.leaf);
+          try {
+            v.lodCamKey = ""; await sleep(800);
+            const pxAt = b.pxPerUnitAt; const lc = b.lineCol.array;
+            let tiny = 0, tinyAlpha = 0, big = 0, bigAlpha = 0;
+            b.drawnLinks.forEach((l, j) => {
+              const vs = b.endVis(l.source, pxAt), vt = b.endVis(l.target, pxAt), a = Math.max(lc[j * 8 + 3], lc[j * 8 + 7]);
+              if (Math.min(vs, vt) < 0.2) { tiny++; tinyAlpha = Math.max(tinyAlpha, a); }
+              else if (vs === 1 && vt === 1) { big++; bigAlpha = Math.max(bigAlpha, a); }
+            });
+            return { planted: ${planted}, links: b.drawnLinks.length, tiny, tiny_max_alpha: Math.round(tinyAlpha * 1000) / 1000, big, big_max_alpha: Math.round(bigAlpha * 1000) / 1000, faded: b.linkFadeStats.faded };
+          } finally { window.__domvecPlantLinksToSpecks = false; v.lodCamKey = ""; }
+        })()`, { timeout: 20000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: clean.tiny > 0 && clean.tiny_max_alpha < 0.03 && (clean.big === 0 || clean.big_max_alpha > 0.05) && planted.tiny_max_alpha > 0.1, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-235b",
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {

@@ -8826,6 +8826,16 @@ export class GraphView extends ItemView {
     host.addEventListener("pointerleave", () => this.hover3dLeave(), { passive: true });
     this.batch = new SceneBatch(graph.scene(), graph.renderer(), (src) => this.decoded(src));
     this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
+    // Link LOD (2026-11-30): pixels per world unit at a point, from the camera.
+    {
+      const tmpV = new THREE.Vector3();
+      this.batch.pxPerUnitAt = (x: number, y: number, z: number) => {
+        const cam: any = (this.graph as any)?.camera?.(), el = (this.graph as any)?.renderer?.()?.domElement;
+        if (!cam || !el || !el.clientHeight) return 1e6;
+        const d = Math.max(1e-3, tmpV.set(x, y, z).distanceTo(cam.position));
+        return el.clientHeight / (2 * d * Math.tan(((cam.fov || 50) * Math.PI) / 360));
+      };
+    }
     this.frameGaps = [];
     this.callsPerFrame = [];
     this.lastFrameAt = 0;
@@ -9025,6 +9035,11 @@ export class GraphView extends ItemView {
           if (!this.batch.positions(g.graphData().nodes)) { this.batchDirty = true; return; }
           this.batchStats.moved = (this.batchStats.moved || 0) + 1;
         }
+        // Link LOD: the camera moved, so each link end's drawn size did.
+        {
+          const cam: any = g.camera(); const key = cam ? cam.position.x.toFixed(1) + "," + cam.position.y.toFixed(1) + "," + cam.position.z.toFixed(1) + "," + cam.quaternion.w.toFixed(4) : "";
+          if (key !== this.lodCamKey) { this.lodCamKey = key; this.batch.refreshLinkLod(); }
+        }
         this.batchStats.skipped++;
         return;
       }
@@ -9032,7 +9047,7 @@ export class GraphView extends ItemView {
       this.placedSrcs.clear();
       this.batchDirty = false;
       this.batchSyncedAt = now;
-      this.batchStats.synced++;
+      this.batchStats.synced++; this.lodCamKey = "";
       const d = g.graphData();
       const rs = g.nodeRelSize();
       if (this.searchState) { this.resolveSearch(); this.updateSearchLights(); }
@@ -9604,6 +9619,7 @@ export class GraphView extends ItemView {
   plantStaticMarkdown = false;
   plantStuckWaitsBlank = false;
   plantChunkHeadButtons = false;
+  lodCamKey = "";
   plantReglideProjected = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;

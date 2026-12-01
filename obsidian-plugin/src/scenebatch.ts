@@ -341,6 +341,38 @@ export class SceneBatch {
   /** Links longer than this are not drawn (set by the view from the cloud's size). */
   maxLinkLen = Infinity;
   linkStats = { drawn: 0, hidden: 0, cap: 0 };
+  /** Links not drawn this sync because an end was not drawn. */
+  undrawnLinkSkips = 0;
+  /** Pixels per world unit at a point (the graph's camera), for link LOD. */
+  pxPerUnitAt: ((x: number, y: number, z: number) => number) | null = null;
+  linkFadeStats = { faded: 0 };
+  /** The links' alphas again, with no node moved: the camera moved, so
+   *  each end's drawn size did (link LOD, 2026-11-30). */
+  refreshLinkLod(): void {
+    const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
+    const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
+    const lc = this.lineCol.array as Float32Array, links = this.drawnLinks;
+    let changed = false, faded = 0;
+    for (let j = 0; j < links.length; j++) {
+      const L: any = links[j], s = L.source, tt = L.target;
+      if (L.color || typeof L.__a !== "number") continue;
+      const base = L.__a, q = j * 8;
+      const vs = pxAt ? this.endVis(s, pxAt) : 1, vt = pxAt ? this.endVis(tt, pxAt) : 1, v = Math.min(vs, vt);
+      const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(tt)) : 0;
+      const as = Math.max(gs, v) * (base + (1 - base) * gs), at = Math.max(gt, v) * (base + (1 - base) * gt);
+      if (v < 0.5) faded++;
+      if (lc[q + 3] !== as || lc[q + 7] !== at) { lc[q + 3] = as; lc[q + 7] = at; changed = true; }
+    }
+    this.linkFadeStats = { faded };
+    if (changed) this.lineCol.needsUpdate = true;
+  }
+  /** 0..1: how much of a link end to draw, by its node's drawn diameter in px. */
+  endVis(n: any, pxAt: (x: number, y: number, z: number) => number): number {
+    const m = this.meshOf(n.__bm); if (!m || n.__bi === undefined) return 1;
+    const half = m.size.getX(n.__bi) || 0;
+    const px = 2 * half * pxAt(n.x, n.y, n.z || 0);
+    return Math.max(0, Math.min(1, (px - 2) / 3));
+  }
   /** A node's hover glow, 0..1 (set by the graph); links brighten by it (row 69). */
   glowOf: ((n: any) => number) | null = null;
   linkGlowStats = { lit: 0 };
@@ -790,6 +822,11 @@ export class SceneBatch {
     this.holdGen++; this.holders.clear();
     this.syncedNodes = nodes; this.syncedCount = nodes.length;
     const drawn: any[] = [];
+    // 2026-11-30 ("they seem like links on empty web nodes"): a node the look
+    // gives nothing to draw is skipped, but its links were drawn to its empty
+    // place. A link is drawn only when BOTH its ends were drawn this sync.
+    // Planted `__domvecPlantLinksToUndrawn`: any link with finite ends.
+    const drawnNodes = new Set<any>(); let undrawnSkip = 0;
     for (const n of nodes) {
       if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
       const lk = look(n);
@@ -807,6 +844,7 @@ export class SceneBatch {
       n.__bm = toGlass ? 2 : lk.translucent ? 1 : 0; n.__bi = i; n.__bpic = cell !== undefined;
       this.hold(n, cell !== undefined ? lk.picture : undefined);
       this.slots[n.__bm][i] = n;
+      drawnNodes.add(n);
       m.offset.setXYZ(i, n.x, n.y, n.z || 0);
       m.size.setX(i, lk.half);
       const col = this.colour(lk.color);
@@ -843,6 +881,7 @@ export class SceneBatch {
       const s = l.source, t = l.target;
       if (typeof s !== "object" || typeof t !== "object" || !s || !t) continue;
       if (!Number.isFinite(s.x) || !Number.isFinite(t.x)) continue;
+      if (!(globalThis as any).__domvecPlantLinksToUndrawn && (!drawnNodes.has(s) || !drawnNodes.has(t))) { undrawnSkip++; continue; }
       drawn.push(l);
       this.linePos.setXYZ(nl * 2, s.x, s.y, s.z || 0);
       // The same hidden state the per-frame pass keeps: this path wrote long
@@ -887,7 +926,7 @@ export class SceneBatch {
     this.lines.geometry.setDrawRange(0, nl * 2);
     this.linePos.needsUpdate = true;
     this.lineCol.needsUpdate = true;
-    this.drawnLinks = drawn;
+    this.drawnLinks = drawn; this.undrawnLinkSkips = undrawnSkip;
     this.lastStats = { drawCalls: ng ? 4 : 3, opaque: no, translucent: nt, glass: ng, spheres, pending_pictures: pendingPics, lines: nl, atlasCells: this.nextCell,
                        atlasFull: this.lastStats.atlasFull, syncMs: Math.round((performance.now() - t0) * 100) / 100 };
   }
@@ -944,8 +983,9 @@ export class SceneBatch {
     let hidden = 0;
     const lc = this.lineCol.array as Float32Array;
     const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
-    let recoloured = false, lit = 0;
+    let recoloured = false, lit = 0, faded = 0;
     const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
+    const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
       const s = links[j].source, t = links[j].target;
       const dx = t.x - s.x, dy = t.y - s.y, dz = (t.z || 0) - (s.z || 0);
@@ -971,14 +1011,20 @@ export class SceneBatch {
       // Batch row 69: a link's alpha follows its ends' hover glow, each end
       // lit by its own node's glow, back to the sync's alpha as it fades.
       // Planted `__domvecPlantLinkAlphaFixed`: alpha stays as the sync set it.
-      if (glowOf && !L.color && typeof L.__a === "number") {
+      if ((glowOf || pxAt) && !L.color && typeof L.__a === "number") {
         const base = L.__a, q = j * 8;
-        const as = base + (1 - base) * Math.min(1, glowOf(s)), at = base + (1 - base) * Math.min(1, glowOf(t));
+        // 2026-11-30 ("they seem like links on empty web nodes"): an end whose
+        // node draws under ~3 px is a link to nothing on screen -- it fades
+        // with its node's drawn size and returns as the camera nears.
+        const vs = pxAt ? this.endVis(s, pxAt) : 1, vt = pxAt ? this.endVis(t, pxAt) : 1;
+        const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(t)) : 0;
+        const as = Math.max(gs, Math.min(vs, vt)) * (base + (1 - base) * gs), at = Math.max(gt, Math.min(vs, vt)) * (base + (1 - base) * gt);
+        if (vs < 0.5 || vt < 0.5) faded++;
         if (lc[q + 3] !== as || lc[q + 7] !== at) { lc[q + 3] = as; lc[q + 7] = at; recoloured = true; }
         if (as > base || at > base) lit++;
       }
     }
-    this.linkGlowStats = { lit };
+    this.linkGlowStats = { lit }; this.linkFadeStats = { faded };
     if (recoloured) this.lineCol.needsUpdate = true;
     this.linkStats = { drawn: links.length - hidden, hidden, cap: Math.round(cap * 10) / 10 };
     for (const m of [this.opaque, this.clear, this.glass]) this.full(m.offset);
