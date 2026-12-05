@@ -502,25 +502,57 @@ export const drag = (x1, y1, x2, y2, steps = 12) => {
  * Here the debugger is enabled while the page still answers; a heartbeat
  * `Runtime.evaluate` then marks the hang, and pauses sample where it is.
  */
-export async function watchHang({ seconds = 300, beatMs = 1500, hangMs = 4000, samples = 4 } = {}) {
+export async function watchHang({ seconds = 300, beatMs = 0, hangMs = 4000, samples = 4 } = {}) {
   const s = await session({ emulate: false });
   const paused = [];
   s.ws.addEventListener("message", (ev) => {
     const m = JSON.parse(ev.data);
     if (m.method === "Debugger.paused") paused.push(m.params);
   });
+  const effectiveBeat = beatMs > 0 ? beatMs : Math.min(1000, Math.max(250, Math.round(seconds * 80)));
+  const effectiveHang = seconds <= 15 ? Math.min(hangMs, 2500) : hangMs;
   // Bounded: on a renderer already busy, Debugger.enable queues behind the task
   // and an unbounded await hung the WATCH itself (2026-11-29). A late enable is
   // still useful -- the pauses below land by interrupt -- so it is not fatal.
   const enabled = await Promise.race([s.send("Debugger.enable").then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))]);
+  let profilerStarted = false;
+  let seq0 = 0;
+  let sidecarUrl = "";
+  if (enabled) {
+    try {
+      const initRes = await Promise.race([
+        s.send("Runtime.evaluate", {
+          expression: "JSON.stringify({seq: window.__domvecLag ? window.__domvecLag.snapshot(1).seq : 0, sidecar: (app?.plugins?.plugins?.['domvec-bridge']?.settings?.sidecar || '')})",
+          returnByValue: true,
+        }),
+        new Promise((r) => setTimeout(() => r(null), 2000)),
+      ]);
+      const parsed = initRes?.result?.value ? JSON.parse(initRes.result.value) : null;
+      if (parsed) { seq0 = parsed.seq || 0; sidecarUrl = String(parsed.sidecar || "").replace(/\/+$/, ""); }
+    } catch {}
+    try {
+      await Promise.race([
+        (async () => {
+          await s.send("Profiler.enable");
+          await s.send("Profiler.setSamplingInterval", { interval: 250 });
+          await s.send("Profiler.start");
+          profilerStarted = true;
+        })(),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]);
+    } catch {}
+  }
   const end = Date.now() + seconds * 1000;
-  const out = { hung: false, samples: [], enabled_in_time: enabled };
+  const beats = [];
+  const out = { hung: false, samples: [], enabled_in_time: enabled, watched_s: seconds };
   try {
     while (Date.now() < end) {
       const t0 = Date.now();
       const beat = await Promise.race([s.send("Runtime.evaluate", { expression: "1" }).then(() => true),
-                                       new Promise((r) => setTimeout(() => r(false), hangMs))]);
-      if (beat) { await new Promise((r) => setTimeout(r, beatMs)); continue; }
+                                       new Promise((r) => setTimeout(() => r(false), effectiveHang))]);
+      const dt = Date.now() - t0;
+      beats.push(dt);
+      if (beat) { await new Promise((r) => setTimeout(r, effectiveBeat)); continue; }
       out.hung = true; out.hung_at = new Date(t0).toISOString();
       for (let i = 0; i < samples; i++) {
         paused.length = 0;
@@ -536,6 +568,33 @@ export async function watchHang({ seconds = 300, beatMs = 1500, hangMs = 4000, s
       }
       break;
     }
+    const sorted = [...beats].sort((a, b) => a - b);
+    const q = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null;
+    out.heartbeat_ms = { n: sorted.length, p50: q(0.5), p95: q(0.95), max: sorted.length ? sorted[sorted.length - 1] : null };
+    if (profilerStarted && !out.hung) {
+      try {
+        const stopped = await Promise.race([s.send("Profiler.stop"), new Promise((r) => setTimeout(() => r(null), 4000))]);
+        if (stopped?.profile) out.cpu_top = profileTop(stopped.profile, 16);
+      } catch {}
+    }
+    if (!out.hung) {
+      try {
+        const lagRes = await Promise.race([
+          s.send("Runtime.evaluate", {
+            expression: `JSON.stringify(window.__domvecLag ? { window: window.__domvecLag.windowSince(${seq0}), snapshot: window.__domvecLag.snapshot(12) } : null)`,
+            returnByValue: true,
+          }),
+          new Promise((r) => setTimeout(() => r(null), 2500)),
+        ]);
+        if (lagRes?.result?.value) out.renderer_lag = JSON.parse(lagRes.result.value);
+      } catch {}
+    }
+    if (sidecarUrl) {
+      try {
+        const sr = await fetch(`${sidecarUrl}/lag_state`, { signal: AbortSignal.timeout(2500) });
+        if (sr.ok) out.sidecar_lag = await sr.json();
+      } catch {}
+    }
     return out;
   } finally {
     // ALWAYS resume before leaving: a watch cancelled between a pause and its
@@ -544,6 +603,7 @@ export async function watchHang({ seconds = 300, beatMs = 1500, hangMs = 4000, s
     // not paused; disable alone does not guarantee the page runs again.
     try { s.ws.send(JSON.stringify({ id: 9299, method: "Debugger.resume", params: {} })); } catch {}
     try { s.ws.send(JSON.stringify({ id: 9300, method: "Debugger.disable", params: {} })); } catch {}
+    if (profilerStarted) { try { s.ws.send(JSON.stringify({ id: 9301, method: "Profiler.disable", params: {} })); } catch {} }
     await new Promise((r) => setTimeout(r, 150));
     s.close();
   }

@@ -163,7 +163,7 @@ def _stop_sidecar_inner(port: Optional[int] = None, timeout_s: float = 5.0, forc
         except Exception:                           # noqa: BLE001
             graceful = False
         if graceful:
-            g_deadline = time.time() + max(timeout_s, 10.0)
+            g_deadline = time.time() + max(timeout_s, 45.0)
             while time.time() < g_deadline:
                 procs = find_sidecars(port)
                 if not procs:
@@ -350,12 +350,19 @@ def sidecar_status(port: Optional[int] = None, url: str = "http://127.0.0.1:8788
              "healthy" if "error" not in health_data else
              "busy" if "timed out" in health_data.get("error", "") else "unreachable")
     from .session_lock import lock_status
+    lag_data: Dict = {}
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/lag_state" % port, timeout=2.5) as res_lag:
+            lag_data = json.loads(res_lag.read().decode("utf-8"))
+    except Exception as exc:                        # noqa: BLE001
+        lag_data = {"error": str(exc)[:120]}
     return {
         "running": len(procs) > 0,
         "state": state,
         "health_s": round(time.time() - t0, 2),
         "processes": procs,
         "health": health_data,
+        "lag_state": lag_data,
         "workspace": ws,
         "wal_mb": round(wal_bytes(ws) / 1e6, 2) if ws else None,
         "session_lock": lock_status(),
@@ -562,6 +569,26 @@ def launch_obsidian(
     if not force and cdp_up():
         return {"ok": True, "already_running": True, "shared_instance": True,
                 "cdp_port": cdp_port, "cdp_alive": True}
+    if not close_existing and not force:
+        try:
+            import psutil
+            non_cdp = []
+            for pr in psutil.process_iter(["pid", "name", "cmdline"]):
+                if "obsidian" in (pr.info.get("name") or "").lower():
+                    cmd_s = " ".join(pr.info.get("cmdline") or [])
+                    if "--type=" not in cmd_s and f"--remote-debugging-port={cdp_port}" not in cmd_s:
+                        non_cdp.append(pr.info["pid"])
+            if non_cdp:
+                return {
+                    "ok": False,
+                    "cdp_port": cdp_port,
+                    "cdp_alive": False,
+                    "running_without_cdp": True,
+                    "pids": non_cdp,
+                    "hint": "Obsidian is running without --remote-debugging-port; pass close_existing=True to save layout and relaunch with CDP enabled.",
+                }
+        except Exception:                           # noqa: BLE001
+            pass
     if close_existing or force:
         closed = close_obsidian()
         if closed.get("busy"):

@@ -32,7 +32,13 @@ import type { Sidecar } from "./sidecar";
 
 interface HNode { key: string; url: string; cid: string; label: string; preview: string; kind: string; s: number; r: number; theta: number; x: number; y: number }
 
-export interface HaloHost { app: App; desk: PlaneDesk; sidecar: () => Sidecar | null; plane: () => HTMLElement | null }
+export interface HaloHost {
+  app: App;
+  desk: PlaneDesk;
+  sidecar: () => Sidecar | null;
+  plane: () => HTMLElement | null;
+  onSimilarFallback?: (path: string, query?: string) => void;
+}
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -100,6 +106,14 @@ export class PlaneHalo {
   /** `query`: the soft-link field's text (item 90) in place of the note's own words. */
   async open(path: string, query = ""): Promise<boolean> {
     this.close();
+    // Retired purple radial SVG (`PLUGIN_GOAL 245, 247`, `G-496`): never spawn
+    // `.domvec-halo2d` unless the superseded check plant is on; route `similar`
+    // to the unified 3D SearchField instead.
+    if (!(window as any).__domvecPlantLegacyHalo) {
+      (this.stats as any).retired = ((this.stats as any).retired || 0) + 1;
+      this.host.onSimilarFallback?.(path, query);
+      return false;
+    }
     const sc = this.host.sidecar(), plane = this.host.plane(), p = this.host.desk.panelOf(path);
     const f = this.host.app.vault.getAbstractFileByPath(path);
     if (!sc || !plane || !p || !(f instanceof TFile)) return false;

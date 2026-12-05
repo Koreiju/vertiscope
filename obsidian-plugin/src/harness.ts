@@ -39,6 +39,7 @@ import { SessionSwitch } from "./session";
 import { treeVerdict } from "./treeguard";
 import { isolation, WORLD } from "./isolate";
 import { anomalies } from "./anomalies";
+import { installLagProbe } from "./lagprobe";
 
 export interface TraceCall {
   /** Milliseconds since the recording started. */
@@ -57,7 +58,7 @@ export interface TraceCall {
  * Bumped whenever the `fetch` wrapper below changes, so a reloaded plugin
  * replaces the previous instance's closure instead of deferring to it.
  */
-const HARNESS_WRAPPER = 2;
+const HARNESS_WRAPPER = 3;
 
 /** Reply fields worth keeping. Everything else is bulk. */
 const KEEP = [
@@ -149,6 +150,9 @@ export function installHarness(app: App, sidecarBase: () => string) {
   // trace on the window and re-pointing it makes the wrapper outlive the
   // instance on purpose rather than by accident.
   w.__domvecTrace = trace;
+  const rawFetch: typeof fetch = w.__domvecRealFetch || (w.__domvecRealFetch = w.fetch.bind(w));
+  const lagProbe = installLagProbe(app, sidecarBase, rawFetch);
+  w.__domvecSidecarBase = sidecarBase;
   // **Versioned, because a boolean guard cannot be re-earned.**
   //
   // `__domvecFetchWrapped = true` stayed true across a plugin reload while
@@ -158,23 +162,32 @@ export function installHarness(app: App, sidecarBase: () => string) {
   // this constant is how a new wrapper says it is new; the old one is left
   // in the chain and simply delegates.
   if (w.__domvecFetchWrapped !== HARNESS_WRAPPER) {
-    const real = w.fetch.bind(w);
     w.fetch = async (input: any, init?: any) => {
       const url = typeof input === "string" ? input
         : (input && input.url) ? input.url : String(input);
-      const base = (sidecarBase() || "").trim().replace(/\/+$/, "");
-      const ours = base && url.startsWith(base);
+      const baseFn = w.__domvecSidecarBase || sidecarBase;
+      const base = (baseFn() || "").trim().replace(/\/+$/, "");
+      const ours = Boolean(base && url.startsWith(base));
+      if (!ours) return rawFetch(input, init);
+
+      const method = (init && init.method) || "GET";
+      const route = url.slice(base.length).split("?")[0] || "/";
+      const lp = w.__domvecLagInstance || lagProbe;
       const live = w.__domvecTrace || trace;
-      if (!ours || !live.recording) return real(input, init);
+      const execCall = () => lp.trackFetch(method, route, init, () => rawFetch(input, init));
+
+      if (!live.recording || route === "/lag_events") {
+        return execCall();
+      }
 
       const t0 = performance.now();
       let res: Response;
       try {
-        res = await real(input, init);
+        res = await execCall();
       } catch (e) {
         (w.__domvecTrace || trace).add({
-          method: (init && init.method) || "GET",
-          route: url.slice(base.length).split("?")[0],
+          method,
+          route,
           ms: Math.round(performance.now() - t0),
           status: "threw", bytes: null,
           reply: { error: String(e).slice(0, 80) },
@@ -193,8 +206,8 @@ export function installHarness(app: App, sidecarBase: () => string) {
         try { reply = summarise(await res.clone().json()); } catch { /* not json */ }
       }
       (w.__domvecTrace || trace).add({
-        method: (init && init.method) || "GET",
-        route: url.slice(base.length).split("?")[0],
+        method,
+        route,
         ms, status: res.status, bytes: len, reply,
       });
       return res;
@@ -585,6 +598,11 @@ export function installHarness(app: App, sidecarBase: () => string) {
     // pictures, the overlay's bounds, latency. One instrument for the MCP
     // server, the checks and the probes.
     anomalies: () => anomalies(app, () => profiler().list()),
+    lag: {
+      snapshot: (limit = 20) => (w.__domvecLagInstance || lagProbe).snapshot(limit),
+      windowSince: (seq = 0) => (w.__domvecLagInstance || lagProbe).windowSince(seq),
+      reset: () => (w.__domvecLagInstance || lagProbe).reset(),
+    },
     // Is what the 3D view draws a tree, over EVERY drawn edge? (2026-10-04)
     tree: () => {
       const g = leaf("domvec-graph-view")?.view?.graph;
@@ -619,6 +637,7 @@ export function installHarness(app: App, sidecarBase: () => string) {
      */
     act: async (name: string, arg?: any, opts: { full?: boolean } = {}) => {
       const before = uiState(app);
+      (w.__domvecLagInstance || lagProbe).noteAct(name, arg);
       trace.start();
       let result: any;
       try {

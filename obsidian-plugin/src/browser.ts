@@ -2703,7 +2703,7 @@ export class BrowserView extends ItemView {
       void loadMap().finally(() => { mapDone(); this.mapReady.delete(url); }).then(() => {
         if (map.url !== url || this.session !== url) return;
         this.scheduleFormSaver();
-        if (map.nodes.length) this.onChunks(map.nodes, [], "");
+        if (map.nodes.length) this.onChunks(map.nodes, map.edges || [], "");
         // A drain that beat the map here was checked against nothing, and
         // drew the page's stored chunks as pending (Trie: 133 force nodes
         // over 84 projected ones). Now that the map is in, check again.
@@ -3775,7 +3775,7 @@ export class BrowserView extends ItemView {
             void map.load(this.sidecar, url).then(() => {
               if (map.url !== url || this.session !== url || !map.nodes.length) return;
               this.remapStats.reads++; this.remapStats.nodes += map.nodes.length;
-              this.onChunks(map.nodes, [], "");
+              this.onChunks(map.nodes, map.edges || [], "");
             });
           }, 1500);
         }

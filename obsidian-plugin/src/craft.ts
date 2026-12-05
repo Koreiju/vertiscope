@@ -777,12 +777,18 @@ export class Craft {
     // 3d could be much smaller and more compact"): 6% of the world's radius,
     // was 22%. Planted `plantLargeCraft`: the old size.
     const R0 = this.plantLargeCraft ? Math.max(10, w.r * 0.22) : Math.max(2, w.r * 0.03);
+    // 2026-12-05: a world radius read mid-update at ~1e11 set the held radius to
+    // 1e10, and every craft-relative camera move (snap, fly) went with it: an
+    // empty projector. A radius no finite world of this app has is refused.
+    // Planted `__domvecPlantCraftAnyRadius`.
+    if (!(window as any).__domvecPlantCraftAnyRadius && !(Number.isFinite(R0) && R0 < 1e5)) { (this.stats as any).refusedR = ((this.stats as any).refusedR || 0) + 1; if (this.heldR > 0) { this.stats.radius = Math.round(this.heldR); } else { this.heldR = 2; } }
     // HELD (236 a, 2026-11-29): R followed the world's radius at every layout,
     // and the world's radius moves with every node the world moves -- with
     // nothing touched, a re-layout moved 89 of 135 craft nodes, and dragging
     // a card (a re-layout) scattered the whole craft. Re-sized only when the
     // world's size moves by a quarter. Planted `__domvecPlantLiveRadius`.
-    if ((window as any).__domvecPlantLiveRadius || !(this.heldR > 0) || Math.abs(R0 - this.heldR) > 0.25 * this.heldR) this.heldR = R0;
+    const R0ok = (window as any).__domvecPlantCraftAnyRadius || (Number.isFinite(R0) && R0 < 1e5);
+    if (R0ok && ((window as any).__domvecPlantLiveRadius || !(this.heldR > 0) || Math.abs(R0 - this.heldR) > 0.25 * this.heldR)) this.heldR = R0;
     const R = this.heldR;
     this.stats.radius = Math.round(R);
     const vault = this.host.app.vault.getName();
@@ -1251,7 +1257,8 @@ export class Craft {
       this.colourStats = { own: 0, world: 0 };
       const ownColour = (n: CraftNode): THREE.Color | null => {
         if ((window as any).__domvecPlantCraftWorldColour || PL.length < 2) return null;
-        const p = this.places["vault://" + vault + "/" + n.path];
+        const pKey = n.kind === "web" ? n.id.slice("craft:web:".length) : "vault://" + vault + "/" + n.path;
+        const p = this.places[pKey];
         if (!p || p.length !== 3 || !p.every(Number.isFinite)) return null;
         const f = (a: number) => (hi[a] > lo[a] ? (p[a] - lo[a]) / (hi[a] - lo[a]) : 0.5);
         // Bright enough to see (2026-11-30: a place near the RGB cube's dark
@@ -1264,14 +1271,16 @@ export class Craft {
         return new THREE.Color().setHSL(hsl.h, Math.max(0.45, hsl.s), 0.62);
       };
       for (const n of this.nodes) {
-        // The ego note itself is an orb too (its links ended in empty space,
-        // B-230: 337 units off the nearest orb).
-        if (n.kind !== "note" && n.kind !== "ego") continue;
-        const w: any = this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
+        // The ego note, its notes, and directly-pinned web chunks (`G-501`)
+        // are glowing orbs in the ego's 3D space.
+        const webOrb = n.kind === "web" && !(window as any).__domvecPlantPinNotInEgo;
+        if (n.kind !== "note" && n.kind !== "ego" && !webOrb) continue;
+        const cid = webOrb ? n.id.slice("craft:web:".length) : "";
+        const w: any = webOrb ? this.host.worldNode?.(cid) : this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
         const own = ownColour(n); if (own) this.colourStats.own++; else this.colourStats.world++;
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: own || new THREE.Color(w?.color || CRAFT_COLOUR),
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: own || new THREE.Color(w?.color || (webOrb ? IO_COLOUR : CRAFT_COLOUR)),
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        s.scale.setScalar(R * 0.22); (s as any).__base = R * 0.22;
+        s.scale.setScalar(R * (webOrb ? 0.19 : 0.22)); (s as any).__base = R * (webOrb ? 0.19 : 0.22);
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
         this.body.add(s);
@@ -1397,7 +1406,9 @@ export class Craft {
     const bodyOn = retired && twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
     if (!twice) this.bodyStats.twiceSkips++;
     this.group.visible = show || bodyOn;
-    for (const c of this.group.children) c.visible = c === this.body ? (bodyOn || show) : show;
+    const keepSel = !(window as any).__domvecPlantSelRingFlicker && Boolean(this.selected) && (bodyOn || show);
+    for (const c of this.group.children) c.visible = c === this.body ? (bodyOn || show) : (c === this.selRing ? keepSel : show);
+    if (keepSel && this.selRing) this.selRing.quaternion.copy(this.host.camera().quaternion);
     this.bodyStats.shown = bodyOn;
     this.stats.visible = show;
     // Placed and counted drawn or not: hidden in the ego view, its I/O still
@@ -1483,7 +1494,7 @@ export class Craft {
     if (this.body && !(window as any).__domvecPlantEgoLinksPolled) { try { this.host.afterOrbs?.(); } catch { /* the graph's to say */ } }
     {
       const sel = this.selected ? byId.get(this.selected) : null;
-      if (sel && sel.mesh) {
+      if (sel && (sel.mesh || this.body)) {
         if (!this.selRing || this.selRing.parent !== this.group) {
           this.selRing = new THREE.Mesh(new THREE.RingGeometry((this.stats.radius || 10) * 0.075, (this.stats.radius || 10) * 0.1, 40), new THREE.MeshBasicMaterial({ color: 0xffe08a, side: THREE.DoubleSide, transparent: true, depthTest: false }));
           this.selRing.renderOrder = 1002;

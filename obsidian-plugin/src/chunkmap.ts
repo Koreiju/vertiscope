@@ -45,6 +45,8 @@ export class ChunkMap {
   /** The page's chunks where the projector already has them, served with
    *  the map on landing (S-1): drawn at once, not through the queue. */
   nodes: any[] = [];
+  /** The trie's containment edges among `nodes` (/page_map, 2026-12-05). */
+  edges: any[] = [];
   /** Chunks the store held when the page was landed on: already through the
    *  transform, so never the pending diff (whether or not drawn as a node --
    *  a merge-group member is drawn through its lead). */
@@ -106,6 +108,7 @@ export class ChunkMap {
     this.apply(got.chunks);
     this.stored = new Set(Object.keys(got.chunks));
     this.nodes = Array.isArray(got.nodes) ? got.nodes : [];
+    this.edges = Array.isArray(got.edges) ? got.edges : [];
     this.loadedAt = Date.now();
     return true;
   }

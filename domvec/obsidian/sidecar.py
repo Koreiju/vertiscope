@@ -121,23 +121,30 @@ def sensor_restarted(session: Dict, body: Dict) -> bool:
 #: threads at once, so every mutation goes through here. It is an `RLock`
 #: because `ingest` reaches `flush_vectors`, which would otherwise deadlock
 #: against itself.
+#: Per-thread `_WORK_LOCK` wait time (ms) accumulated during the current HTTP request.
+_THREAD_LOCK_WAIT: Dict[int, float] = {}
+
+
 class _HeldLock:
-    """`_WORK_LOCK`, saying who holds it and for how long (2026-10-29).
+    """`_WORK_LOCK`, saying who holds it, who is waiting on it, and for how long (2026-10-29, G-495).
 
     Captures waited 3-12 s for this lock (`lock_wait`) while their own work
     took ~1 s, and hover and the panel stream queued behind them; 32 places
-    take it and nothing said which one was holding it. A re-entrant lock that
-    records, per OUTERMOST hold, the thread, the code that took it, how long
-    it waited and how long it held -- read at `GET /locks`. Holds over 0.2 s
-    are kept, the newest 200.
+    take it and nothing said which one was holding it or which routes were
+    currently queued behind it. A re-entrant lock that records, per OUTERMOST
+    hold, the thread, the code that took it, live waiters, `slow_waits`
+    (victims starved > 150 ms even when their own hold is 2 ms), and `slow`
+    holds (> 200 ms) -- read at `GET /locks` and `GET /lag_state`.
     """
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._depth = 0
+        self._tl = threading.local()
         self.holder = None
         self.since = 0.0
+        self.waiters: Dict[int, tuple] = {}
         self.slow: "deque" = deque(maxlen=200)
+        self.slow_waits: "deque" = deque(maxlen=200)
         self.totals: Dict[str, List[float]] = {}
 
     @staticmethod
@@ -151,18 +158,41 @@ class _HeldLock:
         return "%s:%d %s" % (os.path.basename(f.f_code.co_filename), f.f_lineno, f.f_code.co_name)
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        depth = getattr(self._tl, "depth", 0)
+        tid = threading.get_ident()
+        tname = threading.current_thread().name
+        site = self._site() if depth == 0 else ""
+        blocked_by = (self.holder[1] if self.holder is not None else "") if depth == 0 else ""
         t0 = time.perf_counter()
-        ok = self._lock.acquire(blocking, timeout)
+        if depth == 0 and blocking:
+            self.waiters[tid] = (tname, site, t0, blocked_by)
+        try:
+            ok = self._lock.acquire(blocking, timeout)
+        finally:
+            if depth == 0:
+                self.waiters.pop(tid, None)
         if ok:
-            self._depth += 1
-            if self._depth == 1:
-                self.since = time.perf_counter()
-                self.holder = (threading.current_thread().name, self._site(),
-                               round((self.since - t0) * 1000, 1))
+            self._tl.depth = depth + 1
+            if depth == 0:
+                now_p = time.perf_counter()
+                waited = round((now_p - t0) * 1000, 1)
+                self.since = now_p
+                self.holder = (tname, site, waited)
+                if tid in _THREAD_LOCK_WAIT:
+                    _THREAD_LOCK_WAIT[tid] = _THREAD_LOCK_WAIT.get(tid, 0.0) + waited
+                if waited >= 150:
+                    self.slow_waits.append({
+                        "site": site,
+                        "thread": tname,
+                        "waited_ms": waited,
+                        "blocked_by": blocked_by or (self.holder[1] if self.holder else "?"),
+                        "at": round(time.time(), 3),
+                    })
         return ok
 
     def release(self) -> None:
-        if self._depth == 1 and self.holder is not None:
+        depth = getattr(self._tl, "depth", 1)
+        if depth == 1 and self.holder is not None:
             held = (time.perf_counter() - self.since) * 1000
             thread, site, waited = self.holder
             tot = self.totals.setdefault(site, [0, 0.0, 0.0])
@@ -173,7 +203,7 @@ class _HeldLock:
                 self.slow.append({"site": site, "thread": thread, "held_ms": round(held, 1),
                                   "waited_ms": waited, "at": round(time.time(), 3)})
             self.holder = None
-        self._depth -= 1
+        self._tl.depth = max(0, depth - 1)
         self._lock.release()
 
     def __enter__(self):
@@ -184,18 +214,35 @@ class _HeldLock:
         self.release()
 
     def report(self) -> Dict:
+        now_p = time.perf_counter()
         holder = None
         if self.holder is not None:
             holder = {"thread": self.holder[0], "site": self.holder[1],
-                      "held_ms": round((time.perf_counter() - self.since) * 1000, 1)}
+                      "held_ms": round((now_p - self.since) * 1000, 1),
+                      "waited_ms": self.holder[2]}
+        live_waiters = [
+            {
+                "thread": w[0],
+                "site": w[1],
+                "waiting_ms": round((now_p - w[2]) * 1000, 1),
+                "blocked_by": w[3] or (holder["site"] if holder else ""),
+            }
+            for w in list(self.waiters.values())
+        ]
         top = sorted(self.totals.items(), key=lambda kv: -kv[1][1])[:15]
         return {"holder": holder,
+                "waiters": live_waiters,
                 "by_site": [{"site": k, "n": int(v[0]), "held_ms": round(v[1], 1), "max_ms": round(v[2], 1)}
                             for k, v in top],
-                "slow": list(self.slow)[-25:]}
+                "slow": list(self.slow)[-25:],
+                "slow_waits": list(self.slow_waits)[-25:]}
 
 
 _WORK_LOCK = _HeldLock()
+#: Planted (G-495): `/lag_state` and request/lock-wait lag telemetry report empty.
+PLANT_NO_LAG_STATE = [False]
+#: Latest plugin lag snapshot when `serve` runs directly without `front.py`.
+_PLUGIN_LAG_SNAPSHOT: List[Dict] = [{}]
 
 #: Planted (G-279): a cell's `{ref}` inputs are not bound before it runs.
 PLANT_NO_REF_BINDING = [False]
@@ -974,6 +1021,7 @@ _PLANTABLE = {
     "lead-in-python": ("domvec.graphstore", "PLANT_LEAD_IN_PYTHON"),         # 143 fit read
     "zero-group-dropped": ("domvec.graphstore", "PLANT_ZERO_GROUP_DROPPED"),  # G-270 drawable set
     "dup-page-empty": ("domvec.obsidian.sidecar", "PLANT_DUP_PAGE_EMPTY"),  # 2026-11-30 re-visited page drawn empty
+    "page-map-no-edges": ("domvec.obsidian.sidecar", "PLANT_PAGE_MAP_NO_EDGES"),  # 2026-12-05 stored page drawn with no trie edge
     "no-reconcile": ("domvec.obsidian.projector", "PLANT_NO_RECONCILE"),     # G-270
     "incremental-refit": ("domvec.obsidian.projector", "PLANT_INCREMENTAL_REFIT"),  # 173 b
     "no-gpu-gate": ("domvec.gpu_gate", "PLANT_NO_GATE"),                  # G-385
@@ -1032,6 +1080,9 @@ _PLANTABLE = {
     "subprocess-kernel": ("domvec.obsidian.kernel", "PLANT_SUBPROCESS_KERNEL"),  # P-N1
     "source-not-written": ("domvec.obsidian.sidecar", "PLANT_SOURCE_NOT_WRITTEN"),     # P-C1
     "source-not-projected": ("domvec.obsidian.sidecar", "PLANT_SOURCE_NOT_PROJECTED"),  # P-C5
+    "no-lag-state": ("domvec.obsidian.sidecar", "PLANT_NO_LAG_STATE"),                 # G-495
+    "pin-not-in-ego": ("domvec.obsidian.sidecar", "PLANT_PIN_NOT_IN_EGO"),             # G-501
+    "always-requeue-scan": ("domvec.obsidian.sidecar", "PLANT_ALWAYS_REQUEUE_SCAN"),   # G-502
 }
 
 
@@ -1679,21 +1730,33 @@ _EMBED_SAVED_AT = [0.0]
 
 
 _REQUEUED_AT = [0.0]
+_REQUEUED_WRITE_AT = [-1.0]
+PLANT_ALWAYS_REQUEUE_SCAN = [False]
 
 
 def _requeue_unembedded_due(workspace, every: float = 60.0) -> None:
     """Every `every` seconds of an idle embedder: stored chunks with text
     and no vector that nothing would embed go back in the queue
     (`Workspace.requeue_unembedded`). Under the work lock for the one read.
+    Skipped once caught up until `_LAST_WRITE[0]` advances (`G-502`).
     Never raises."""
     now = time.monotonic()
     if now - _REQUEUED_AT[0] < every or not hasattr(workspace, "requeue_unembedded"):
         return
     _REQUEUED_AT[0] = now
+    if (
+        not PLANT_ALWAYS_REQUEUE_SCAN[0]
+        and _REQUEUED_WRITE_AT[0] >= 0.0
+        and _LAST_WRITE[0] == _REQUEUED_WRITE_AT[0]
+    ):
+        return
+    write_seen = _LAST_WRITE[0]
     try:
         started = time.perf_counter()
         with _WORK_LOCK:
             got = workspace.requeue_unembedded()
+        if not got.get("found"):
+            _REQUEUED_WRITE_AT[0] = write_seen
         if got.get("found"):
             _profile("embed_requeue", dict(got, ms=round((time.perf_counter() - started) * 1000, 1)))
         if got.get("requeued"):
@@ -1929,6 +1992,8 @@ _PLANT_SERVE_BLOBS = [False]
 #: Planted (2026-11-30): a re-visited page's duplicate chunks are not served
 #: by /page_map as their stored copy -- the page lands with no chunk drawn.
 PLANT_DUP_PAGE_EMPTY = [False]
+#: Planted: /page_map serves its nodes with no trie edge, as before (2026-12-05).
+PLANT_PAGE_MAP_NO_EDGES = [False]
 #: Planted (2026-10-12): a capture skips a chunk whose MARKDOWN is unchanged,
 #: whatever its addresses did.
 _PLANT_SKIP_BY_MD = [False]
@@ -2343,17 +2408,24 @@ def _ensure_code_rank(workspace) -> int:
     return len(getattr(idx, "code_rank", None) or {})
 
 
+PLANT_PIN_NOT_IN_EGO = [False]
+
+
 def _ego_hits(workspace, query: str, want: int) -> list:
     """The ego's ranking: each ego page ranked WITHIN itself (the index's
-    `scope_url`), a tagged chunk through its own page, merged by score --
-    only ego artifacts, never the corpus ranked end to end."""
+    `scope_url`), and each directly-pinned chunk (`EGO["cids"]`, `G-501`)
+    scored with deep per-page recall so a single pinned chunk on a 300-chunk
+    web page is never pushed out by unpinned siblings -- merged by score."""
     ego_load(workspace)
     urls = set(EGO["urls"])
-    for cid in EGO["cids"]:
+    cid_urls = set()
+    active_cids = set() if PLANT_PIN_NOT_IN_EGO[0] else set(EGO["cids"])
+    for cid in active_cids:
         c = workspace.store.chunk(cid)
-        if c is not None:
-            urls.add(c.url)
+        if c is not None and c.url not in urls:
+            cid_urls.add(c.url)
     hits = []
+    seen_cids = set()
     for u in urls:
         try:
             got = workspace.search(query, k=max(8, want), scope_url=u)
@@ -2361,7 +2433,19 @@ def _ego_hits(workspace, query: str, want: int) -> list:
             continue
         for h in got or []:
             cid = getattr(h, "cid", None) or getattr(h, "chunk", "")
-            if u in EGO["urls"] or cid in EGO["cids"]:
+            if cid and cid not in seen_cids:
+                seen_cids.add(cid)
+                hits.append(h)
+    for u in cid_urls:
+        try:
+            # Deep per-URL recall so pinned chunks past rank `want` on a large web page still surface.
+            got = workspace.search(query, k=max(512, want * 8), scope_url=u)
+        except Exception:                           # noqa: BLE001
+            continue
+        for h in got or []:
+            cid = getattr(h, "cid", None) or getattr(h, "chunk", "")
+            if cid in active_cids and cid not in seen_cids:
+                seen_cids.add(cid)
                 hits.append(h)
     hits.sort(key=lambda h: -float(getattr(h, "score", 0.0) or 0.0))
     return hits[:want]
@@ -2526,10 +2610,15 @@ def search_payload(workspace, query: str, k: int = 8, *,
                     continue
                 if where == "web" and stored.url in EGO["urls"]:
                     continue
-            if stored.redundant:
+            direct_ego_cid = (
+                where == "ego"
+                and not PLANT_PIN_NOT_IN_EGO[0]
+                and stored.cid in EGO["cids"]
+            )
+            if stored.redundant and not direct_ego_cid:
                 # `G-24` settled this one: it draws what another chunk draws.
                 continue
-            if coarse:
+            if coarse and not direct_ego_cid:
                 if stored.group_of and stored.group_of != stored.cid:
                     # A member speaks through its lead, which ranks on its own.
                     continue
@@ -2617,6 +2706,9 @@ _STATUS_MEMO_S = 4.0
 _CHUNK_LAYOUT_LOCK = threading.Lock()
 #: Where `_reqlog` writes (set by `serve()`); None leaves it off.
 _REQLOG = [None]
+_REQLOG_LOCK = threading.Lock()
+_INFLIGHT_META: Dict[int, Dict] = {}
+_SLOW_REQUESTS: "deque" = deque(maxlen=120)
 
 
 def _reqlog(what: str, tid: int, line: str) -> None:
@@ -2630,11 +2722,12 @@ def _reqlog(what: str, tid: int, line: str) -> None:
     if path is None:
         return
     try:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write("%s %s %x %s\n" % (time.strftime("%H:%M:%S"), what, tid, line[:160]))
-        if path.stat().st_size > 2_000_000:
-            tail = path.read_text(encoding="utf-8", errors="replace")[-1_000_000:]
-            path.write_text(tail, encoding="utf-8")
+        with _REQLOG_LOCK:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write("%s %s %x %s\n" % (time.strftime("%H:%M:%S"), what, tid, line[:160]))
+            if path.stat().st_size > 2_000_000:
+                tail = path.read_text(encoding="utf-8", errors="replace")[-1_000_000:]
+                path.write_text(tail, encoding="utf-8")
     except Exception:                               # noqa: BLE001
         pass
 
@@ -2686,22 +2779,59 @@ class _Handler(BaseHTTPRequestHandler):
     workspace = None            # set by serve()
 
     def handle_one_request(self) -> None:
-        # In flight, for the stall watchdog: the request line once it is read.
+        # In flight, for the stall watchdog and `/lag_state`: the request line once it is read.
         me = threading.get_ident()
-        _INFLIGHT[me] = (time.time(), "(reading)")
+        t0_wall = time.time()
+        t0_perf = time.perf_counter()
+        _INFLIGHT[me] = (t0_wall, "(reading)")
+        _THREAD_LOCK_WAIT[me] = 0.0
+        self._client_aborted = False
+        self._resp_status = 0
         try:
             super().handle_one_request()
         finally:
             got = _INFLIGHT.pop(me, None)
+            meta = _INFLIGHT_META.pop(me, None)
+            lock_wait_ms = round(_THREAD_LOCK_WAIT.pop(me, 0.0), 1)
             if got and got[1] != "(reading)":
-                _reqlog("end %dms" % int((time.time() - got[0]) * 1000), me, got[1])
+                ms = round((time.perf_counter() - t0_perf) * 1000, 1)
+                _reqlog("end %dms" % int(ms), me, got[1])
+                route = (meta or {}).get("route") or got[1].split(" ")[1].split("?")[0] if " " in got[1] else got[1]
+                aborted = bool(getattr(self, "_client_aborted", False))
+                status = int(getattr(self, "_resp_status", 0) or 0)
+                if not PLANT_NO_LAG_STATE[0] and route != "/lag_events" and (
+                    ms >= 300 or lock_wait_ms >= 150 or aborted or status >= 500
+                ):
+                    _SLOW_REQUESTS.append({
+                        "at": round(t0_wall, 3),
+                        "method": (meta or {}).get("method") or "",
+                        "route": route,
+                        "ms": ms,
+                        "lock_wait_ms": lock_wait_ms,
+                        "exec_ms": round(max(0.0, ms - lock_wait_ms), 1),
+                        "status": "client_aborted" if aborted else status,
+                        "client_aborted": aborted,
+                        "lock_holder_at_start": (meta or {}).get("holder_at_start") or "",
+                        "checkpointing_at_start": bool((meta or {}).get("checkpointing")),
+                    })
 
     def parse_request(self) -> bool:
         ok = super().parse_request()
         me = threading.get_ident()
         if me in _INFLIGHT:
-            _INFLIGHT[me] = (_INFLIGHT[me][0], str(getattr(self, "requestline", "")))
-            _reqlog("start", me, str(getattr(self, "requestline", "")))
+            rline = str(getattr(self, "requestline", ""))
+            _INFLIGHT[me] = (_INFLIGHT[me][0], rline)
+            raw_path = str(getattr(self, "path", "") or "")
+            _INFLIGHT_META[me] = {
+                "at": round(_INFLIGHT[me][0], 3),
+                "perf": time.perf_counter(),
+                "method": str(getattr(self, "command", "") or ""),
+                "route": raw_path.split("?", 1)[0] or "/",
+                "path": raw_path[:140],
+                "holder_at_start": str(_WORK_LOCK.holder[1])[:80] if _WORK_LOCK.holder else "",
+                "checkpointing": bool(_CHECKPOINTING[0]),
+            }
+            _reqlog("start", me, rline)
         return ok
     enact_allowed = False       # set by serve(); the write path's gate
     #: Set by `serve()`. Separate from `enact_allowed` because they are
@@ -2719,29 +2849,37 @@ class _Handler(BaseHTTPRequestHandler):
         return
 
     def _send(self, code: int, body: Dict) -> None:
+        self._resp_status = code
         raw = json.dumps(body).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(raw)))
-        # Obsidian renders from app://obsidian.md, so the fetch is
-        # cross-origin. Loopback-only binding is what limits reach here; the
-        # header just makes the plugin's own fetch legal.
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            # Obsidian renders from app://obsidian.md, so the fetch is
+            # cross-origin. Loopback-only binding is what limits reach here; the
+            # header just makes the plugin's own fetch legal.
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self._client_aborted = True
 
     def _send_bytes(self, code: int, data: bytes, content_type: str, cache: bool = True) -> None:
         """`cache` only for bytes that cannot change under their address -- a
         media blob is keyed by its url's hash. An offline form is rebuilt from
         a store that moves: cached a day, the cell opened Axolotl's traced
         page as it was before the picture count was added (2026-10-11)."""
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
-        self.end_headers()
-        self.wfile.write(data)
+        self._resp_status = code
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self._client_aborted = True
 
     def do_OPTIONS(self) -> None:                   # noqa: N802 (stdlib name)
         """Answer the CORS preflight, or every POST fails before it is sent.
@@ -2779,6 +2917,28 @@ class _Handler(BaseHTTPRequestHandler):
         _LAST_REQUEST[0] = time.time()
         parts = urlsplit(self.path)
         route = parts.path.strip("/")
+        if route == "lag_events":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}") if length > 0 else {}
+            if not PLANT_NO_LAG_STATE[0] and isinstance(body, dict):
+                _PLUGIN_LAG_SNAPSHOT[0] = dict(body, received_at=round(time.time(), 3))
+            self._send(200, {"ok": True})
+            return
+        if route == "lag_probe_hold":
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(403, {"error": "loopback only"})
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}") if length > 0 else {}
+            hold_lock_ms = max(0.0, min(2500.0, float(body.get("hold_lock_ms") or 0.0)))
+            sleep_ms = max(0.0, min(2500.0, float(body.get("sleep_ms") or 0.0)))
+            if hold_lock_ms > 0:
+                with _WORK_LOCK:
+                    time.sleep(hold_lock_ms / 1000.0)
+            if sleep_ms > 0:
+                time.sleep(sleep_ms / 1000.0)
+            self._send(200, {"ok": True, "held_lock_ms": hold_lock_ms, "slept_ms": sleep_ms})
+            return
         if route == "session_lock":
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}") if length > 0 else {}
@@ -6182,6 +6342,58 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, _WORK_LOCK.report())
             return
 
+        if segments[0] == "lag_state":
+            q_lag = parse_qs(parts.query)
+            if (q_lag.get("reset") or [""])[0]:
+                _SLOW_REQUESTS.clear()
+                _WORK_LOCK.slow.clear()
+                _WORK_LOCK.slow_waits.clear()
+                _PLUGIN_LAG_SNAPSHOT[0] = {}
+            if PLANT_NO_LAG_STATE[0]:
+                self._send(200, {
+                    "ok": True, "planted_off": True,
+                    "in_flight": [], "work_lock": {"holder": None, "waiters": [], "slow": [], "slow_waits": []},
+                    "slow_requests": [], "plugin": {},
+                })
+                return
+            now_p = time.perf_counter()
+            me_tid = threading.get_ident()
+            in_fl = []
+            for tid, meta in list(_INFLIGHT_META.items()):
+                if tid == me_tid:
+                    continue
+                in_fl.append({
+                    "tid": "%x" % tid,
+                    "method": meta.get("method", ""),
+                    "route": meta.get("route", ""),
+                    "path": meta.get("path", ""),
+                    "at": meta.get("at"),
+                    "elapsed_ms": round((now_p - float(meta.get("perf") or now_p)) * 1000, 1),
+                    "lock_wait_ms": round(float(_THREAD_LOCK_WAIT.get(tid, 0.0)), 1),
+                    "holder_at_start": meta.get("holder_at_start", ""),
+                })
+            wal_mb = None
+            try:
+                ws_p = getattr(self.workspace, "path", None)
+                if ws_p:
+                    wal_f = Path(ws_p) / "graph.kuzu.wal"
+                    wal_mb = round(wal_f.stat().st_size / 1e6, 2) if wal_f.exists() else 0.0
+            except Exception:                       # noqa: BLE001
+                pass
+            self._send(200, {
+                "ok": True,
+                "at": round(time.time(), 3),
+                "in_flight": in_fl,
+                "work_lock": _WORK_LOCK.report(),
+                "encoder": {"foreground_waiting": int(_ENCODER_FG[0]), "stats": dict(_ENCODER_STATS)},
+                "checkpointing": bool(_CHECKPOINTING[0]),
+                "wal_mb": wal_mb,
+                "since_write_s": round(time.time() - _LAST_WRITE[0], 1) if _LAST_WRITE[0] else None,
+                "slow_requests": list(_SLOW_REQUESTS)[-40:],
+                "plugin": dict(_PLUGIN_LAG_SNAPSHOT[0]) if _PLUGIN_LAG_SNAPSHOT[0] else {},
+            })
+            return
+
         if segments[0] == "duplicates":
             # The store's own verdict: contents drawn more than once (0 is the
             # goal), copies marked, chunks kept drawn because they lead a group.
@@ -6338,6 +6550,7 @@ class _Handler(BaseHTTPRequestHandler):
             # pane draws the page's projected chunks -- and its page node,
             # which the page view could lack (S-8) -- the moment it lands.
             nodes, page_node = [], None
+            lead: Dict[str, str] = {}
             from .projector import projector as _get_projector
             proj = _get_projector()
             if proj is not None and getattr(proj, "projection", None) is not None and chunks:
@@ -6356,7 +6569,6 @@ class _Handler(BaseHTTPRequestHandler):
                 # G-97 measured 186 of 188 dup_of and 0 drawn (2026-11-30).
                 # Served here as the copy they are, for this page. Planted
                 # PLANT_DUP_PAGE_EMPTY: skipped, as before.
-                lead = {}
                 if not PLANT_DUP_PAGE_EMPTY[0]:
                     for cid, _m, _c, dup_of, _dn, group_of, _gn in meta:
                         t = dup_of or (group_of if group_of and group_of != cid else "")
@@ -6408,11 +6620,42 @@ class _Handler(BaseHTTPRequestHandler):
                                  "source": "projector"}
                     if page_hsv:
                         page_node["hsv"] = page_hsv
+            # **The trie's edges with its nodes** (2026-12-05: "zero links, 800
+            # nodes ... our node chunks aren't true to their patricia tries").
+            # This route draws a stored page's chunks the moment it lands
+            # (S-1, G-98), and served them with no edge: 819 nodes, 0 links,
+            # the same loose dots `place_into` stopped drawing under G-6. The
+            # same edges it serves: containment among what is drawn, and the
+            # page node over the roots only (a tree, not a star). Planted
+            # PLANT_PAGE_MAP_NO_EDGES: nodes only, as before.
+            edges: List[Dict[str, str]] = []
+            if nodes and not PLANT_PAGE_MAP_NO_EDGES[0]:
+                # The page's own patricia tree over what is DRAWN: each own
+                # chunk at its root xpath on this page, under the id it is
+                # drawn as (a duplicate's lead copy). Chunk-to-chunk
+                # containment alone is empty on a list page (rows are
+                # siblings): /latest served 309 nodes and 0 edges.
+                from .layout import branch_trie
+                drawn = {n["cid"] for n in nodes}
+                items = []
+                try:
+                    for c, xp in self.workspace.store._rows(
+                            "MATCH (c:Chunk) WHERE c.url = $u RETURN c.cid, c.xpath ORDER BY c.part, c.cid",
+                            {"u": url}):
+                        d = lead.get(c, c)
+                        if c and xp and d in drawn:
+                            items.append((d, xp))
+                    paths, edges = branch_trie(url, items, page_at if page_node is not None else None)
+                    nodes.extend(paths)
+                except Exception as exc:            # noqa: BLE001
+                    _profile("page_map_edges_error", {"url": url[-60:], "error": repr(exc)[:200]})
             ms = round((time.perf_counter() - _t0) * 1000, 1)
             _profile("page_map", {"url": url[-60:], "chunks": len(chunks),
-                                  "addresses": len(rows), "nodes": len(nodes), "ms": ms})
+                                  "addresses": len(rows), "nodes": len(nodes),
+                                  "edges": len(edges), "ms": ms})
             self._send(200, {"url": url, "chunks": chunks, "ms": ms,
-                             "nodes": nodes + ([page_node] if page_node else [])})
+                             "nodes": nodes + ([page_node] if page_node else []),
+                             "edges": edges})
             return
 
         if segments[0] == "page_tree":

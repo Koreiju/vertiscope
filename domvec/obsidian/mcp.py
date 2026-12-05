@@ -514,6 +514,18 @@ TOOLS: List[Dict] = [
         "description": "Trigger the camera reframe/recenter in the 3D graph view to frame the entire cloud and report new camera coordinates.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "lag_watch",
+        "title": "Observe user interactions, INP lag, frame hitches, V8 CPU hotspots, and sidecar timeouts",
+        "description": "Return an immediate snapshot (`seconds=0`) or record over a live window (`seconds>0`) correlating user interactions, input-to-paint latency, rAF hitches, V8 CPU profile, in-flight/timed-out sidecar calls, and _WORK_LOCK waiters.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "seconds": {"type": "number", "default": 0, "description": "0 for instant snapshot, >0 to sample V8 CPU + live interactions over N seconds"},
+                "reset": {"type": "boolean", "default": False, "description": "Reset lag ring buffers before observing"},
+            },
+        },
+    },
 ]
 
 
@@ -537,6 +549,7 @@ class DomvecMCP:
             "live_health": self._live_health,
             "wake": self._wake,
             "hang_watch": self._hang_watch,
+            "lag_watch": self._lag_watch,
             "pipeline_profile": self._pipeline_profile,
             "repair_keys": self._repair_keys,
             "relink": self._relink,
@@ -618,8 +631,16 @@ class DomvecMCP:
 
     def live(self):
         if self._live is None:
-            from .live import Live
-            self._live = Live(sidecar=self.sidecar_url, cdp=self.cdp_url)
+            from . import live as _live_mod
+            mt = getattr(self, "_mtimes", None)
+            if mt is None:
+                mt = self._mtimes = {}
+            if getattr(_live_mod, "__file__", None) and "domvec.obsidian.live" not in mt:
+                try:
+                    mt["domvec.obsidian.live"] = os.path.getmtime(_live_mod.__file__)
+                except OSError:
+                    pass
+            self._live = _live_mod.Live(sidecar=self.sidecar_url, cdp=self.cdp_url)
         return self._live
 
     def _ui_state(self, args: Dict) -> Dict:
@@ -631,6 +652,12 @@ class DomvecMCP:
 
     def _live_health(self, args: Dict) -> Dict:
         return self.live().health()
+
+    def _lag_watch(self, args: Dict) -> Dict:
+        return self.live().lag_watch(
+            seconds=float(args.get("seconds") or 0.0),
+            reset=bool(args.get("reset", False)),
+        )
 
     def _hang_watch(self, args: Dict) -> Dict:
         import subprocess
@@ -858,7 +885,7 @@ class DomvecMCP:
     # once (`G-455`).
     _LOCK_FREE_TOOLS = frozenset({
         "search", "chunk", "affordances", "resolve_address", "pages",
-        "design_state", "live_health", "sidecar_status", "verify_state", "wake",
+        "design_state", "live_health", "sidecar_status", "verify_state", "wake", "lag_watch",
     })
     _TOOL_WAIT_S = {
         "confirm": 240.0,

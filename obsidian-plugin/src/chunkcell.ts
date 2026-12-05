@@ -27,7 +27,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { type App, type MarkdownPostProcessorContext, TFile } from "obsidian";
+import { type App, Component, type MarkdownPostProcessorContext, MarkdownRenderer, TFile } from "obsidian";
 import { findFences, type Fence } from "./fences";
 import { ChunkSurface, type SurfaceHost } from "./surface";
 import type { ChunkLine, ChunkPayload } from "./types";
@@ -602,8 +602,19 @@ class ChunkMarkdownWidget extends WidgetType {
     el.className = "domvec-chunk-md-inside";
     el.dataset.cid = this.cid;
     const gv: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-    if (gv && typeof gv.drawChunkMarkdown === "function") { void gv.drawChunkMarkdown(el, this.cid).then(() => { chunkCellStats.md_inside++; }); }
-    else el.setText("(open the 3D view to draw this chunk's markdown)");
+    if (gv && typeof gv.drawChunkMarkdown === "function") {
+      void gv.drawChunkMarkdown(el, this.cid).then(() => { chunkCellStats.md_inside++; });
+    } else {
+      const pl: any = (this.app as any).plugins?.getPlugin?.("domvec-bridge");
+      void Promise.resolve(pl?.sidecar?.chunk?.(this.cid)).then(async (pay: any) => {
+        const md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join("\n").trim();
+        el.empty();
+        if (!md) { el.setText("(no lines stored for this chunk)"); return; }
+        const box = el.createDiv({ cls: "domvec-bb-md markdown-rendered" });
+        await MarkdownRenderer.render(this.app, md, box, "", pl || (new Component()));
+        chunkCellStats.md_inside++;
+      }).catch(() => { el.setText("(no lines stored for this chunk)"); });
+    }
     return el;
   }
   ignoreEvent(): boolean { return false; }
@@ -623,7 +634,14 @@ export function chunkMarkdownInsideField(app: App) {
       // Body lines are 1-based openLine+2 .. closeLine; the first `---` ends the header.
       let sep = -1;
       for (let n = f.openLine + 2; n <= f.closeLine && n <= doc.lines; n++) if (doc.line(n).text.trim() === "---") { sep = n; break; }
-      if (sep < 0 || sep + 1 > f.closeLine) continue;
+      if (sep < 0) {
+        if (!(window as any).__domvecPlantEmptyChunkInside) {
+          const anchorLine = Math.min(Math.max(f.openLine + 2, 1), Math.min(f.closeLine, doc.lines));
+          b.add(doc.line(anchorLine).to, doc.line(anchorLine).to, Decoration.widget({ block: true, side: 1, widget: new ChunkMarkdownWidget(app, parsed.cid) }));
+        }
+        continue;
+      }
+      if (sep + 1 > f.closeLine) continue;
       // The cursor ON a body line would be swallowed: keep it on the header.
       if (cur + 1 > sep) continue;
       const from = doc.line(sep + 1).from, to = doc.line(Math.min(f.closeLine, doc.lines)).to;

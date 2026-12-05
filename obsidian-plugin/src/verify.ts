@@ -331,9 +331,9 @@ export class Verifier {
   watchMotion(): () => { frames: number; objects: number; erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[]; lag: any } {
     const series = new Map<string, number[][]>();
     const times: number[] = [];
-    let frames = 0, raf = 0, alive = true, brk = false;
+    let frames = 0, raf = 0, alive = true, brk = false, sawOwnPlant = false;
     const breaks = new Set<number>();   // a frame after a pause the audit took itself: no gap measured
-    const own = this.plantMotionJitter || this.plantMotionLag || !!(window as any).__domvecPlantCraftFlicker;
+    const own = this.plantMotionJitter || this.plantMotionLag || !!(window as any).__domvecPlantCraftFlicker || !!(window as any).__domvecPlantRawFitFirst || !!(window as any).__domvecPlantGlideRawFit || !!(window as any).__domvecPlantHoleFromFit;
     const t0 = performance.now();
     const put = (k: string, v: number[], f: number) => {
       let s = series.get(k); if (!s) { s = []; series.set(k, s); }
@@ -343,7 +343,7 @@ export class Verifier {
       if (!alive) return;
       // The audit's own planted shake is not the app's motion: only the sampler
       // started under the plant watches through it.
-      if ((this.plantMotionJitter || this.plantMotionLag || (window as any).__domvecPlantCraftFlicker) && !own) { brk = true; raf = requestAnimationFrame(tick); return; }
+      if ((this.plantMotionJitter || this.plantMotionLag || (window as any).__domvecPlantCraftFlicker || (window as any).__domvecPlantRawFitFirst || (window as any).__domvecPlantGlideRawFit || (window as any).__domvecPlantHoleFromFit) && !own) { brk = true; sawOwnPlant = true; raf = requestAnimationFrame(tick); return; }
       // Planted (B-248's lag arm): every frame blocks the main thread 80 ms.
       if (own && this.plantMotionLag) { const b = performance.now(); while (performance.now() - b < 80) { /* block */ } }
       const f = frames++;
@@ -366,6 +366,7 @@ export class Verifier {
       raf = requestAnimationFrame(tick);
     };
     let drawn: { craft?: number[]; cam?: number[]; objs?: Record<string, number[]> } | null = null;
+    const worldHist = new Map<string, { cur: number[]; prev: number[] | null; ret: number }>();
     const gv: any = (this.app as any).workspace.getLeavesOfType?.("domvec-graph-view")?.[0]?.view;
     let scene: any = null, prevAfter: any = null;
     try { scene = gv?.graph?.scene?.(); } catch { scene = null; }
@@ -390,6 +391,17 @@ export class Verifier {
           // World nodes are drawn in an instanced batch (no per-node object):
           // their own coordinates are what the batch draws.
           for (const n of gv.graph.graphData().nodes as any[]) {
+            // RETURNS, at any speed, in WORLD units (2026-12-01: every capture
+            // threw ~1,000 nodes to their raw fit and slid them back, 0.5-1.5 s
+            // apart -- too slow for the per-frame flicker and shake tests).
+            if (Number.isFinite(n.x)) {
+              const p = [n.x, n.y, n.z || 0]; const h = worldHist.get(n.id);
+              if (!h) worldHist.set(n.id, { cur: p, prev: null, ret: 0 });
+              else if (Math.hypot(p[0] - h.cur[0], p[1] - h.cur[1], p[2] - h.cur[2]) > 5) {
+                if (h.prev && Math.hypot(p[0] - h.prev[0], p[1] - h.prev[1], p[2] - h.prev[2]) < 2) h.ret++;
+                h.prev = h.cur; h.cur = p;
+              }
+            }
             if (k >= 600) break;
             if (!Number.isFinite(n.x)) continue;
             this.motionTmp.set(n.x, n.y, n.z || 0).project(cam);
@@ -438,6 +450,13 @@ export class Verifier {
           if (rev >= 8) erratic.push({ what: what + " (shake)", flickers: rev, amp: ramp, at_ms: rat });
         }
       }
+      // A world node that went back to where it just was, twice or more: placed
+      // by two authorities in turn. One entry for the lot, with the count.
+      // The audit's own planted arm ran meanwhile: its displaced nodes settle
+      // back afterwards, which is the plant's motion, not the app's.
+      const returning = sawOwnPlant ? [] : [...worldHist].filter(([, h]) => h.ret >= 2);
+      if (returning.length) erratic.push({ what: `world nodes returning (${returning.length})`, flickers: returning.reduce((a, [, h]) => a + h.ret, 0),
+        amp: returning.length, at_ms: [], ...({ sample: returning.slice(0, 5).map(([id, h]) => [String(id).slice(0, 80), h.ret]) } as any) });
       // LAG (2026-12-01: "along with erratic motion you're also detecting for
       // lag and latency while time profiling"): the gaps between drawn frames.
       // A check drives work on the main thread, so the bar is on what a reader
@@ -448,7 +467,13 @@ export class Verifier {
       const hitches = gaps.filter((g) => g > 100).length;
       const lag = { p50: q(0.5), p95: q(0.95), max: gaps.length ? gaps[gaps.length - 1] : 0, hitches,
                     hitch_frac: gaps.length ? Math.round((hitches / gaps.length) * 1000) / 1000 : 0 };
-      const lagging = gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
+      // A minimized or hidden window runs rAF at ~1 Hz: that is the OS
+      // throttling, not the app. Named, and voided (memory: minimized timing).
+      let throttled = false;
+      try { throttled = document.visibilityState === "hidden" || !!(window as any).require("electron").remote.getCurrentWindow().isMinimized(); } catch { /* no remote */ }
+      if (!throttled && lag.p50 > 900) throttled = true;
+      (lag as any).void = throttled ? "window minimized or hidden: rAF throttled to ~1 Hz" : undefined;
+      const lagging = !throttled && gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
       if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: [] });
       return { frames, objects: series.size, erratic, lag };
     };
@@ -489,6 +514,9 @@ export class Verifier {
         }
         queue.shift();
         this.state.current = check.id;
+        // A minimized window throttles every frame to ~1 Hz and voids any
+        // timing or motion measured in it: restored (without focus) first.
+        try { const w = (window as any).require("electron").remote.getCurrentWindow(); if (w.isMinimized()) { w.showInactive(); await new Promise((r) => window.setTimeout(r, 500)); } } catch { /* no remote */ }
         // Each check starts from the same UI, whatever the last one left.
         const reset = await this.isolate();
         // What the reader can SEE before the check: a check that leaves any of

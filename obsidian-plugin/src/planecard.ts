@@ -296,12 +296,14 @@ export function makeDraggable(card: HTMLElement, home: HTMLElement, key: string,
 /** A chunk's note as one ```chunk fence (PLUGIN_GOAL 228): `cid:` on top, and
  *  any text it already held kept below the separator. The fence is made one
  *  backtick longer than any run inside, so the text cannot close it. */
-export function chunkFenceNote(cid: string, body: string): string {
+export function chunkFenceNote(cid: string, body: string, title = ""): string {
   const NL = String.fromCharCode(10);
   const text = String(body || "").replace(/\s+$/, "");
   const longest = Math.max(2, ...(text.match(/`{3,}/g) || []).map((s) => s.length));
   const F = "`".repeat(longest + 1);
-  return [F + "chunk", "cid: " + cid, ...(text ? ["---", text] : []), F, ""].join(NL);
+  const cleanTitle = String(title || "").replace(/[\r\n#]+/g, " ").trim().slice(0, 80);
+  const lead = cleanTitle ? ["# " + cleanTitle, ""] : [""];
+  return [...lead, F + "chunk", "cid: " + cid, ...(text ? ["---", text] : []), F, ""].join(NL);
 }
 
 export function chunkNoteState(path: string): any {

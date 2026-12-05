@@ -279,16 +279,19 @@ export class SearchField {
       reserve = pages.slice(Math.max(1, cut));
       pages = pages.slice(0, Math.max(1, cut));
     }
-    this.tierStats.runs++; this.tierStats.pages = pages.length; this.tierStats.pages_done = 0; this.tierStats.first_ms = 0;
+    this.tierStats.runs++; this.tierStats.pages = pages.length; this.tierStats.pages_done = 0; this.tierStats.first_ms = 0; (this.tierStats as any).applies = 0;
     const per = Math.max(5, Math.ceil(this.total / pages.length) + 5);
     // Each page asked for what it HOLDS (bounded by n), not an even share.
     const perOf = (p: { url: string; n?: number | null }) => (!this.plantFixedPages && typeof p.n === "number") ? Math.max(1, Math.min(this.total, p.n, allot.get(p.url) ?? share)) : per;
     const byCid = new Map<string, FieldHit>();
-    let first = true, matching = 0;
+    let first = true, matching = 0, lastApplyAt = 0, dirtyApply = false;
     // The corpus's own count when tier 1 gave one; the per-page sum only
     // counts what the top pages hold. Planted `plantPageSumMatching`.
     const corpus = !this.plantPageSumMatching && tiers.matching ? tiers.matching(q) : null;
     const apply = () => {
+      dirtyApply = false;
+      lastApplyAt = performance.now();
+      (this.tierStats as any).applies = ((this.tierStats as any).applies || 0) + 1;
       const now = [...byCid.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, this.total);
       const left = this.scroller.scrollLeft;
       this.hits = now;
@@ -297,6 +300,10 @@ export class SearchField {
       this.scroller.scrollLeft = (first && !keepScroll) ? 0 : left;
       first = false;
       this.onScroll(true);
+    };
+    const maybeApply = () => {
+      if ((globalThis as any).__domvecPlantUnbatchedTiered || first || performance.now() - lastApplyAt >= 120) apply();
+      else dirtyApply = true;
     };
     let next = 0;
     const worker = async () => {
@@ -313,16 +320,18 @@ export class SearchField {
         matching += got?.n || 0;
         this.tierStats.pages_done++;
         if (!this.tierStats.first_ms) this.tierStats.first_ms = Math.round(performance.now() - t0);
-        apply();
+        maybeApply();
       }
     };
     await Promise.all([worker(), worker(), worker()]);
     if (seq !== this.seq) return null;
+    if (dirtyApply) apply();
     if (!this.plantNoReserve) {
       while (byCid.size < this.total && reserve.length) {
         pages = reserve.splice(0, 3); next = 0; this.tierStats.reserve = (this.tierStats.reserve || 0) + pages.length;
         await Promise.all([worker(), worker(), worker()]);
         if (seq !== this.seq) return null;
+        if (dirtyApply) apply();
       }
     }
     this.tierStats.last_ms = Math.round(performance.now() - t0);
@@ -715,6 +724,7 @@ export class SearchField {
   }
 
   private paint(): void {
+    this.el.toggleClass("domvec-plant-squeezed-search", !!(globalThis as any).__domvecPlantSqueezedSearch);
     const active = this.hits.length > 0;
     this.el.toggleClass("is-active", active);
     // The fields say what is TRUE: k at most the results there are, n at most

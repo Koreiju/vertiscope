@@ -889,16 +889,27 @@ export class PipelineBox {
 
   /** A guest-viewport rect (the page's CSS px) in the cell's px: the page is
    *  laid out at desktop width and scaled by the webview's zoom factor. */
+  private zoomCache: [number, number] = [1, 1];
+  private zoomAt = -1e9;
+  private zoomWv: any = null;
   private toCell(r: { x: number; y: number; w: number; h: number }, wv: any): { x: number; y: number; w: number; h: number } {
-    let z = 1;
-    try { z = wv.getZoomFactor ? wv.getZoomFactor() : 1; } catch { z = 1; }
+    // Both zoom reads are SYNCHRONOUS IPC: per box, per 120 ms pass, they were
+    // 1,073 ms of 8 s on a scrolling page (profiled 2026-12-01, D-40's
+    // hitches). Read at most every 500 ms. Planted `__domvecPlantZoomPerBox`.
+    const now = performance.now();
+    if ((window as any).__domvecPlantZoomPerBox || now - this.zoomAt > 500 || this.zoomWv !== wv) {
+      let z0 = 1, h0 = 1;
+      try { z0 = wv.getZoomFactor ? wv.getZoomFactor() : 1; } catch { z0 = 1; }
+      try { h0 = Number((window as any).require("electron").webFrame.getZoomFactor()) || 1; } catch { h0 = 1; }
+      this.zoomCache = [z0, h0]; this.zoomAt = now; this.zoomWv = wv;
+    }
+    let z = this.zoomCache[0];
     // Over OBSIDIAN's own zoom: the guest's px are screen DIPs, the cell's are
     // the host's CSS px, which that zoom scales. At 0.913 a native-width page
     // (zf 1) is drawn 1.096 host px per page px (422 px pane / 385 innerWidth),
     // and outlines placed 1:1 sat up to ~10% off their paragraph, short of it
     // (G-82, 2026-11-29). Planted `__domvecPlantNoHostZoom`: not divided.
-    let hz = 1;
-    try { hz = Number((window as any).require("electron").webFrame.getZoomFactor()) || 1; } catch { hz = 1; }
+    let hz = this.zoomCache[1];
     if ((window as any).__domvecPlantNoHostZoom) hz = 1;
     if (z) z = z / hz;
     if (!z || Math.abs(z - 1) < 0.001 || (window as any).__domvecPlantUnscaledBoxes) return r;

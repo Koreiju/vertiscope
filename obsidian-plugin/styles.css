@@ -766,7 +766,19 @@ button.domvec-fence-more-toggle:hover {
 /* Two forms, each its own size (2026-10-06): the PAGE form as before, the
    MARKDOWN form larger, drawn by Obsidian's own renderer. */
 .domvec-bb { width: 340px; max-width: 340px; max-height: 300px; }
-.domvec-bb.is-md { width: 500px; max-width: 500px; max-height: 440px; }
+.domvec-bb.is-md, .domvec-bb.domvec-slate-bb.is-stuck { width: 400px; max-width: min(420px, 52vw); max-height: min(440px, 64vh); }
+/* G-500: slate-style outline header & cursor-fence integration for chunk panels. */
+.domvec-bb.domvec-slate-bb { border-radius: 8px; background: var(--background-primary); }
+.domvec-bb.domvec-slate-bb .domvec-bb-head { align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.domvec-bb.domvec-slate-bb .domvec-bb-head .domvec-plane-head-node { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 1px 9px; }
+.domvec-bb.domvec-slate-bb .domvec-bb-addr { flex: 0 1 auto; max-width: 110px; max-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.55; font-size: 9.5px; }
+.domvec-bb.domvec-slate-bb .domvec-bb-spacer { flex: 1 1 auto; }
+.domvec-bb.domvec-slate-bb.is-preview .domvec-plane-cell-tool { display: none; }
+.domvec-bb.domvec-slate-bb .domvec-bb-body { padding: 4px 6px; }
+.domvec-bb.domvec-slate-bb .domvec-bb-cell > .workspace-leaf { height: min(360px, 54vh); }
+.domvec-bb.domvec-slate-bb .domvec-bb-cell .inline-title { display: none; }
+.domvec-bb.domvec-slate-bb .markdown-source-view.mod-cm6.is-readable-line-width .cm-sizer { margin-inline: 0; max-width: none; }
+.domvec-bb.domvec-slate-bb .markdown-source-view.mod-cm6 .cm-contentContainer.cm-contentContainer > .cm-content { margin-inline: 0; }
 .domvec-bb-md { font-size: var(--font-ui-small); user-select: text; }
 .domvec-bb-md img { max-width: 100%; height: auto; }
 .domvec-bb-md p { margin: 0.25em 0; }
@@ -989,11 +1001,15 @@ button.domvec-fence-more-toggle:hover {
    (z-index 25, whose .domvec-plane backdrop is pointer-events:none so uncovered search
    controls stay fully interactive) instead of painting 'search ↗' over open plane cards. */
 .domvec-search3d:not(.is-panel):not(.domvec-plant-search-over-cards) { z-index: 20; }
+/* G-497: keep the naked search bar wide enough for scopes + k/n counts without wedging the input. */
+.domvec-search3d:not(.is-panel):not(.domvec-plant-squeezed-search) { width: min(780px, 92%); }
 .domvec-search3d-row { display: flex; align-items: center; gap: 10px; width: 100%; pointer-events: auto; }
+.domvec-search3d:not(.domvec-plant-squeezed-search) .domvec-search3d-row { flex-wrap: wrap; row-gap: 4px; }
 .domvec-search3d-input { flex: 1; min-width: 0; background: transparent !important;
   border: none !important; border-bottom: 1px solid rgba(255,255,255,0.18) !important;
   border-radius: 0 !important; box-shadow: none !important; color: var(--text-normal);
   font-size: 15px; text-align: center; padding: 4px 6px; }
+.domvec-search3d:not(.domvec-plant-squeezed-search) .domvec-search3d-input { flex: 1 1 200px; min-width: 180px; }
 .domvec-search3d-input::placeholder { color: var(--text-faint); opacity: 0.45; }
 .domvec-search3d-input:focus { border-bottom-color: rgba(255,255,255,0.4) !important; }
 .domvec-search3d-count { display: none; white-space: nowrap; font-size: 11px; color: var(--text-muted); }

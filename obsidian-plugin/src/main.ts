@@ -86,7 +86,7 @@ import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
 import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
-import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit } from "./chunkcell";
+import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit, formatChunkFence } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
 import { slateLint, slateLintStats } from "./slatelint";
 import { EditorView as CmView } from "@codemirror/view";
@@ -1234,11 +1234,36 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (sent && own) { own.addClass("is-pulsed"); window.setTimeout(() => own.removeClass("is-pulsed"), 450); }
   }
 
-  /** The halo that slides, on the plane (items 81-84). */
+  /** The halo that slides, on the plane (items 81-84; retired by G-496 in favor of SearchField). */
   halo: PlaneHalo = new PlaneHalo({
     app: this.app, desk: this.desk, sidecar: () => this.sidecar,
     plane: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; return g && typeof g.plane === "function" ? g.plane() : null; },
+    onSimilarFallback: (path: string, query?: string) => { void this.similarInSearchField(path, query || ""); },
   });
+
+  async similarInSearchField(path: string, query = ""): Promise<void> {
+    const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
+    const sf = g?.searchField;
+    if (!sf) return;
+    if (query.trim()) {
+      sf.input.value = query.trim();
+      await sf.run();
+      return;
+    }
+    const url = "vault://" + this.app.vault.getName() + "/" + path;
+    const label = path.split("/").pop()?.replace(/\.md$/i, "") || path;
+    const sr: any = await this.sidecar.search("", { k: 1, url }).catch(() => null);
+    const cid = String(sr?.hits?.[0]?.cid || "");
+    if (cid) {
+      sf.similar({ cid, url, preview: label });
+      return;
+    }
+    const f = this.app.vault.getAbstractFileByPath(path);
+    const raw = f instanceof TFile ? await this.app.vault.cachedRead(f).catch(() => "") : "";
+    const text = raw.replace(/^---[\s\S]*?\n---\n?/, "").replace(/[`{}#>*_]/g, " ").trim().slice(0, 160);
+    sf.input.value = text || label;
+    await sf.run();
+  }
 
   /** Every browser instance on the plane (item 87), the first the default. */
   browserPanels: BrowserPanel[] = [];
@@ -1760,6 +1785,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // way it ends here (G-356 read a craft two reloads old while the new
     // view, with no graph, had none).
     (window as any).__domvecCraft = null;
+    try { (window as any).__domvecLagInstance?.dispose?.(); } catch { /* ignore */ }
     this.nbChats?.destroy();
     this.cockpit?.unload();
     this.desk?.unload();
@@ -2674,27 +2700,41 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    */
   absLinks(md: string, base: string): string {
     if (!base || (window as any).__domvecPlantClipRelative) return md;
-    return md.replace(/(!?\[[^\]]*\]\()([^)\s]+)/g, (whole: string, head: string, target: string) => {
+    return md.replace(/(\]\()([^)\s]+)/g, (whole: string, head: string, target: string) => {
       if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#")) return whole;
       try { return head + new URL(target, base).href; } catch { return whole; }
     });
   }
 
-  clipStats = { added: 0, repeats: 0 };
+  clipStats = { added: 0, repeats: 0, egoTagged: 0 };
   async clipboardAdd(cid: string, url: string): Promise<boolean> {
     if ((window as any).__domvecPlantNoClipboard || !cid) return false;
     const path = "domvec/clipboard.md";
     const NL = String.fromCharCode(10);
     let f: any = this.app.vault.getAbstractFileByPath(path);
-    if (!f) f = await this.app.vault.create(path, "clipboard" + NL);
+    if (!f) f = await this.app.vault.create(path, "# clipboard" + NL);
     const text = await this.app.vault.read(f);
-    if (text.includes("<!-- cid:" + cid + " -->")) { this.clipStats.repeats++; return false; }
     const gv: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-    const pay: any = gv ? await gv.chunkPayload(cid).catch(() => null) : null;
-    let md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join(NL).trim();
+    // Direct 3D ego graph addition (`G-501`): pinned chunks join `EGO["cids"]`
+    // directly so ego-scoped searches return diverse chunk hits.
+    if (!(window as any).__domvecPlantPinNotInEgo) {
+      if (gv && typeof gv.tagEgo === "function") void gv.tagEgo(cid, true);
+      else void this.sidecar.egoPost("ego/tag", { cid, on: true });
+      this.clipStats.egoTagged++;
+    }
+    if (text.includes("<!-- cid:" + cid + " -->")) { this.clipStats.repeats++; return false; }
+    const pay: any = gv ? await gv.chunkPayload(cid).catch(() => null) : await this.sidecar.chunk(cid).catch(() => null);
+    const pageUrl = String((pay && pay.url) || url || "");
+    const lines = ((pay && pay.lines) || []).map((l: any) => ({
+      ...l,
+      text: this.absLinks(String(l?.text || ""), pageUrl),
+    }));
+    const md = lines.map((l: any) => l.text).join(NL).trim();
     if (!md) return false;
-    md = this.absLinks(md, String((pay && pay.url) || url || ""));
-    await this.app.vault.process(f, (t: string) => t.replace(/\s*$/, "") + NL + NL + "<!-- cid:" + cid + " -->" + NL + "*" + url + "*" + NL + md + NL);
+    const block = (window as any).__domvecPlantClipPlainMd
+      ? "*" + pageUrl + "*" + NL + md
+      : formatChunkFence({ ...(pay || {}), cid, url: pageUrl, lines });
+    await this.app.vault.process(f, (t: string) => t.replace(/\s*$/, "") + NL + NL + "<!-- cid:" + cid + " -->" + NL + block + NL);
     this.clipStats.added++;
     if (!this.desk.panelOf(path)) await this.desk.open(f).catch(() => null);
     return true;

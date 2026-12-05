@@ -841,6 +841,156 @@ class Live:
             except Exception:                       # noqa: BLE001
                 pass
 
+    def get_fast(self, path: str, timeout: float = 3.0) -> Dict:
+        req = urllib.request.Request(self._base() + path)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+
+    @staticmethod
+    def _obsidian_process_info(cdp_url: str) -> Dict:
+        import re as _re
+        port_m = _re.search(r":(\d+)", cdp_url or "")
+        port_s = port_m.group(1) if port_m else "9222"
+        try:
+            import psutil
+            main_pids = []
+            cdp_pids = []
+            for p in psutil.process_iter(["pid", "name", "cmdline"]):
+                if "obsidian" not in (p.info.get("name") or "").lower():
+                    continue
+                cmd_s = " ".join(p.info.get("cmdline") or [])
+                if "--type=" in cmd_s:
+                    continue
+                main_pids.append(p.info["pid"])
+                if f"--remote-debugging-port={port_s}" in cmd_s:
+                    cdp_pids.append(p.info["pid"])
+            return {
+                "running": bool(main_pids),
+                "pids": main_pids,
+                "cdp_flag_present": bool(cdp_pids),
+                "running_without_cdp": bool(main_pids) and not bool(cdp_pids),
+            }
+        except Exception:                           # noqa: BLE001
+            return {}
+
+    @staticmethod
+    def _summarize_lag(side_lag: Dict, renderer_lag: Optional[Dict]) -> Dict:
+        front = (side_lag.get("front") or {}) if isinstance(side_lag, dict) else {}
+        worker = (side_lag.get("worker") if isinstance(side_lag, dict) and "worker" in side_lag else side_lag) or {}
+        plug = renderer_lag or (side_lag.get("plugin") if isinstance(side_lag, dict) else None) or {}
+        wl = (worker.get("work_lock") or {}) if isinstance(worker, dict) else {}
+
+        bottlenecks = []
+        if wl.get("holder"):
+            h = wl["holder"]
+            bottlenecks.append(f"_WORK_LOCK held {h.get('held_ms')} ms by {h.get('site')}")
+        if wl.get("waiters"):
+            bottlenecks.append(f"{len(wl['waiters'])} thread(s) currently waiting on _WORK_LOCK")
+        if worker.get("checkpointing"):
+            bottlenecks.append("Kuzu WAL checkpoint currently running")
+        if front.get("in_flight"):
+            oldest = max((x.get("elapsed_ms") or 0) for x in front["in_flight"])
+            if oldest >= 400:
+                bottlenecks.append(f"{len(front['in_flight'])} front request(s) in flight (oldest {oldest} ms)")
+        disc = (front.get("stats") or {}).get("client_disconnects") or 0
+        if disc:
+            bottlenecks.append(f"{disc} client timeout/disconnect(s) observed at front proxy")
+        if isinstance(plug, dict) and not plug.get("planted_off"):
+            touts = (plug.get("totals") or {}).get("timeouts") or 0
+            if touts:
+                bottlenecks.append(f"{touts} plugin sidecar fetch timeout(s)")
+            f10 = plug.get("frames_10s") or {}
+            if (f10.get("hitches_100ms") or 0) > 0:
+                bottlenecks.append(
+                    f"{f10.get('hitches_100ms')} renderer frame hitch(es) >= 100 ms in last 10s (max {f10.get('max_ms')} ms)"
+                )
+
+        return {
+            "active_bottlenecks": bottlenecks,
+            "renderer_source": "cdp_live" if renderer_lag is not None else ("sidecar_pushed" if plug else "none"),
+            "renderer": {
+                "reader_idle_ms": plug.get("reader_idle_ms"),
+                "frames_10s": plug.get("frames_10s"),
+                "frames_60s": plug.get("frames_60s"),
+                "in_flight": plug.get("in_flight") or [],
+                "recent_interactions": (plug.get("interactions") or [])[-10:],
+                "recent_episodes": (plug.get("episodes") or [])[-10:],
+                "slow_or_failed_calls": (plug.get("slow_or_failed_calls") or [])[-10:],
+                "by_route": (plug.get("by_route") or [])[:10],
+                "totals": plug.get("totals"),
+            } if isinstance(plug, dict) and plug else None,
+            "front": {
+                "in_flight": front.get("in_flight") or [],
+                "slow_or_failed": (front.get("slow_or_failed") or [])[-12:],
+                "stats": front.get("stats"),
+            } if front else None,
+            "worker": {
+                "in_flight": worker.get("in_flight") or [],
+                "checkpointing": worker.get("checkpointing"),
+                "wal_mb": worker.get("wal_mb"),
+                "work_lock": {
+                    "holder": wl.get("holder"),
+                    "waiters": wl.get("waiters") or [],
+                    "recent_slow_waits": (wl.get("slow_waits") or [])[-8:],
+                    "recent_slow_holds": (wl.get("slow") or [])[-8:],
+                    "top_sites": (wl.get("by_site") or [])[:8],
+                } if wl else None,
+                "slow_requests": (worker.get("slow_requests") or [])[-12:],
+                "worker_lag_timeout": worker.get("worker_lag_timeout"),
+            } if isinstance(worker, dict) and worker else None,
+        }
+
+    def lag_watch(self, seconds: float = 0.0, reset: bool = False) -> Dict:
+        """Observe live interactions, INP, frame hitches, V8 CPU hotspots, and sidecar lock/timeout attribution."""
+        import subprocess
+        import os as _os
+        if reset:
+            try:
+                self.get_fast("/lag_state?reset=1", timeout=2.5)
+            except Exception:                       # noqa: BLE001
+                pass
+            try:
+                if self.responsive(seconds=2.0).get("answering"):
+                    self.evaluate("window.__domvecLag && window.__domvecLag.reset()")
+            except Exception:                       # noqa: BLE001
+                pass
+        if seconds <= 0:
+            side_lag = {}
+            try:
+                side_lag = self.get_fast("/lag_state", timeout=3.0)
+            except Exception as exc:                # noqa: BLE001
+                side_lag = {"error": str(exc)[:140]}
+            rend_lag = None
+            alive = self.responsive(seconds=2.5)
+            if alive.get("answering"):
+                try:
+                    rend_lag = self.json_eval(
+                        "JSON.stringify(window.__domvecLag ? window.__domvecLag.snapshot(25) : null)"
+                    )
+                except Exception:                   # noqa: BLE001
+                    rend_lag = None
+            return {
+                "mode": "snapshot",
+                "cdp": alive,
+                "obsidian_process": self._obsidian_process_info(self.cdp),
+                "lag": self._summarize_lag(side_lag, rend_lag),
+            }
+        root = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+        r = subprocess.run(
+            ["node", _os.path.join(root, "obsidian-plugin", "cdp.mjs"), "--watch-hang", str(seconds)],
+            capture_output=True, text=True, timeout=max(30.0, seconds + 45.0),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            got = json.loads(r.stdout)
+        except Exception:                           # noqa: BLE001
+            got = {"cdp_watch_error": (r.stderr or r.stdout)[-400:]}
+        try:
+            got["sidecar_lag"] = self.get_fast("/lag_state", timeout=3.0)
+        except Exception as exc:                    # noqa: BLE001
+            got["sidecar_lag"] = {"error": str(exc)[:140]}
+        return got
+
     def health(self) -> Dict:
         """Both halves, in one answer, because either can be the problem."""
         from .session_lock import lock_status
@@ -849,17 +999,38 @@ class Live:
             out["sidecar"] = self.get("/health")
         except Exception as exc:                    # noqa: BLE001
             out["sidecar"] = {"error": str(exc)[:160]}
+        side_lag: Dict = {}
+        try:
+            side_lag = self.get_fast("/lag_state", timeout=3.0)
+        except Exception as exc:                    # noqa: BLE001
+            side_lag = {"error": str(exc)[:140]}
         alive = self.responsive()
         if not alive.get("answering"):
-            out["app"] = {"error": "renderer not answering", **alive}
+            proc_info = self._obsidian_process_info(self.cdp)
+            hint = {}
+            if proc_info.get("running_without_cdp"):
+                hint["hint"] = (
+                    "Obsidian is running without --remote-debugging-port; "
+                    "call obsidian_launch(close_existing=True) to reconnect CDP."
+                )
+            out["app"] = {"error": "renderer not answering", **alive, "process": proc_info, **hint}
+            out["lag"] = self._summarize_lag(side_lag, None)
             return out
+        rend_lag = None
         try:
             raw_ui = self.evaluate(
                 "JSON.stringify(window.__domvec ? window.__domvec.ui() "
                 ": {error: 'harness not installed; reload the plugin'})")
             ui = json.loads(raw_ui) if isinstance(raw_ui, str) else {"error": "no value"}
+            try:
+                rend_lag = self.json_eval(
+                    "JSON.stringify(window.__domvecLag ? window.__domvecLag.snapshot(12) : null)"
+                )
+            except Exception:                       # noqa: BLE001
+                rend_lag = None
             out["app"] = {
                 "harness": "error" not in ui,
+                "ping_ms": alive.get("ms"),
                 # Before the layout is ready every pane reads "not open",
                 # which looked like a broken plugin straight after a launch
                 # (2026-10-17); this says which it is.
@@ -868,4 +1039,5 @@ class Live:
             }
         except Exception as exc:                    # noqa: BLE001
             out["app"] = {"error": str(exc)[:160]}
+        out["lag"] = self._summarize_lag(side_lag, rend_lag)
         return out

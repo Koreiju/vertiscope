@@ -416,7 +416,7 @@ export class PlaneDesk {
         const TITLES: Record<string, string> = {
           "is-sooner": "fan out the ego's cells BEFORE this one",
           "is-later": "fan out the ego's cells AFTER this one",
-          "is-similar": "show what is similar to this note (the halo)",
+          "is-similar": "find notes and chunks similar to this note",
           "is-ask": "ask the chat this note holds",
           "is-minimize": "minimise this card to its header",
           "is-exit": "close this card",
@@ -478,7 +478,7 @@ export class PlaneDesk {
       // Only a panel with an explicit header bar (`head`) triggers `headerClick`
       // on click; a slate's `.domvec-var-title` is line 1 of its text editor.
       const undrag = makeDraggable(card, plane, "domvec-plane-card:" + file.path, this.place,
-        () => { if (performance.now() - this.altAt < 800 || !head) return; this.host.headerClick?.(fpath); },
+        () => { if (!(window as any).__domvecPlantLegacyHalo || performance.now() - this.altAt < 800 || !head) return; this.host.headerClick?.(fpath); },
         (x, y) => this.wireDrop(fpath, x, y),
         () => this.host.moved?.(fpath), () => this.host.moved?.(fpath));
       if (opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.y)) {

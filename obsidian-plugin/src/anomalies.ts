@@ -171,9 +171,21 @@ export async function anomalies(app: any, profile: () => any[]): Promise<any> {
   if (latency.traces >= 5 && (latency.drain_to_overlay_p50 ?? 0) > 16) problems.push(`overlay latency p50 ${latency.drain_to_overlay_p50} ms after the drain`);
   if (latency.traces >= 5 && latency.pushed === 0) problems.push("no drain was PUSHED: the overlay waits for the poll");
 
+  const lag = (window as any).__domvecLag ? (window as any).__domvecLag.snapshot(15) : null;
+  if (lag && !lag.planted_off) {
+    if ((lag.totals?.timeouts || 0) > 0) problems.push(`${lag.totals.timeouts} sidecar request(s) timed out recently`);
+    if ((lag.frames_10s?.freezes_1000ms || 0) > 0) problems.push(`${lag.frames_10s.freezes_1000ms} main-thread freeze(s) >= 1000 ms in last 10s`);
+    else if ((lag.frames_10s?.severe_250ms || 0) >= 2) problems.push(`${lag.frames_10s.severe_250ms} severe frame hitches >= 250 ms in last 10s (max ${lag.frames_10s.max_ms} ms)`);
+    const slowInp = (lag.interactions || []).filter((ix: any) => !ix.paint_throttled && typeof ix.to_paint_ms === "number" && ix.to_paint_ms >= 250);
+    if (slowInp.length) {
+      const worst = slowInp.reduce((a: any, b: any) => (b.to_paint_ms > a.to_paint_ms ? b : a), slowInp[0]);
+      problems.push(`slow interaction INP: ${worst.type} on ${worst.target} took ${worst.to_paint_ms} ms to paint`);
+    }
+  }
+
   return { at: now, browsing: url, nodes: d.nodes.length, links: d.links.length, census, phantoms, dangling,
            tree: { ok: tree.ok, multiParent: tree.multiParent, cyclic: tree.cyclic, crossUrl: tree.crossUrl,
                    forests: tree.forests, sample: tree.sample.slice(0, 3) },
-           stream, panels, opened: log, panel_speed: panelSpeed, overlay, latency, isolation: { ...isolation },
+           stream, panels, opened: log, panel_speed: panelSpeed, overlay, latency, lag, isolation: { ...isolation },
            pushed_total: b ? b.pushedPayloads : null, problems };
 }

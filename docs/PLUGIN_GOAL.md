@@ -8112,3 +8112,43 @@ Also logged against the same day (user screenshots): flicker at the bottom of a 
 > there should also be no difference in the way we represent craft nodes. I see a regular 3D graph, which must come from a standard embedding and UMAP projector, and then this incorrect planar graph of nodes that's also there for no reason. have some sense of organization.
 
 (First two: a drag off the craft orbited nothing -- the world's orbit controls had been switched off under 238 -- and the interim fix turned the craft instead of the world.)
+
+### 243. Erratic motion, lag, the gutter numbers, verbatim over docs (2026-11-30 .. 12-01, Claude)
+
+> you should also watch out for any and all erratic motion throughout a test of all objects and interfaces, 3D, 2D, panels, features, boundaries, and so on
+
+> there's TONS of jittering and the "browser" slop is still there. very unimpressed. make sure along with erratic motion you're also detecting for lag and latency while time profiling
+
+> Why the fuck are there numbers again. this is all so wrong. my previous prompts already covered this tons of times. search them and prove this to yourself. you're wasting good tokens. you're not paying attention modify yourself to pay better attention to what I keep repeating to you. that is an ORDER.
+
+> for the love of fuck follow my own verbatims as overruling and overwriting (actively, proactively even for your lazy fucking ass) our docs/requirements to align with my actual prompts.
+
+### 244. Lag observability in the MCP (2026-12-03, Antigravity)
+
+> Please hook yourself in to our most recent claude transcript on the project. please also notice any updates to the plugin MCP harness, perhaps reconnect or something. We're facing significant lag and timeouts with most interactions with the plugin that make it unusable. I need you to be able to see this lag reflected in the MCP for you to see actively how my interactions and the lag works with each other. There has likely been progress on this in the previous transcripts and the related docs you might also find. please do what you can to make this lag observability complete and verify this for yourself with the MCP.
+
+### 245. Right-clicking a collapsed notebook node (2026-12-01, Claude)
+
+> degradation when right-clicking a collapsed notebook node that produced the ego graph in its outdated purple node form
+
+(Shown against 14.png: the retired purple radial node graph spawned from a collapsed notebook node.)
+
+### 246. (no separate verbatim)
+
+PRD rows cite 244 and 246 together for lag observability; no prompt beyond 244 was found in either transcript for it. Transcribed 2026-12-05 by Claude from Antigravity's transcript; this number is held so the PRD citations stay valid.
+
+### 247. Scanning and hover lag, flicker, purple graph, chunk fences, pinned chunks, search bar (2026-12-03, Antigravity)
+
+> Please continue. Also note: 
+>
+> The main bottleneck is scanning and hovering on chunks. the scanning processing is pretty complex and heavy, and the lag bleeds into the 3D graph navigation etc. I'd suspect minimizing memory in chunk view as best you can, as well as optimizations you could possibly discover in the scanning and rendering pipeline in the chunk view, and also hovering on chunk panels while flying-to is super lag, would each be some first points to interact and observe with through the MCP harness on the app. there is also flickering of the ego graph node when it is clicked and shows a flickering yellow highlight. the graph itself also flickers quite significantly when a node is selected, a panel is opened, and updates to chunks are streamed to the graph itself, which then updates its own UMAP through the same processing pipeline as the diff streaming from the browser scanning. Also, as seen in the image, there are a few deprecated features like the purple node graph which should just be deleted entirely. The second is the way we show hovered chunks as billboarded panels in the 3D graph view. They are supposed to be the exact same format as the ``` fence format and standard notebook extensions of regular markdown panels, where the chunk renders when the cursor is outside of the fence and renders the standard markdown form of the chunk when the cursor is *inside* the fence, meaning the new form of representation replaces the outdated hovered browser chunk billboard style. The old form should also just be deleted. The two are verisimilar. The outdated one actually demonstrates the correct version of the cursor treatment that the 'updated form' on the left lacks. So, technically the 'delete' part is the flip-switch between whatever outline gives the button on 'markdown/chunk' visualization. this is also a pinned chunk and not the originally hovered one, but the rule is the same. Instead, we register chunks in the same slate-style representation of outline/boilerplate and integrations with the ego graph shown on the left, carrying over the exact same correctness of cursor rendering in the right-side (that I had initially mentioned should be deleted wholesale but this specific functionality is the correct form to verify also works the same in the 'slate' style markdown on the left). Also, it's unclear whether a pinned node is added to the clipboard, and that's where all caught chunks go in the ego's 3D graph, or if each pinned chunk is added directly to the 3D ego graph. My suspicion is the former, but in either case, I think it should align with the cursor-fence style when we go to pin chunks to the clipboard and add them to the 3D ego graph. My preference would be for the ego graph to have chunks added to it directly though, so that searches on the ego graph show diverse results of chunks. Another UI bug is pasted in the third image. When I go to search for something, the search bar for some reason is suddenly wedged out by the rest of the buttons etc. I don't know the source of this change, but it's wrong. The field is bunched in on the absolute left, and almost completely invisible except for the tiny underline.
+
+### 248. Multimodal activation atlas as the projector basis; order of work (2026-12-05)
+
+> we have a multimodal activation atlas we will integrate as the new 3D viewer's projector representation basis for our ego and world maps ... closer to how quantized language models (ideally multimodal with activation atlases representative and interactive as such) see our world ... We will likely have to do a little thinking on whether or not what exists is 'true' to the idea of a multimodal activation atlas first. We then have to find out how this changes the way we stream diffs into our projector. I don't want to lose out on the standard UMAP on embeddings work, so we can perhaps park that as a fallback so that we can simply toggle between embeddings and activation atlas projectors for both page and chunk views. The streaming pipeline and efficient delta-style updates through an activation atlas ... very close and careful attention paid. We have a harness to watch out for too when we integrate these things.
+
+Rulings on the three questions asked:
+
+> 1. LFM3-Omni-2B
+> 2. per-token or per-patch points
+> 3. fix up and catch up the antigravity shakiness first, then we start with feasibility

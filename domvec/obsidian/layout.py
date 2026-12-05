@@ -2956,6 +2956,74 @@ def page_tree(workspace, url: str, proj=None) -> Dict:
     }
 
 
+
+def branch_trie(url: str, items, at=None):
+    """The page's patricia tree over the chunks DRAWN, as `page_tree` builds it.
+
+    `items` is (node_id, xpath) per drawn chunk -- the id the pane draws it
+    under (a duplicate's lead copy), the xpath it is rooted at on THIS page.
+    A DOM path becomes a node only where it branches (two or more children,
+    counting the chunks rooted exactly there); each chunk hangs from its
+    nearest branch, each branch from the nearest above, the page at the root.
+    Returns (path_nodes, edges); every node has exactly one parent.
+
+    Why it exists (2026-12-05, "zero links, 800 nodes ... our node chunks
+    aren't true to their patricia tries"): `/page_map` drew a landed page's
+    chunks with no edge at all, and chunk-to-chunk containment is empty by
+    construction on a list page -- every row is a sibling. Only the branch
+    nodes carry that structure.
+    """
+    at = [float(v) for v in (at or [0.0, 0.0, 0.0])[:3]]
+    kids: Dict[tuple, set] = {(): set()}
+    held: Dict[tuple, List] = {}
+    for nid_, xp in items:
+        parts = tuple(_segments(xp or ""))
+        for i in range(len(parts)):
+            kids.setdefault(parts[:i], set()).add(parts[:i + 1])
+            kids.setdefault(parts[:i + 1], set())
+        held.setdefault(parts, []).append(nid_)
+
+    def branches(prefix: tuple) -> bool:
+        return prefix == () or len(kids.get(prefix, ())) + len(held.get(prefix, ())) >= 2
+
+    def up(prefix: tuple) -> tuple:
+        p = prefix
+        while not branches(p):
+            p = p[:-1]
+        return p
+
+    page_id = "page:" + url
+
+    def nid(prefix: tuple) -> str:
+        return page_id if prefix == () else "path:%s#/%s" % (url, "/".join(prefix))
+
+    below: Dict[tuple, int] = {}
+    for prefix, ids in held.items():
+        p = prefix
+        while True:
+            below[p] = below.get(p, 0) + len(ids)
+            if p == ():
+                break
+            p = p[:-1]
+    nodes: List[Dict] = []
+    edges: List[Dict] = []
+    seen = set()
+    for prefix in sorted(p for p in kids if branches(p) and p != ()):
+        n = below.get(prefix, 0)
+        nodes.append({"cid": nid(prefix), "url": url, "level": "path",
+                      "path": "/" + "/".join(prefix), "title": prefix[-1],
+                      "members": n, "rank": 0.0, "chars": 0, "tokens": 0, "copies": 1,
+                      "val": float(max(1.0, n ** 0.5)), "pos": list(at), "source": "tree"})
+        edges.append({"source": nid(up(prefix[:-1])), "target": nid(prefix)})
+    for prefix, ids in held.items():
+        for i in ids:
+            if i in seen:
+                continue
+            seen.add(i)
+            edges.append({"source": nid(up(prefix)), "target": i})
+    return nodes, edges
+
+
 def place_tree(workspace, cids, proj) -> Dict:
     """Place chunks from a live capture ON THEIR PAGE'S TREE (Addendum VII).
 

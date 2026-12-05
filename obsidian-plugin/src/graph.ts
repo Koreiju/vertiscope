@@ -34,6 +34,7 @@ import type { CentralDiff } from "./types";
 import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
+import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
 import { MotionRecorder } from "./motion";
@@ -334,6 +335,19 @@ function drawnRadius(node: any, relSize: number, media: boolean): number {
     return billboardEdge(node, relSize) * Math.SQRT1_2;
   }
   return Math.cbrt(Math.max(node.val ?? 1, 1e-9)) * relSize;
+}
+
+/**
+ * A cluster node's size (page, group, branch). The layout sends sqrt(members),
+ * which drew a 400-chunk page at ~2.7x a chunk's radius, a sphere that
+ * swallowed its own chunks (2026-12-05: "the large nodes are *too* large").
+ * Damped to members^(1/4): order is kept, so a bigger page still draws bigger,
+ * and the same page draws at ~1.6x a chunk. Planted `__domvecPlantBigPages`:
+ * the layout's value as sent.
+ */
+function clusterVal(v: number): number {
+  if ((globalThis as any).__domvecPlantBigPages) return v;
+  return Math.max(1, Math.sqrt(Math.max(v, 1)));
 }
 
 /** Pictures drawn at once: the nodes nearest the pointer's ray (`refreshDetail`). */
@@ -931,10 +945,21 @@ export class GraphView extends ItemView {
       if (!(window as any).__domvecPlantDoubleOpen && this.craft?.nodeAt(e.clientX, e.clientY)) return;
       e.stopPropagation();
       this.orbClicks++;
+      if (this.craft) this.craft.select(this.craft.selected === n.id ? "" : n.id);
+      if (n.kind === "web") {
+        const cid = String(n.id).replace(/^craft:web:/, "");
+        void this.pinChunk(cid, !this.plantPanelAtWorld ? { x: e.clientX, y: e.clientY } : null).then(() => { this.pinWanted.delete(cid); });
+        return;
+      }
       void this.includeEgo("vault://" + this.app.vault.getName() + "/" + n.path);
     }, true);
     canvas.addEventListener("pointerleave", () => this.egoHover(-1, -1), { passive: true });
-    const planeChanged = () => { if (this.egoUrls.size) { this.batchDirty = true; this.graph?.nodeColor(this.graph.nodeColor()); } };
+    const planeChanged = () => {
+      if (this.egoUrls.size) {
+        this.batchDirty = true;
+        if (this.plantPerNode || (window as any).__domvecPlantDigestFlicker) this.graph?.nodeColor(this.graph.nodeColor());
+      }
+    };
     window.addEventListener("domvec-plane-changed", planeChanged);
     this.registerInterval(window.setInterval(() => { if (this.egoUrls.size) void this.drawEgoLinks(); }, 300));
     this.register(() => window.removeEventListener("domvec-plane-changed", planeChanged));
@@ -2567,6 +2592,8 @@ export class GraphView extends ItemView {
   plantDblNoFly = false;
   flyStats: { asked: number; flown: number; arrived: number; tagged: number; tag_failed: number; already: number; last: any } =
     { asked: 0, flown: 0, arrived: 0, tagged: 0, tag_failed: 0, already: 0, last: null };
+  /** Times the frame loop found the camera outside the world and reframed. */
+  cameraRescues = { n: 0, last: null as any };
   private flyRaf = 0;
   flyThroughPlane(cn: any): boolean {
     const C: any = this.craft, g: any = this.graph;
@@ -2903,7 +2930,7 @@ export class GraphView extends ItemView {
     // Radix_tree's fit ~34 units, its chunks followed, the page went
     // back (G-94 run 130, page_xyz != fit_xyz, pinned). Planted
     // `plantStaleHomeFit`: the old home kept.
-    if (!this.plantStaleHomeFit) { node.homeFit = undefined; node.homeAnchor = undefined; }
+    if (!this.plantStaleHomeFit) { node.homeFit = undefined; node.homeAnchor = undefined; node.__partedAt = undefined; node.__partedFrom = undefined; }
     else if (node.homeFit) this.pageDeltaStats.stale_home++;
     this.pageDeltaStats.applied++;
     this.glide(node, [node.fitX, node.fitY, node.fitZ]);
@@ -2995,7 +3022,7 @@ export class GraphView extends ItemView {
           const members = got.projected ?? 1;
           const built = this.nodeFrom({ cid: "page:" + url, url, title: url,
             level: "page", pos: got.pos, members, rank: 0, chars: 0, tokens: 0,
-            val: Math.max(1, Math.sqrt(Math.max(members, 1))),
+            val: clusterVal(Math.max(1, Math.sqrt(Math.max(members, 1)))),
             hsv: got.hsv } as any);
           built.anchorPos = [built.fitX, built.fitY, built.fitZ];
           built.room = Math.max(6, Math.cbrt(Math.max(built.val ?? 1, 1e-9)) * 2.5);
@@ -3564,12 +3591,20 @@ export class GraphView extends ItemView {
     if (cid) { this.hoverRing = { cid: cid.slice(-60), base: baseCid.slice(-60), stored, via: via || "none",
       streamed_drawn: !!baseCid && data.nodes.some((n: any) => n.id === baseCid), collapsed_to: (this.collapsedTo.get(cid) || this.collapsedTo.get(baseCid) || "") };
     }
-    let changed = false;
+    const touchedHover: any[] = [];
     for (const n of data.nodes) {
       const want = !!target && n === target;
-      if (!!n.hovered !== want) { n.hovered = want; changed = true; this.batchDirty = true; }
+      if (!!n.hovered !== want) { n.hovered = want; touchedHover.push(n); }
     }
-    if (changed) this.graph.nodeColor(this.graph.nodeColor());
+    if (touchedHover.length) {
+      if (!this.plantPerNode && !(window as any).__domvecPlantDigestFlicker && this.batch) {
+        const rs = this.graph.nodeRelSize();
+        if (this.batch.patch(touchedHover, (nd: any) => this.lookOf(nd, rs, this.drawnMedia)) > 0) this.batchDirty = true;
+      } else {
+        this.batchDirty = true;
+        this.graph.nodeColor(this.graph.nodeColor());
+      }
+    }
     // Only a CHUNK moves the camera and opens a panel: a page node is the
     // fallback when the hovered chunk is not drawn, and flying to it made the
     // camera alternate between the chunk and its page on every poll
@@ -4007,7 +4042,8 @@ export class GraphView extends ItemView {
     if (hit && now - hit.at < (this.plantShortPayloadCache ? 10000 : 60000)) return hit.p;
     const p = this.sidecar.chunk(cid).catch(() => null);
     this.payloadCache.set(cid, { at: now, p });
-    if (this.payloadCache.size > 1200) this.payloadCache.delete(this.payloadCache.keys().next().value as string);
+    const cap = ((this.graph?.graphData?.()?.nodes?.length || 0) > 5000 && !this.plantBloatedChunkCache) ? 64 : 160;
+    while (this.payloadCache.size > cap) this.payloadCache.delete(this.payloadCache.keys().next().value as string);
     return p;
   }
 
@@ -4283,12 +4319,51 @@ export class GraphView extends ItemView {
     // a pinned one can be open at once, and "the first .domvec-bb" read the
     // wrong one (D-36, 2026-10-07).
     el.dataset.cid = String(node.id);
+    const slateStyle = !this.plantLegacyFlipButton;
+    if (slateStyle) el.addClass("domvec-slate-bb");
     const head = el.createDiv({ cls: "domvec-bb-head" });
+    let titlePill: HTMLElement | null = null;
+    let egoChip: HTMLElement | null = null;
+    let paintEgoChip: (() => void) | null = null;
+    if (slateStyle) {
+      const rawTitle = mdTitle(String(node.name || node.title || "")) || (() => { try { return new URL(String(node.url || "")).hostname; } catch { return String(node.id).slice(0, 16); } })();
+      titlePill = head.createSpan({ cls: "domvec-plane-head-node", text: rawTitle.slice(0, 32) });
+      titlePill.title = String(node.url || node.id);
+      if (node.level !== "page" && !String(node.id || "").startsWith("page:")) {
+        const cidStr = String(node.id);
+        egoChip = head.createSpan({ cls: "domvec-plane-maps" });
+        egoChip.title = "this chunk's membership in the 3D ego graph (click to toggle)";
+        paintEgoChip = () => {
+          const on = this.egoTags.has(cidStr) || this.egoTags.has(this.storedCidOf(cidStr));
+          egoChip!.setText(on ? "ego" : "web");
+          egoChip!.toggleClass("is-ego", on);
+        };
+        paintEgoChip();
+        egoChip.onpointerdown = (e: PointerEvent) => e.stopPropagation();
+        egoChip.onclick = (e: MouseEvent) => {
+          e.stopPropagation();
+          const on = this.egoTags.has(cidStr) || this.egoTags.has(this.storedCidOf(cidStr));
+          void this.tagEgo(this.storedCidOf(cidStr) || cidStr, !on).then(() => paintEgoChip?.());
+        };
+      }
+    }
     // The chunk's full patricia-trie address (2026-10-06: "the header of the
     // panel should show the full patricia trie address"): `url : xpath`,
     // filled in when the store answers; the url alone until then.
     const addr = head.createDiv({ cls: "domvec-bb-addr" });
     addr.setText(String(node.url || node.name || node.id));
+    if (slateStyle) {
+      head.createSpan({ cls: "domvec-bb-spacer" });
+      if (node.level !== "page" && !String(node.id || "").startsWith("page:")) {
+        const simBtn = head.createSpan({ cls: "domvec-plane-cell-tool is-similar", text: "similar" });
+        simBtn.title = "find chunks and notes similar to this chunk";
+        simBtn.onpointerdown = (e: PointerEvent) => e.stopPropagation();
+        simBtn.onclick = (e: MouseEvent) => {
+          e.stopPropagation();
+          this.searchField?.similar({ cid: this.storedCidOf(String(node.id)) || String(node.id), url: String(node.url || ""), preview: titlePill?.textContent || String(node.id) });
+        };
+      }
+    }
     // Minimize: down to the title bar, the chunk still open (2026-09-26).
     const min = head.createSpan({ cls: "domvec-bb-min" });
     min.setText("\u2013");
@@ -4435,6 +4510,12 @@ export class GraphView extends ItemView {
         const full = `${payload.url} : ${payload.xpath || "/"}`;
         addr.setText(full);
         addr.setAttr("title", full);
+        if (titlePill) {
+          const firstWords = mdTitle(((payload.lines || []).map((l: any) => String(l.text || "")).find((t: string) => t.trim().length > 0)) || "");
+          if (firstWords) titlePill.setText(firstWords.slice(0, 32));
+          titlePill.title = full;
+        }
+        paintEgoChip?.();
       }
     });
     // A chunk's knowledge-graph triples, drawn as nodes hung from it (G-264,
@@ -4446,14 +4527,16 @@ export class GraphView extends ItemView {
       kg.onpointerdown = (e: PointerEvent) => e.stopPropagation();
       kg.onclick = (e: MouseEvent) => { e.stopPropagation(); void this.chunkTriples(node, kg); };
     }
-    const toggle = head.createSpan({ cls: "domvec-bb-form" });
-    toggle.onpointerdown = (e: PointerEvent) => e.stopPropagation();
-    toggle.onclick = (e: MouseEvent) => {
-      e.stopPropagation();
-      entry.userForm = true;
-      void this.switchForm(entry, entry.form === "page" ? "markdown" : "page");
-    };
-    entry.toggle = toggle;
+    if (this.plantLegacyFlipButton) {
+      const toggle = head.createSpan({ cls: "domvec-bb-form" });
+      toggle.onpointerdown = (e: PointerEvent) => e.stopPropagation();
+      toggle.onclick = (e: MouseEvent) => {
+        e.stopPropagation();
+        entry.userForm = true;
+        void this.switchForm(entry, entry.form === "page" ? "markdown" : "page");
+      };
+      entry.toggle = toggle;
+    }
     // FAST first: the markdown form from the store, at once; the PAGE form
     // replaces it only when its snapshot shows something -- visible text or
     // a picture (2026-10-06: panels "very slow to render, and don't show
@@ -4687,7 +4770,7 @@ export class GraphView extends ItemView {
     const seq = String((Number((host as any).dataset.drawSeq) || 0) + 1);
     host.dataset.drawSeq = seq;
     const stale = () => host.dataset.drawSeq !== seq && !(window as any).__domvecPlantFenceDoubleDraw;
-    try { await ask(cid, url, false); } catch { /* not open in the cell */ }
+    try { await this.pageFormFor(entry); } catch { try { await ask(cid, url, false); } catch { /* offline */ } }
     const snap = await this.completePageSnapshot(entry);
     if (stale()) return "";
     host.empty();
@@ -4778,7 +4861,7 @@ export class GraphView extends ItemView {
       const body = html.trim() ? html : lines.map((l) => lineHtml(l.text)).join("");
       if (!body.trim()) return null;
       this.formStats.from_store++;
-      return { html: body, bg: "", color: "", font: "", elements: 0, found: 0,
+      return { html: body, bg: "transparent", color: "#e4e6eb", font: "system-ui, -apple-system, sans-serif", elements: 0, found: 0,
                url: String((payload && payload.url) || entry.node.url || ""), at: Date.now() };
     }
     if (this.plantNoComplement || !lines.length) return snap;
@@ -4864,7 +4947,7 @@ export class GraphView extends ItemView {
       // panel blank for the editor's cold open (D-36 planted arm, 11-30:
       // board text "" ~1 s after the pin). Planted `plantStuckWaitsBlank`.
       const stuck = entry.el.hasClass("is-stuck");
-      const hoverCell = (!stuck || !this.plantStuckWaitsBlank) && !this.plantHoverStatic && !this.plantStaticMarkdown;
+      const hoverCell = (stuck ? !this.plantStuckWaitsBlank : this.plantHoverMountsCell) && !this.plantHoverStatic && !this.plantStaticMarkdown;
       if (stuck && this.plantStuckWaitsBlank && !this.plantStaticMarkdown) {
         const cellMd = this.chunkMarkdown(entry.payload);
         if (await this.mountCell(entry, body, cellMd)) { (entry.formLog = entry.formLog || []).push({ form: "markdown-cell", fresh, fallback, at: Math.round(performance.now() - (entry.openedAt || 0)), form_was: entry.form }); return true; }
@@ -5155,14 +5238,28 @@ export class GraphView extends ItemView {
     // are relaxed like a page's chunks: spheres at the safety factor, each
     // anchored to its fit. Planted: left where the fit put them.
     if (!this.plantPagesTogether && pages.length > 1) {
-      const pos = pages.map((q: any) => at(q) as V3);
-      const radii = pages.map((q: any) => drawnRadius({ ...q, val: q.fullVal ?? q.val }, relSize, media));
+      const ordered = (window as any).__domvecPlantNoPageDeadband
+        ? pages
+        : pages.slice().sort((a: any, b: any) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+      const rawPos = ordered.map((q: any) => at(q) as V3);
+      const seedPos = ordered.map((q: any, i: number) => {
+        const r = rawPos[i];
+        if (!(window as any).__domvecPlantNoPageDeadband && !this.plantRoomRing && Array.isArray(q.__partedAt) && Array.isArray(q.__partedFrom)
+            && Math.hypot(r[0] - q.__partedFrom[0], r[1] - q.__partedFrom[1], r[2] - q.__partedFrom[2]) < 1e-3) {
+          return [q.__partedAt[0], q.__partedAt[1], q.__partedAt[2]] as V3;
+        }
+        return r;
+      });
+      const radii = ordered.map((q: any) => drawnRadius({ ...q, val: q.fullVal ?? q.val }, relSize, media));
       // No root sphere here: a root out of reach, so only the collisions act.
-      const rel = relaxCloud([1e12, 1e12, 1e12], pos, radii, 0, Infinity, { safety: COLLIDER_SAFETY, anchor: 0 });
-      pages.forEach((q: any, i: number) => {
+      const rel = relaxCloud([1e12, 1e12, 1e12], seedPos, radii, 0, Infinity, { safety: COLLIDER_SAFETY, anchor: 0 });
+      ordered.forEach((q: any, i: number) => {
         const [x, y, z] = rel.pos[i];
-        if (Math.hypot(x - pos[i][0], y - pos[i][1], z - pos[i][2]) < 1e-6) return;
-        if (!q.homeFit) { q.homeFit = [q.fitX ?? q.x, q.fitY ?? q.y, q.fitZ ?? q.z ?? 0]; q.homeAnchor = q.anchorPos; }
+        const r = rawPos[i];
+        q.__partedFrom = [r[0], r[1], r[2]];
+        q.__partedAt = [x, y, z];
+        if (Math.hypot(x - r[0], y - r[1], z - r[2]) < 1e-6) return;
+        if (!q.homeFit) { q.homeFit = [r[0], r[1], r[2]]; q.homeAnchor = q.anchorPos; }
         q.fitX = x; q.fitY = y; q.fitZ = z;
         if (q.anchorPos) q.anchorPos = [x, y, z];
         this.roomStats.parted++;
@@ -5175,7 +5272,15 @@ export class GraphView extends ItemView {
     if (!this.plantNoRoom) {
       for (const q of pages) {
         if (!Number.isFinite(q.x) || !Number.isFinite(q.fitX)) continue;
-        if (Math.hypot(q.x - q.fitX, q.y - q.fitY, (q.z || 0) - (q.fitZ || 0)) > 1) {
+        // A DEADBAND (2026-12-01 jitter): the parting pass lands a page in one
+        // of two near-identical places on alternate calls (5-14 units apart, by
+        // which neighbours were relaxed last time), and each was glided to --
+        // the page and its cloud flipping every capture. A page moves only when
+        // its target moves by more than half its drawn radius; a real refit
+        // still moves it. Planted `__domvecPlantNoPageDeadband`: any move > 1.
+        const band = (window as any).__domvecPlantNoPageDeadband ? 1
+          : Math.max(1, 0.5 * drawnRadius({ ...q, val: q.fullVal ?? q.val }, relSize, media));
+        if (Math.hypot(q.x - q.fitX, q.y - q.fitY, (q.z || 0) - (q.fitZ || 0)) > band) {
           this.glide(q, [q.fitX, q.fitY, q.fitZ ?? 0]);
           this.roomStats.glided++;
         }
@@ -5208,10 +5313,13 @@ export class GraphView extends ItemView {
       // `plantRetelescopeAll`: every open page, every time, as before.
       let vals = 0;
       for (const c of chunks) vals += c.val ?? 0;
-      const sig = [B, px, py, pz, page.val, relSize, media ? 1 : 0, chunks.length, Math.round(vals * 1000)].join("|");
+      const effB = (!this.plantRetelescopeAll && !(window as any).__domvecPlantNoPageDeadband && Number.isFinite(page.__teleB) && Math.abs(B - page.__teleB) <= 0.08 * page.__teleB)
+        ? page.__teleB : B;
+      page.__teleB = effB;
+      const sig = [Math.round(effB * 10), Math.round(px * 10), Math.round(py * 10), Math.round(pz * 10), page.val, Math.round(relSize * 1000), media ? 1 : 0, chunks.length, Math.round(vals * 1000)].join("|");
       const still = chunks.every((c: any) => c.__tele && c.__tele[0] === c.fitX && c.__tele[1] === c.fitY && c.__tele[2] === c.fitZ);
       if (!this.plantRetelescopeAll && page.__teleSig === sig && still) this.teleSkipped++;
-      else { this.telescope(page, chunks, B, relSize, media); page.__teleSig = sig; this.teleRan++; }
+      else { this.telescope(page, chunks, effB, relSize, media); page.__teleSig = sig; this.teleRan++; }
       // A floor, so a crowded page's chunks stay visible: the fixed collider
       // margin could eat the whole room and leave specks (val ~ 0).
       const floor = 0.35 * relSize;
@@ -5281,13 +5389,25 @@ export class GraphView extends ItemView {
     let n = 0, inB = 0, inA = 0;
     for (const c of chunks) {
       if (c.force || !Number.isFinite(c.fitX) || c.level === "page") continue;
-      const fx = c.fitX, fy = c.fitY, fz = c.fitZ ?? 0;
+      // The place the chunk is DRAWN at, carried by the fit's move since it was
+      // drawn -- not the raw fit. Shifting the raw fit fought the chunk relax:
+      // relax drew a chunk at x=465, this glided it to fit+hole (~300), the
+      // next relax drew it at 465 again, every capture (2026-12-05, B-249 on a
+      // fresh page: 128 returning nodes). The hole is a keep-out constraint
+      // on that place: a chunk already outside the page's sphere stays put.
+      // Planted `__domvecPlantHoleFromFit`: the raw fit, always shifted.
+      const fromFit = !!(window as any).__domvecPlantHoleFromFit;
+      const dA = c.drawnAt, dF = c.drawnFit;
+      const carried = !fromFit && Array.isArray(dA) && Array.isArray(dF);
+      const fx = carried ? dA[0] + (c.fitX - dF[0]) : c.fitX;
+      const fy = carried ? dA[1] + (c.fitY - dF[1]) : c.fitY;
+      const fz = carried ? dA[2] + ((c.fitZ ?? 0) - dF[2]) : (c.fitZ ?? 0);
       let dx = fx - px, dy = fy - py, dz = fz - pz;
       let r = Math.hypot(dx, dy, dz);
       if (r < 1e-9) { dx = 1; dy = 0; dz = 0; r = 1e-9; }
       const rc = this.drawnRadiusOf ? this.drawnRadiusOf(c) : drawnRadius(c, relSize, media);
       if (r < rp + rc) inB++;
-      const f = (r + hole) / Math.max(r, 1e-9);
+      const f = carried ? (r >= rp + rc ? 1 : (rp + rc) / Math.max(r, 1e-9)) : (r + hole) / Math.max(r, 1e-9);
       const to = [px + dx * f, py + dy * f, pz + dz * f];
       if (Math.hypot(to[0] - px, to[1] - py, to[2] - pz) < rp + rc - 1e-6) inA++;
       c.__holed = true;
@@ -6267,7 +6387,8 @@ export class GraphView extends ItemView {
       window.clearTimeout(this.postTimer);
       this.postTimer = window.setTimeout(() => { this.postStats.runs++; this.relaxChunkView(); }, 1500);
     }
-    this.graph.nodeColor(this.graph.nodeColor());
+    this.batchDirty = true;
+    if (this.plantPerNode || (window as any).__domvecPlantDigestFlicker) this.graph.nodeColor(this.graph.nodeColor());
   }
 
   /** Planted: first paint waits for the page form, then upgrades again (the slow panel). */
@@ -6574,6 +6695,16 @@ export class GraphView extends ItemView {
     // caller that says "to its fit" means "to where the map draws it".
     if (this.scaledMode && !n.force && !n.__spreadHome && Number.isFinite(n.fitX)
         && Math.abs(to[0] - n.fitX) + Math.abs(to[1] - n.fitY) + Math.abs(to[2] - (n.fitZ ?? 0)) < 1e-6) to = this.mapTarget(n);
+    // ONE place per chunk (2026-12-01 jitter: the relax pass spaced a chunk,
+    // then `pullDelta` and `holeRoom` glided it back to its RAW fit, and the
+    // next relax spaced it again -- 723 chunks returning in 13 s). A glide to
+    // the raw fit of a chunk the relax has placed goes to that relaxed place,
+    // carried by however far the fit has moved since. Planted
+    // `__domvecPlantGlideRawFit`: to the raw fit, as before.
+    if (!(window as any).__domvecPlantGlideRawFit && !n.force && n.level !== "page" && Array.isArray(n.drawnAt) && Array.isArray(n.drawnFit)
+        && Number.isFinite(n.fitX) && Math.abs(to[0] - n.fitX) + Math.abs(to[1] - n.fitY) + Math.abs(to[2] - (n.fitZ ?? 0)) < 1e-6) {
+      to = [n.drawnAt[0] + n.fitX - n.drawnFit[0], n.drawnAt[1] + n.fitY - n.drawnFit[1], n.drawnAt[2] + (n.fitZ ?? 0) - n.drawnFit[2]];
+    }
     // A MAPPED node is placed, never animated (141): one answer, no staggering.
     // Live-scan diffs not yet mapped (`n.force`) keep their forces (107).
     if (this.umapAuthority() && !n.force && !smooth) {
@@ -7861,6 +7992,14 @@ export class GraphView extends ItemView {
     const got = await this.sidecar.egoPost("ego/tag", { cid, on });
     if (!got || !Array.isArray(got.cids)) return false;
     this.egoTags = new Set(got.cids);
+    for (const [bid, ben] of this.billboards.entries()) {
+      const ch = (ben as any)?.el?.querySelector?.(".domvec-plane-maps") as HTMLElement | null;
+      if (ch) {
+        const isEgo = this.egoTags.has(String(bid)) || this.egoTags.has(this.storedCidOf(String(bid)));
+        ch.setText(isEgo ? "ego" : "web");
+        ch.toggleClass("is-ego", isEgo);
+      }
+    }
     this.craft?.dirty();
     return this.egoTags.has(cid) === on;
   }
@@ -8072,41 +8211,75 @@ export class GraphView extends ItemView {
   plantNo3DHoverPanel = false;
   /** Planted (G-445): 3D hover opens billboard previews without camera flight. */
   plantNo3DHoverFly = false;
-  hover3dStats: Record<string, any> = { asked: 0, chunk: 0, page: 0, none: 0, over_panel: 0, flown: 0, panel_fly: 0, last: "" };
+  /** Planted (G-502): scan all nodes unthrottled on every pointermove over an overlay. */
+  plantUnthrottledHover3d = false;
+  hover3dStats: Record<string, any> = { asked: 0, chunk: 0, page: 0, none: 0, over_panel: 0, over_fast: 0, flown: 0, panel_fly: 0, last: "" };
   private hover3dAt = 0;
+  private hover3dOverAt = 0;
+  private hover3dOverEl: Element | null = null;
   private hover3dId = "";
   private hover3dNode: any = null;
   private hover3dPanelId = "";
   private hover3dX = -1e9;
   private hover3dY = -1e9;
+  private nodeIndexRef: any[] | null = null;
+  private nodeIndexById = new Map<string, any>();
+  private pageIndexByUrl = new Map<string, any>();
+  private fastLookupNode(id: string, pageUrl = ""): any {
+    const nodes = (this.graph?.graphData()?.nodes || []) as any[];
+    if (this.plantUnthrottledHover3d) {
+      return (id && nodes.find((nd) => String(nd.id) === id))
+        || (pageUrl && nodes.find((nd) => nd.level === "page" && String(nd.url).split("#")[0] === pageUrl))
+        || null;
+    }
+    if (this.nodeIndexRef !== nodes || this.nodeIndexById.size !== nodes.length) {
+      this.nodeIndexRef = nodes;
+      this.nodeIndexById.clear();
+      this.pageIndexByUrl.clear();
+      for (let i = 0; i < nodes.length; i++) {
+        const nd = nodes[i];
+        this.nodeIndexById.set(String(nd.id), nd);
+        if (nd.level === "page" && nd.url) this.pageIndexByUrl.set(String(nd.url).split("#")[0], nd);
+      }
+    }
+    return (id && this.nodeIndexById.get(id)) || (pageUrl && this.pageIndexByUrl.get(pageUrl)) || null;
+  }
   private hover3d(e: PointerEvent): void {
     if (this.plantNo3DHoverPanel || e.buttons) return;
     const over = e.target as HTMLElement | null;
-    if (over?.closest?.(".domvec-plane-card, .domvec-bb, .domvec-graph-bar, .domvec-search3d")) {
+    const overlay = over?.closest?.(".domvec-plane-card, .domvec-bb, .domvec-graph-bar, .domvec-search3d") as HTMLElement | null;
+    if (overlay) {
       this.hover3dStats.over_panel++;
-      // Clear 3D node stationary guard when entering an overlay so returning to
-      // the same 3D node after crossing a billboard/search strip re-flies (`G-445`).
-      this.hover3dId = "";
-      this.hover3dX = -1e9;
-      this.hover3dY = -1e9;
-      if (this.panelsOn === "flyto" && !this.plantNo3DHoverFly && this.graph) {
-        const bbEl = over.closest(".domvec-bb") as HTMLElement | null;
-        const bCard = over.closest(".domvec-browser-card") as HTMLElement | null;
-        const pCard = !bCard ? (over.closest(".domvec-panel-card") as HTMLElement | null) : null;
-        const nodes = this.graph.graphData().nodes as any[];
+      const nowOver = performance.now();
+      const inFlight = !!(this.focusPending || this.focusFrame || (this.agent?.target && nowOver - this.hover3dAt < 900));
+      // Only clear stationary guard once camera flight has settled so panels
+      // sweeping under the pointer mid-flight cannot cause a re-pick storm (`G-502`).
+      if (!inFlight || this.plantUnthrottledHover3d) {
+        this.hover3dId = "";
+        this.hover3dX = -1e9;
+        this.hover3dY = -1e9;
+      }
+      if (!this.plantUnthrottledHover3d && overlay === this.hover3dOverEl && nowOver - this.hover3dOverAt < 80) {
+        this.hover3dStats.over_fast = (this.hover3dStats.over_fast || 0) + 1;
+        return;
+      }
+      this.hover3dOverEl = overlay;
+      this.hover3dOverAt = nowOver;
+      if (this.panelsOn === "flyto" && !this.plantNo3DHoverFly && this.graph
+          && (this.plantUnthrottledHover3d || (!overlay.classList.contains("domvec-graph-bar") && !overlay.classList.contains("domvec-search3d")))) {
+        const bbEl = overlay.classList.contains("domvec-bb") ? overlay : (over!.closest(".domvec-bb") as HTMLElement | null);
+        const bCard = over!.closest(".domvec-browser-card") as HTMLElement | null;
+        const pCard = !bCard ? (over!.closest(".domvec-panel-card") as HTMLElement | null) : null;
         let pNode: any = null;
         if (bbEl) {
-          for (const [id, entry] of this.billboards.entries()) {
-            if ((entry as any)?.el === bbEl) {
-              const baseId = String(id).split("|")[0];
-              const bbUrl = String((entry as any)?.node?.url || "").split("#")[0];
-              pNode = nodes.find((nd) => String(nd.id) === baseId)
-                || (bbUrl && nodes.find((nd) => nd.level === "page" && String(nd.url).split("#")[0] === bbUrl))
-                || null;
-              break;
-            }
+          const cidAttr = String(bbEl.dataset.cid || "");
+          const entry: any = (cidAttr && this.billboards.get(cidAttr)) || [...this.billboards.values()].find((en: any) => en?.el === bbEl);
+          if (entry) {
+            const baseId = String(entry.node?.id || cidAttr).split("|")[0];
+            const bbUrl = String(entry.node?.url || "").split("#")[0];
+            pNode = this.fastLookupNode(baseId, bbUrl);
           }
-        } else if ((bCard || pCard) && !over.closest("webview")) {
+        } else if ((bCard || pCard) && !over!.closest("webview")) {
           const bPath = (bCard || pCard)!.dataset.path || "";
           const bps: any[] = ((window as any).__domvecBrowsers?.browserPanels) || [];
           const bp = bps.find((x) => x && x.path === bPath);
@@ -8115,9 +8288,7 @@ export class GraphView extends ItemView {
           const bView = bp?.view?.() || nb?.view;
           const cid = bp?.chunkShown ? String(bp.chunkShown).split("|")[0] : "";
           const url = String(bView?.shownUrl?.() || "").split("#")[0];
-          pNode = (cid && nodes.find((nd) => String(nd.id) === cid))
-            || (url && nodes.find((nd) => nd.level === "page" && String(nd.url).split("#")[0] === url))
-            || null;
+          pNode = this.fastLookupNode(cid, url);
         }
         if (pNode && Number.isFinite(pNode.x) && this.hover3dPanelId !== String(pNode.id)) {
           this.hover3dPanelId = String(pNode.id);
@@ -8128,6 +8299,7 @@ export class GraphView extends ItemView {
       }
       return;
     }
+    this.hover3dOverEl = null;
     this.hover3dPanelId = "";
     const now = performance.now();
     if (now - this.hover3dAt < 60) return;
@@ -8934,6 +9106,20 @@ export class GraphView extends ItemView {
       }
       const g: any = this.graph;
       if (!g || !this.batch) return;
+      // 2026-12-05 ("Empty embedding projector might be a bug?"): the camera
+      // and its target were found at x = 1.7e11 with every node within 7e3,
+      // an empty view under a full node count. Whatever threw it there, a
+      // camera that far outside the world is never the reader's choice:
+      // reframe, and count it so the source can be traced.
+      // Planted `__domvecPlantLostCamera`: no rescue.
+      if (!(window as any).__domvecPlantLostCamera) {
+        const cp = g.camera?.()?.position, ct = g.controls?.()?.target;
+        const far = (v: any) => !!v && (!Number.isFinite(v.x + v.y + v.z) || Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > 1e6);
+        if ((far(cp) || far(ct)) && this.reframe) {
+          this.cameraRescues = { n: this.cameraRescues.n + 1, last: { at: Date.now(), cam: cp ? [cp.x, cp.y, cp.z] : null, target: ct ? [ct.x, ct.y, ct.z] : null, craftR: (this.craft as any)?.heldR ?? null, craftAnchor: (this.craft as any)?.stats?.anchor ?? null, worldR: (() => { try { return this.shellOf(g.graphData().nodes).r; } catch { return null; } })(), mode: (this as any).agent?.mode ?? null, focus: this.focusNode ? String(this.focusNode.id) : null } };
+          this.reframe();
+        }
+      }
       this.stepGlides();
       // A mapped newcomer appears AT its scaled place, every frame and in both
       // views -- a cool simulation does not tick, and the chunk view runs none.
@@ -9029,7 +9215,8 @@ export class GraphView extends ItemView {
       // nodes, a hitch the reader sees as a stutter. A slot the patch cannot
       // settle falls back to the full sync. Planted `plantNetFullSync`.
       const rolling = big && !this.plantNetFullSync && !!this.batchSyncedAt;
-      if (!this.plantSyncEveryFrame && !this.batchDirty && !this.glides.size && (rolling || now - this.batchSyncedAt < net)) {
+      const glideForcesSync = !!(window as any).__domvecPlantDigestFlicker && this.glides.size > 0;
+      if (!this.plantSyncEveryFrame && !this.batchDirty && !glideForcesSync && (rolling || now - this.batchSyncedAt < net)) {
         if (rolling) {
           const ns = g.graphData().nodes;
           const dtf = this.netAt ? Math.min(500, now - this.netAt) : 16;
@@ -9058,9 +9245,12 @@ export class GraphView extends ItemView {
           this.batchStats.moved = (this.batchStats.moved || 0) + 1;
         }
         // Link LOD: the camera moved, so each link end's drawn size did.
+        // Throttled to 120 ms on large graphs during flight (`G-502`).
         {
           const cam: any = g.camera(); const key = cam ? cam.position.x.toFixed(1) + "," + cam.position.y.toFixed(1) + "," + cam.position.z.toFixed(1) + "," + cam.quaternion.w.toFixed(4) : "";
-          if (key !== this.lodCamKey) { this.lodCamKey = key; this.batch.refreshLinkLod(); }
+          if (key !== this.lodCamKey && (!big || this.plantUnthrottledHover3d || now - this.lodCamAt >= 120)) {
+            this.lodCamKey = key; this.lodCamAt = now; this.batch.refreshLinkLod();
+          }
         }
         this.batchStats.skipped++;
         return;
@@ -9402,7 +9592,7 @@ export class GraphView extends ItemView {
       onFieldDone: () => this.releaseHeld(entry),
     });
     const toggle = entry.el.querySelector(".domvec-bb-head") as HTMLElement | null;
-    if (toggle && !toggle.querySelector(".domvec-bb-form")) {
+    if (this.plantLegacyFlipButton && toggle && !toggle.querySelector(".domvec-bb-form")) {
       const t = toggle.createSpan({ cls: "domvec-bb-form", text: "md" });
       t.setAttr("aria-label", "distilled form");
       t.onpointerdown = (e: PointerEvent) => e.stopPropagation();
@@ -9588,31 +9778,58 @@ export class GraphView extends ItemView {
       if (!node) await new Promise((r) => window.setTimeout(r, 500));
     }
     if (!node || !this.pinWanted.has(cid)) return false;
+    // Direct 3D ego graph addition (`G-501`): pinned chunks join `EGO["cids"]`
+    // directly so ego craft orbs and ego-scoped searches surface diverse chunks.
+    if (!(window as any).__domvecPlantPinNotInEgo && !String(cid).startsWith("f:")) {
+      void this.tagEgo(this.storedCidOf(drawnAs) || cid, true);
+    }
     await this.openBillboard(node, true);
-    // STUCK on the 2D plane (PLUGIN_GOAL 133: "the panel should (instead of
-    // showing in the clipboard) then emerge as its 2D editor equivalent, the
-    // exact same thing as the billboards ... but just as stuck panels"): the
-    // same two-view billboard, held where it opened instead of following its
-    // node; its head drags it. Planted `plantPinFollows`: it follows, as before.
+    // STUCK on the 2D plane (PLUGIN_GOAL 133, 247): unified cursor-fence slate
+    // chunk card -- cursor outside ` ```chunk ` renders the page/HTML chunk,
+    // cursor inside ` ```chunk ` renders the markdown + affordances (`G-500`).
     const stuck: any = this.billboards.get(drawnAs);
     if (stuck && !this.plantPinFollows) {
       stuck.pinned = true; stuck.el.addClass("is-stuck"); stuck.el.removeClass("is-preview"); this.stuckPins++;
-      // The page form is the billboard's default whenever the chunk's page is
-      // open (133: "the exact same thing as the billboards (two-view; web
-      // rendered and markdown)"). Its attempt is let finish first, and the
-      // stuck markdown is a FALLBACK that yields to a page form that landed:
-      // re-rendered unconditionally, it emptied the body after the page form
-      // had drawn -- D-36, run 112: snapshot held (18,430 chars), panel left
-      // in markdown in one arm and in page form in the next, by timing alone.
-      // Planted `plantPanelRace`: the markdown overwrites, as before.
       if (stuck.pageAttempt && !this.plantPanelRace) await Promise.race([Promise.resolve(stuck.pageAttempt).catch(() => false), new Promise((r) => window.setTimeout(r, 3000))]);
-      if (stuck.form !== "page") await this.renderForm(stuck, "markdown", true, !this.plantPanelRace).catch(() => false);
-      // Opened FROM THE EGO, it opens on the plane beside that node (PLUGIN_GOAL
-      // 159: the world's panels are "the authority of how we extend on the
-      // representations ... at the precise level in the 2D computation graph
-      // plane"): the same panel the world draws, held at the ego node and
-      // inside the pane, its tether still reaching its world node. Opened from
-      // the world, it stays where its world node is. Planted `plantPanelAtWorld`.
+      if (stuck.form !== "page") {
+        // Fast initial paint while cursor is outside the panel (zero cold WorkspaceLeaf hitch).
+        const wasStatic = this.plantHoverStatic;
+        this.plantHoverStatic = true;
+        try { await this.renderForm(stuck, "markdown", true, !this.plantPanelRace).catch(() => false); }
+        finally { this.plantHoverStatic = wasStatic; }
+      }
+      // Lazy cursor-fence editor mount (`G-500`, `G-502`): while the cursor is
+      // outside the stuck card, the visual page/HTML form shows immediately with
+      // zero 900 ms CodeMirror leaf hitch; clicking inside the card body mounts
+      // the ` ```chunk ` fence note with cursor inside so Live Preview shows its
+      // markdown + affordance tools (and moving cursor to line 0 shows the page).
+      const bodyEl = stuck.el.querySelector(".domvec-bb-body") as HTMLElement | null;
+      if (bodyEl && !stuck.__lazyFenceWired) {
+        stuck.__lazyFenceWired = true;
+        bodyEl.addEventListener("pointerdown", (ev: PointerEvent) => {
+          if (this.plantLegacyFlipButton || this.plantStaticMarkdown || (window as any).__domvecPlantChunkPlainNote) return;
+          if (stuck.cellLeaf || stuck.__mountingFence) return;
+          const tg = ev.target as HTMLElement | null;
+          if (tg?.closest?.("a, button, input, select, textarea, [data-domvec-address]")) return;
+          stuck.__mountingFence = true;
+          void (async () => {
+            try {
+              stuck.payload = stuck.payload || (await this.chunkPayload(drawnAs).catch(() => null));
+              const cellMd = this.chunkMarkdown(stuck.payload);
+              const okCell = await this.mountCell(stuck, bodyEl, cellMd, true);
+              if (okCell && bodyEl.isConnected) {
+                bodyEl.querySelectorAll(":scope > :not(.domvec-bb-cell)").forEach((ch) => ch.remove());
+                const cBox = bodyEl.querySelector(".domvec-bb-cell") as HTMLElement | null;
+                if (cBox) cBox.style.display = "";
+                const ed = (stuck.cellLeaf?.view as any)?.editor;
+                if (ed) { ed.focus(); ed.setCursor({ line: 3, ch: 0 }); }
+              }
+            } finally {
+              stuck.__mountingFence = false;
+            }
+          })();
+        });
+      }
       if (at) this.placeInPane(stuck.el, at.x + 14, at.y - 18);
     }
     if (drawnAs !== cid) {
@@ -9641,7 +9858,12 @@ export class GraphView extends ItemView {
   plantStaticMarkdown = false;
   plantStuckWaitsBlank = false;
   plantChunkHeadButtons = false;
+  plantLegacyFlipButton = false;
+  plantHoverMountsCell = false;
+  plantBloatedChunkCache = false;
+  plantCarryPlainMd = false;
   lodCamKey = "";
+  lodCamAt = 0;
   plantReglideProjected = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;
@@ -9654,19 +9876,20 @@ export class GraphView extends ItemView {
     const vault = this.app.vault;
     if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
     let f: any = vault.getAbstractFileByPath(path);
-    // A chunk panel is ONE ```chunk fence (PLUGIN_GOAL 228, answering 220):
-    // the cursor outside it shows the live page, inside it the chunk's
-    // markdown with its affordances as tool cells (chunkcell.ts, G-456). A new
-    // note is the bare fence (filled from the store on first render); a plain
-    // note written before 228 is wrapped, its text kept below the separator.
-    // Planted `__domvecPlantChunkPlainNote`: plain markdown, as before.
+    // A chunk panel is ONE ```chunk fence (`PLUGIN_GOAL 228, 247`, `G-500`):
+    // `# <title>` sits on line 0 above the fence so initial cursor `{line:0,ch:0}`
+    // is OUTSIDE the fence (rendering the visual page/HTML chunk), while clicking
+    // inside the fence switches Live Preview to the hydrated markdown + tools.
     const fenced = !(window as any).__domvecPlantChunkPlainNote;
     const realCid = String(entry.node.id);
+    const pay = entry.payload || null;
+    const rawTitle = mdTitle(String((pay?.lines?.[0]?.text) || entry.node?.name || entry.node?.title || "")) || realCid.slice(0, 16);
+    const preHydrated = md || (pay ? ((pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim()) : "");
     if (!f) {
-      f = await vault.create(path, fenced ? chunkFenceNote(realCid, "") : (md || ""));
+      f = await vault.create(path, fenced ? chunkFenceNote(realCid, preHydrated, rawTitle) : (md || ""));
       this.cellStats.written++;
     } else if (fenced) {
-      await vault.process(f, (t: string) => /^\s*(`{3,})chunk\b/.test(t) ? t : chunkFenceNote(realCid, t));
+      await vault.process(f, (t: string) => /(^|\n)\s*(`{3,})chunk\b/.test(t) ? t : chunkFenceNote(realCid, t || preHydrated, rawTitle));
     }
     const Leaf: any = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;
     if (!Leaf) return false;
@@ -9677,6 +9900,8 @@ export class GraphView extends ItemView {
     if (out) { out.box = box; out.leaf = leaf; }
     box.appendChild(leaf.containerEl);
     await leaf.openFile(f, chunkNoteState(f.path));
+    // Park initial cursor on line 0 (outside ```chunk) so the visual chunk renders first (`G-500`).
+    try { (leaf.view as any)?.editor?.setCursor?.({ line: 0, ch: 0 }); } catch { /* convenience */ }
     entry.cellLeaf = leaf; entry.cellPath = path;
     this.cellStats.mounted++;
     return true;
@@ -9716,13 +9941,17 @@ export class GraphView extends ItemView {
     const path = cell?.dataset.path || "";
     const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
     if (f) {
-      const pay: any = await this.chunkPayload(String(entry.node.id)).catch(() => null);
+      const realCid = String(entry.node.id);
+      const pay: any = await this.chunkPayload(realCid).catch(() => null);
       const md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join(String.fromCharCode(10));
       if (md.trim()) {
         const NL = String.fromCharCode(10);
-        await this.app.vault.process(f as any, (t: string) => t.replace(/\s*$/, "") + NL + NL + md + NL);
+        const block = this.plantCarryPlainMd
+          ? md
+          : formatChunkFence({ ...(pay || {}), cid: realCid, url: String((pay && pay.url) || entry.node?.url || "") });
+        await this.app.vault.process(f as any, (t: string) => t.replace(/\s*$/, "") + NL + NL + block + NL);
         this.carryStats.into_cell++; this.carryStats.last_cell = path;
-        this.closeBillboard(String(entry.node.id));
+        this.closeBillboard(realCid);
         return "cell";
       }
     }
@@ -9808,6 +10037,10 @@ export class GraphView extends ItemView {
     this.pinWanted.delete(cid);
     const id = this.pinAlias.get(cid) || cid;
     this.pinAlias.delete(cid);
+    if (!(window as any).__domvecPlantPinNotInEgo && !String(cid).startsWith("f:")) {
+      void this.tagEgo(cid, false);
+      if (id !== cid) void this.tagEgo(id, false);
+    }
     const entry: any = this.billboards.get(id);
     if (entry && entry.pins) entry.pins.delete(cid);
     // Another pin still shows through this billboard: it stays.
@@ -10124,7 +10357,15 @@ export class GraphView extends ItemView {
     const rs0 = g.nodeRelSize(), media0 = this.drawnMedia;
     const sameSize = (n: any) => Number.isFinite(n.drawnHalf)
       && Math.abs(n.drawnHalf - (this.plantRelaxHalfEdge ? this.lookOf(n, rs0, media0).half : this.drawnRadiusOf(n))) <= 0.1 * Math.max(n.drawnHalf, 1e-6);
-    const placed = (n: any) => !this.plantNoDrawn && ((!!n.drawnAt && sameSize(n)) || n.level === "page");
+    // ...and only for the FIT it was relaxed from (2026-12-01 jitter: a page
+    // node's stored place outlived its fit, and the relax put it back there
+    // while the map glided it to the new fit -- 1,010 nodes flipping between
+    // two places every 1-3 s while a page streamed). Planted
+    // `__domvecPlantStaleDrawn`: the stored place counts whatever the fit.
+    const fitSame = (n: any) => !!(window as any).__domvecPlantStaleDrawn || (Array.isArray(n.drawnFit)
+      && Math.abs(n.drawnFit[0] - n.fitX) + Math.abs(n.drawnFit[1] - n.fitY) + Math.abs(n.drawnFit[2] - (n.fitZ ?? 0)) < 1e-6);
+    const teleOwned = (n: any) => this.level !== "chunk" && Array.isArray(n.__tele) && Number.isFinite(n.x) && !(window as any).__domvecPlantGlideRawFit;
+    const placed = (n: any) => !this.plantNoDrawn && ((!!n.drawnAt && sameSize(n) && fitSame(n)) || n.level === "page" || teleOwned(n));
     const stored = nodes.filter(placed).length;
     if (stored === N && this.plantRelaxNewOnly) {
       this.chunkRelaxStats = { ...this.chunkRelaxStats, runs: this.chunkRelaxStats.runs, from_store: N, relaxed: 0 } as any;
@@ -10145,8 +10386,15 @@ export class GraphView extends ItemView {
       H[i] = Math.max(1e-6, this.plantRelaxHalfEdge ? this.lookOf(n, rs, media).half : this.drawnRadiusOf(n));
       F[3 * i] = n.fitX; F[3 * i + 1] = n.fitY; F[3 * i + 2] = n.fitZ ?? 0;
       // A stored place starts where it was left; only the new nodes start at their fit.
-      const d = !this.plantNoDrawn && n.drawnAt;
-      P[3 * i] = d ? d[0] : F[3 * i]; P[3 * i + 1] = d ? d[1] : F[3 * i + 1]; P[3 * i + 2] = d ? d[2] : F[3 * i + 2];
+      // A stored place whose fit has since moved is CARRIED by that move
+      // (drawnAt + fit - drawnFit): its spacing kept, no snap to the raw fit
+      // and relax back out (2026-12-01: 723 chunks returning in 13 s while a
+      // page streamed, each pass restarting them at the fit).
+      const d = !this.plantNoDrawn && n.level !== "page" && Array.isArray(n.drawnAt) ? n.drawnAt : null;
+      const df = d && Array.isArray(n.drawnFit) && !(window as any).__domvecPlantStaleDrawn
+        ? [F[3 * i] - n.drawnFit[0], F[3 * i + 1] - n.drawnFit[1], F[3 * i + 2] - n.drawnFit[2]] : [0, 0, 0];
+      if (teleOwned(n)) { P[3 * i] = n.x; P[3 * i + 1] = n.y; P[3 * i + 2] = n.z ?? 0; }
+      else { P[3 * i] = d ? d[0] + df[0] : F[3 * i]; P[3 * i + 1] = d ? d[1] + df[1] : F[3 * i + 1]; P[3 * i + 2] = d ? d[2] + df[2] : F[3 * i + 2]; }
     });
     // The cell is a typical node's reach, not the largest one's: a few big
     // pictures would make every cell hold the whole cloud.
@@ -10274,6 +10522,7 @@ export class GraphView extends ItemView {
           save.push([String(n.id), x, y, z / DEPTH, n.fitX, n.fitY, (n.fitZ ?? 0) / DEPTH, H[i]]);
         }
         n.drawnAt = [x, y, z];
+        n.drawnFit = [n.fitX, n.fitY, n.fitZ ?? 0];
         n.drawnHalf = H[i];
         const sh = Math.hypot(x - F[3 * i], y - F[3 * i + 1], z - F[3 * i + 2]);
         if (sh > 1e-6) shifted++;
@@ -11088,7 +11337,14 @@ export class GraphView extends ItemView {
           fitX: built.fitX, fitY: built.fitY, fitZ: built.fitZ,
         });
         if (posMoved) {
-          this.glide(existing, [built.x, built.y, built.z]);
+          // Under UMAP authority the SPACING pass (`fitChunkSizes`, below) is
+          // the one placement: placing at the raw fit here first threw every
+          // drawn node to its raw fit on each capture and `fitChunkSizes` slid
+          // it back -- the world jittering while a page streamed (2026-12-01
+          // "TONS of jittering"; ~1,000 nodes, every 0.5-1.5 s). Planted
+          // `__domvecPlantRawFitFirst`: the raw placement first, as before.
+          if ((window as any).__domvecPlantRawFitFirst || existing.force || !this.umapAuthority() || this.plantChunkForces)
+            this.glide(existing, [built.x, built.y, built.z]);
           out.moved++;
         }
       } else {
@@ -11231,12 +11487,14 @@ export class GraphView extends ItemView {
       drawnAt: Array.isArray((n as any).drawn)
         ? [(n as any).drawn[0], (n as any).drawn[1], ((n as any).drawn[2] ?? 0) * DEPTH] : undefined,
       drawnHalf: (n as any).drawn_half,
+      // A stored place loads valid for the fit it loads with (it was saved beside it).
+      drawnFit: Array.isArray((n as any).drawn) ? [n.pos[0], n.pos[1], (n.pos[2] ?? 0) * DEPTH] : undefined,
       // The payload's own `val` when it has one, because a page node's size
       // is its CHUNK COUNT and it has no characters of its own. Deriving it
       // from `chars` gave every one of 96 pages the same radius -- a
       // 1,173-chunk reference index drawn as the same dot as a one-chunk
       // stub -- and the `val` the layout computed was simply discarded here.
-      val: n.val ?? Math.max(1, Math.sqrt(n.chars)),
+      val: n.level === "chunk" ? (n.val ?? Math.max(1, Math.sqrt(n.chars))) : clusterVal(n.val ?? Math.max(1, Math.sqrt(n.chars))),
       //: The territory this node must stay inside, and the point it is
       //: measured from (`D-27`). Present only on what an unfolding
       //: produced; a page node owns the whole cloud and is bounded by
@@ -11829,7 +12087,7 @@ export class GraphView extends ItemView {
         // where the reader last saw the chunk, not the fit before relaxing.
         // Scaled map (G-324): at S x fit, and no relax pass after.
         if (this.scaledMode) { const t = this.mapTarget(n); n.x = n.fx = t[0]; n.y = n.fy = t[1]; n.z = n.fz = t[2]; n.__mapped = true; continue; }
-        const d = !this.plantNoDrawn && n.drawnAt;
+        const d = !this.plantNoDrawn && n.drawnAt && (!!(window as any).__domvecPlantStaleDrawn || !Array.isArray(n.drawnFit) || Math.abs(n.drawnFit[0] - n.fitX) + Math.abs(n.drawnFit[1] - n.fitY) + Math.abs(n.drawnFit[2] - (n.fitZ ?? 0)) < 1e-6) && n.drawnAt;
         if (d) { n.x = n.fx = d[0]; n.y = n.fy = d[1]; n.z = n.fz = d[2]; }
         else { n.x = n.fx = n.fitX; n.y = n.fy = n.fitY; n.z = n.fz = n.fitZ ?? 0; }
       }
@@ -12395,7 +12653,14 @@ export class GraphView extends ItemView {
       // the world), backed off by the gap, so the craft is in the shot.
       // On the camera (the 2D plane, 159) the craft is in every shot already:
       // the world alone is framed, centred.
-      const k = this.agent.mode === "map" && this.craft && !this.craft.onCamera() ? this.craft.where() : null;
+      // A craft CARRIED by the camera (B-242: "stationary to the camera's
+      // origin") is never framed: framing it backed the camera off by the
+      // gap, which carried the craft further, a runaway -- the camera at
+      // 1e4..1e11 from a 70-unit cloud, an empty projector (2026-12-05, 48
+      // rescues). Planted `__domvecPlantFrameCarriedCraft`.
+      const carried = !!this.craft && !(this.craft as any).plantNoInset && !(window as any).__domvecPlantCraftInset;
+      const k = this.agent.mode === "map" && this.craft && !this.craft.onCamera()
+        && (!carried || (window as any).__domvecPlantFrameCarriedCraft) ? this.craft.where() : null;
       let eye = { x: c.x, y: c.y, z: c.z + this.fullViewDist };
       if (k && Number.isFinite(k.x)) {
         const gap = Math.hypot(k.x - c.x, k.y - c.y, k.z - c.z) || 1;
