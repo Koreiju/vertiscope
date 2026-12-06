@@ -2,7 +2,17 @@
 // a shown result's brightness by its distance from the scrolled index.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { visibleCount, brightness, softIndex, fade } from "../src/searchfield.ts";
+import { build } from "esbuild";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL, fileURLToPath } from "node:url";
+
+// Bundled first: node cannot resolve the module's extensionless `./edgeresize`.
+const out = join(mkdtempSync(join(tmpdir(), "searchfield-")), "searchfield.mjs");
+await build({ entryPoints: [fileURLToPath(new URL("../src/searchfield.ts", import.meta.url))], bundle: true, format: "esm",
+              platform: "node", outfile: out, logLevel: "silent", external: ["obsidian", "electron"] });
+const { visibleCount, brightness, softIndex, fade } = await import(pathToFileURL(out).href);
 
 test("the very left shows the first result, the very right all k", () => {
   assert.equal(visibleCount(0, 20), 1);
@@ -32,7 +42,7 @@ test("the soft index brightens the frontier smoothly", () => {
 
 // Item 109: a held arrow key steps faster the longer it is held.
 {
-  const { holdStep } = await import("../src/searchfield.ts");
+  const { holdStep } = await import(pathToFileURL(out).href);
   assert.equal(holdStep(0), 1);
   assert.equal(holdStep(400), 1);
   assert.ok(holdStep(1600) > holdStep(1000) && holdStep(1000) >= holdStep(400));
@@ -44,7 +54,7 @@ test("the soft index brightens the frontier smoothly", () => {
 
 // Item 106: a re-rank diff counts what was added, removed and moved.
 {
-  const { rankDiff, barGradient } = await import("../src/searchfield.ts");
+  const { rankDiff, barGradient } = await import(pathToFileURL(out).href);
   const h = (c) => ({ cid: c, url: "" });
   assert.deepEqual(rankDiff([h("a"), h("b"), h("c")], [h("a"), h("b"), h("c")]), { added: 0, removed: 0, moved: 0 });
   assert.deepEqual(rankDiff([h("a"), h("b"), h("c")], [h("d"), h("a"), h("c")]), { added: 1, removed: 1, moved: 1 });
@@ -60,7 +70,7 @@ console.log("searchfield: hold, diff, gradient ok");
 // PLUGIN_GOAL 154 (2026-10-17): "showing 2000 / 2000 results, 29 retrieved of
 // 587 matching" -- the fields' bound is what matches, not a fixed 2000.
 {
-  const { fieldBounds } = await import("../src/searchfield.ts");
+  const { fieldBounds } = await import(pathToFileURL(out).href);
   test("k/n are bounded by the number matching", () => {
     assert.deepEqual(fieldBounds(2000, 2000, 587), { k: 587, n: 587, cap: 587 });
     assert.deepEqual(fieldBounds(20, 50, 587), { k: 20, n: 50, cap: 587 });
@@ -78,7 +88,7 @@ console.log("searchfield: hold, diff, gradient ok");
 // G-222 (PLUGIN_GOAL 151): the strip stands where the bar stands, and is lit
 // as the nodes are.
 {
-  const { stripScrollFor, stripLight, brightness } = await import("../src/searchfield.ts");
+  const { stripScrollFor, stripLight, brightness } = await import(pathToFileURL(out).href);
   test("the strip's scroll follows the bar's fraction", () => {
     assert.equal(stripScrollFor(0, 2000, 500), 0);
     assert.equal(stripScrollFor(1, 2000, 500), 1500);

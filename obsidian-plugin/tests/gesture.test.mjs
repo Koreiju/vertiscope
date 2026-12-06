@@ -20,6 +20,16 @@ test("what is not a gesture", () => {
   assert.equal(gestureIn("[ab]()", 5), null);                         // two characters
   assert.equal(gestureIn("[radix tree](https://x)", 13), null);         // already a link
   assert.equal(gestureIn("![an okapi]()", 12), null);                   // an image
-  assert.equal(gestureIn("[radix tree] ()", 14), null);                 // not the four symbols
   assert.equal(gestureIn("[radix tree](", 13), null);                   // no ) yet
+});
+
+// PLUGIN_GOAL 137 (10), 2026-11-07: "[ love messages ] ()" never fired. Space
+// between `]` and `(` is the gesture too; planted (tight) it is not.
+test("a space between ] and ( is still the gesture; planted tight, it is not", () => {
+  assert.deepEqual(gestureIn("[radix tree] ()", 14), { ch: 14, query: "radix tree" });
+  assert.deepEqual(gestureIn("[ love messages ] ()", 19), { ch: 19, query: "love messages" });
+  const had = "window" in globalThis, was = globalThis.window;
+  globalThis.window = { __domvecPlantTightGesture: true };
+  try { assert.equal(gestureIn("[radix tree] ()", 14), null); }
+  finally { if (had) globalThis.window = was; else delete globalThis.window; }
 });

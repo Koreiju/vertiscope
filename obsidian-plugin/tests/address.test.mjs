@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addressTarget } from "../src/address.ts";
 
-const ddg = (q) => "https://duckduckgo.com/?q=" + encodeURIComponent(q) + "&ia=web";
+// `+` for a space (2026-11-18): DuckDuckGo rewrites `%20` to it in place, and
+// the two spellings of one results page were stored as two pages.
+const ddg = (q) => "https://duckduckgo.com/?q=" + encodeURIComponent(q).replace(/%20/g, "+") + "&ia=web";
 
 test("words are a DuckDuckGo search", () => {
   for (const q of ["patricia trie", "how do radix trees work?", "zucchini", "c++ templates", "what is arxiv.org"]) {
@@ -88,7 +90,10 @@ test("a prose list that fits is ONE unit; a list too big for one keeps the item 
   const L = (a, t) => ({ text: t, key: "u|" + a });
   const bullets = [L("/r/ul/li", "Familiarity with the terminal"), L("/r/ul/li[2]", "Ability to read and write code"),
                    L("/r/ul/li[3]", "Basic software debugging"), L("/r/ul/li[4]", "Enough time to commit")];
-  assert.equal(unitOf(bullets, "/r/ul/li[2]").at, "/r/ul");
+  // The list IS the whole chunk here, and a unit that is the whole chunk is
+  // null: the chunk itself opens (graph.ts `u ? base|u.at : base`, 5583ec4).
+  // Not the bullet -- that is what this asks.
+  assert.equal(unitOf(bullets, "/r/ul/li[2]"), null);
   globalThis.__domvecPlantItemAlways = true;
   try { assert.equal(unitOf(bullets, "/r/ul/li[2]").at, "/r/ul/li[2]"); }
   finally { globalThis.__domvecPlantItemAlways = false; }
@@ -107,8 +112,8 @@ test("a short list whose items are several lines each is one unit", () => {
     lines.push({ text: `item ${i} ${part}` }); addrs.push(`/html/body/article/ol/li[${i}]/${part}`);
   }
   const got = unitOf(lines.map((l, i) => ({ ...l, key: "u|" + addrs[i] })), "/html/body/article/ol/li[2]/code");
-  assert.equal(got && got.at, "/html/body/article/ol");
-  assert.equal(got.lines.length, 12);
+  // All 12 lines are the list, so the unit is the whole chunk: null (5583ec4).
+  assert.equal(got, null);
   globalThis.__domvecPlantItemAlways = true;
   try {
     const planted = unitOf(lines.map((l, i) => ({ ...l, key: "u|" + addrs[i] })), "/html/body/article/ol/li[2]/code");
@@ -151,9 +156,10 @@ test("a track row's image and its title open the same unit -- the row", () => {
   assert.equal(img && img.at, "/html/body/ol/li[3]");
   assert.equal(title && title.at, "/html/body/ol/li[3]");
   assert.equal(title.lines.length, 6);
-  // A chunk that IS one row (no list among its lines) is whole.
+  // A chunk that IS one row (no list among its lines) is whole: null, the
+  // chunk itself (5583ec4).
   const one = keyed.filter((_l, i) => addrs[i].startsWith("/html/body/ol/li[2]/"));
-  assert.equal(unitOf(one, "/html/body/ol/li[2]/div[2]/button/div/div[2]").lines.length, 6);
+  assert.equal(unitOf(one, "/html/body/ol/li[2]/div[2]/button/div/div[2]"), null);
   // Planted: the first level with three lines -- the title block alone.
   globalThis.__domvecPlantSubUnit = true;
   try { assert.equal(unitOf(keyed, "/html/body/ol/li[3]/div[2]/button/div/div[2]").at, "/html/body/ol/li[3]/div[2]/button/div/div[2]"); }

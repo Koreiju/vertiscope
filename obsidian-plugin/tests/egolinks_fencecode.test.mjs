@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import esbuild from "esbuild";
+import { fileURLToPath } from "node:url";
 import { migrateDeprecatedSlateText, titleOfNote } from "../src/egolinks.ts";
 
 async function loadFencecode() {
   const res = await esbuild.build({
-    entryPoints: ["obsidian-plugin/src/fencecode.ts"],
+    // From this file, not the cwd: run from obsidian-plugin/ (as every other
+    // test here is) the repo-root path did not resolve.
+    entryPoints: [fileURLToPath(new URL("../src/fencecode.ts", import.meta.url))],
     bundle: true,
     format: "esm",
     write: false,
