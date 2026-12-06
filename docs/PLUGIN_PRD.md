@@ -1034,7 +1034,7 @@ change (R-E3a below).
 |---|---|---|
 | R-D1 | "plugs into Obsidian graph view" | Done -- evidence (cited 2026-11-22): `export.py` (web links as `[[note|words]]` so Obsidian's graph view shows them) |
 | R-D2 | "Align markdown graph view links with web links with web chunks" | Done -- evidence (cited 2026-11-22): `export.py` |
-| R-D3 | "Clickable markdown deciding which vault artifact to inline hyperlink via the panel's full patricia trie address" | Done |
+| R-D3 | "Clickable markdown deciding which vault artifact to inline hyperlink via the panel's full patricia trie address" | **Done** -- a link in a chunk's markdown becomes a vault link to the chunk its target page landed on, chosen by `link_targets` (`domvec/obsidian/export.py`), the same rule for the export and the plugin's `/` gesture; `tests/test_obsidian_export.py` (a web link becomes a graph edge; link_targets name the same chunk the export linked to; a target resolves through frontmatter as the plugin does; a resolved link wins over absolutising) -- 4 passed 2026-12-06 |
 | R-D4 | "Source the right other plugin packages first to see how they work, then fork findings over" | **Standing** -- a working practice, not a feature ("source the right other plugin packages first"); counted with the `X-*` principles, not as built work -- was Done |
 
 **R-D1** deliberately does not touch Obsidian's own graph view. It has no
@@ -1112,7 +1112,7 @@ until the user says which of those two directions matters.
 
 | # | Requirement | Status |
 |---|---|---|
-| R-G1 | "Selenium navigations ported from interactions with the shadow DOM distilled in its Obsidian form" | Done |
+| R-G1 | "Selenium navigations ported from interactions with the shadow DOM distilled in its Obsidian form" | **Done** -- not through Selenium: the sensor moved into Electron (`P-B3`), and a stored trie address is replayed as an action on the live page by `domvec/obsidian/enact.py` (`tests/test_obsidian_enact.py`: plans hand back the STORED xpath, unscanned/unstored/never-visit addresses refused; 13 passed 2026-12-06) and driven in the app by live check `G-111` (a panel control acts on the live page through its trie address; pass, `build_analytics/live_confirmations.md`, 2026-11-22) |
 | R-G2 | "so the user scrolls and interacts in Obsidian while the Selenium remote browser does the real scanning" | **Superseded** — answered the other way and better: the reader scrolls and interacts in a browser that is INSIDE Obsidian, and the same surface does the scanning (`G-47`, `P-B2` — `live_capture_on` true while navigating). There is no remote browser to drive, which removes the round trip this row was designing around |
 | R-G3 | "or the graph RAG database purely when offline" | Done Evidence (cited 2026-11-21): `tests/test_offline_pages.py` (`test_the_trace_alone_draws_the_page_with_its_pictures`: the page drawn from the store alone, no connection). |
 
