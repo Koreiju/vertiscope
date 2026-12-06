@@ -4653,7 +4653,7 @@ export function makeChecks(env) {
           } finally {
             try { if (savedPlace === null) localStorage.removeItem("domvec-search-panel"); else localStorage.setItem("domvec-search-panel", savedPlace); if (wasPanel) f.setPanel(true); } catch (e) {}
             v.plantNoGlass = false; v.plantNoTopFlight = false; if (bv) bv.plantNoWebSearch = false; f.input.value = ""; await f.run();
-            if (v.level !== startLevel && unit) { unit.click(); await settle(); }
+            if (v.level !== startLevel && unit && !window.__domvecChunkSession) { unit.click(); await settle(); }
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
@@ -26951,7 +26951,8 @@ export function makeChecks(env) {
   const FAMILY_OF_ID = { "G-333": "graph", "G-318": "app", "G-109": "fixture:busy_feed",
     // ONE chunk-view session (compaction): these enter the 7,000-node chunk view
     // only as a precondition; run back to back they pay its switch once.
-    "G-170": "graph:chunkview", "G-174": "graph:chunkview", "G-286": "graph:chunkview", "G-290": "graph:chunkview" };
+    "G-170": "graph:chunkview", "G-174": "graph:chunkview", "G-286": "graph:chunkview", "G-290": "graph:chunkview",
+    "G-157": "graph:chunkview", "G-360": "graph:chunkview", "G-361": "graph:chunkview" };
   const familyOf = (c) => {
     if (c.family) return c.family;
     if (FAMILY_OF_ID[c.id]) return FAMILY_OF_ID[c.id];
@@ -29290,7 +29291,17 @@ export function makeChecks(env) {
       c.run = async () => {
         await evaluate(`(() => { window.__domvecChunkSession = ${!last}; return true; })()`, { timeout: 10000 }).catch(() => 0);
         try { return await orig(); }
-        finally { if (last) await evaluate("(() => { window.__domvecChunkSession = false; return true; })()", { timeout: 10000 }).catch(() => 0); }
+        finally {
+          // The session closes by putting the url view back itself: not every
+          // member restores (G-360, G-361 never did).
+          if (last) await evaluate(`(async () => {
+            window.__domvecChunkSession = false;
+            const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+            const unit = v && [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+            if (v && v.level === "chunk" && unit) { unit.click(); for (let i = 0; i < 120 && v.level === "chunk"; i++) await new Promise((r) => setTimeout(r, 250)); }
+            return v ? v.level : null;
+          })()`, { timeout: 45000 }).catch(() => 0);
+        }
       };
     });
   }
