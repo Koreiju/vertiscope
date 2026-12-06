@@ -20674,7 +20674,7 @@ export function makeChecks(env) {
     },
     {
       id: "PG-134-chat-entry",
-      asks: "a chat cell is one of the primary cells (PLUGIN_GOAL 134): the retrieval bar offers 'chat cell'; picked, it opens a notebook panel whose note is domvec: chat and whose head shows ask; planted (plantNoChatEntry) no such entry",
+      asks: "a chat cell is one of the primary cells (PLUGIN_GOAL 134): the retrieval bar offers 'chat cell'; picked, it opens a notebook panel whose note holds a ```chat fence drawn as the chat cell (G-422; the `domvec: chat` note it once made is retired, kept only on __domvecPlantChatPanel); planted (plantNoChatEntry) no such entry",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -20686,25 +20686,25 @@ export function makeChecks(env) {
           if (!input) return { error: "no bar" };
           input.focus(); input.value = "chat"; input.dispatchEvent(new Event("input")); await sleep(400);
           const hit = [...document.querySelectorAll(".domvec-plane-retrieve-hit")].find((h) => /chat cell/.test(h.textContent));
-          let fm = "", ask = false, made = null;
+          let fence = false, cell = false, made = null;
           if (hit) {
             const before = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
             hit.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
             for (let i = 0; i < 20 && !made; i++) { await sleep(300); made = app.vault.getMarkdownFiles().find((f) => !before.has(f.path)); }
             await sleep(1200);
             if (made) {
-              fm = String(app.metadataCache.getFileCache(made)?.frontmatter?.domvec || "");
+              fence = (await app.vault.read(made)).split(String.fromCharCode(10)).some((l) => l.startsWith(String.fromCharCode(96).repeat(3) + "chat"));
               const card = [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === made.path);
-              const a = card && card.querySelector(".is-ask"); ask = !!a && a.style.display !== "none";
+              cell = !!card && !!card.querySelector(".domvec-chat-cell");
               const p = D.panelOf(made.path); if (p) p.leaf.detach();
               await app.vault.trash(made, true);
             }
           }
           D.plantNoChatEntry = false; for (const t of document.querySelectorAll(".domvec-plane-tools")) t.remove(); D.toolsEl = null; D.ensureTools();
-          return { planted: ${planted}, entry: !!hit, frontmatter: fm, ask_shown: ask };
+          return { planted: ${planted}, entry: !!hit, chat_fence: fence, chat_cell_drawn: cell };
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.entry && clean.frontmatter === "chat" && clean.ask_shown && !planted.error && !planted.entry, evidence: { clean, planted } };
+        return { pass: !clean.error && clean.entry && clean.chat_fence && clean.chat_cell_drawn && !planted.error && !planted.entry, evidence: { clean, planted } };
       },
     },
     {
@@ -27661,6 +27661,11 @@ export function makeChecks(env) {
   // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
   // retiring per-view throttle/query cockpit settings). G-418 runs against its retained
   // legacy path (__domvecPlantLegacyEgoCockpit) and restores clean ego.md afterwards.
+  // G-394's check mounts the `domvec: chat` conversation panel, now made only on
+  // __domvecPlantChatPanel; its own row says the hosts are one component, the ```chat cell
+  // (G-422), whose checks G-422 / G-424 hold it live (run 3: "no chat interface mounted").
+  for (const c of CHECKS) if (c.id === "G-394" && !String(c.asks || "").startsWith("[superseded"))
+    c.asks = "[superseded by its own row: the chat is the ```chat cell (G-422/G-424); this mounts the retired domvec: chat panel] " + c.asks;
   // PLUGIN_GOAL 241: a chat turn is written into the notebook; the prompt / reply / index
   // notes G-461 scans are no longer made (run 3 threw on the three-part path).
   for (const c of CHECKS) if (c.id === "G-461" && !String(c.asks || "").startsWith("[superseded"))
