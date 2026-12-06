@@ -1070,6 +1070,7 @@ export function makeChecks(env) {
         const all = v.lifecycleState("");
         return { plant: ${JSON.stringify(plant)} || "clean", url, life: v.lifecycleState(url), all: { projected_drawn: all.projected_drawn, off_fit_colliders: all.off_fit_colliders }, store };
       } finally {
+        /* the probe page is the check's, not the reader's: purged (80 tagged Julia copies sat in the working store, 2026-12-06) */ if (url) { try { await fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar).replace(/[/]+$/, "") + "/purge", { method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ url: url }) }); } catch (e) { /* best effort */ } }
         v.plantLateCollapse = false;
         v.plantScatter = false;
       }
@@ -2109,10 +2110,11 @@ export function makeChecks(env) {
           b.plant.clear(); pb.plantStoreOnly = false;
           if (${planted}) { b.plant.add("serial-capture"); pb.plantStoreOnly = true; }
           const KEY = "__domvecCheck" + Math.random().toString(36).slice(2);
+          let to = "";
           try {
             await land(${JSON.stringify(FROM)}, 25000);
             await sleep(3000);
-            const to = ${JSON.stringify(TO)} + "?d35=" + (${planted} ? "p" : "c") + Date.now();
+            to = ${JSON.stringify(TO)} + "?d35=" + (${planted} ? "p" : "c") + Date.now();
             const t0 = Date.now();
             b.go(to);
             let observed = false;
@@ -2156,6 +2158,7 @@ export function makeChecks(env) {
           } finally {
             b.plant.clear(); pb.plantStoreOnly = false;
             await dropPage(KEY);
+            /* the probe page is the check's, not the reader's: purged (80 tagged Julia copies sat in the working store, 2026-12-06) */ if (to) { try { await fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar).replace(/[/]+$/, "") + "/purge", { method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ url: to }) }); } catch (e) { /* best effort */ } }
           }
         })()`, { timeout: 180000 });
         const [clean, planted] = await arms(arm);
@@ -2736,8 +2739,9 @@ export function makeChecks(env) {
           if (${JSON.stringify(plant)} === "legacy") P.LEGACY = true;
           v.plantNoHold = ${JSON.stringify(plant)} === "nohold";
           v.plantSoftHold = ${JSON.stringify(plant)} === "softhold";
+          let target = "";
           try {
-            const target = "https://discourse.julialang.org/" + ${JSON.stringify(LIST)}[${JSON.stringify(plant)}] + "?g93=" + (${JSON.stringify(plant)} || "c") + Date.now();
+            target = "https://discourse.julialang.org/" + ${JSON.stringify(LIST)}[${JSON.stringify(plant)}] + "?g93=" + (${JSON.stringify(plant)} || "c") + Date.now();
             b.go("about:blank"); await sleep(500);
             b.go(target);
             await land(target, 30000);
@@ -2849,6 +2853,7 @@ export function makeChecks(env) {
                              roots_placed: v.projectStats.roots_placed }, spring: { ...v.springSeen }, x_writers: Object.entries(writers).sort((p, q) => q[1] - p[1]).slice(0, 6) };
           } finally {
             Object.assign(P, saved);
+            /* the probe page is the check's, not the reader's: purged (80 tagged Julia copies sat in the working store, 2026-12-06) */ if (target) { try { await fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar).replace(/[/]+$/, "") + "/purge", { method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ url: target }) }); } catch (e) { /* best effort */ } }
             v.plantNoHold = false;
             v.plantSoftHold = false;
           }
@@ -28517,9 +28522,11 @@ export function makeChecks(env) {
               x = val; } });
             undo.push(() => { const cur = x; delete n.x; n.x = cur; });
           };
+          let b253url = "";
           const iv = setInterval(() => { try { for (const n of v.graph.graphData().nodes) wrap(n); } catch {} }, 250);
           try {
-            bv.go("https://discourse.julialang.org/latest?b253=" + (${planted} ? "p" : "c") + Date.now());
+            b253url = "https://discourse.julialang.org/latest?b253=" + (${planted} ? "p" : "c") + Date.now();
+            bv.go(b253url);
             // Planted: its verdict is "a return was seen" -- returned at the first
             // one rather than after the clean arm's full 35 s window.
             const waitOr = async (ms) => { for (let t = 0; t < ms; t += 250) { if (${planted} && T.n > 0) return; await sleep(250); } };
@@ -28530,6 +28537,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, returns: T.n, traced: traced.size, top, rescues: (v.cameraRescues || {}).n || 0, rejected: v.refitStats?.rejected || 0 };
           } finally {
             clearInterval(iv); for (const u of undo) { try { u(); } catch {} }
+            /* the probe page is the check's, not the reader's: purged (80 tagged Julia copies sat in the working store, 2026-12-06) */ if (b253url) { try { await fetch(String(app.plugins.getPlugin("domvec-bridge").settings.sidecar).replace(/[/]+$/, "") + "/purge", { method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ url: b253url }) }); } catch (e) { /* best effort */ } }
             window.__domvecPlantHoleTwoAuthorities = false; if (made) leaf.detach();
           }
         })()`, { timeout: 60000 });
