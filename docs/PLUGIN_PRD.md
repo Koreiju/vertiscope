@@ -886,7 +886,7 @@ links moved to frontmatter.
 |---|---|---|
 | R-B1 | "markdown-centric chunks … **or** a more pure html extension to render original web content directly but still in distilled, organized, and slim minimal-html chunks, where we can keep the interactive and the static/media asset components" | Done — both -- evidence (cited 2026-11-22): `snapshot.ts` (the HTML form), `markdown.py` (the markdown form) |
 | R-B2 | "Switch between read-only interactive web elements and markdown distillation renderings" | Done -- evidence (cited 2026-11-22): `chunkhalves.ts` |
-| R-B3 | "aligned to the same graph RAG database with triple retrieval" | Done |
+| R-B3 | "aligned to the same graph RAG database with triple retrieval" | **Done** -- live check `G-3` (`obsidian-plugin/checks/live.mjs`, "retrieval stays TRIPLE"): run 3 (2026-12-06) saw every hit carry all three factors, lexical 10/10, semantic 10/10, pagerank 10/10; that check's FAIL there was its reachability arm, on a probe page leaked into the store (purged by the checks since `6f6d31e`) |
 | R-B4 | "a simple button or hotkey" | Done -- evidence (cited 2026-11-22): `chunkhalves.ts` (the switch is one button) |
 **R-B1** was offered as an either/or and both were built. The markdown form
 *reconstructs* widgets from a rendering; the HTML form emits an `<input>`
@@ -1035,7 +1035,7 @@ change (R-E3a below).
 | R-D1 | "plugs into Obsidian graph view" | Done -- evidence (cited 2026-11-22): `export.py` (web links as `[[note|words]]` so Obsidian's graph view shows them) |
 | R-D2 | "Align markdown graph view links with web links with web chunks" | Done -- evidence (cited 2026-11-22): `export.py` |
 | R-D3 | "Clickable markdown deciding which vault artifact to inline hyperlink via the panel's full patricia trie address" | Done |
-| R-D4 | "Source the right other plugin packages first to see how they work, then fork findings over" | Done |
+| R-D4 | "Source the right other plugin packages first to see how they work, then fork findings over" | **Standing** -- a working practice, not a feature ("source the right other plugin packages first"); counted with the `X-*` principles, not as built work -- was Done |
 
 **R-D1** deliberately does not touch Obsidian's own graph view. It has no
 plugin API, and the one community plugin that extends it patches undocumented
@@ -1059,7 +1059,7 @@ Obsidian's CSS variables reaching in.
 | R-E1 | "equivalent-dimensional pre-UMAP concatenations of the frequency vectors to the same dimensionality as the semantic ones, and then a final-stage concatenated UMAP with equal information dimensions" | **Superseded** 2026-12-06 by Addendum II (PLUGIN_GOAL.md:170, "quantized semantic (and not pre-umapped frequency) vectors are the primary embeddings space for the projector"; the concatenated fit was `D-1`): the projector is fitted on the semantic space alone, frequency stays in retrieval -- `tests/test_obsidian_layout.py::test_the_projection_is_semantic_alone` passes (2026-12-06) -- was Done |
 | R-E2 | "some HSV dimensions as well to the UMAP to make it 6D" | Done Evidence (cited 2026-11-16): `tests/test_obsidian_layout.py` (`test_the_fit_is_six_dimensional_and_the_colour_comes_out_of_it`, `test_the_colour_actually_varies`). |
 | R-E3 | "Image and media billboards for distilled HTML" / "images should show in the 3D viewer" | **Done — seen live 2026-09-19** — `G-15` (media present in the projector) and `G-21` (a billboard is COLLIDED as a panel, half-diagonal, not as a sphere — sizing them as spheres left 96 overlapping pairs) -- evidence (cited 2026-11-22): `graph.ts` (billboards collided as panels) |
-| R-E4 | "For each 3D node … when I click, I should only see the chunk itself as either structured markdown or interactive HTML" | Done |
+| R-E4 | "For each 3D node … when I click, I should only see the chunk itself as either structured markdown or interactive HTML" | **Done** -- live check `G-57` (`obsidian-plugin/checks/live.mjs`): a clicked node opens its chunk's markdown as a billboard beside it; passes in `build_analytics/live_confirmations.md` (2026-09-27) |
 | R-E5 | "3D projector has no viewable nodes" — the view must show its nodes | Done — **re-broken and re-fixed**, see R-J4 -- evidence (cited 2026-11-22): `graph.ts` (see R-J4) |
 **R-E1** verified: `frequency + semantic · equal halves of 768 · equalised
 true`, on real nomic vectors.
@@ -1159,8 +1159,8 @@ self-contained runnable one.
 
 | # | Requirement | Status |
 |---|---|---|
-| R-I1 | "Enforce using MCP/plugin based devtools that can be searched and installed rather than screenshots whatsoever please" | Done |
-| R-I2 | Search Obsidian's catalogue *and* the web before building *(paraphrased from two prompts)* | Done |
+| R-I1 | "Enforce using MCP/plugin based devtools that can be searched and installed rather than screenshots whatsoever please" | **Standing** -- a working practice, not a feature -- was Done. NOTE: "rather than screenshots whatsoever" contradicts the later standing rule in `CLAUDE.md` ("Before shipping or reporting, take a screenshot ... grep the verbatim"); the later rule is the one in force, and this row is held only for its first half (devtools through MCP) |
+| R-I2 | Search Obsidian's catalogue *and* the web before building *(paraphrased from two prompts)* | **Standing** -- a working practice (search Obsidian's catalogue and the web before building), not a feature -- was Done |
 
 **R-I1 is binding and has a reason.** A screenshot answers less than a probe
 and captures whatever else is on screen. Verification runs over CDP against
