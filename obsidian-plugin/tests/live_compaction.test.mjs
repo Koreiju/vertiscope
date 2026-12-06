@@ -314,3 +314,19 @@ test("rerunning members by id groups them into their units, running only those m
   try { await units[0].run(); } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
   assert.ok(ran.length > 2);
 });
+
+test("a unit rerun for some members passes when those members pass (unpicked members are not counted)", async () => {
+  const { CHECKS } = make({ noGates: true });
+  const unit = selectChecks(CHECKS, undefined, false).find((c) => c.members.length >= 3);
+  const pick = [unit.members[1]];
+  const [sel] = selectChecks(CHECKS, pick, false);
+  const m = CHECKS.filter((c) => unit.members.includes(c.id));
+  const saved = m.map((c) => c.run);
+  try {
+    m.forEach((c) => { c.run = async () => ({ pass: true }); });
+    assert.equal((await sel.run()).pass, true);
+    // Planted: the picked member fails, so the unit fails.
+    m.forEach((c) => { c.run = async () => ({ pass: false }); });
+    assert.equal((await sel.run()).pass, false);
+  } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
+});

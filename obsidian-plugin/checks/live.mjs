@@ -30171,7 +30171,7 @@ export function makeChecks(env) {
             if (window_stopped()) { by_id[m.id].stopped = true; break; }
           }
           const failed = Object.keys(verdicts).filter((k) => !verdicts[k]);
-          return { pass: members.every((m) => verdicts[m.id] === true), evidence: { verdicts, failed, members: by_id } };
+          return { pass: runMembers.length > 0 && runMembers.every((m) => verdicts[m.id] === true), evidence: { verdicts, failed, members: by_id } };
         },
       });
     }

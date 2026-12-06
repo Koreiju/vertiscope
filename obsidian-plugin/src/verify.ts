@@ -693,7 +693,9 @@ export class Verifier {
       if (!throttled && lag.p50 > 900) throttled = true;
       (lag as any).void = throttled ? "window minimized or hidden: rAF throttled to ~1 Hz" : undefined;
       const lagging = !throttled && gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
-      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: [] });
+      // When each freeze ended, ms into the audit: a stall at 0 is the check's setup, not its gesture.
+      const freezeAt = times.slice(1).map((t, i) => (!breaks.has(i + 1) && t - times[i] > 500 ? t : -1)).filter((t) => t >= 0).slice(0, 5);
+      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: freezeAt });
       return { frames, objects: series.size + live.size, erratic, lag };
     };
   }
