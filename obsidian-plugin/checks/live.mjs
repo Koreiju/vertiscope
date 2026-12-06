@@ -10973,13 +10973,9 @@ export function makeChecks(env) {
             click("is-similar"); await until(() => halo.focus === paths[2], 8000);
             out.similar_opens_halo = halo.focus === paths[2];
             halo.close();
-            const field = mid.card.querySelector(".domvec-plane-softlink");
-            field.value = "Cell number 4 of the g315 sequence";
-            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-            await until(() => halo.focus === paths[2] && halo.nodes.length > 0, 20000);
-            out.field_halo = halo.focus === paths[2];
-            out.field_results = halo.nodes.map((n) => n.label);
-            halo.close();
+            // The soft-link field is gone (PLUGIN_GOAL 133: subsumed by 'similar'; planted
+            // plantSoftLinkField puts it back), so only its absence is asked (run 3 threw on it).
+            out.no_softlink_field = !mid.card.querySelector(".domvec-plane-softlink");
             return out;
           } finally {
             d.plantFanUnordered = false;
@@ -10993,7 +10989,7 @@ export function makeChecks(env) {
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         return {
           pass: same(c.later, [3, 4]) && c.later_right && c.later_minimized && c.later_folded
-                && same(c.sooner, [0, 1]) && c.sooner_left && c.similar_opens_halo && c.field_halo && (c.field_results || []).length >= 1
+                && same(c.sooner, [0, 1]) && c.sooner_left && c.similar_opens_halo && c.no_softlink_field
                 && !!planted && (!same(planted.later, [3, 4]) || !same(planted.sooner, [0, 1])),
           evidence: { clean, planted },
         };
@@ -27664,7 +27660,9 @@ export function makeChecks(env) {
   // G-394's check mounts the `domvec: chat` conversation panel, now made only on
   // __domvecPlantChatPanel; its own row says the hosts are one component, the ```chat cell
   // (G-422), whose checks G-422 / G-424 hold it live (run 3: "no chat interface mounted").
-  for (const c of CHECKS) if (c.id === "G-394" && !String(c.asks || "").startsWith("[superseded"))
+  // G-395 seeds the same retired panel; with 241 a chat turn's code block is a python fence
+  // written into the notebook itself, so it IS the notebook's one cell interface.
+  for (const c of CHECKS) if ((c.id === "G-394" || c.id === "G-395") && !String(c.asks || "").startsWith("[superseded"))
     c.asks = "[superseded by its own row: the chat is the ```chat cell (G-422/G-424); this mounts the retired domvec: chat panel] " + c.asks;
   // PLUGIN_GOAL 241: a chat turn is written into the notebook; the prompt / reply / index
   // notes G-461 scans are no longer made (run 3 threw on the three-part path).
