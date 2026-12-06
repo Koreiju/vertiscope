@@ -18937,6 +18937,8 @@ export function makeChecks(env) {
                                     && (n.members || 0) >= 10 && (n.members || 0) <= 600).sort((a, b) => (a.members || 0) - (b.members || 0));
             const pick = []; for (let i = 0; i < 6 && pages.length; i++) pick.push(pages[Math.floor((i + 0.5) * pages.length / 6)]);
             for (const p of pick) { if (!p) continue; const r = await v.togglePage(p); if (r && r.action === "expand") opened.push(p.url); }
+            // Kept fixed: a stillness poll broke early in both arms (runs 34-35: clean 1.904 with
+            // 5-chunk pages at rms 7, planted 0.222) -- the fold's settle is not visible as stillness.
             await sleep(14000);
             const ns = v.graph.graphData().nodes;
             const rows = [];
@@ -27540,9 +27542,13 @@ export function makeChecks(env) {
           b.nativeHosts.delete("www.richardmille.com"); const t0 = b.reloadGuard.trips;
           try {
             b.go("about:blank"); await sleep(1000);
-            b.go("https://www.richardmille.com/"); await sleep(9000);
+            b.go("https://www.richardmille.com/");
+            // Clean: the 4 s window opens once the guard has tripped (its bar), at
+            // most the old 9 s. Planted: the window returns at the 4th self-reload.
+            for (let i = 0; i < 36; i++) { await sleep(250); if (!${planted} && b.reloadGuard.trips - t0 >= 1 && i >= 8) break; }
             let n = 0; const h = () => n++; wv.addEventListener("will-navigate", h);
-            await sleep(4000); wv.removeEventListener("will-navigate", h);
+            for (let i = 0; i < 16; i++) { await sleep(250); if (${planted} && n > 3) break; }
+            wv.removeEventListener("will-navigate", h);
             return { planted: ${planted}, self_reloads_4s: n, trips: b.reloadGuard.trips - t0 };
           } finally { b.plant.delete("no-reload-guard"); b.go("about:blank"); await sleep(800); }
         })()`, { timeout: 40000 });
