@@ -21013,6 +21013,57 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "SLATE-TEXT",
+      replaces: ["PG-137-prose-plain", "PG-137-gesture-spaced", "PG-137-action-hover"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 137 (8)(9)(10)): ONE slate (a browser cell's control note) holding fields, a heading, prose and a spaced retrieval gesture, opened once clean and once with each requirement's plant on -- (prose-plain) plain text at the margin is markdown, not a variable: url and live are marked, the heading and two sentences are not; planted __domvecPlantProseAsFields the sentences are marked; (action-hover) back/forward/scan are actions drawn 'false', with a hover rule drawing 'true'; planted __domvecPlantNoActionHover plain text; (gesture-spaced) '[ love messages ] ()' with the cursor in the parentheses opens the results; planted __domvecPlantTightGesture only the touching form fires",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const T = String.fromCharCode(9), NL = String.fromCharCode(10);
+          const PLANTS = ["__domvecPlantProseAsFields", "__domvecPlantNoActionHover", "__domvecPlantTightGesture"];
+          // The prose and action plants change different marks and share one planted
+          // open; the gesture plant gets its own -- run 41 showed the prose plant also
+          // marking the gesture line as fields, which alone could keep it shut.
+          const read = async (on) => {
+            const planted = on.length > 0;
+            for (const k of PLANTS) window[k] = on.includes(k);
+            const path = "domvec-checks/slate text " + (planted ? "p" + on.length : "c") + " " + Date.now() + ".md";
+            const f = await app.vault.create(path, ["---", "domvec: slate", "---", "browser", T + "url" + T, T + "live" + T + "true",
+              T + "back" + T + "false", T + "forward" + T + "false", T + "scan" + T + "false", "", "## Hello", "I am writing a regular text.", "",
+              "Another plain sentence here.", "", "I am writing something with retrieval [ love messages ] ()", ""].join(NL));
+            const leaf = app.workspace.getLeaf("tab");
+            try {
+              await leaf.openFile(f, { state: { mode: "source", source: false } });
+              const C = () => leaf.view.containerEl;
+              for (let i = 0; i < 20 && !C().querySelector(".domvec-var-key"); i++) await sleep(150);
+              await sleep(300);
+              const keys = [...C().querySelectorAll(".domvec-var-key")].map((e) => e.textContent.trim());
+              const els = [...C().querySelectorAll(".domvec-var-action")];
+              const ed = leaf.view.editor, lines = ed.getValue().split(NL);
+              const ln = lines.findIndex((l) => l.includes("love messages"));
+              ed.focus(); ed.setCursor({ line: ln, ch: lines[ln].lastIndexOf("(") + 1 });
+              let overlay = null;
+              // Polled up to the old fixed 2.5 s; planted waits it out, so "not opened" covers the window clean had.
+              for (let i = 0; i < 10; i++) { await sleep(250); overlay = C().querySelector("[class*=gesture], .domvec-results, .domvec-link-results"); if (overlay && !planted) break; }
+              return { keys, prose_marked: keys.filter((k) => /regular|plain|Hello/.test(k)).length, fields_marked: keys.filter((k) => k === "url" || k === "live").length,
+                       actions: els.length, drawn: els.map((e) => getComputedStyle(e, "::before").content),
+                       opened: !!overlay, rows: overlay ? overlay.querySelectorAll("li, [class*=row], [class*=hit]").length : 0 };
+            } finally { for (const k of PLANTS) window[k] = false; leaf.detach(); await app.vault.trash(f, true); }
+          };
+          const hover_rule = [...document.styleSheets].some((ss) => { try { return [...ss.cssRules].some((r) => /domvec-var-action:hover::before/.test(r.selectorText || "") && /true/.test(r.style.content)); } catch { return false; } });
+          return { clean: await read([]), planted: await read(["__domvecPlantProseAsFields", "__domvecPlantNoActionHover"]),
+                   planted_gesture: await read(["__domvecPlantTightGesture"]), hover_rule };
+        })()`, { timeout: 60000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const verdicts = {
+          "PG-137-prose-plain": c.fields_marked === 2 && c.prose_marked === 0 && p.prose_marked >= 2,
+          "PG-137-action-hover": c.actions === 3 && (c.drawn || []).every((d) => /false/.test(d)) && got.hover_rule && p.actions === 0,
+          "PG-137-gesture-spaced": c.opened && !(got.planted_gesture || {}).opened && (got.planted_gesture || {}).prose_marked === 0,
+        };
+        return { pass: !got.error && Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
+      },
+    },
+    {
       id: "PG-137-prose-plain",
       asks: "PLUGIN_GOAL 137 (9): in a slate (a browser cell's control note), plain text at the margin is markdown, not a variable -- fields (indented, or name<TAB>value) are marked, a heading and two sentences are not; planted (__domvecPlantProseAsFields) the sentences are marked",
       async run() {
