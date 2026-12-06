@@ -121,6 +121,21 @@ test("the default run is 20-40 compacted units, each one family, at most 16 chec
   assert.ok(one.length > 0 && one.every((c) => c.unit === "plane#1"));
 });
 
+test("a compacted check names real checks it replaces, reports each by name, and they leave the default run", () => {
+  const { CHECKS } = make();
+  const ids = new Set(CHECKS.map((c) => c.id));
+  const compacted = CHECKS.filter((c) => (c.replaces || []).length);
+  assert.ok(compacted.length >= 1);
+  for (const c of compacted) {
+    assert.ok(!c.tier, c.id + " must itself run by default");
+    for (const r of c.replaces) {
+      assert.ok(ids.has(r), r + " does not exist");
+      assert.equal(CHECKS.find((x) => x.id === r).tier, "replaced", r);
+      assert.match(c.src, new RegExp('"' + r + '":'), c.id + " has no verdict named " + r);
+    }
+  }
+});
+
 test("family:<name> runs one family, without the legacy tier", () => {
   const { CHECKS } = make();
   const got = selectChecks(CHECKS, ["family:web:duckduckgo"], false);

@@ -19430,6 +19430,91 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PLANE-CELLS",
+      replaces: ["PG-134-magnet", "PG-134-magnet-links", "PG-134-reply-placeable", "PG-134-hover-copy"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 134): one set of cells on the plane walked through four requirements, each with its own planted arm read in the same session -- (magnet) a cell dropped 9 px short of another's right edge ends flush and records it as its left neighbour, planted __domvecPlantNoMagnet it stays 9 px off; (magnet-links) the snapped cell's context holds its neighbour AND the notes that neighbour links to, recursively, planted __domvecPlantMagnetNoLinks the neighbour alone; (reply-placeable) dragged 240 px away the cell leaves its neighbour's context, planted (no drag) it stays; (hover-copy) Ctrl+C over one cell with nothing selected and Ctrl+V over another pastes the first's text, planted __domvecPlantNoHoverCopy it does not",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph");
+          const desk = window.__domvecPlane, NL = String.fromCharCode(10), tag = "c" + Date.now();
+          const D = "domvec-checks/", A = D + "pgc-a " + tag + ".md", B = D + "pgc-b " + tag + ".md", L = D + "pgc-l " + tag + ".md", M = D + "pgc-m " + tag + ".md";
+          const marker = "hover-copied text " + tag;
+          const card = (p) => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === p);
+          const short = (xs) => xs.map((x) => x.split("/").pop().split(" ")[0]);
+          const out = {};
+          const plants = ["__domvecPlantNoMagnet", "__domvecPlantMagnetNoLinks", "__domvecPlantNoHoverCopy"];
+          try {
+            await app.vault.create(M, "m end");
+            await app.vault.create(L, "l links [[pgc-m " + tag + "]]");
+            await desk.create("notebook", { path: A, text: marker + " -- a links [[pgc-l " + tag + "]]" + NL });
+            await desk.create("notebook", { path: B, text: "b" + NL });
+            let a = null, b = null;
+            for (let i = 0; i < 20 && !(a && b); i++) { await sleep(300); a = card(A); b = card(B); }
+            if (!a || !b) return { error: "no cards" };
+            // Narrowed: two 48% cards side by side do not fit a 445 px pane (run 85).
+            a.style.width = "150px"; b.style.width = "150px";
+            a.style.right = "auto"; a.style.left = "20px"; a.style.top = "220px";
+            b.style.right = "auto"; b.style.left = "260px"; b.style.top = "420px";
+            await sleep(200);
+            const head = (c) => c.querySelector(".domvec-plane-head-node") || c;
+            const drag = (c, dx, dy) => { const h = head(c).getBoundingClientRect(), x = h.left + 5, y = h.top + h.height / 2;
+              const ev = (t, X, Y) => (t === "mousedown" ? head(c) : window).dispatchEvent(new MouseEvent(t, { clientX: X, clientY: Y, button: 0, bubbles: true, cancelable: true }));
+              ev("mousedown", x, y); ev("mousemove", x + dx, y + dy); ev("mouseup", x + dx, y + dy); };
+            const dropBeside = () => { const ra = a.getBoundingClientRect(), br = b.getBoundingClientRect(); drag(b, ra.right + 9 - br.left, ra.top + 20 - br.top); };
+
+            // (magnet) planted first, so the clean drop is the state the next steps build on.
+            window.__domvecPlantNoMagnet = true; dropBeside(); await sleep(300);
+            out.magnet_planted = { gap_px: Math.round(b.getBoundingClientRect().left - a.getBoundingClientRect().right), magnet_left: (b.dataset.magnetLeft || "") === A };
+            window.__domvecPlantNoMagnet = false;
+            drag(b, 0, 200); await sleep(200); dropBeside(); await sleep(300);
+            out.magnet = { gap_px: Math.round(b.getBoundingClientRect().left - a.getBoundingClientRect().right), magnet_left: (b.dataset.magnetLeft || "") === A };
+
+            // (magnet-links) B snapped to A: A, and what A links, recursively.
+            for (let i = 0; i < 30; i++) { const r = app.metadataCache.resolvedLinks; if (r[A] && r[A][L] && r[L] && r[L][M]) break; await sleep(200); }
+            out.links = short(desk.magnetized(B));
+            window.__domvecPlantMagnetNoLinks = true; out.links_planted = short(desk.magnetized(B)); window.__domvecPlantMagnetNoLinks = false;
+
+            // (reply-placeable) planted = not dragged: still in A's context; then the drag.
+            out.placeable_planted = { in_context: desk.magnetized(A).includes(B) };
+            drag(b, 240, 60); await sleep(300);
+            out.placeable = { in_context: desk.magnetized(A).includes(B), magnet_left: b.dataset.magnetLeft || "" };
+
+            // (hover-copy) planted first: the target must not change; then clean.
+            const at = (c) => { const r = head(c).getBoundingClientRect(); return { clientX: r.left + 4, clientY: r.top + r.height / 2 }; };
+            const copyPaste = async () => {
+              if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+              window.getSelection().removeAllRanges();
+              window.dispatchEvent(new MouseEvent("mousemove", { ...at(a), bubbles: true }));
+              window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
+              await sleep(400);
+              if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+              window.dispatchEvent(new MouseEvent("mousemove", { ...at(b), bubbles: true }));
+              window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true, cancelable: true }));
+              let t = "";
+              for (let i = 0; i < 8; i++) { await sleep(200); t = await app.vault.read(app.vault.getAbstractFileByPath(B)); if (t.includes(marker)) break; }
+              return t.includes(marker);
+            };
+            window.__domvecPlantNoHoverCopy = true; out.copy_planted = { pasted: await copyPaste() }; window.__domvecPlantNoHoverCopy = false;
+            out.copy = { pasted: await copyPaste() };
+            return out;
+          } finally {
+            for (const k of plants) window[k] = false;
+            for (const p of [A, B, L, M]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+          }
+        })()`, { timeout: 90000 });
+        if (got.error) return { pass: false, evidence: got };
+        const has = (xs, k) => (xs || []).includes(k);
+        const verdicts = {
+          "PG-134-magnet": Math.abs(got.magnet.gap_px) <= 1 && got.magnet.magnet_left && got.magnet_planted.gap_px >= 7 && !got.magnet_planted.magnet_left,
+          "PG-134-magnet-links": has(got.links, "pgc-a") && has(got.links, "pgc-l") && has(got.links, "pgc-m") && has(got.links_planted, "pgc-a") && !has(got.links_planted, "pgc-l"),
+          "PG-134-reply-placeable": got.placeable_planted.in_context && !got.placeable.in_context && !got.placeable.magnet_left,
+          "PG-134-hover-copy": got.copy.pasted && !got.copy_planted.pasted,
+        };
+        return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
+      },
+    },
+    {
       id: "PG-134-magnet",
       asks: "cells snap on magnetic bare edges with no added visual element (PLUGIN_GOAL 134): two notebook panels on the plane, the second dropped 9 px short of the first's right edge -- it ends flush against it and records the first as its left neighbour; planted (__domvecPlantNoMagnet) it stays where dropped",
       async run() {
@@ -29325,11 +29410,15 @@ export function makeChecks(env) {
     };
   }
 
+  const REPLACED = new Set(CHECKS.flatMap((c) => c.replaces || []));
   // TIERS (verify.ts selectChecks): superseded contracts are `legacy`; checks
   // that can only be answered on a fresh store are `fresh`.
   const FRESH_ONLY = new Set(["G-89", "G-129"]);
   for (const c of CHECKS) {
     if (String(c.asks || "").startsWith("[superseded")) c.tier = c.tier || "legacy";
+    // A check a compacted one REPLACES leaves the default run (tier "replaced");
+    // it stays runnable by id, and the compacted check reports its verdict by name.
+    if (REPLACED.has(c.id)) c.tier = c.tier || "replaced";
     else if (FRESH_ONLY.has(c.id)) c.tier = c.tier || "fresh";
   }
 
