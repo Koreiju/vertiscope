@@ -86,6 +86,8 @@ _EXT_PATTERN = re.compile(r'\.([a-zA-Z0-9]{2,5})(?:[?#]|$)')
 # Planted `PLANT_IDREF_TEXT`: read as text again, both paths together (a1).
 _IDREF_ATTRS = frozenset({'aria-labelledby', 'aria-describedby', 'aria-errormessage'})
 PLANT_IDREF_TEXT = [False]
+#: Planted (S-3): the dead `data-wfh-*` marks are honoured again, emitting undeclared labels.
+PLANT_WFH_MARKS = [False]
 _TEXT_ATTRS_CLEAN = frozenset({
 	'alt', 'title', 'placeholder', 'aria-label',
 	'aria-description', 'aria-placeholder',
@@ -817,7 +819,11 @@ class ContentTagger:
 		# --- 2. Interactive elements ---
 		# DOMAIN_MODEL §4.1: inputs, textareas, selects, buttons, <a>,
 		# forms, role-based, contenteditable, and event-handler elements.
-		is_interactive = node.get_attr('data-wfh-interactive') == 'true'
+		# The `data-wfh-*` marks came from a sensor that no longer writes them, and
+		# led to labels outside the 18 declared ones (`elements`, `assets`): any page
+		# carrying the attribute crashed tagging with a KeyError (S-3, 2026-12-06).
+		# A page's own copy of the attribute is now read as the plain element it is.
+		is_interactive = PLANT_WFH_MARKS[0] and node.get_attr('data-wfh-interactive') == 'true'
 		if is_interactive or tag in _INPUT_TAGS or tag in _BUTTON_TAGS or tag == 'a' or tag in _FORM_TAGS:
 			if tag in _INPUT_TAGS:
 				self._add('interactive', 'inputs', xpath,
@@ -875,7 +881,7 @@ class ContentTagger:
 				break # One event handler is enough to mark interactive
 
 		# --- 2.5 Media elements ---
-		is_media = node.get_attr('data-wfh-media') == 'true'
+		is_media = PLANT_WFH_MARKS[0] and node.get_attr('data-wfh-media') == 'true'
 		if is_media or tag in ('img', 'picture', 'svg', 'canvas', 'video', 'source', 'track', 'audio'):
 			if tag in ('img', 'picture', 'svg', 'canvas'):
 				self._add('media', 'images', xpath, tag, '')
