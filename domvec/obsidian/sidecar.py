@@ -407,6 +407,8 @@ _EMBED_WANTED = threading.Event()
 #: When the store was last written (a capture or a settle). The checkpoint
 #: thread waits for a pause in writing before folding the WAL in (D-48).
 _LAST_WRITE = [0.0]
+#: Planted: /page_status serves its memo across a store write (the stale "no chunks").
+PLANT_STATUS_MEMO_ACROSS_WRITE = [False]
 #: When ANY request last arrived. A checkpoint holds the store for 10-21 s on
 #: the 32 GB store, and every read -- `/health` included -- waits behind it:
 #: run after a write pause alone, it froze panels and made `confirm.mjs`
@@ -6945,7 +6947,10 @@ class _Handler(BaseHTTPRequestHandler):
                 gate.acquire()
             try:
                 hit = None if plant_scan else _STATUS_MEMO.get(mkey)
-                if hit is not None and time.time() - hit[0] < _STATUS_MEMO_S:
+                # Not across a write: a page asked about while it was landing was
+                # answered "no chunks" for 4 s after its capture stored them (B-254).
+                if (hit is not None and time.time() - hit[0] < _STATUS_MEMO_S
+                        and (hit[0] >= _LAST_WRITE[0] or PLANT_STATUS_MEMO_ACROSS_WRITE[0])):
                     self._send(200, dict(hit[1], memo_age_s=round(time.time() - hit[0], 2)))
                     return
                 self._page_status_fresh(url, query, mkey, plant_scan)
