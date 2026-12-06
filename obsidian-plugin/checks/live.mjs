@@ -25703,6 +25703,9 @@ export function makeChecks(env) {
           targetsHere = targets.slice();
           await sleep(1500);
           const two = await state();
+          // Planted (side-card): the old side card shown here already settles
+          // both !ok and sideSeen -- the away/back trip (~9 s) is not replayed.
+          if (${planted} && two.side_shown) return { planted: true, targets, pinned: [], two, away: two, back: two };
           // Pins persist as side panels when the page is left; their
           // outlines belong to the page and leave with it.
           await d.act("navigate", "https://en.wikipedia.org/wiki/Trie");
