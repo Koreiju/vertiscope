@@ -843,12 +843,12 @@ measurements. Where Part I cites a number, it comes from here.
 |---|---|---|
 | R-A1 | "interactive interface that is slim with the markdown-centric chunks with interactives themselves" | Done -- evidence (cited 2026-11-22): `snapshot.ts`, `panelact.ts` (controls acting through their addresses, G-111) |
 | R-A2 | "distilled DOM rendered as interactive obsidian object structures … as shown by the rendered and interactive fields where 'properties' is" | Done -- evidence (cited 2026-11-22): `snapshot.ts`, `snapshotscript.ts` |
-| R-A3 | "we don't need 'properties' at the very top of each panel … remove this top panel" | Done |
+| R-A3 | "we don't need 'properties' at the very top of each panel … remove this top panel" | **Partly** 2026-12-06 -- it is the vault setting `propertiesInDocument: hidden` (Settings > Editor > Properties in document), set in the repo vault's `.obsidian/app.json`, NOT in the vault now in use (`Downloads/test/.obsidian/app.json` is `{}`), where properties are drawn at the top of every note; the reader sets it there -- was Done |
 | R-A4 | "at the very top of each panel, we can have a simple switch between the markdown and the shadow DOM button" | Done -- evidence (cited 2026-11-22): `chunkhalves.ts` (the switch at the panel's top) |
 | R-A5 | The panel occupies the top of the note *(implied by R-A3: the panel takes the place properties vacated)* | Done |
 | R-A6 | "the whitespace could be a little tighter to border the content" | Done |
 | R-A7 | "there is quite a bit that is duplicated/exploded" — a chunk draws each thing once | Done -- evidence (cited 2026-11-22): `markdown.py` (`_dedupe`) |
-| R-A8 | "remove the duplicate prose below the panel" | Done |
+| R-A8 | "remove the duplicate prose below the panel" | **Done** -- by a different mechanism than the callout described below, which `D-3` replaced: a chunk note is two halves, ONE on show (the fence's card or the note's own editable body), so no prose sits duplicated under the panel; live check `D-3` (`obsidian-plugin/checks/live.mjs`, both arms) and `tests/test_obsidian_export.py::test_the_prose_is_the_notes_own_editable_markdown` (planted callout fold caught; passes 2026-12-06) |
 | R-A9 | "Images, interactive fields rendered properly" | Done -- evidence (cited 2026-11-22): `snapshotscript.ts` (images and fields as the browser draws them; G-111 types into a field) |
 **R-A2** renders into a shadow root carrying its own stylesheet, written in
 Obsidian's own custom properties so a control follows the reader's theme.
