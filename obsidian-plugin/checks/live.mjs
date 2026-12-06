@@ -29971,6 +29971,14 @@ export function makeChecks(env) {
     };
   }
 
+  // PLUGIN_GOAL 252 (2026-12-06; the user, same day: "retire as superseded"): tooling is code
+  // routines on renderable interactive fences, which deprecates the ```tool cell and the slate
+  // control-note form of the browser panel. These checks assert those forms; they leave the
+  // default run as legacy, still runnable by id.
+  const SUPERSEDED_252 = new Set(["G-453", "G-457", "G-458", "G-459", "G-466", "G-467", "G-468", "G-470", "G-472", "B-239b",
+                                  "SLATE-TEXT", "PG-137-slate-url"]);
+  for (const c of CHECKS) if (SUPERSEDED_252.has(c.id) && !String(c.asks || "").startsWith("[superseded"))
+    c.asks = "[superseded by PLUGIN_GOAL 252: fences are the tooling; the tool cell and the slate browser panel are deprecated] " + c.asks;
   const REPLACED = new Set(CHECKS.flatMap((c) => c.replaces || []));
   // TIERS (verify.ts selectChecks): superseded contracts are `legacy`; checks
   // that can only be answered on a fresh store are `fresh`.

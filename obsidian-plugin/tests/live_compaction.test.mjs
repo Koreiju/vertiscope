@@ -127,7 +127,8 @@ test("a compacted check names real checks it replaces, reports each by name, and
   const compacted = CHECKS.filter((c) => (c.replaces || []).length);
   assert.ok(compacted.length >= 1);
   for (const c of compacted) {
-    assert.ok(!c.tier, c.id + " must itself run by default");
+    // A compacted check may itself be superseded later (SLATE-TEXT by PLUGIN_GOAL 252); then it is legacy, never silently dropped.
+    assert.ok(!c.tier || (c.tier === "legacy" && /^\[superseded/.test(c.asks)), c.id + " must itself run by default, or be marked superseded");
     for (const r of c.replaces) {
       assert.ok(ids.has(r), r + " does not exist");
       assert.equal(CHECKS.find((x) => x.id === r).tier, "replaced", r);
