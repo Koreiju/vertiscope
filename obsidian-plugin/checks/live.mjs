@@ -27728,21 +27728,24 @@ export function makeChecks(env) {
         const r = await env.evaluate(`(async () => { ${GV}
           const c = v.craft, body = c && c.body;
           if (!body) return { error: "no body" };
-          const notes = (c.nodes || []).filter((n) => n.kind === "note" || n.kind === "ego").length;
+          const notes = (c.nodes || []).filter((n) => n.kind === "note" || n.kind === "ego" || n.kind === "web").length;
           const ps = body.children.map((s) => { const p = new (v.graph.camera().position.constructor)(); s.getWorldPosition(p); return p; });
           let spread = 0; for (const p of ps) spread = Math.max(spread, p.distanceTo(ps[0]));
           const cam = v.graph.camera(), rect = v.graph.renderer().domElement.getBoundingClientRect();
           const on = ps.map((p) => p.clone().project(cam)).find((q) => q.z < 1 && Math.abs(q.x) < 0.9 && Math.abs(q.y) < 0.9);
           const at = on ? [rect.left + (on.x + 1) / 2 * rect.width, rect.top + (1 - on.y) / 2 * rect.height] : null;
-          const named = at ? !!v.orbAtScreen(at[0], at[1]) : null;
-          window.__domvecPlantOrbsUnnamed = true;
-          const before = v.egoBillboardStats.shown; if (at) { v.clearEgoBoard(); v.egoHover(at[0], at[1]); await sleep(600); }
-          const plantedShown = v.egoBillboardStats.shown - before;
-          window.__domvecPlantOrbsUnnamed = false; v.clearEgoBoard();
+          const orb = at ? v.orbAtScreen(at[0], at[1]) : null;
+          const hovered = async (plant) => {
+            window.__domvecPlantOrbsUnnamed = plant;
+            try { v.clearEgoBoard(); v.egoHover(at[0], at[1]); await sleep(600); return v.egoHoverId || ""; }
+            finally { window.__domvecPlantOrbsUnnamed = false; v.clearEgoBoard(); }
+          };
+          const cleanId = orb ? await hovered(false) : null, plantedId = orb ? await hovered(true) : null;
+          const named = orb ? cleanId === orb.id : null, plantedNamed = orb ? plantedId === orb.id : null;
           const status = document.querySelector(".domvec-graph-status")?.textContent || "";
-          return { orbs: body.children.length, notes, spread: Math.round(spread), named, plantedShown, status_has: /ego orbs of/.test(status) };
+          return { orbs: body.children.length, notes, spread: Math.round(spread), orb: orb ? orb.id : null, cleanId, plantedId, named, plantedNamed, status_has: /ego orbs of/.test(status) };
         })()`, { timeout: 30000 });
-        return { pass: !!r && !r.error && r.orbs > 0 && r.orbs === r.notes && r.spread > 1 && r.named === true && r.status_has, evidence: r };
+        return { pass: !!r && !r.error && r.orbs > 0 && r.orbs === r.notes && r.spread > 1 && r.named === true && r.plantedNamed === false && r.status_has, evidence: r };
       },
     },
     {
