@@ -15939,6 +15939,91 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CODE-NOTE",
+      replaces: ["G-447", "G-443"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 200 d/e, 133): one code note on the plane -- (G-447) its fence toolbar is one row with the language flair hidden; inside python fences completions resolve installed modules ('from network' -> networkx) and cross-cell functions, goto jumps across fences, prose outside returns null; planted __domvecPlantNoFenceVscode (switched on in the same open: it gates the tools at call time) none of it; (G-443) its cell bar offers '+ chat' beside the other cells and creates and draws a chat cell, with no corner badge and no floating chat; the 2D browser card's split and exit do not overlap; planted __domvecPlantNoCellBarChat + __domvecPlantCornerPlusChat (the note reopened: they act at render) the bar loses + chat and the corner badge returns",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
+          const path = "domvec-checks/codenote " + Date.now().toString(36) + ".md";
+          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
+          const f = await app.vault.create(path, ["# codenote", "Prose outside fences stays markdown.", F + "python", "def calc_metric(alpha: int = 3) -> int:",
+            '    """Compute scaled alpha metric."""', "    return alpha * 2", F, "", F + "python", "from network", "val = calc_met", F, ""].join(NL));
+          const out = {}; let bpClosed = false;
+          const card = () => desk.panelOf(path)?.card;
+          const openNote = async () => { await desk.open(f); for (let i = 0; i < 20 && !(desk.viewOf(path)?.editor?.cm && card()); i++) await sleep(100); await sleep(300); };
+          try {
+            await openNote();
+            const view = desk.viewOf(path), cm = view?.editor?.cm;
+            if (!cm) return { error: "no cm" };
+            // (G-447) toolbar, completions and goto -- clean, then planted in the same open.
+            const wrap = view.containerEl.querySelector(".domvec-run-fence-wrap");
+            const btns = wrap ? [...wrap.querySelectorAll("button")].filter((b) => b.offsetWidth > 0) : [];
+            const tops = btns.map((b) => Math.round(b.getBoundingClientRect().top));
+            out.toolbar = { single_row: tops.length >= 4 && (Math.max(...tops) - Math.min(...tops)) <= 4,
+              flairs_visible: [...view.containerEl.querySelectorAll(".cm-line:has(.domvec-run-fence-wrap) .code-block-flair")].filter((e) => e.offsetHeight > 0).length };
+            const cc = window.__domvecCodeCell, doc = cm.state.doc.toString();
+            const ctx = (pos) => ({ state: cm.state, pos, explicit: false, matchBefore(re) { const ln = cm.state.doc.lineAt(pos), sub = ln.text.slice(0, pos - ln.from), m = new RegExp(re.source + "$").exec(sub); return m ? { from: pos - m[0].length, to: pos, text: m[0] } : null; } });
+            const prosePos = doc.indexOf("markdown"), nxPos = doc.indexOf("from network") + 12, fnPos = doc.indexOf("calc_met") + 8;
+            const tools = async (planted) => {
+              window.__domvecPlantNoFenceVscode = planted;
+              try {
+                const prose = await cc.completeInFence(ctx(prosePos)), nx = await cc.completeInFence(ctx(nxPos)), fn = await cc.completeInFence(ctx(fnPos));
+                cm.dispatch({ selection: { anchor: 0 } });
+                const jumped = await cc.gotoInFence(cm, fnPos - 2);
+                return { prose_null: prose === null, has_networkx: !!(nx?.options || []).some((o) => o.label === "networkx"),
+                         has_calc_metric: !!(fn?.options || []).some((o) => o.label === "calc_metric"), jumped, jump_line: cm.state.doc.lineAt(cm.state.selection.main.head).number };
+              } finally { window.__domvecPlantNoFenceVscode = false; }
+            };
+            out.fence = await tools(false); out.fence_planted = await tools(true);
+            // (G-443) the cell bar, read as rendered; the planted read reopens the note.
+            const bar = async () => {
+              pl.nbChats?.onCursor?.(); await sleep(200);
+              const c = card(); if (!c) return { error: "no card" };
+              const names = [...c.querySelectorAll(".domvec-cellbar .domvec-cellbar-add")].filter((b) => b.offsetWidth > 0).map((b) => b.textContent.trim());
+              return { bar_buttons: names, has_bar_chat: names.includes("+ chat"), corner_plus: c.querySelectorAll(":scope > .domvec-plus-chat").length,
+                       nbchat_overlay: c.querySelectorAll(".domvec-nbchat").length };
+            };
+            out.bar = await bar();
+            const chatBtn = [...card().querySelectorAll(".domvec-cellbar .domvec-cellbar-add")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "+ chat");
+            if (chatBtn) {
+              chatBtn.click();
+              for (let k = 0; k < 40 && !card().querySelector(".domvec-chat-cell textarea"); k++) await sleep(100);
+              out.bar.chat_created = (await app.vault.read(f)).includes(F + "chat");
+              out.bar.chat_drawn = !!card().querySelector(".domvec-chat-cell textarea");
+            }
+            const bp = pl.browserPanel, hadBp = !!desk.panelOf(bp.path);
+            await bp.open(); for (let i = 0; i < 14 && !desk.panelOf(bp.path)?.card?.querySelector(".domvec-browser-card-exit"); i++) await sleep(100);
+            if (!hadBp) bpClosed = true;
+            const bCard = desk.panelOf(bp.path)?.card, sp = bCard?.querySelector(".domvec-browser-card-split"), ex = bCard?.querySelector(".domvec-browser-card-exit");
+            if (sp && ex) { const r1 = sp.getBoundingClientRect(), r2 = ex.getBoundingClientRect();
+              out.bar.browser_buttons_disjoint = r1.right <= r2.left + 1 && r1.width > 0 && r2.width > 0; out.bar.browser_corner_plus = bCard.querySelectorAll(":scope > .domvec-plus-chat").length; }
+            desk.closePath(path); await sleep(200);
+            window.__domvecPlantNoCellBarChat = true; window.__domvecPlantCornerPlusChat = true;
+            await openNote(); out.bar_planted = await bar();
+            return out;
+          } finally {
+            window.__domvecPlantNoCellBarChat = false; window.__domvecPlantCornerPlusChat = false; window.__domvecPlantNoFenceVscode = false;
+            if (bpClosed) { try { desk.closePath(pl.browserPanel.path); } catch {} }
+            try { desk.closePath(path); } catch {}
+            await sleep(300);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 90000 });
+        if (!got || got.error) return { pass: false, evidence: got };
+        const t = got.toolbar || {}, c = got.fence || {}, p = got.fence_planted || {}, b = got.bar || {}, bp = got.bar_planted || {};
+        const verdicts = {
+          "G-447": t.single_row && t.flairs_visible === 0 && c.prose_null && c.has_networkx && c.has_calc_metric && c.jumped && c.jump_line === 4
+                   && !p.has_networkx && !p.has_calc_metric && !p.jumped,
+          "G-443": b.has_bar_chat && b.corner_plus === 0 && b.nbchat_overlay === 0 && b.chat_created && b.chat_drawn && b.browser_buttons_disjoint && b.browser_corner_plus === 0
+                   && !bp.error && !bp.has_bar_chat && bp.corner_plus === 1,
+        };
+        return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
+      },
+    },
+    {
       id: "G-443",
       asks: "chat centralized to + chat in cellbar.ts alongside + code, + terminal, + browser cell; no duplicate corner .domvec-plus-chat or floating .domvec-nbchat; 2D browser card split/exit controls grouped without overlap (PLUGIN_GOAL 200 d); planted (__domvecPlantNoCellBarChat + __domvecPlantCornerPlusChat) loses cellbar + chat and restores duplicate corner badge",
       async run() {
