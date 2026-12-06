@@ -128,7 +128,7 @@ test("a compacted check names real checks it replaces, reports each by name, and
   assert.ok(compacted.length >= 1);
   for (const c of compacted) {
     // A compacted check may itself be superseded later (SLATE-TEXT by PLUGIN_GOAL 252); then it is legacy, never silently dropped.
-    assert.ok(!c.tier || (c.tier === "legacy" && /^\[superseded/.test(c.asks)), c.id + " must itself run by default, or be marked superseded");
+    assert.ok(!c.tier || c.tier === "unit-member" || (c.tier === "legacy" && /^\[superseded/.test(c.asks)), c.id + " must run by default (alone or in its unit), or be marked superseded");
     for (const r of c.replaces) {
       assert.ok(ids.has(r), r + " does not exist");
       assert.equal(CHECKS.find((x) => x.id === r).tier, "replaced", r);
@@ -137,12 +137,34 @@ test("a compacted check names real checks it replaces, reports each by name, and
   }
 });
 
-test("family:<name> runs one family, without the legacy tier", () => {
+test("family:<name> runs that family's compacted unit(s), whose members include its checks", () => {
   const { CHECKS } = make();
   const got = selectChecks(CHECKS, ["family:web:duckduckgo"], false);
-  assert.ok(got.length >= 2);
-  assert.ok(got.every((c) => c.family === "web:duckduckgo" && c.tier !== "legacy"));
-  assert.ok(got.some((c) => c.id === "G-158") && got.some((c) => c.id === "G-176"));
-  // A plain id list is unchanged by the new prefix.
+  assert.ok(got.length >= 1);
+  assert.ok(got.every((c) => c.family === "web:duckduckgo" && c.compound));
+  const members = got.flatMap((c) => c.members);
+  assert.ok(members.includes("G-158") && members.includes("G-176"));
+  // A plain id list is unchanged.
   assert.deepEqual(selectChecks(CHECKS, ["G-158"], false).map((c) => c.id), ["G-158"]);
+});
+
+test("per-family coarseness: the default run is 20-40 units, covering every runnable check once, verdicts by id", async () => {
+  const { CHECKS } = make({ noGates: true });
+  const def = selectChecks(CHECKS, undefined, false);
+  assert.ok(def.length >= 20 && def.length <= 40, String(def.length));
+  assert.ok(def.every((c) => c.compound));
+  const covered = def.flatMap((c) => c.members);
+  assert.equal(new Set(covered).size, covered.length, "a check in two units");
+  for (const id of covered) assert.equal(CHECKS.find((c) => c.id === id).tier, "unit-member", id);
+  // Non-vacuity: a unit with one failing member fails, and names that member.
+  const u = def.find((c) => c.members.length >= 2);
+  const m = CHECKS.filter((c) => u.members.includes(c.id));
+  const saved = m.map((c) => c.run);
+  m.forEach((c, i) => { c.run = async () => ({ pass: i !== 1, evidence: { i } }); });
+  try {
+    const r = await u.run();
+    assert.equal(r.pass, false);
+    assert.deepEqual(r.evidence.failed, [m[1].id]);
+    assert.equal(r.evidence.members[m[0].id].pass, true);
+  } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
 });
