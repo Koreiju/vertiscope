@@ -27661,6 +27661,10 @@ export function makeChecks(env) {
   // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
   // retiring per-view throttle/query cockpit settings). G-418 runs against its retained
   // legacy path (__domvecPlantLegacyEgoCockpit) and restores clean ego.md afterwards.
+  // PLUGIN_GOAL 241: a chat turn is written into the notebook; the prompt / reply / index
+  // notes G-461 scans are no longer made (run 3 threw on the three-part path).
+  for (const c of CHECKS) if (c.id === "G-461" && !String(c.asks || "").startsWith("[superseded"))
+    c.asks = "[superseded by PLUGIN_GOAL 241: no decomposed turn notes; the unnest half is unchecked] " + c.asks;
   const SUPERSEDED_BY_207 = new Set(["G-418"]);
   for (const c of CHECKS) {
     if (!SUPERSEDED_BY_207.has(c.id)) continue;
