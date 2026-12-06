@@ -131,7 +131,7 @@ def _handler(state: _State):
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Origin", "app://obsidian.md")  # only Obsidian may read answers cross-origin (the audit, 2026-12-06)
                 self.end_headers()
                 self.wfile.write(raw)
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
@@ -140,7 +140,7 @@ def _handler(state: _State):
         def _cors_preflight(self) -> None:
             try:
                 self.send_response(204)
-                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Origin", "app://obsidian.md")  # only Obsidian may read answers cross-origin (the audit, 2026-12-06)
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Domvec-Client")
                 self.send_header("Access-Control-Max-Age", "600")

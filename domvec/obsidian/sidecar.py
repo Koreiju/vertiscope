@@ -2862,7 +2862,7 @@ class _Handler(BaseHTTPRequestHandler):
             # Obsidian renders from app://obsidian.md, so the fetch is
             # cross-origin. Loopback-only binding is what limits reach here; the
             # header just makes the plugin's own fetch legal.
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", self._cors_origin())
             self.end_headers()
             self.wfile.write(raw)
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
@@ -2878,7 +2878,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", self._cors_origin())
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
             self.end_headers()
             self.wfile.write(data)
@@ -2902,12 +2902,40 @@ class _Handler(BaseHTTPRequestHandler):
         Only the real app could show it.
         """
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", self._cors_origin())
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Domvec-Client")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    # The origins allowed to drive the acting routes (capture, enact, kernel,
+    # shell): Obsidian's own window, and callers with no Origin at all (the
+    # plugin's Node side, the MCP tools, terminal probes). A web page -- in any
+    # browser, or the plugin's own browser cell -- always sends its Origin.
+    ACTING_ORIGINS = ("app://obsidian.md",)
+
+    def _cors_origin(self) -> str:
+        """Only Obsidian's window may READ answers cross-origin: with `*`, any
+        page the reader opened could read the store -- the pages they browsed."""
+        origin = self.headers.get("Origin")
+        return origin if origin in self.ACTING_ORIGINS else self.ACTING_ORIGINS[0]
+
+    def _acting_caller_ok(self) -> bool:
+        """Refuse an acting POST from a web page (the audit, 2026-12-06).
+
+        `kernel` runs Python and `shell` runs commands. With `Allow-Origin: *`
+        and the body read as JSON whatever its content type, any page the
+        reader opened could POST code to 127.0.0.1 as a "simple" request (no
+        preflight) and have it run with the reader's rights. A page's request
+        carries its Origin; ours does not, or carries Obsidian's.
+        """
+        origin = self.headers.get("Origin")
+        if origin is None or origin in self.ACTING_ORIGINS:
+            return True
+        self._send(403, {"error": "refused: acting routes do not answer web pages",
+                         "origin": origin})
+        return False
 
     def do_POST(self) -> None:                      # noqa: N802 (stdlib name)
         """The acting routes, each only when the server was asked for one.
@@ -4363,7 +4391,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", self._cors_origin())
             self.send_header("Connection", "close")
             self.end_headers()
             t_ask = time.time()
@@ -4618,11 +4646,16 @@ class _Handler(BaseHTTPRequestHandler):
                            "--allow-probe-captures, or the Verifier's) (D-39)",
                 })
                 return
+            if not self._acting_caller_ok():
+                return
             self._post_capture()
             return
 
         if route not in ("enact", "kernel", "shell"):
             self._send(404, {"error": "no such route", "path": parts.path})
+            return
+
+        if not self._acting_caller_ok():
             return
 
         if route == "kernel":
