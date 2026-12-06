@@ -5753,13 +5753,26 @@ export function makeChecks(env) {
           v.plantNoIcons = ${planted};
           try {
             // Pages the fresh store holds, browsed so their icons are reported.
-            for (const u of ["https://en.wikipedia.org/wiki/Trie", "https://books.toscrape.com/", "https://en.wikipedia.org/wiki/B-tree"]) {
+            // Browsed once, by the clean arm: the planted arm reads the same
+            // store, redrawn below, so its 3 page loads were not needed.
+            if (!${planted}) for (const u of ["https://en.wikipedia.org/wiki/Trie", "https://books.toscrape.com/", "https://en.wikipedia.org/wiki/B-tree"]) {
               await land(u, 25000); await sleep(2500);
             }
             // Redraw the picture from the store (a fresh layout builds every node).
             const btn = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "pages");
             if (btn) { btn.click(); await sleep(600); btn.click(); }
-            await sleep(8000);
+            // Clean: until 80% of web pages show a loaded picture (its bar), at most
+            // the old 8 s; planted waits the full 8 s, so "none loaded" is read
+            // over the window clean had.
+            for (let i = 0; i < 32; i++) {
+              await sleep(250);
+              if (${planted}) continue;
+              const ps = v.graph.graphData().nodes.filter((n) => !n.force && n.level === "page" && /^https?:/.test(n.url || "") && !/127[.]0[.]0[.]1|localhost/.test(n.url || ""));
+              // The chunk half too: breaking on pages alone read 0 of 29 chunk pictures loaded (run 32).
+              const cs = v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.image && n.image.src);
+              if (ps.length && ps.filter((n) => n.imgLoaded).length >= Math.ceil(ps.length * 0.8)
+                  && (!cs.length || cs.filter((n) => n.imgLoaded).length >= Math.ceil(cs.length * 0.8)) && i >= 8) break;
+            }
             const ns = v.graph.graphData().nodes.filter((n) => !n.force);
             const web = (n) => /^https?:/.test(n.url || "") && !/127\.0\.0\.1|localhost/.test(n.url || "");
             const pages = ns.filter((n) => n.level === "page" && web(n));
