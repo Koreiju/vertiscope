@@ -4767,7 +4767,7 @@ export function makeChecks(env) {
             v.plantNoChunkRelax = false;
             v.plantNoDrawn = false;
             if (${planted}) v.relaxChunkView();               // leave the reader the relaxed picture
-            if (v.level !== start && unit) { unit.click(); }
+            if (v.level !== start && unit && !window.__domvecChunkSession) { unit.click(); }
           }
         })()`, { timeout: 240000 });
         const [clean, planted] = await arms(arm);
@@ -5117,7 +5117,7 @@ export function makeChecks(env) {
                      integrity: { checked, slot_mismatch: bad, outside, wrong_mesh: wrong } };
           } finally {
             v.plantSlowGlow = false; v.plantFullPick = false;
-            if (v.level !== start && unit) unit.click();
+            if (v.level !== start && unit && !window.__domvecChunkSession) unit.click();
           }
         })()`, { timeout: 300000 });
         const [clean, planted] = await arms(arm);
@@ -23062,7 +23062,7 @@ export function makeChecks(env) {
             const t1 = performance.now(); v.batchDirty = true; v.batchSync(); out.full_ms = Math.round((performance.now() - t1) * 10) / 10;
             const t0 = performance.now(); const ok = v.batch.positions(g.graphData().nodes); out.positions_ms = Math.round((performance.now() - t0) * 10) / 10; out.positions_ok = ok;
           } finally {
-            if (!wasChunk) toggle();
+            if (!wasChunk && !window.__domvecChunkSession) toggle();
           }
           return out;
         })()`, { timeout: 180000 });
@@ -23375,7 +23375,7 @@ export function makeChecks(env) {
             set(false);
             try { await d.sendCommand("HeapProfiler.disable"); } catch (e) {}
             if (attached) d.detach();
-            if (!wasChunk) toggle();
+            if (!wasChunk && !window.__domvecChunkSession) toggle();
           }
         })()`, { timeout: 120000 });
         if (!got || got.error) return { pass: false, evidence: got };
@@ -26943,12 +26943,15 @@ export function makeChecks(env) {
     ["graph", /domvec-graph-view|inPane[(]/],
     ["app", /(?:)/],
   ];
-  const FAMILY_ORDER = ["app", "graph", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
+  const FAMILY_ORDER = ["app", "graph", "graph:chunkview", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
   // Where the source and the minified bundle disagree -- a comment outside a
   // template names a page the code never loads, and the minifier drops it --
   // the check is named here, as the code it runs reads (tests/
   // live_compaction.test.mjs fails on any new disagreement).
-  const FAMILY_OF_ID = { "G-333": "graph", "G-318": "app", "G-109": "fixture:busy_feed" };
+  const FAMILY_OF_ID = { "G-333": "graph", "G-318": "app", "G-109": "fixture:busy_feed",
+    // ONE chunk-view session (compaction): these enter the 7,000-node chunk view
+    // only as a precondition; run back to back they pay its switch once.
+    "G-170": "graph:chunkview", "G-174": "graph:chunkview", "G-286": "graph:chunkview", "G-290": "graph:chunkview" };
   const familyOf = (c) => {
     if (c.family) return c.family;
     if (FAMILY_OF_ID[c.id]) return FAMILY_OF_ID[c.id];
@@ -29277,6 +29280,20 @@ export function makeChecks(env) {
   }
 
   // The run order: by family, stable within one (`env.keepOrder`: as written).
+  // The chunk-view session: every member but the last leaves the chunk view up
+  // (window.__domvecChunkSession); the last closes the session and so
+  // restores the view itself. A member run alone restores as before.
+  {
+    const members = CHECKS.filter((c) => c.family === "graph:chunkview");
+    members.forEach((c, i) => {
+      const orig = c.run.bind(c), last = i === members.length - 1;
+      c.run = async () => {
+        await evaluate(`(() => { window.__domvecChunkSession = ${!last}; return true; })()`, { timeout: 10000 }).catch(() => 0);
+        try { return await orig(); }
+        finally { if (last) await evaluate("(() => { window.__domvecChunkSession = false; return true; })()", { timeout: 10000 }).catch(() => 0); }
+      };
+    });
+  }
   // Checks pushed after the family pass (B-254, B-255) take theirs here.
   for (const c of CHECKS) if (!c.family) { c.src = c.src || String(c.run); c.family = familyOf(c); }
   if (!env.keepOrder) {
