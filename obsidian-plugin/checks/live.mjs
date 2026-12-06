@@ -16245,6 +16245,8 @@ export function makeChecks(env) {
             await sleep(600);
             const textAfterMigrate = await app.vault.read(fA);
             const hasSlateFm = textAfterMigrate.includes("domvec: slate");
+            // The planted arm is judged on the migration alone (compaction).
+            if (${planted}) return { planted: true, has_slate_fm: hasSlateFm };
             const hasHeading = textAfterMigrate.trimStart().startsWith("# slate g448");
             const cardA = desk.panelOf(pA)?.card;
             const purpleSlate = !!cardA?.querySelector(".domvec-slate");
@@ -16327,6 +16329,10 @@ export function makeChecks(env) {
             const runsInside = P.autoRun.stats.ran - runs0;
             const syntaxNotices = [...document.querySelectorAll(".notice")].filter((n) => /SyntaxError/i.test(n.textContent || "")).length;
             const dfBanners = leaf.view.containerEl.querySelectorAll(".domvec-df-problem, .domvec-df-problem-msg").length;
+            // The planted arm is judged on runs_inside alone: it stops here
+            // (PLUGIN_GOAL 250 compaction -- the rest replayed two kernel runs
+            // nothing read).
+            if (${planted}) return { planted: true, runs_inside: runsInside };
             // Complete valid code and move cursor OUTSIDE fence (line 0):
             ed.replaceRange("factorial(5)" + NL + "print('FAC', math.factorial(5))", { line: 4, ch: 5 });
             ed.setCursor({ line: 0, ch: 0 });
@@ -16401,6 +16407,8 @@ export function makeChecks(env) {
             const npPos = doc0.indexOf(NL + "np." + NL) + 4;
             const r1 = await cc.completeInFence(mkCtx(npPos, false));
             const labels1 = (r1?.options || []).map((o) => o.label);
+            // The planted arm is judged on this first list alone (compaction).
+            if (${planted}) return { planted: true, polluted_import: labels1.includes("import"), polluted_numpy: labels1.includes("numpy") };
             const zePos = doc0.indexOf("np.ze") + 5;
             const t0 = performance.now();
             const rZe = await cc.completeInFence(mkCtx(zePos, false));
@@ -16524,6 +16532,8 @@ export function makeChecks(env) {
           const fDriver = await app.vault.create(driverPath, ["# Driver", "", F + "python", "Chat.send('Check system status', note=" + JSON.stringify(targetPath) + ")", F, ""].join(NL));
           const leaf = app.workspace.getLeaf("tab");
           try {
+            // The cockpit card is the reader's: closed again after if it was closed (run 6 leaked it).
+            var egoWasOpen = !!(P.desk && P.desk.panelOf && P.desk.panelOf("domvec/ego.md"));
             await P.cockpit.open(); await sleep(400);
             const egoSys = P.cockpit.egoSystemPrompt();
             await leaf.openFile(fTarget, { state: { mode: "preview" } }); await sleep(900);
@@ -16548,6 +16558,7 @@ export function makeChecks(env) {
               system_chars: sessResp?.last?.system_chars || 0,
             };
           } finally {
+            try { if (!egoWasOpen && P.desk && P.desk.closePath) P.desk.closePath("domvec/ego.md"); } catch (e) {}
             await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "no-chat-system", on: false }) });
             window.__domvecPlantNoChatSysUI = false;
             window.__domvecPlantNoEgoSystemPrompt = false;
