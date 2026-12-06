@@ -6977,8 +6977,16 @@ export function makeChecks(env) {
           const at = v.graph.graph2ScreenCoords(chunk.x, chunk.y, chunk.z);
           const box = el.getBoundingClientRect();
           const host = layer.getBoundingClientRect();
-          const offBy = Math.round(Math.hypot(
-            (box.left - host.left) - (at.x + 12), (box.top - host.top) - (at.y + 12)));
+          // Where the pane puts it (Batch 52): beside the node at +12, flipped to the node's
+          // other side past the right / bottom edge, then clamped inside. Run 3 measured a
+          // flipped panel against the unflipped spot and read 364 px "off".
+          const W = layer.clientWidth, H = layer.clientHeight, bw = el.offsetWidth, bh = el.offsetHeight;
+          let ex = Math.round(at.x) + 12, ey = Math.round(at.y) + 12;
+          const flipped = ex + bw > W || ey + bh > H;
+          if (ex + bw > W) ex = Math.round(at.x) - 12 - bw;
+          if (ey + bh > H) ey = Math.round(at.y) - 12 - bh;
+          ex = Math.max(0, Math.min(ex, W - bw)); ey = Math.max(0, Math.min(ey, Math.max(0, H - bh)));
+          const offBy = Math.round(Math.hypot((box.left - host.left) - ex, (box.top - host.top) - ey));
 
           // It FOLLOWS: move the camera and it must move with the node.
           //
@@ -7026,7 +7034,7 @@ export function makeChecks(env) {
           return {
             node: String(chunk.id).slice(0, 24),
             hops_to_a_chunk: hops + 1,
-            lines, anchored_off_by_px: offBy,
+            lines, anchored_off_by_px: offBy, flipped_or_clamped: flipped,
             in_canvas: !!(layer && layer.parentElement
                           && layer.parentElement.classList.contains("domvec-graph-canvas")),
             followed_camera: followed, followed_by_px: movedPx,
