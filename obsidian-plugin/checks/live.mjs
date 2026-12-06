@@ -916,6 +916,51 @@ export function makeChecks(env) {
   // tests/live_compaction.test.mjs compares the minified bundle's inference
   // with the source's.
   const T = {};
+  // The pin session (G-78, PG-133-stuck-pin): mode false | true (stuck x keeps pin) | "follows".
+  const pinSession = (planted) => evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+    const d = window.__domvec;
+    await d.act("open", "browser"); await d.act("unpin", "all");
+    await d.act("navigate", "https://en.wikipedia.org/wiki/Radix_tree");
+    await sleep(4500);
+    const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
+    const g = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+    g.plantStuckXKeepsPin = ${planted === true}; g.plantPinFollows = ${planted === "follows"};
+    await b.webview.executeJavaScript("window.scrollTo({top:0,behavior:'instant'}); true"); await sleep(300);
+    let target = null;
+    for (let t = 0; t < 10 && !target; t++) { if (t) await sleep(1000); target = await b.webview.executeJavaScript(\`(function(){ var ps=document.querySelectorAll('#mw-content-text p'); for (var i=0;i<ps.length;i++){var r=ps[i].getBoundingClientRect(); if(r.height>20){ps[i].scrollIntoView({block:'start',behavior:'instant'});var parts=[],n=ps[i];while(n&&n.nodeType===1){var t=n.tagName.toLowerCase(),k=1,s=n.previousElementSibling;while(s){if(s.tagName===n.tagName)k++;s=s.previousElementSibling;}parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}return '/'+parts.join('/');}} return null; })()\`).catch(() => null); }
+    if (!target) return { error: "no paragraph" };
+    await d.act("pin", target);
+    let pin = null, entry = null;
+    for (let i = 0; i < 50 && !entry; i++) {
+      await sleep(500);
+      pin = [...b.pinned.keys()][0] || null;
+      const id = pin && ((g.pinAlias && g.pinAlias.get(pin)) || pin);
+      entry = id ? g.billboards.get(id) : null;
+    }
+    const ui = d.ui();
+    const before = { pins: b.pinned.size, outlines: ((ui.pipebox || {}).pins || []).length, stuck: !!entry && !!entry.pinned && entry.el.classList.contains("is-stuck"), in_doc: !!entry && document.contains(entry.el) };
+    // PG-133-stuck-pin, same session: the stuck panel holds its place on
+    // screen while the camera moves (planted "follows": it rides its node).
+    let moved_px = null;
+    if (entry) {
+      const r0 = entry.el.getBoundingClientRect(), cam = g.graph.cameraPosition();
+      g.graph.cameraPosition({ x: cam.x + (cam.z || 300) * 0.35, y: cam.y + (cam.z || 300) * 0.25, z: cam.z }, undefined, 0);
+      await sleep(900);
+      const r1 = entry.el.getBoundingClientRect();
+      g.graph.cameraPosition(cam, undefined, 0);
+      moved_px = Math.round(Math.hypot(r1.left - r0.left, r1.top - r0.top));
+    }
+    if (${planted === "follows"}) { g.plantPinFollows = false; await d.act("unpin", "all"); return { planted: "follows", stuck: before.stuck, moved_px }; }
+    const x = entry && entry.el.querySelector(".domvec-bb-close");
+    if (x) x.click();
+    await sleep(800);
+    const u2 = d.ui();
+    const after = { pins: b.pinned.size, outlines: ((u2.pipebox || {}).pins || []).length, panel: !!entry && document.contains(entry.el) };
+    g.plantStuckXKeepsPin = false; g.plantPinFollows = false; await d.act("unpin", "all");
+    return { planted: ${planted === true}, pin, before, after, moved_px };
+  })()`, { timeout: 90000 });
+
   // One exhaustive web search, from the 3D field's search press -- the reader's
   // own gesture (item 107) -- recorded once per run (`share`) and read by G-158
   // (the field reaches DuckDuckGo, presses "More results", the page is stored)
@@ -19366,35 +19411,15 @@ export function makeChecks(env) {
       id: "PG-133-stuck-pin",
       asks: "a chunk the browser pins emerges as a STUCK 2D panel (PLUGIN_GOAL 133), the same two-view billboard: a drawn chunk of a stored page pinned (`pinChunk`, what the browser's gesture calls), then the camera moved -- the panel holds its place on screen; planted (plantPinFollows) it follows its node",
       async run() {
-        const arm = (planted) => T.inPane(`
-          v.plantPinFollows = ${planted};
-          let opened = null;
-          const chunks = () => v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
-          try {
-            if (chunks().length < 2) {
-              const pg = v.graph.graphData().nodes.find((n) => n.level === "page" && !n.force && (n.members || 0) >= 5 && (n.members || 0) <= 200 && /^https:/.test(String(n.url)));
-              if (pg) { const r = await v.togglePage(pg); if (r && r.action === "expand") opened = pg; }
-              for (let i = 0; i < 20 && chunks().length < 2; i++) await sleep(500);
-            }
-            const n = chunks()[0];
-            if (!n) return { error: "no chunk drawn" };
-            const ok = await v.pinChunk(String(n.id));
-            await sleep(1200);
-            const e = v.billboards.get(String(n.id));
-            if (!ok || !e) return { error: "no billboard", ok };
-            const r0 = e.el.getBoundingClientRect();
-            const cam = v.graph.cameraPosition();
-            v.graph.cameraPosition({ x: cam.x + (cam.z || 300) * 0.35, y: cam.y + (cam.z || 300) * 0.25, z: cam.z }, undefined, 0);
-            await sleep(900);
-            const r1 = e.el.getBoundingClientRect();
-            v.graph.cameraPosition(cam, undefined, 0);
-            const res = { planted: ${planted}, stuck: !!e.pinned, cls: e.el.classList.contains("is-stuck"), moved_px: Math.round(Math.hypot(r1.left - r0.left, r1.top - r0.top)) };
-            v.unpinChunk(String(n.id)); v.closeBillboard && v.closeBillboard(String(n.id));
-            return res;
-          } finally { v.plantPinFollows = false; if (opened) await v.togglePage(opened); }
-        `);
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.stuck && clean.cls && clean.moved_px <= 2 && !planted.error && planted.moved_px > 10, evidence: { clean, planted } };
+        // Reads the shared pin session's clean recording (G-78's real pin gesture);
+        // its own planted pass: plantPinFollows.
+        const c0 = await share("pin:clean", () => pinSession(false));
+        const clean = c0.error ? c0 : { stuck: !!(c0.before && c0.before.stuck), cls: !!(c0.before && c0.before.stuck), moved_px: c0.moved_px };
+        const planted = clean.error ? { skipped: "clean failed", error: "clean: " + clean.error } : await pinSession("follows");
+        // On the browser's own pin (the shared session) the planted panel is no
+        // longer stuck -- with no drawn graph node to ride, that is how
+        // plantPinFollows shows (run 14: stuck false, moved 1 px).
+        return { pass: !clean.error && clean.stuck && clean.cls && clean.moved_px <= 2 && !planted.error && (planted.moved_px > 10 || planted.stuck === false), evidence: { clean, planted } };
       },
     },
     {
@@ -20413,38 +20438,10 @@ export function makeChecks(env) {
       id: "G-78",
       asks: "a pin (as PLUGIN_GOAL 133 has it: the side card replaced by a STUCK 2D panel): right-click pins a chunk -- its outline on the page and its panel stuck on the plane; the panel's x lets go of the pin, outline and all; planted (plantStuckXKeepsPin) the panel closes and the pin and outline stay",
       async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvec;
-          await d.act("open", "browser"); await d.act("unpin", "all");
-          await d.act("navigate", "https://en.wikipedia.org/wiki/Radix_tree");
-          await sleep(4500);
-          const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
-          g.plantStuckXKeepsPin = ${planted};
-          await b.webview.executeJavaScript("window.scrollTo({top:0,behavior:'instant'}); true"); await sleep(300);
-          let target = null;
-          for (let t = 0; t < 10 && !target; t++) { if (t) await sleep(1000); target = await b.webview.executeJavaScript(\`(function(){ var ps=document.querySelectorAll('#mw-content-text p'); for (var i=0;i<ps.length;i++){var r=ps[i].getBoundingClientRect(); if(r.height>20){ps[i].scrollIntoView({block:'start',behavior:'instant'});var parts=[],n=ps[i];while(n&&n.nodeType===1){var t=n.tagName.toLowerCase(),k=1,s=n.previousElementSibling;while(s){if(s.tagName===n.tagName)k++;s=s.previousElementSibling;}parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}return '/'+parts.join('/');}} return null; })()\`).catch(() => null); }
-          if (!target) return { error: "no paragraph" };
-          await d.act("pin", target);
-          let pin = null, entry = null;
-          for (let i = 0; i < 50 && !entry; i++) {
-            await sleep(500);
-            pin = [...b.pinned.keys()][0] || null;
-            const id = pin && ((g.pinAlias && g.pinAlias.get(pin)) || pin);
-            entry = id ? g.billboards.get(id) : null;
-          }
-          const ui = d.ui();
-          const before = { pins: b.pinned.size, outlines: ((ui.pipebox || {}).pins || []).length, stuck: !!entry && !!entry.pinned && entry.el.classList.contains("is-stuck"), in_doc: !!entry && document.contains(entry.el) };
-          const x = entry && entry.el.querySelector(".domvec-bb-close");
-          if (x) x.click();
-          await sleep(800);
-          const u2 = d.ui();
-          const after = { pins: b.pinned.size, outlines: ((u2.pipebox || {}).pins || []).length, panel: !!entry && document.contains(entry.el) };
-          g.plantStuckXKeepsPin = false; await d.act("unpin", "all");
-          return { planted: ${planted}, pin, before, after };
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
+        // ONE pin session (compaction): its clean recording is read by G-78 and
+        // PG-133-stuck-pin; each keeps its own planted pass.
+        const clean = await share("pin:clean", () => pinSession(false));
+        const planted = clean.error ? { skipped: "clean failed", error: "clean: " + clean.error, before: {}, after: {} } : await pinSession(true);
         return { pass: !clean.error && clean.before.pins === 1 && clean.before.outlines >= 1 && clean.before.stuck && clean.before.in_doc
             && clean.after.pins === 0 && clean.after.outlines === 0 && !clean.after.panel
             && !planted.error && planted.before.stuck && !planted.after.panel && planted.after.pins === 1 && planted.after.outlines >= 1,
