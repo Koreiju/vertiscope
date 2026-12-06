@@ -1529,14 +1529,14 @@ def _sync_code(workspace, *, limit: Optional[int] = None, forget=()) -> Dict:
                 # Saved per file: a pass cut short by a restart keeps what it
                 # did (the first one wrote only at its end, after ~17 min).
                 try:
-                    ledger_path.write_text(json.dumps(ledger, sort_keys=True), encoding="utf-8")
+                    _write_atomic(ledger_path, json.dumps(ledger, sort_keys=True))
                 except OSError:
                     pass
             except Exception:                       # noqa: BLE001
                 out["failed"] += 1
         out["gone"] = sum(1 for u in ledger if u.startswith(("code://repo/", "code://plugin/")) and u not in seen)
         try:
-            ledger_path.write_text(json.dumps(ledger, sort_keys=True), encoding="utf-8")
+            _write_atomic(ledger_path, json.dumps(ledger, sort_keys=True))
         except OSError:
             pass
         if done_now:
@@ -2187,6 +2187,14 @@ PLANT_NO_MAPS = [False]
 PLANT_NO_INSTANT = [False]
 
 
+def _write_atomic(path, text):
+    """Whole or not at all: a write cut short (a restart mid-pass) left a torn
+    ledger, and a torn ledger reads as empty and re-indexes everything."""
+    tmp = Path(path).with_name(Path(path).name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _ego_file(workspace):
     return Path(getattr(workspace, "path", ".")) / "ego.json"
 
@@ -2203,10 +2211,14 @@ def ego_load(workspace) -> None:
 
 
 def ego_save(workspace) -> None:
+    # Atomic, and loud: a swallowed failure silently lost the reader's ego membership.
+    f = _ego_file(workspace)
     try:
-        _ego_file(workspace).write_text(json.dumps({"cids": sorted(EGO["cids"])}), encoding="utf-8")
-    except Exception:                               # noqa: BLE001
-        pass
+        _write_atomic(f, json.dumps({"cids": sorted(EGO["cids"])}))
+        EGO.pop("save_error", None)
+    except OSError as e:
+        EGO["save_error"] = str(e)
+        print("domvec sidecar: ego save failed: %s" % e, file=sys.stderr, flush=True)
 
 
 #: Planted (item 76): the ego projected by the WORLD's fit, as before -- the
@@ -3003,8 +3015,8 @@ class _Handler(BaseHTTPRequestHandler):
                         proj = _get_proj()
                         if proj is not None and hasattr(proj, "save_if_dirty"):
                             proj.save_if_dirty(min_quiet_s=0.0, min_interval_s=0.0)
-                    except Exception:               # noqa: BLE001
-                        pass
+                    except Exception as e:          # noqa: BLE001 -- exit anyway, but say the projection was not saved
+                        print("domvec sidecar: projector save at shutdown failed: %r" % e, file=sys.stderr, flush=True)
                     _profile("shutdown", {"waited_s": round(time.time() - asked, 1), "stop": stop_all})
                     # The reply first: with nothing in flight the lock was free
                     # at once and the process left before answering (the
