@@ -8383,11 +8383,12 @@ export function makeChecks(env) {
           const NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const src = [Q + "Probe module for the code artifact check." + Q, "", "", "def alpha(x):", "    " + Q + "Alpha doubles x." + NL + NL + "    " + "Alpha explains its doubling at length. ".repeat(24) + Q,
                        "    return 2 * x", "", "", "def beta(y):", "    " + Q + "Beta adds one." + NL + NL + "    " + "Beta explains its increment at length. ".repeat(24) + Q, "    return y + 1", ""].join(NL);
-          await app.vault.adapter.write(vpath, src);
-          await plugin.sidecar.saveSource(url, src);
+          const made = await plugin.sidecar.saveSource(url, src, true);
+          if (!made || made.error) return { error: "module not created: " + (made && made.error) };
           const view = await plugin.openCode(url);
           if (!view) return { error: "no code view" };
           await until(() => !!view.editor && view.text() === src, 8000);
+          if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
           const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
@@ -8400,7 +8401,7 @@ export function makeChecks(env) {
             edit("Beta adds one.", "Beta adds one, edited " + stamp + ".");
             out.dirty = view.dirty;
             await save();
-            out.saved = { on_disk: (await app.vault.adapter.read(vpath)).includes("edited " + stamp), reply: view.stats.last };
+            out.saved = { on_disk: (((await plugin.sidecar.source(url)) || {}).text || "").includes("edited " + stamp), reply: view.stats.last };
             const ro = await plugin.openCode("code://pypi/json/__init__.py");
             await until(() => !!ro && !!ro.editor && ro.text().length > 0, 8000);
             out.pypi = { editable: ro.editable, read_only: ro.editor.state.readOnly, save_button: !!button(ro, "save"),
@@ -8409,13 +8410,13 @@ export function makeChecks(env) {
             try {
               edit("edited " + stamp, "edited twice " + stamp);
               await save();
-              out.planted = { on_disk: (await app.vault.adapter.read(vpath)).includes("twice " + stamp) };
+              out.planted = { on_disk: (((await plugin.sidecar.source(url)) || {}).text || "").includes("twice " + stamp) };
             } finally { await plant("source-not-written", false); }
             return out;
 
           } finally {
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-            try { await app.vault.adapter.remove(vpath); } catch (e) { /* gone */ }
+            try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ }
             await plugin.sidecar.purge(url);
           }
         })()`, { timeout: 120000 });
@@ -8446,11 +8447,12 @@ export function makeChecks(env) {
           const NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const src = [Q + "Probe module for the code artifact check." + Q, "", "", "def alpha(x):", "    " + Q + "Alpha doubles x." + NL + NL + "    " + "Alpha explains its doubling at length. ".repeat(24) + Q,
                        "    return 2 * x", "", "", "def beta(y):", "    " + Q + "Beta adds one." + NL + NL + "    " + "Beta explains its increment at length. ".repeat(24) + Q, "    return y + 1", ""].join(NL);
-          await app.vault.adapter.write(vpath, src);
-          await plugin.sidecar.saveSource(url, src);
+          const made = await plugin.sidecar.saveSource(url, src, true);
+          if (!made || made.error) return { error: "module not created: " + (made && made.error) };
           const view = await plugin.openCode(url);
           if (!view) return { error: "no code view" };
           await until(() => !!view.editor && view.text() === src, 8000);
+          if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
           const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
@@ -8480,7 +8482,7 @@ export function makeChecks(env) {
 
           } finally {
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-            try { await app.vault.adapter.remove(vpath); } catch (e) { /* gone */ }
+            try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ }
             await plugin.sidecar.purge(url);
           }
         })()`, { timeout: 120000 });
@@ -8876,11 +8878,12 @@ export function makeChecks(env) {
           const NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const src = [Q + "Probe module for the code artifact check." + Q, "", "", "def alpha(x):", "    " + Q + "Alpha doubles x." + NL + NL + "    " + "Alpha explains its doubling at length. ".repeat(24) + Q,
                        "    return 2 * x", "", "", "def beta(y):", "    " + Q + "Beta adds one." + NL + NL + "    " + "Beta explains its increment at length. ".repeat(24) + Q, "    return y + 1", ""].join(NL);
-          await app.vault.adapter.write(vpath, src);
-          await plugin.sidecar.saveSource(url, src);
+          const made = await plugin.sidecar.saveSource(url, src, true);
+          if (!made || made.error) return { error: "module not created: " + (made && made.error) };
           const view = await plugin.openCode(url);
           if (!view) return { error: "no code view" };
           await until(() => !!view.editor && view.text() === src, 8000);
+          if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
           const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
@@ -8933,7 +8936,7 @@ export function makeChecks(env) {
 
           } finally {
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-            try { await app.vault.adapter.remove(vpath); } catch (e) { /* gone */ }
+            try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ }
             await plugin.sidecar.purge(url);
           }
         })()`, { timeout: 240000 });
@@ -18940,23 +18943,24 @@ export function makeChecks(env) {
           };
           const out = { planted: ${planted} };
           try {
-            await app.vault.adapter.write(vpath, SRC);
+            const made = await plugin.sidecar.saveSource(url, SRC, true);
+            if (!made || made.error) return { ...out, error: "module not created: " + (made && made.error) };
             const add = await mut([{ op: "ADD_EDGE", kind: "CALLS", src: "/module/function", call: "b()" }], !${planted});
             out.written = !!add.written;
             out.diff_adds_call = /\\+\\s+b\\(\\)/.test(add.diff || "");
-            const after = await app.vault.adapter.read(vpath);
+            const after = ((await plugin.sidecar.source(url)) || {}).text || "";
             // The CALL as a statement -- "def b():" holds "b()" too (run 67).
             out.file_calls = /\\n[ \\t]+b\\(\\)[ \\t]*\\r?\\n/.test(after);
             out.store_calls = await calls();
             if (!${planted}) {
               const del = await mut([{ op: "DELETE_EDGE", kind: "CALLS", src: "/module/function", name: "b" }], true);
               out.removed_written = !!del.written;
-              out.round_trip = (await app.vault.adapter.read(vpath)) === SRC;
+              out.round_trip = (((await plugin.sidecar.source(url)) || {}).text || "") === SRC;
               out.store_calls_after = await calls();
             }
             return out;
           } finally {
-            try { await app.vault.adapter.remove(vpath); } catch (e) { /* gone */ }
+            try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ }
             try { await fetch(SIDE + "/purge", { method: "POST", headers: H, body: JSON.stringify({ url }) }); } catch (e) { /* best effort */ }
           }
         })()`, { timeout: 120000 });

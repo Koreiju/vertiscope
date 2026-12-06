@@ -6119,7 +6119,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             path, module, editable = got
             self._send(200, {"url": url, "module": module, "editable": editable,
-                             "text": path.read_text(encoding="utf-8", errors="replace")})
+                             "text": path.read_text(encoding="utf-8", errors="replace"),
+                             **({"path": str(path)} if editable else {})})
             return
 
         if segments[0] == "prototype":
