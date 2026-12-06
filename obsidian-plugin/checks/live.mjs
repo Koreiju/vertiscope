@@ -20716,16 +20716,23 @@ export function makeChecks(env) {
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           const out = { planted: ${planted} };
+          // Compacted: each fixed wait became a poll for the state it waited on.
+          const until = async (f, ms) => { for (let t = 0; t < ms; t += 200) { try { if (await f()) return true; } catch (e) {} await sleep(200); } return false; };
+          // The fixed 6.5 s it replaced also covered a webview still re-attaching after the reload.
+          await until(() => (b.webview.getURL(), true), 10000);
           for (const n of ["fragment-pages", "os-schemes", "os-windows"]) ${planted} ? b.plant.add(n) : b.plant.delete(n);
           try {
             // (16) fragment
-            b.go("about:blank"); await sleep(1500); b.go("https://en.wikipedia.org/wiki/Trie#"); await sleep(5000);
+            b.go("about:blank"); await sleep(1500); /* kept fixed: a poll on getURL let go() fire before dom-ready (run 20 threw) */ b.go("https://en.wikipedia.org/wiki/Trie#");
+            // Kept fixed: every poll tried here (url, session, three settled
+            // reads) let a later step throw "must be attached" (runs 20-23).
+            await sleep(5000);
             out.session_has_hash = /#$/.test(b.session);
             // (7) code scheme
             const r0 = b.goStats.refused_scheme, before = app.workspace.getLeavesOfType("domvec-code-view").length;
-            const shownBefore = b.webview.getURL();
+            const urlOf = () => { try { return b.webview.getURL(); } catch (e) { return b.ownUrl || ""; } };
             if (!${planted}) b.go("code://repo/trie.py");
-            await sleep(2500);
+            await sleep(2500); // kept fixed: the code panel opening re-attaches the cell (run 24 threw after a poll)
             out.code_refused = b.goStats.refused_scheme - r0;
             out.code_views = app.workspace.getLeavesOfType("domvec-code-view").length - before;
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
@@ -20736,9 +20743,9 @@ export function makeChecks(env) {
               if (host) host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
               const k0 = P.linkStats.to_cell;
               window.open("https://en.wikipedia.org/wiki/Radix_tree");
-              await sleep(3000);
+              await until(() => /Radix_tree/.test(b.webview.getURL()), 5000);
               out.link_to_cell = P.linkStats.to_cell - k0;
-              out.cell_url = b.webview.getURL().slice(-20);
+              out.cell_url = urlOf().slice(-20);
             }
           } finally { for (const n of ["fragment-pages", "os-schemes", "os-windows"]) b.plant.delete(n); }
           // (11)(8)(14) the 2D browser cell
@@ -20751,15 +20758,19 @@ export function makeChecks(env) {
           await app.vault.create(path, ["---", "domvec: slate", "---", "browser check", T + "url" + T, T + "back" + T + "go", T + "forward" + T + "go", T + "scan" + T + "go", T + "live" + T + "true", T + "boxes" + T + "false", T + "scope" + T + "page", ""].join(NL));
           const { BrowserPanel } = { BrowserPanel: (P.BrowserPanelClass || null) };
           const panel = P.openBrowserPanel ? await P.openBrowserPanel(path, ${planted}) : null;
-          await sleep(2500);
-          if (panel) { panel.onEdit(app.vault.getAbstractFileByPath(path)); await sleep(2500); }
+          const backFalse = async () => /\tback\tfalse/.test(await app.vault.read(app.vault.getAbstractFileByPath(path)));
+          const cardOf = () => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === path);
+          await sleep(2500); // kept fixed: onEdit on the new cell before its webview is dom-ready throws (run 25)
+          if (panel) { panel.onEdit(app.vault.getAbstractFileByPath(path)); if (!${planted}) await until(backFalse, 2500); else await sleep(600); }
           const txt = await app.vault.read(app.vault.getAbstractFileByPath(path));
           out.actions_false = /\tback\tfalse/.test(txt) && !/\tback\tgo/.test(txt);
           const card = [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === path);
           out.card = !!card;
           out.exit = !!(card && card.querySelector(".domvec-browser-card-exit"));
           out.offline_after_first_read = !!(panel && panel.view() && panel.view().offlineFor);
-          if (out.exit) { card.querySelector(".domvec-browser-card-exit").click(); await sleep(500); out.closed = !document.contains(card); }
+          if (out.exit) { card.querySelector(".domvec-browser-card-exit").click(); await until(() => !document.contains(card), 1500); out.closed = !document.contains(card); }
+          // The planted cell has no exit: closed through the plane, so it does not leak into the next check.
+          else if (card && desk && desk.closePath) { try { desk.closePath(path); } catch (e) {} await until(() => !document.contains(card), 1500); }
           const f1 = app.vault.getAbstractFileByPath(path); if (f1) await app.vault.trash(f1, true);
           return out;
         })()`, { timeout: 90000 });
@@ -21350,6 +21361,16 @@ export function makeChecks(env) {
             v.lastHovered = { cid: hit.cid, url: hit.url, stored: hit.cid };
             const fl = () => B.slateView().editor.getValue();
             setScope("chunk");
+            // Planted: its verdict reads only whether the browser is shown -- it
+            // never frames, so the 25 s frame poll and the settle below are
+            // returned from as soon as the markdown takes the cell.
+            if (${planted}) {
+              let mdP = null;
+              for (let i = 0; i < 24; i++) { await sleep(250); B.sync(); mdP = document.querySelector(".domvec-browser-chunk"); if (mdP && getComputedStyle(mdP).display !== "none") break; }
+              const lf = B.browserLeaf.containerEl;
+              return { planted: true, cid: hit.cid, url: hit.url, browser_shown: getComputedStyle(lf).display !== "none" && lf.offsetHeight > 0,
+                       markdown_beneath: !!mdP && getComputedStyle(mdP).display !== "none" };
+            }
             let framed = null;
             for (let i = 0; i < 100 && !framed; i++) { await sleep(250); B.sync(); framed = B.framed; }
             const wv = v.webview, leaf = B.browserLeaf.containerEl;
