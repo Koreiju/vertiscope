@@ -97,6 +97,21 @@ const TEST_PORT = 8790;
  */
 const KEEP = "__domvecLastRun";
 
+/**
+ * Which checks a run takes (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md). Named
+ * ids run exactly as named; `tier:<name>` among them adds a whole tier. A full
+ * run leaves out tier `legacy` (superseded contracts on retained plants) and,
+ * on the working store, tier `fresh` (questions only a fresh store can answer
+ * -- G-129 spent 132 s finding "growth out of reach on this store"). Nothing is
+ * dropped from the record: a row keeps its latest verdict.
+ */
+export function selectChecks(CHECKS: any[], ids: string[] | undefined, fresh: boolean): any[] {
+  const want = (ids || []).filter((i) => !i.startsWith("tier:"));
+  const tiers = new Set((ids || []).filter((i) => i.startsWith("tier:")).map((i) => i.slice(5)));
+  if (want.length || tiers.size) return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)));
+  return CHECKS.filter((c: any) => !c.tier || (c.tier === "fresh" && fresh));
+}
+
 export class Verifier {
   state: VerifyState = (window as any)[KEEP] || {
     run: 0, running: false, total: 0, done: 0, current: "",
@@ -141,7 +156,20 @@ export class Verifier {
         const fs = (window as any).require("fs/promises");
         const path = (window as any).require("path");
         const base = (app.vault.adapter as any).basePath || "";
-        const dir = path.join(base, "tests", "fixtures");
+        let dir = path.join(base, "tests", "fixtures");
+        // A vault that is NOT the repository (2026-12-05: Downloads\test) has
+        // no fixtures: every fixture check loaded "no such fixture" and timed
+        // out at 90-130 s each. The repository is the sidecar's launch cwd.
+        try { await fs.access(dir); } catch {
+          try {
+            const pl: any = (app as any).plugins?.getPlugin?.("domvec-bridge");
+            // Through the plugin's own client: a bare renderer fetch to the
+            // sidecar fails here ("Failed to fetch").
+            const h: any = await pl.sidecar.health();
+            const cwd = String(h?.launch?.cwd || "");
+            if (cwd) { const alt = path.join(cwd, "tests", "fixtures"); await fs.access(alt); dir = alt; }
+          } catch { /* the vault's own, missing: reported as 404 per fixture */ }
+        }
         const server = http.createServer(async (req: any, res: any) => {
           const name = decodeURIComponent(String(req.url || "/").split("?")[0])
             .replace(/^\/+/, "").replace(/\.\./g, "");
@@ -205,8 +233,7 @@ export class Verifier {
   async run(ids?: string[], label = ""): Promise<VerifyState> {
     if (this.state.running) return this.state;
     const { CHECKS, wakeProjector } = makeChecks(this.env());
-    const chosen = ids && ids.length
-      ? CHECKS.filter((c: any) => ids.includes(c.id)) : CHECKS;
+    const chosen = selectChecks(CHECKS, ids, false);
     this.state = {
       run: this.state.run + 1, running: true, total: chosen.length, done: 0,
       current: "", startedAt: Date.now(), finishedAt: 0, results: [],
@@ -329,21 +356,50 @@ export class Verifier {
   minFlickers = 3;
 
   watchMotion(): () => { frames: number; objects: number; erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[]; lag: any } {
+    // 2026-12-05 (hang_watch caught run 1 wedged HERE, in the stop analysis):
+    // a series indexed by GLOBAL frame (`s[f] = v`) is a holey array as long as
+    // the whole check, and the analysis walked `s.length` for every object ever
+    // seen -- tens of thousands of node series x thousands of frames, on the UI
+    // thread. Each series now holds only the frames it was drawn in; neighbours
+    // count only when their frame numbers are consecutive, which is what the
+    // holes test meant. Planted `__domvecPlantMotionHoley`: the holey arrays.
+    // Run 7 wedged in the same place with compact series: a long check still
+    // stored ~600 samples a frame for tens of thousands of frames. Flicker and
+    // shake are now judged ONLINE, each sample against the two before it, in
+    // O(1) and with nothing kept but those two -- the same tests, the same
+    // adjacency rule. Planted `__domvecPlantMotionHoley`: every sample stored
+    // and scanned at stop, as before.
+    const holey = !!(window as any).__domvecPlantMotionHoley;
     const series = new Map<string, number[][]>();
+    type Live = { a?: number[]; fa: number; b?: number[]; fb: number; flickers: number; amp: number; at: number[]; rev: number; ramp: number; rat: number[] };
+    const live = new Map<string, Live>();
     const times: number[] = [];
     let frames = 0, raf = 0, alive = true, brk = false, sawOwnPlant = false;
     const breaks = new Set<number>();   // a frame after a pause the audit took itself: no gap measured
     const own = this.plantMotionJitter || this.plantMotionLag || !!(window as any).__domvecPlantCraftFlicker || !!(window as any).__domvecPlantRawFitFirst || !!(window as any).__domvecPlantGlideRawFit || !!(window as any).__domvecPlantHoleFromFit;
     const t0 = performance.now();
     const put = (k: string, v: number[], f: number) => {
-      let s = series.get(k); if (!s) { s = []; series.set(k, s); }
-      s[f] = v;
+      if (holey) { let s = series.get(k); if (!s) { s = []; series.set(k, s); } s[f] = v; return; }
+      let L = live.get(k);
+      if (!L) { L = { fa: -9, fb: -9, flickers: 0, amp: 0, at: [], rev: 0, ramp: 0, rat: [] }; live.set(k, L); }
+      const a = L.a, b = L.b, c = v;
+      if (a && b && L.fb === f - 1 && L.fa === f - 2) {
+        for (let d = 0; d < b.length; d++) {
+          const out = Math.abs(b[d] - a[d]);
+          if (out > this.motionTolPx && Math.abs(c[d] - a[d]) <= 1) { L.flickers++; L.amp = Math.max(L.amp, Math.round(out)); if (L.at.length < 5) L.at.push(times[L.fb]); break; }
+        }
+        for (let d = 0; d < Math.min(2, c.length); d++) {
+          const d1 = b[d] - a[d], d2 = c[d] - b[d];
+          if (d1 * d2 < 0 && Math.abs(d1) > 1.5 && Math.abs(d2) > 1.5) { L.rev++; L.ramp = Math.max(L.ramp, Math.round(Math.abs(d2))); if (L.rat.length < 5) L.rat.push(times[f]); break; }
+        }
+      }
+      L.a = b; L.fa = L.fb; L.b = c; L.fb = f;
     };
     const tick = () => {
       if (!alive) return;
       // The audit's own planted shake is not the app's motion: only the sampler
       // started under the plant watches through it.
-      if ((this.plantMotionJitter || this.plantMotionLag || (window as any).__domvecPlantCraftFlicker || (window as any).__domvecPlantRawFitFirst || (window as any).__domvecPlantGlideRawFit || (window as any).__domvecPlantHoleFromFit) && !own) { brk = true; sawOwnPlant = true; raf = requestAnimationFrame(tick); return; }
+      if ((this.plantMotionJitter || this.plantMotionLag || (window as any).__domvecPlantCraftFlicker || (window as any).__domvecPlantRawFitFirst || (window as any).__domvecPlantGlideRawFit || (window as any).__domvecPlantHoleFromFit || (window as any).__domvecPlantHoleTwoAuthorities || (window as any).__domvecPlantGovernRigid || (window as any).__domvecPlantRelaxIgnoresHole || !!(this.app as any).workspace.getLeavesOfType?.("domvec-graph-view")?.[0]?.view?.plantScatter) && !own) { brk = true; sawOwnPlant = true; raf = requestAnimationFrame(tick); return; }
       // Planted (B-248's lag arm): every frame blocks the main thread 80 ms.
       if (own && this.plantMotionLag) { const b = performance.now(); while (performance.now() - b < 80) { /* block */ } }
       const f = frames++;
@@ -368,6 +424,40 @@ export class Verifier {
     let drawn: { craft?: number[]; cam?: number[]; objs?: Record<string, number[]> } | null = null;
     const worldHist = new Map<string, { cur: number[]; prev: number[] | null; ret: number }>();
     const gv: any = (this.app as any).workspace.getLeavesOfType?.("domvec-graph-view")?.[0]?.view;
+    // WHO (2026-12-05, verbatim 251): a returning node names the two writers that
+    // took turns, and a camera thrown far names the call that threw it. Per
+    // INSTANCE accessors on the graph's own node objects and the camera's
+    // position vector (never a prototype), undone at stop.
+    const who = { pairs: {} as Record<string, number>, camFar: {} as Record<string, number> };
+    const undoWho: (() => void)[] = [];
+    const siteOf = (skip: number) => (new Error().stack || "").split("\n").slice(skip, skip + 3)
+      .map((l) => (l.trim().match(/at ([^ (]+)/) || [])[1] || "?").join("<");
+    const traced = new WeakSet<object>();
+    const traceNode = (n: any) => {
+      if (!n || traced.has(n)) return; traced.add(n);
+      let x = n.x; const hist: [number, string][] = [];
+      try {
+        Object.defineProperty(n, "x", { configurable: true, enumerable: true, get() { return x; }, set(val: number) {
+          if (Number.isFinite(val) && Number.isFinite(x) && Math.abs(val - x) > 5) {
+            const s = siteOf(3); hist.push([x, s]); if (hist.length > 3) hist.shift();
+            if (hist.length >= 2 && Math.abs(val - hist[hist.length - 2][0]) < 2) { const k = hist[hist.length - 2][1] + " / " + s; who.pairs[k] = (who.pairs[k] || 0) + 1; }
+          }
+          x = val; } });
+        undoWho.push(() => { const cur = x; delete n.x; n.x = cur; });
+      } catch { /* frozen */ }
+    };
+    try {
+      const pos = gv?.graph?.camera?.()?.position;
+      // The FIELDS, not the methods: run 4's G-89 threw the camera to 9e9 and
+      // no wrapped method saw it -- the write went to `.x` / `.z` directly.
+      if (pos) for (const ax of ["x", "y", "z"]) {
+        let v = pos[ax];
+        Object.defineProperty(pos, ax, { configurable: true, enumerable: true, get() { return v; }, set(val: number) {
+          if (Math.abs(val) > 1e6 && !(Math.abs(v) > 1e6)) { const k = ax + ": " + siteOf(3); who.camFar[k] = (who.camFar[k] || 0) + 1; }
+          v = val; } });
+        undoWho.push(() => { const cur = v; delete pos[ax]; pos[ax] = cur; });
+      }
+    } catch { /* no camera */ }
     let scene: any = null, prevAfter: any = null;
     try { scene = gv?.graph?.scene?.(); } catch { scene = null; }
     if (scene) {
@@ -394,6 +484,7 @@ export class Verifier {
             // RETURNS, at any speed, in WORLD units (2026-12-01: every capture
             // threw ~1,000 nodes to their raw fit and slid them back, 0.5-1.5 s
             // apart -- too slow for the per-frame flicker and shake tests).
+            traceNode(n);
             if (Number.isFinite(n.x)) {
               const p = [n.x, n.y, n.z || 0]; const h = worldHist.get(n.id);
               if (!h) worldHist.set(n.id, { cur: p, prev: null, ret: 0 });
@@ -418,13 +509,21 @@ export class Verifier {
     return () => {
       alive = false; cancelAnimationFrame(raf);
       if (scene) scene.onAfterRender = prevAfter;
+      for (const u of undoWho) { try { u(); } catch { /* gone */ } }
+      const topOf = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4);
       document.querySelectorAll(".domvec-plane-card").forEach((el) => { (el as HTMLElement).style.translate = ""; });
       const erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[] = [];
+      for (const [what, L] of live) {
+        if (L.flickers >= this.minFlickers) erratic.push({ what, flickers: L.flickers, amp: L.amp, at_ms: L.at });
+        else if (L.rev >= 8) erratic.push({ what: what + " (shake)", flickers: L.rev, amp: L.ramp, at_ms: L.rat });
+      }
       for (const [what, s] of series) {
+        const F = (i: number) => i;
+        const adj = (_i: number) => true;
         let flickers = 0, amp = 0; const at: number[] = [];
-        for (let f = 1; f + 1 < s.length; f++) {
-          const a = s[f - 1], b = s[f], c = s[f + 1];
-          if (!a || !b || !c) continue;
+        for (let i = 1; i + 1 < s.length; i++) {
+          const a = s[i - 1], b = s[i], c = s[i + 1], f = F(i);
+          if (!a || !b || !c || !adj(i) || !adj(i + 1)) continue;
           for (let d = 0; d < b.length; d++) {
             const out = Math.abs(b[d] - a[d]);
             if (out > this.motionTolPx && Math.abs(c[d] - a[d]) <= 1) {
@@ -439,9 +538,9 @@ export class Verifier {
           // over 1.5 px), the jitter a one-frame test misses. A drag or a turn
           // reverses a handful of times at most; 8 is the bar.
           let rev = 0, ramp = 0; const rat: number[] = [];
-          for (let f = 2; f < s.length; f++) {
-            const a = s[f - 2], b = s[f - 1], c = s[f];
-            if (!a || !b || !c) continue;
+          for (let i = 2; i < s.length; i++) {
+            const a = s[i - 2], b = s[i - 1], c = s[i], f = F(i);
+            if (!a || !b || !c || !adj(i - 1) || !adj(i)) continue;
             for (let d = 0; d < Math.min(2, c.length); d++) {
               const d1 = b[d] - a[d], d2 = c[d] - b[d];
               if (d1 * d2 < 0 && Math.abs(d1) > 1.5 && Math.abs(d2) > 1.5) { rev++; ramp = Math.max(ramp, Math.round(Math.abs(d2))); if (rat.length < 5) rat.push(times[f]); break; }
@@ -456,7 +555,9 @@ export class Verifier {
       // back afterwards, which is the plant's motion, not the app's.
       const returning = sawOwnPlant ? [] : [...worldHist].filter(([, h]) => h.ret >= 2);
       if (returning.length) erratic.push({ what: `world nodes returning (${returning.length})`, flickers: returning.reduce((a, [, h]) => a + h.ret, 0),
-        amp: returning.length, at_ms: [], ...({ sample: returning.slice(0, 5).map(([id, h]) => [String(id).slice(0, 80), h.ret]) } as any) });
+        amp: returning.length, at_ms: [], ...({ sample: returning.slice(0, 5).map(([id, h]) => [String(id).slice(0, 80), h.ret]), writers: topOf(who.pairs) } as any) });
+      const camFar = topOf(who.camFar);
+      if (camFar.length) for (const e of erratic) if (e.what === "world camera") (e as any).thrown_by = camFar;
       // LAG (2026-12-01: "along with erratic motion you're also detecting for
       // lag and latency while time profiling"): the gaps between drawn frames.
       // A check drives work on the main thread, so the bar is on what a reader
@@ -475,7 +576,7 @@ export class Verifier {
       (lag as any).void = throttled ? "window minimized or hidden: rAF throttled to ~1 Hz" : undefined;
       const lagging = !throttled && gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
       if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: [] });
-      return { frames, objects: series.size, erratic, lag };
+      return { frames, objects: series.size + live.size, erratic, lag };
     };
   }
 
@@ -779,8 +880,7 @@ export class Verifier {
       // check asked the WORKING store while the app captured into the test
       // one (S-12 read 137 pages on a 12-page store, 2026-09-26).
       const { CHECKS, wakeProjector } = makeChecks(this.env());
-      const chosen = ids && ids.length
-        ? CHECKS.filter((c: any) => ids.includes(c.id)) : CHECKS;
+      const chosen = selectChecks(CHECKS, ids, true);
       await this.runChecks(chosen, wakeProjector);
     } catch (err: any) {
       this.state.stoppedBecause = String(err?.message || err).slice(0, 200);

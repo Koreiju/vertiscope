@@ -233,7 +233,7 @@ export interface DomvecSettings {
 export const DEFAULTS: DomvecSettings = {
   sidecar: "http://127.0.0.1:8787",
   interactiveByDefault: true,
-  loadRemoteMedia: false,
+  loadRemoteMedia: true,   // built in, no switch (verbatim 249)
   retrievalLimit: 8,
   saveOffline: false,
   showBoxes: true,

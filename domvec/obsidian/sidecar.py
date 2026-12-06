@@ -1021,7 +1021,9 @@ _PLANTABLE = {
     "lead-in-python": ("domvec.graphstore", "PLANT_LEAD_IN_PYTHON"),         # 143 fit read
     "zero-group-dropped": ("domvec.graphstore", "PLANT_ZERO_GROUP_DROPPED"),  # G-270 drawable set
     "dup-page-empty": ("domvec.obsidian.sidecar", "PLANT_DUP_PAGE_EMPTY"),  # 2026-11-30 re-visited page drawn empty
-    "page-map-no-edges": ("domvec.obsidian.sidecar", "PLANT_PAGE_MAP_NO_EDGES"),  # 2026-12-05 stored page drawn with no trie edge
+    "page-anywhere": ("domvec.obsidian.projector", "PLANT_PAGE_ANYWHERE"),  # 2026-12-05 page placed far off its chunks
+    "page-map-no-edges": ("domvec.obsidian.sidecar", "PLANT_PAGE_MAP_NO_EDGES"),
+    "branch-at-page": ("domvec.obsidian.sidecar", "PLANT_BRANCH_AT_PAGE"),  # 2026-12-05 trie edges hidden as long links  # 2026-12-05 stored page drawn with no trie edge
     "no-reconcile": ("domvec.obsidian.projector", "PLANT_NO_RECONCILE"),     # G-270
     "incremental-refit": ("domvec.obsidian.projector", "PLANT_INCREMENTAL_REFIT"),  # 173 b
     "no-gpu-gate": ("domvec.gpu_gate", "PLANT_NO_GATE"),                  # G-385
@@ -1994,6 +1996,8 @@ _PLANT_SERVE_BLOBS = [False]
 PLANT_DUP_PAGE_EMPTY = [False]
 #: Planted: /page_map serves its nodes with no trie edge, as before (2026-12-05).
 PLANT_PAGE_MAP_NO_EDGES = [False]
+#: Planted: branch nodes at the page's point, their trie edges hidden as long links (2026-12-05).
+PLANT_BRANCH_AT_PAGE = [False]
 #: Planted (2026-10-12): a capture skips a chunk whose MARKDOWN is unchanged,
 #: whatever its addresses did.
 _PLANT_SKIP_BY_MD = [False]
@@ -6646,6 +6650,35 @@ class _Handler(BaseHTTPRequestHandler):
                         if c and xp and d in drawn:
                             items.append((d, xp))
                     paths, edges = branch_trie(url, items, page_at if page_node is not None else None)
+                    # A branch stands WHERE ITS CHUNKS ARE: the centroid of
+                    # every drawn chunk below it. Placed at the page's own
+                    # point, every trie edge ran across the map to a chunk's
+                    # semantic place and was hidden as a long link -- 111 of
+                    # 119 links gone, the rest strobing at the cap (2026-12-05,
+                    # verbatim 249 items 3-4). Planted PLANT_BRANCH_AT_PAGE.
+                    if not PLANT_BRANCH_AT_PAGE[0]:
+                        at_of = {n["cid"]: n["pos"] for n in nodes if n.get("pos")}
+                        kids: Dict[str, List[str]] = {}
+                        for e in edges:
+                            kids.setdefault(e["source"], []).append(e["target"])
+                        memo: Dict[str, Optional[List[float]]] = {}
+
+                        def _centre(nid: str):
+                            if nid in memo:
+                                return memo[nid]
+                            memo[nid] = None
+                            pts = []
+                            for k in kids.get(nid, ()):
+                                q = at_of.get(k) if not k.startswith("path:") else _centre(k)
+                                if q:
+                                    pts.append(q)
+                            c = [sum(v[i] for v in pts) / len(pts) for i in range(3)] if pts else None
+                            memo[nid] = c
+                            return c
+                        for pn in paths:
+                            c = _centre(pn["cid"])
+                            if c:
+                                pn["pos"] = c
                     nodes.extend(paths)
                 except Exception as exc:            # noqa: BLE001
                     _profile("page_map_edges_error", {"url": url[-60:], "error": repr(exc)[:200]})

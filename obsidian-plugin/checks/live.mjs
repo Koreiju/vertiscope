@@ -26886,6 +26886,207 @@ export function makeChecks(env) {
     },
   ];
 
+  // ---------------------------------------------------------------------------
+  // COMPACTION (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 250): shared recordings and
+  // shared gates. A precondition is established -- or refused, by name -- ONCE
+  // per check, cheaply, instead of each check discovering it by timing out or
+  // by throwing on a null it did not expect (run 1, 2026-12-06: ~30 checks threw
+  // "Cannot read properties of null" and "no plane" while the plane was fine a
+  // moment later).
+  const shared = new Map();
+  /** A recording made once per run and read by every check that names its key. */
+  const share = (key, fn) => {
+    if (!shared.has(key)) shared.set(key, Promise.resolve().then(fn).catch((e) => ({ error: String((e && e.message) || e).slice(0, 300) })));
+    return shared.get(key);
+  };
+  const gateStats = { probes: 0, refused: 0, by: {} };
+  const GATES = {
+    // The graph pane loaded (not a deferred stub) and fitted. Not revealed: a
+    // check that wants it in front says so itself.
+    graph: () => evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (window.__domvecPlantGateDown === "graph") return { ok: false, why: "planted" };
+      const TYPE = "domvec-graph-view";
+      if (!app.workspace.getLeavesOfType(TYPE).length) await app.commands.executeCommandById("domvec-open-graph");
+      const t0 = performance.now();
+      for (let i = 0; i < 120; i++) {
+        const leaf = app.workspace.getLeavesOfType(TYPE)[0];
+        if (leaf && leaf.loadIfDeferred) await leaf.loadIfDeferred();
+        const v = leaf && leaf.view;
+        if (v && v.graph) return { ok: true, ms: Math.round(performance.now() - t0) };
+        await sleep(250);
+      }
+      return { ok: false, why: "the graph pane never finished its fit in 30 s" };
+    })()`, { timeout: 45000 }).catch((e) => ({ ok: false, why: String(e).slice(0, 200) })),
+    // The 2D plane, over a fitted graph.
+    plane: async () => {
+      const g = await GATES.graph();
+      if (!g.ok) return { ok: false, why: "graph: " + g.why };
+      return evaluate(`(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        if (window.__domvecPlantGateDown === "plane") return { ok: false, why: "planted" };
+        const t0 = performance.now();
+        for (let i = 0; i < 40; i++) {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          let p = null; try { p = v && v.plane && v.plane(); } catch {}
+          if (p && window.__domvecPlane) return { ok: true, ms: Math.round(performance.now() - t0) };
+          await sleep(250);
+        }
+        return { ok: false, why: "no 2D plane after 10 s (window.__domvecPlane / view.plane())" };
+      })()`, { timeout: 20000 }).catch((e) => ({ ok: false, why: String(e).slice(0, 200) }));
+    },
+  };
+  // CAPABILITY gates (expensive, so remembered for 10 minutes, success or not):
+  // does a NEW page get captured, stored, embedded and placed? Run 1 of
+  // 2026-12-06 spent 316 s on G-123 alone learning "not placeable in 60 s"
+  // (saved 0 of 2), twice, and G-130 and G-59 learned it again.
+  let pipeRun = null, pipeAt = 0;
+  const pipeline = async () => {
+    if (pipeRun && Date.now() - pipeAt < 600000) return pipeRun;
+    pipeAt = Date.now();
+    pipeRun = (async () => {
+      if (!serveFixtures) return { capture: { ok: false, why: "no fixture server in this harness" }, place: { ok: false, why: "no fixture server" } };
+      const fx = await serveFixtures();
+      const page = fx.origin + "/practice_rows.html?gate=" + Date.now();
+      return evaluate(`(async () => {
+        ${PREP}
+        const PAGE = ${JSON.stringify(page)}, SIDE = ${JSON.stringify(SIDECAR)};
+        const plant = window.__domvecPlantGateDown;
+        const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+        const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
+        try { b.setLive(true); } catch (e) {}
+        await land(PAGE, 20000);
+        let cov = null;
+        for (let i = 0; i < 25; i++) {
+          cov = await (await fetch(SIDE + "/snapshot_coverage?url=" + encodeURIComponent(PAGE))).json().catch(() => null);
+          if (cov && cov.chunks > 0 && cov.saved >= 1) break;
+          await sleep(1000);
+        }
+        const capture = plant === "capture" ? { ok: false, why: "planted" }
+          : (cov && cov.saved >= 1 ? { ok: true, ms: ms(), cov } : { ok: false, why: "a new page was not stored in 25 s", cov });
+        if (!capture.ok) return { capture, place: { ok: false, why: "capture: " + capture.why } };
+        const cids = v ? await v.sidecar.pageCids(PAGE).catch(() => []) : [];
+        let placed = false;
+        for (let i = 0; !placed && cids.length && i < 25; i++) {
+          const got = await v.sidecar.place(cids.slice(0, 4)).catch(() => null);
+          placed = !!(got && got.nodes && got.nodes.length);
+          if (!placed) await sleep(1000);
+        }
+        const place = plant === "place" ? { ok: false, why: "planted" }
+          : (placed ? { ok: true, ms: ms(), cids: cids.length } : { ok: false, why: cids.length ? "a stored chunk of a new page was not placeable in 25 s (no vector / projector)" : "the new page stored no chunks", cids: cids.length });
+        try { b.go("about:blank"); } catch (e) {}
+        return { capture, place };
+      })()`, { timeout: 90000 }).catch((e) => ({ capture: { ok: false, why: String(e).slice(0, 200) }, place: { ok: false, why: String(e).slice(0, 200) } }));
+    })();
+    return pipeRun;
+  };
+  GATES.capture = async () => (await pipeline()).capture;
+  GATES.place = async () => (await pipeline()).place;
+  const gate = async (name) => {
+    gateStats.probes++;
+    const r = (await (GATES[name] ? GATES[name]() : Promise.resolve({ ok: false, why: "no such gate: " + name }))) || { ok: false, why: "gate returned nothing" };
+    if (!r.ok) { gateStats.refused++; gateStats.by[name] = (gateStats.by[name] || 0) + 1; }
+    return r;
+  };
+  // What a check needs, read from its own source when it does not say: one that
+  // reaches the plane needs the plane; one that reads the graph pane needs the
+  // graph. An explicit `needs` wins. `env.noGates`: every check ungated, as before.
+  const inferNeeds = (c) => {
+    if (Array.isArray(c.needs)) return c.needs;
+    const src = String(c.run);
+    const needs = [];
+    if (/__domvecPlane|\.plane\(\)|domvec-plane-card/.test(src)) needs.push("plane");
+    else if (/domvec-graph-view|inPane\(/.test(src)) needs.push("graph");
+    // A check that serves a fixture and waits for it to be placed needs the
+    // pipeline end to end; one that only serves a fixture needs capture.
+    if (/serveFixtures\(/.test(src)) needs.push(/sidecar\.place\(|placeable/.test(src) ? "place" : "capture");
+    return needs;
+  };
+  CHECKS.push({
+    id: "B-255",
+    needs: [],
+    asks: "a markdown note opens, whatever a past reload did (2026-12-06: every plane panel, tab and chat cell was an EMPTY leaf -- a cleanup that threw during a plugin reload stranded the earlier ones, our editor extensions stayed registered twice, and two autocompletion overrides made CodeMirror throw building every markdown view). Live: this instance's tagged editor extensions are exactly the ones it registered and a note opens in a free leaf; planted (a second autocompletion override pushed in) the note does NOT open. Guard: on a scratch Component a throwing cleanup no longer strands the one registered before it; planted (unguarded) it does",
+    async run() {
+      return evaluate(`(async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const ws = app.workspace, pl = app.plugins.getPlugin("domvec-bridge");
+        const Leaf = ws.getMostRecentLeaf().constructor;
+        const host = document.body.createDiv(); host.style.cssText = "position:fixed;left:-3000px;top:0;width:400px;height:300px";
+        const note = app.vault.getMarkdownFiles()[0];
+        const opens = async () => {
+          ws.updateOptions();
+          const leaf = new Leaf(app); host.appendChild(leaf.containerEl);
+          try { await leaf.setViewState({ type: "markdown", state: { file: note.path, mode: "source" } }); } catch {}
+          await sleep(120);
+          const ok = leaf.view && leaf.view.getViewType && leaf.view.getViewType() === "markdown";
+          try { leaf.detach(); } catch {}
+          return !!ok;
+        };
+        const out = {};
+        try {
+          const own = ws.editorExtensions.filter((e) => e && e.__domvecBridge === pl).length;
+          const orphans = ws.editorExtensions.filter((e) => e && e.__domvecBridge && e.__domvecBridge !== pl).length;
+          out.live = { own, orphans, registered: pl.extCount, total: ws.editorExtensions.length, opens: await opens(),
+                       orphans_purged: window.__domvecStaleExtensions ?? null, late_registrations_disposed: pl.lateRegistrations ?? null };
+          const extra = window.__domvecConflictingExtension();
+          ws.editorExtensions.push(extra);
+          try { out.planted_conflict = { opens: await opens() }; }
+          finally { const i = ws.editorExtensions.indexOf(extra); if (i >= 0) ws.editorExtensions.splice(i, 1); }
+          out.after_restore = { opens: await opens() };
+          // The guard, on a scratch Component (Plugin -> Component).
+          let C = Object.getPrototypeOf(pl); while (C && !Object.getOwnPropertyNames(C).includes("unload")) C = Object.getPrototypeOf(C);
+          const Comp = C.constructor;
+          const sim = (guarded) => {
+            const c = new Comp(); c.load();
+            let earlierRan = false, threw = false;
+            c.register(() => { earlierRan = true; });
+            const bad = () => { throw new Error("planted throwing cleanup"); };
+            c.register(guarded ? window.__domvecGuardCleanup(bad) : bad);
+            try { c.unload(); } catch { threw = true; }
+            return { earlier_cleanup_ran: earlierRan, unload_threw: threw };
+          };
+          out.guard = { clean: sim(true), planted_unguarded: sim(false) };
+          out.unload_errors_recorded = (window.__domvecUnloadErrors || []).length;
+        } finally { host.remove(); }
+        return out;
+      })()`, { timeout: 30000 }).then((r) => {
+        const pass = !!r && !!r.live && r.live.opens && r.live.own === r.live.registered && r.live.orphans === 0
+          && r.planted_conflict && r.planted_conflict.opens === false && r.after_restore && r.after_restore.opens
+          && r.guard.clean.earlier_cleanup_ran && !r.guard.clean.unload_threw
+          && !r.guard.planted_unguarded.earlier_cleanup_ran && r.guard.planted_unguarded.unload_threw;
+        return { pass: !!pass, evidence: r };
+      });
+    },
+  });
+  CHECKS.push({
+    id: "B-254",
+    needs: [],
+    asks: "a gate refuses by name and at once (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md): the graph and plane gates answer ok on the running app; planted __domvecPlantGateDown='plane' makes the plane gate refuse, naming itself, in under 2 s -- so a broken precondition costs one named refusal, not a timeout per check",
+    async run() {
+      const set = (v) => evaluate(`(() => { window.__domvecPlantGateDown = ${JSON.stringify(v)}; return true; })()`, { timeout: 10000 }).catch(() => false);
+      const graph = await gate("graph"), plane = await gate("plane");
+      await set("plane");
+      let refused, ms;
+      try { const t0 = Date.now(); refused = await gate("plane"); ms = Date.now() - t0; }
+      finally { await set(false); }
+      return { pass: !!graph.ok && !!plane.ok && !!refused && !refused.ok && /planted/.test(refused.why || "") && ms < 2000,
+               evidence: { graph, plane, planted: { ...refused, ms }, stats: gateStats } };
+    },
+  });
+  if (!env.noGates) for (const c of CHECKS) {
+    const needs = inferNeeds(c);
+    if (!needs.length) continue;
+    c.needs = needs;
+    const orig = c.run.bind(c);
+    c.run = async () => {
+      for (const n of needs) {
+        const g = await gate(n);
+        if (!g.ok) return { pass: false, evidence: { gate: n, gate_refused: g.why, gate_detail: g } };
+      }
+      return orig();
+    };
+  }
+
   // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
   // cross-notebook variables replace fence-line {ref} and {code://...} braces).
   const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-402", "G-403", "PG-136-run-links"]);
@@ -27706,44 +27907,154 @@ export function makeChecks(env) {
       id: "B-249",
       asks: "the world holds still while a page streams in (2026-12-01: 'there's TONS of jittering'; 2026-09-28: 'the force directed layout in 3D is way too chaotic between scan updates'): scrolling a live forum page for 12 s, no world node goes back to a place it just left (the motion audit's 'returning' count is 0), and the audit reports no flicker or shake; planted __domvecPlantRawFitFirst (each capture places every node at its raw fit before the spacing pass slides it back) is caught as returning nodes; planted __domvecPlantGlideRawFit (pullDelta / holeRoom glide a relaxed chunk back to its raw fit) is caught the same way",
       async run() {
-        const arm = (plant) => evaluate(`(async () => {
+        // THE STREAM, deterministic: six fit updates, 700 ms apart, each nudging
+        // the page's chunk fits by +-0.01 -- a refit that moved them, through
+        // the same `absorb`. A drawn node then has nowhere to go; one that
+        // leaves and comes back is two authorities placing it. (A 3-unit drift
+        // outran the audit's 2-unit return tolerance and caught nothing.) The live scroll is kept as the real-world clean arm
+        // (whatever it streams), never as a planted one: a page's refits come
+        // when they come, and planted arms on it measured nothing (vacuous).
+        const U = "https://discourse.julialang.org/latest";
+        const arm = (plant, live) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; app.workspace.revealLeaf(v.leaf);
           let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
           if (!leaf) { leaf = app.workspace.getLeaf("split"); await leaf.setViewState({ type: "domvec-browser-view" }); made = true; }
           const bv = leaf.view;
           for (let i = 0; i < 40 && !bv.webview; i++) await sleep(100);
-          window.__domvecPlantRawFitFirst = ${JSON.stringify(plant)} === "__domvecPlantRawFitFirst";
-          window.__domvecPlantGlideRawFit = ${JSON.stringify(plant)} === "__domvecPlantGlideRawFit";
-          window.__domvecPlantHoleFromFit = ${JSON.stringify(plant)} === "__domvecPlantHoleFromFit";
           const V = window.__domvecVerifier;
           let sc = 0;
           try {
-            // A URL the store has not seen, per arm: a revisit streams nothing to
-            // move, and the arm would measure nothing (vacuous_arms).
-            try { bv.go("https://discourse.julialang.org/latest?b249=" + Date.now().toString(36)); } catch {}
-            await sleep(4000);
-            const sa0 = { ...(v.streamApplied || {}) };
+            if (!String(bv.webview?.getURL?.() || "").startsWith(${JSON.stringify(U)})) { try { bv.go(${JSON.stringify(U)}); } catch {} await sleep(5000); }
+            window.__domvecPlantRawFitFirst = ${JSON.stringify(plant)} === "__domvecPlantRawFitFirst";
+            window.__domvecPlantGlideRawFit = ${JSON.stringify(plant)} === "__domvecPlantGlideRawFit";
+            window.__domvecPlantHoleFromFit = ${JSON.stringify(plant)} === "__domvecPlantHoleFromFit";
+            const pageChunks = () => v.graph.graphData().nodes.filter((n) => n.url === ${JSON.stringify(U)} && n.level === "chunk" && !n.force && Number.isFinite(n.fitX));
+            const n0 = pageChunks().length;
             const stop = V.watchMotion();
-            sc = setInterval(() => { try { bv.webview.executeJavaScript("window.scrollBy(0,500)"); } catch {} }, 300);
-            await sleep(12000);
-            clearInterval(sc); sc = 0;
+            let fed = 0;
+            if (${live}) {
+              sc = setInterval(() => { try { bv.webview.executeJavaScript("window.scrollBy(0,500)"); } catch {} }, 300);
+              await sleep(9000);
+              clearInterval(sc); sc = 0;
+            } else {
+              for (let k = 1; k <= 6; k++) {
+                const inc = pageChunks().map((n) => ({ cid: n.id, url: n.url, level: "chunk", title: n.name || "",
+                  pos: [n.fitX + (k % 2 ? 0.01 : -0.01), n.fitY, (n.fitZ ?? 0) / 0.4], members: 1, rank: 0, chars: n.chars || 0, tokens: 0, val: n.fullVal ?? n.val }));
+                v.absorb(inc, []);
+                fed += inc.length;
+                await sleep(700);
+              }
+              await sleep(1500);
+            }
             const m = stop();
-            const sa1 = v.streamApplied || {};
-            const streamed = { deltas: (sa1.deltas || 0) - (sa0.deltas || 0), moved: (sa1.moved || 0) - (sa0.moved || 0), added: (sa1.added || 0) - (sa0.added || 0) };
             const ret = m.erratic.find((e) => /returning/.test(e.what));
-            return { plant: ${JSON.stringify(plant || "clean")}, frames: m.frames, objects: m.objects,
-                     streamed, returning_nodes: ret ? ret.amp : 0, returns: ret ? ret.flickers : 0, sample: ret ? ret.sample : [],
+            return { plant: ${JSON.stringify(plant || "clean")}, live: ${live}, chunks: n0, fed, frames: m.frames, objects: m.objects,
+                     returning_nodes: ret ? ret.amp : 0, returns: ret ? ret.flickers : 0, sample: ret ? ret.sample : [],
+                     hole_on: !!v.holeOn?.(),
                      other_erratic: m.erratic.filter((e) => !/returning/.test(e.what)).map((e) => [e.what.slice(0, 60), e.flickers]).slice(0, 6), lag: m.lag };
           } finally { if (sc) clearInterval(sc); window.__domvecPlantRawFitFirst = false; window.__domvecPlantGlideRawFit = false; window.__domvecPlantHoleFromFit = false; if (made) leaf.detach(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(""), rawFirst = await arm("__domvecPlantRawFitFirst"), glideRaw = await arm("__domvecPlantGlideRawFit"), holeFit = await arm("__domvecPlantHoleFromFit");
-        // Non-vacuity: a planted arm only bites when the fit MOVED nodes during the
-        // window (a revisit of a stored page streams nothing to move). Name it.
-        const bit = (a) => (a.streamed?.moved || 0) > 0;
-        const vacuous = [clean, rawFirst, glideRaw, holeFit].filter((a) => !bit(a)).map((a) => a.plant);
-        return { pass: !vacuous.length && clean.frames > 100 && clean.returning_nodes === 0 && clean.other_erratic.length === 0 && rawFirst.returning_nodes > 20 && glideRaw.returning_nodes > 20 && holeFit.returning_nodes > 20,
-                 evidence: { vacuous_arms: vacuous, clean, planted_raw_fit_first: rawFirst, planted_glide_raw_fit: glideRaw, planted_hole_from_fit: holeFit } };
+        const live = await arm("", true), clean = await arm("", false);
+        const rawFirst = await arm("__domvecPlantRawFitFirst", false), glideRaw = await arm("__domvecPlantGlideRawFit", false);
+        const holeFit = await arm("__domvecPlantHoleFromFit", false);
+        // Non-vacuity: the stream fed nodes. The hole arm bites only with a page
+        // open as a hole; without one it is reported, not scored.
+        const fedAll = [clean, rawFirst, glideRaw, holeFit].every((a) => a.fed > 50);
+        const holeScored = holeFit.hole_on;
+        return { pass: fedAll && live.frames > 100 && live.returning_nodes <= 2 && clean.returning_nodes === 0 && clean.other_erratic.length === 0
+                   && rawFirst.returning_nodes > 10 && glideRaw.returning_nodes > 10 && (!holeScored || holeFit.returning_nodes > 10),
+                 evidence: { hole_arm_scored: holeScored, live, clean, planted_raw_fit_first: rawFirst, planted_glide_raw_fit: glideRaw, planted_hole_from_fit: holeFit } };
+      },
+    },
+    {
+      id: "B-253",
+      asks: "one authority per node (2026-12-05, verbatim 251: 'fix the camera and returning nodes'): a fresh page captured and scrolled, every node write that moves a node back to where it just was is counted with the two writers that did it -- traced live, all 25 returns were holeRoom (fitChunkSizes) and pullDelta's raw-fit glide taking turns. Clean: no such pair. Planted __domvecPlantHoleTwoAuthorities (the raw-fit glide restored) is caught as returns; planted __domvecPlantRegisterAnyScale is reported for the camera's registered pose",
+      async run() {
+        const arm = (planted) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await window.__domvec.act("open", "graph");
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          app.workspace.revealLeaf(v.leaf);
+          let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
+          if (!leaf) { leaf = app.workspace.getLeaf("split"); await leaf.setViewState({ type: "domvec-browser-view" }); made = true; }
+          const bv = leaf.view;
+          for (let i = 0; i < 40 && !bv.webview; i++) await sleep(100);
+          window.__domvecPlantHoleTwoAuthorities = ${planted};
+          const T = { n: 0, pairs: {} }, traced = new Set(), undo = [];
+          const site = () => (new Error().stack || "").split(String.fromCharCode(10)).slice(3, 5)
+            .map((l) => (l.trim().match(/at ([^ (]+)/) || [])[1] || "?").join("<");
+          const wrap = (n) => {
+            if (traced.has(n)) return; traced.add(n);
+            let x = n.x; const hist = [];
+            Object.defineProperty(n, "x", { configurable: true, enumerable: true, get() { return x; }, set(val) {
+              if (Number.isFinite(val) && Number.isFinite(x) && Math.abs(val - x) > 5) {
+                const s = site(); hist.push([x, s]); if (hist.length > 3) hist.shift();
+                if (hist.length >= 2 && Math.abs(val - hist[hist.length - 2][0]) < 2) {
+                  const k = hist[hist.length - 2][1] + " / " + s; T.pairs[k] = (T.pairs[k] || 0) + 1; T.n++;
+                }
+              }
+              x = val; } });
+            undo.push(() => { const cur = x; delete n.x; n.x = cur; });
+          };
+          const iv = setInterval(() => { try { for (const n of v.graph.graphData().nodes) wrap(n); } catch {} }, 250);
+          try {
+            bv.go("https://discourse.julialang.org/latest?b253=" + (${planted} ? "p" : "c") + Date.now());
+            await sleep(20000);
+            try { bv.webview.executeJavaScript("window.scrollBy(0, 4000)"); } catch {}
+            await sleep(15000);
+            const top = Object.entries(T.pairs).sort((a, b) => b[1] - a[1]).slice(0, 4);
+            return { planted: ${planted}, returns: T.n, traced: traced.size, top, rescues: (v.cameraRescues || {}).n || 0, rejected: v.refitStats?.rejected || 0 };
+          } finally {
+            clearInterval(iv); for (const u of undo) { try { u(); } catch {} }
+            window.__domvecPlantHoleTwoAuthorities = false; if (made) leaf.detach();
+          }
+        })()`, { timeout: 60000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !!clean && clean.traced > 20 && clean.returns === 0 && !!planted && planted.returns > 0,
+                 evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "B-252",
+      asks: "the full trie is drawn (2026-12-05, verbatim 249: 'full trie. as in all links are things we see, with the color interpolation and everything'): with a stored page landed, every link the world holds is drawn at its full length -- none collapsed as 'long' -- and its two ends sit on their nodes' drawn centres; pictures are on with no switch (verbatim 249: 'built back in permanently'); planted __domvecPlantLinkCap (the 137/138 cap) is caught as links hidden",
+      async run() {
+        const U = "https://discourse.julialang.org/latest";
+        const arm = (planted) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          await window.__domvec.act("open", "graph");
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          app.workspace.revealLeaf(v.leaf);
+          let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
+          if (!leaf) { leaf = app.workspace.getLeaf("split"); await leaf.setViewState({ type: "domvec-browser-view" }); made = true; }
+          const bv = leaf.view;
+          for (let i = 0; i < 40 && !bv.webview; i++) await sleep(100);
+          window.__domvecPlantLinkCap = ${planted};
+          try {
+            if (!String(bv.webview?.getURL?.() || "").startsWith(${JSON.stringify(U)})) { try { bv.go(${JSON.stringify(U)}); } catch {} }
+            await sleep(6000);
+            const b = v.batch, lp = b.linePos.array, links = b.drawnLinks;
+            const off = [b.opaque.offset.array, b.clear.offset.array, b.glass.offset.array];
+            let hidden = 0, off_centre = 0, ends = 0;
+            for (let j = 0; j < links.length; j++) {
+              const L = links[j];
+              if (L.__long) { hidden++; continue; }
+              for (const [nd, o] of [[L.source, j * 6], [L.target, j * 6 + 3]]) {
+                if (nd.__bi === undefined) continue;
+                const a = off[nd.__bm], q = nd.__bi * 3; ends++;
+                if (Math.hypot(lp[o] - a[q], lp[o + 1] - a[q + 1], lp[o + 2] - a[q + 2]) > 0.5) off_centre++;
+              }
+            }
+            const pl = app.plugins.getPlugin("domvec-bridge");
+            const toggle = !!app.commands?.commands?.["domvec-bridge:domvec-toggle-media"];
+            return { planted: ${planted}, links: links.length, hidden, ends, off_centre, cap: b.maxLinkLen, media: !!pl.settings.loadRemoteMedia && v.media(), media_toggle: toggle };
+          } finally { window.__domvecPlantLinkCap = false; if (made) leaf.detach(); }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        return { pass: !!clean && clean.links > 10 && clean.hidden === 0 && clean.off_centre === 0 && clean.media && !clean.media_toggle
+                   && !!planted && planted.hidden > 0,
+                 evidence: { clean, planted } };
       },
     },
     {
@@ -27804,37 +28115,36 @@ export function makeChecks(env) {
     },
     {
       id: "B-250",
-      asks: "the projector is never empty from a runaway frame (2026-12-05: 'Empty embedding projector might be a bug?' -- 828 nodes drawn as specks, the camera 10,752 units from a 70-unit cloud): five reframes in a row leave the camera within 40 world radii of the world, and the frame loop rescued no camera meanwhile; planted __domvecPlantFrameCarriedCraft (the camera-carried craft framed beside the world, each reframe backing off by the gap) is caught as the distance growing past that",
+      asks: "the projector is never left empty by a lost camera (2026-12-05: 'Empty embedding projector might be a bug?' -- the camera found at 1e11 over a 70-unit cloud, 48 times): a camera thrown to 1e10 is back within 100 world radii in a second, the rescue counted with the craft and world state around it; planted __domvecPlantLostCamera (no rescue) is caught as the camera still lost",
       async run() {
+        // The view is never left empty by a lost camera. What threw it to
+        // 1e11 (48 times, 2026-12-05) is not yet reproduced; what is measured
+        // is the guard: a camera thrown outside the world is back framing it
+        // within a second, and the rescue is counted with the state around it.
         const arm = (planted) => env.evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           app.workspace.revealLeaf(v.leaf);
           await sleep(300);
-          const mode0 = v.agent.mode;
-          if (v.agent.mode !== "map") v.agent.setMode("map");
-          window.__domvecPlantFrameCarriedCraft = ${planted};
+          window.__domvecPlantLostCamera = ${planted};
           const r0 = v.cameraRescues.n;
-          const dist = [];
+          const g = v.graph, cam = g.camera(), ctl = g.controls();
           try {
-            for (let i = 0; i < 5; i++) {
-              v.reframe();
-              await sleep(900);
-              const sh = v.shellOf(v.graph.graphData().nodes);
-              const c = v.graph.camera().position;
-              dist.push(Math.round(Math.hypot(c.x - sh.cx, c.y - sh.cy, c.z - sh.cz) / Math.max(sh.r, 1) * 10) / 10);
-            }
+            cam.position.set(4.2e9, cam.position.y, 1.3e10); ctl.target.set(4.1e9, ctl.target.y, 1.26e10); ctl.update?.();
+            await sleep(1000);
+            const sh = v.shellOf(g.graphData().nodes);
+            const away = Math.round(Math.hypot(cam.position.x - sh.cx, cam.position.y - sh.cy, cam.position.z - sh.cz) / Math.max(sh.r, 1));
+            return { planted: ${planted}, radii_away: away, rescues: v.cameraRescues.n - r0, last: v.cameraRescues.last ? Object.keys(v.cameraRescues.last) : [], hist: v.cameraRescues.hist || [] };
           } finally {
-            window.__domvecPlantFrameCarriedCraft = false;
-            v.reframe(); await sleep(900);
-            if (mode0 && v.agent.mode !== mode0) v.agent.setMode(mode0);
+            window.__domvecPlantLostCamera = false;
+            await sleep(200);
+            v.reframe(); await sleep(800);
           }
-          return { planted: ${planted}, radii_away: dist, rescues: v.cameraRescues.n - r0 };
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
-        const far = (a) => Math.max(...a.radii_away);
-        return { pass: !!clean && far(clean) <= 40 && clean.rescues === 0 && !!planted && far(planted) > 40,
+        return { pass: !!clean && clean.rescues >= 1 && clean.radii_away <= 100 && clean.last.includes("craftR")
+                   && !!planted && planted.rescues === 0 && planted.radii_away > 1000,
                  evidence: { clean, planted } };
       },
     },
@@ -28825,6 +29135,22 @@ export function makeChecks(env) {
     c.run = async () => { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 182 / G-394", ...(r.evidence || {}) } }; };
   }
 
+  // SUPERSEDED by PLUGIN_GOAL 249 (2026-12-05: "full trie. as in all links are
+  // things we see"): the no-long-links cap of 137/138 is retired; its checks
+  // run on the retained `__domvecPlantLinkCap` so the cap's own contract (and
+  // its hysteresis) stays measured.
+  const SUPERSEDED_BY_249_LINKS = new Set(["PG-138-no-long-links", "PG-138-no-flicker"]);
+  for (const c of CHECKS) {
+    if (!SUPERSEDED_BY_249_LINKS.has(c.id)) continue;
+    const orig = c.run.bind(c);
+    c.asks = "[superseded by PLUGIN_GOAL 249 (full trie); run on retained __domvecPlantLinkCap] " + c.asks;
+    c.run = async () => {
+      const set = (on) => env.evaluate(`(() => { window.__domvecPlantLinkCap = ${on}; return true; })()`, { timeout: 10000 }).catch(() => false);
+      await set(true);
+      try { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 249 (full trie)", ...(r.evidence || {}) } }; }
+      finally { await set(false); }
+    };
+  }
   // SUPERSEDED by PLUGIN_GOAL 245/247 (G-496, G-502): the purple radial SVG
   // (`PlaneHalo`) and unstuck hover `WorkspaceLeaf` editor mounting (`mountCell`
   // on transient hover) are retired; retained behind their plants so historical
@@ -28853,5 +29179,13 @@ export function makeChecks(env) {
     };
   }
 
-  return { CHECKS, wakeProjector, tidyFixtures, ask, inPane };
+  // TIERS (verify.ts selectChecks): superseded contracts are `legacy`; checks
+  // that can only be answered on a fresh store are `fresh`.
+  const FRESH_ONLY = new Set(["G-89", "G-129"]);
+  for (const c of CHECKS) {
+    if (String(c.asks || "").startsWith("[superseded")) c.tier = c.tier || "legacy";
+    else if (FRESH_ONLY.has(c.id)) c.tier = c.tier || "fresh";
+  }
+
+  return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats };
 }

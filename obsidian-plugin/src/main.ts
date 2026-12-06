@@ -91,6 +91,20 @@ import { fenceCodeExtensions } from "./codecell";
 import { slateLint, slateLintStats } from "./slatelint";
 import { EditorView as CmView } from "@codemirror/view";
 
+/** A cleanup that cannot stop the ones after it (see `DomvecPlugin.register`). */
+function guardCleanup(cb: () => any): () => void {
+  return () => {
+    try { cb(); } catch (err: any) {
+      const errs = ((window as any).__domvecUnloadErrors = (window as any).__domvecUnloadErrors || []);
+      if (errs.length < 50) errs.push({ at: new Date().toISOString(), error: String(err?.stack || err).slice(0, 600) });
+    }
+  };
+}
+// B-255's handles: the guard itself, and a second autocompletion override (the
+// conflict that blanked every markdown view) for the check's planted arm.
+(window as any).__domvecGuardCleanup = guardCleanup;
+(window as any).__domvecConflictingExtension = () => { const R: any = require; return R("@codemirror/autocomplete").autocompletion({ override: [() => null] }); };
+
 export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost {
   settings: DomvecSettings = DEFAULTS;
 
@@ -146,7 +160,59 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   /** Every mounted surface, so the toggle command can reach them all. */
   private surfaces = new Set<ChunkSurface>();
 
+  /**
+   * Every cleanup this plugin registers runs, whatever another one does.
+   *
+   * 2026-12-06: Obsidian 1.15's `Component.unload` pops its cleanups with no
+   * try/catch, so ONE throwing cleanup stranded every cleanup registered before
+   * it -- our editor extensions (registered first, removed last) among them.
+   * The next load registered a second copy; two `autocompletion({override})`
+   * configs then made CodeMirror throw "Config merge conflict for field
+   * override" building EVERY markdown view, and no note opened anywhere: every
+   * plane panel, every tab, every chat cell was an empty leaf. Each failed
+   * cleanup is recorded (`window.__domvecUnloadErrors`) so the thrower is named.
+   * Planted `__domvecPlantUnguardedUnload`: cleanups unguarded, as before.
+   */
+  register(cb: () => any): void {
+    if ((window as any).__domvecPlantUnguardedUnload) { super.register(cb); return; }
+    // An instance unloaded while its async onload was still running (a reload
+    // during startup) keeps registering as onload resumes -- and nothing will
+    // ever unload it again. Measured 2026-12-06: relaunch, then a confirm
+    // reload -> 24 of our editor extensions live, 12 per instance. What such an
+    // instance registers is disposed at once instead of leaking.
+    if (!(this as any)._loaded) { this.lateRegistrations++; guardCleanup(cb)(); return; }
+    super.register(guardCleanup(cb));
+  }
+  lateRegistrations = 0;
+
+  /** Editor extensions, each tagged with the instance that owns it, so entries
+   *  left by an instance that is no longer loaded can be found and removed. */
+  extCount = 0;
+  registerEditorExtension(ext: any): void {
+    const plant = !!(window as any).__domvecPlantUnguardedUnload;
+    if (!plant && !(this as any)._loaded) { this.lateRegistrations++; return; }
+    try { if (ext && typeof ext === "object") Object.defineProperty(ext, "__domvecBridge", { value: this, configurable: true }); } catch { /* frozen */ }
+    if (!plant) this.purgeOrphanExtensions();
+    this.extCount++;
+    super.registerEditorExtension(ext);
+  }
+  /** Remove editor extensions owned by an instance of this plugin that is no longer loaded. */
+  purgeOrphanExtensions(): number {
+    const ws: any = this.app.workspace;
+    if (!Array.isArray(ws.editorExtensions)) return 0;
+    const orphan = (e: any) => e && e.__domvecBridge && e.__domvecBridge !== this && !(e.__domvecBridge._loaded);
+    const keep = ws.editorExtensions.filter((e: any) => !orphan(e));
+    const n = ws.editorExtensions.length - keep.length;
+    if (n) { ws.editorExtensions.length = 0; ws.editorExtensions.push(...keep); ws.updateOptions?.(); }
+    (window as any).__domvecStaleExtensions = ((window as any).__domvecStaleExtensions || 0) + n;
+    return n;
+  }
+
   async onload() {
+    // A previous instance's editor extensions still registered (an unload that
+    // stopped part-way, before the guard above existed or under its plant):
+    // removed before ours go in, so the two can never conflict. Counted.
+    if (!(window as any).__domvecPlantUnguardedUnload) this.purgeOrphanExtensions();
     // Startup phases, in ms since the renderer started: where a slow start
     // goes (Obsidian's "Slow startup time detected", 2026-11-29).
     const boot: any = ((window as any).__domvecBoot = { onloadAt: Math.round(performance.now()) });
@@ -251,6 +317,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }
 
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    // Pictures are built in, always on (2026-12-05, verbatim 249: "turn it back on
+    // as in built back in permanently without the option to switch off"). The
+    // hover previews in the projector are a long-standing feature; a stored
+    // `false` from the old toggle is overridden, and there is no toggle.
+    this.settings.loadRemoteMedia = true;
     await this.syncSidecarUrl();
     void this.loadAdblock();
     // A test workspace outlives a plugin reload (`session.ts`): put it back,
@@ -670,6 +741,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEditorExtension(slateFolds());
     // nb-output marker lines hidden off the cursor (G-490): `markerhide.ts`.
     this.registerEditorExtension(markerHide);
+    // B-255's planted fault: a cleanup that throws, registered AFTER the editor
+    // extensions so it runs BEFORE their removal (cleanups pop last-in first).
+    this.register(() => { if ((window as any).__domvecPlantThrowingCleanup) throw new Error("planted throwing cleanup (B-255)"); });
     for (const ev of ["layout-change", "file-open", "active-leaf-change"] as const) {
       this.registerEvent((this.app.workspace as any).on(ev, () => { this.applyHalves(); this.cockpit.decorate(); }));
     }
@@ -773,19 +847,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       // No default hotkey: Obsidian asks plugins not to claim one, and a
       // conflict is silent -- the command simply stops firing.
       callback: () => this.surfaces.forEach((s) => s.toggle()),
-    });
-
-    this.addCommand({
-      id: "domvec-toggle-media",
-      name: "Toggle loading remote media",
-      callback: async () => {
-        this.settings.loadRemoteMedia = !this.settings.loadRemoteMedia;
-        await this.saveSettings();
-        this.surfaces.forEach((s) => s.toggle());
-        this.surfaces.forEach((s) => s.toggle());   // redraw, same mode
-        new Notice(`domvec: remote media ${
-          this.settings.loadRemoteMedia ? "on" : "off"}`);
-      },
     });
 
     this.addCommand({
@@ -3173,23 +3234,6 @@ class DomvecSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.interactiveByDefault)
           .onChange(async (v) => {
             this.plugin.settings.interactiveByDefault = v;
-            await this.plugin.saveSettings();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Load remote media")
-      .setDesc(
-        "Off by default, and that is a privacy setting rather than a " +
-          "performance one: fetching a page's images from your vault tells " +
-          "those hosts the page was read again, at a new time, from a new " +
-          "address. With it off, media shows as a captioned placeholder.",
-      )
-      .addToggle((t) =>
-        t
-          .setValue(this.plugin.settings.loadRemoteMedia)
-          .onChange(async (v) => {
-            this.plugin.settings.loadRemoteMedia = v;
             await this.plugin.saveSettings();
           }),
       );

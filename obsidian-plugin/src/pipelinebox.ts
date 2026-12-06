@@ -1075,6 +1075,17 @@ export class PipelineBox {
         : `${proj ? proj.chunks : "?"}/${drawable} in graph`);
       text = parts.join(" · ");
     }
+    // A check run in progress IS the line (2026-12-05: "I don't see anything
+    // actually running in the obsidian plugin"): the run's progress was only
+    // in the expanded box, which the run leaves collapsed until it ends.
+    // One line, no panel (the standing ban on stats chrome).
+    try {
+      const st: any = (window as any).__domvec?.verify?.state?.();
+      if (st && st.running) {
+        const failed = (st.results || []).filter((r: any) => !r.pass).length;
+        text = `checks ${st.done}/${st.total} · ${st.current || "…"}` + (failed ? ` · ${failed} failed` : "");
+      }
+    } catch { /* no verifier loaded */ }
     const key = cls + "|" + text;
     if (key !== this.miniKey || (window as any).__domvecPlantMiniRebuild) {
       this.miniKey = key; this.miniRebuilds++;

@@ -8152,3 +8152,34 @@ Rulings on the three questions asked:
 > 1. LFM3-Omni-2B
 > 2. per-token or per-patch points
 > 3. fix up and catch up the antigravity shakiness first, then we start with feasibility
+
+### 249. Pictures built in; visual defects seen during the full run (2026-12-05)
+
+> also ensure that we can still preview images in the embedding projector's UMAP nodes when hovered. This has been a feature for some time we need to track to ensure no degradation.
+
+Asked whether to turn "load remote media" back on (it was off in both vaults):
+
+> turn it back on as in built back in permanently without the option to switch off
+
+Seen while the full live suite ran:
+
+> 1. Inaccurate links to node centers as a coupled unified 3D graph-like object and entity (links and nodes seem too async still)
+> 2. also in the image, giant url nodes are still a problem
+> 3. Also, further on in check 9/400+, most links disappear (third image)
+> 4. Fourth image fails to show where I see a lot of flickering links but can't capture them because the strobe is too fast
+
+> I also don't see anything actually running in the obsidian plugin which is why i say i need to see it "actually comprehensive" on the live plugin.
+
+Asked whether the no-long-links cap (137/138) or the trie's edges should give way, since a page's chunks spread ~2,000 units across the semantic map:
+
+> full trie. as in all links are things we see, with the color interpolation and everything
+
+### 250. Cell search, one cursor, the chat cell's recycling; compact the suite (2026-12-05)
+
+> The cell search completely disappears when the cursor is in the window, and multiple cursors in multiple active windows breaks an idempotency and uniqueness constraint where the cursor should only be in one active window at a time. Also, in the second image, it proves our chat cell is completely broken and does this continuous recycling and stuff. The system prompt and a lot of other design requirements are missing that are likely still open. there are likely tons of open fixes that we add these to. ideally we can also compact some of our test suite together so that we only have to run a handful of carefully designed in-plugin tests. Perhaps at least a 2x or 3x compaction, if not more per your own insights. This can go along with compacting codebase representations, dataflows, and modules. third image is another example of the chat cell glitch.
+
+Images: (1) the "cell or node…" picker over slate 1; (2) slate 1 repeating "You what are the humanities?" with the same canned "In this Obsidian markdown computation-graph notebook…" reply, over and over; (3) slate 2: the question, a red "chunk cell: specify `cid: <id>` or `url: <https://...>`" error, then a browser tool call for "humanities" returning an unrelated "Crumbl sugar cookies" fixture chunk.
+
+### 251. Fix the camera and returning nodes; the activation atlas as its own apparatus (2026-12-05)
+
+> keep going, fix the camera and returning nodes. also antigravity won't start but if you can start it or control agents in our ide from here, it would be good to see about getting started in parallel on the activation atlas while you fix up the bugs in the plugin. the atlas can, for now, be first setup in its own apparatus that is more focused on stabilizing the activation atlas's code and application for customization, but with a first off test build on just the multimodal LFM and perhaps considering the proper MIT licensed huggingface or github repos as well as the best way we will be able to apply the same philosophy of sensory maps on activation atlases that unify our unstructured and multimodal web data with our activation atlas itself, and considering how this could begin to become its own form of design concept and integration with the same ideas, styles, modes of formation, superposed design patterns from verbatim to code, and establish the next level of clarity on our unified 3D world and ego graph with web streaming. We will, of course have to be careful to trade off memory efficiency and tricks (i.e. caches, withs, yields, and the idealized form of activation atlases for 2B-7B quantized models), savings on compute and re-fitting or projecting diff-streamed samples while maintaining overall precise (global and local) representative clarity, unified sensory, tactile, and formative persistent cell memory structures and their interactive and smol-aligned api and tooling interfaces on how we could formally structure abstract calls on language models with the recursive chunking idea where our activation atlases inform our models as stimulation samples to produce 'deep dreams' of the same formal structures of 'things'  we have integrated and unified in our ego craft and 2D panel-graph editor. start small and expand outward, like a watershed.

@@ -93,13 +93,22 @@ function pct(sorted: number[], p: number): number | null {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] * 10) / 10;
 }
 
+/** 2026-12-05 (hang_watch, 300 s idle): `getCurrentWindow()` and
+ *  `isMinimized()` are each a SYNCHRONOUS IPC to the main process, and this ran
+ *  every frame -- 120 s of 300 s inside `sendSync`. The handle is taken once and
+ *  the answer is held for a second. Planted `__domvecPlantSyncRemoteEveryFrame`. */
+let remoteWin: any = undefined, minAt = 0, minWas = false;
 function isWindowThrottled(): boolean {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return true;
+  const plant = !!(window as any).__domvecPlantSyncRemoteEveryFrame;
+  const now = performance.now();
+  if (!plant && now - minAt < 1000) return minWas;
   try {
-    const w = (window as any).require?.("electron")?.remote?.getCurrentWindow?.();
-    if (w && typeof w.isMinimized === "function" && w.isMinimized()) return true;
-  } catch { /* no remote */ }
-  return false;
+    if (plant || remoteWin === undefined) remoteWin = (window as any).require?.("electron")?.remote?.getCurrentWindow?.() || null;
+    minWas = !!(remoteWin && typeof remoteWin.isMinimized === "function" && remoteWin.isMinimized());
+  } catch { remoteWin = null; minWas = false; }
+  minAt = now;
+  return minWas;
 }
 
 function describeTarget(app: App, ev: Event): string {

@@ -262,10 +262,11 @@ function noteStream(app: App, f: TFile, hintLine: number | undefined, prompt: st
   const head = "> **You** " + prompt.split(NL).join(NL + "> ") + NL + NL;
   const turnOf = (said: string) => head + said.trim() + NL + NL;
   let acc = "", prev = "", timer = 0, chain: Promise<unknown> = Promise.resolve();
+  const anchor = { at: -1 };
   const box = () => Array.from(document.querySelectorAll(`.domvec-chat-cell[data-path="${CSS.escape(f.path)}"] .domvec-chat-cell-out`)) as HTMLElement[];
   const flush = (said: string) => {
     const turn = turnOf(said), was = (window as any).__domvecPlantStreamAppend ? "" : prev; prev = turn;
-    chain = chain.then(() => writeTurnAboveChatFence(app, f, hintLine, turn, hostCtx?.markdownViews, was)).then(() => { chatStreamStats.writes++; });
+    chain = chain.then(() => writeTurnAboveChatFence(app, f, hintLine, turn, hostCtx?.markdownViews, was, anchor)).then(() => { chatStreamStats.writes++; });
     return chain;
   };
   for (const b of box()) b.setText("");
@@ -292,9 +293,20 @@ export async function writeTurnAboveChatFence(
   turn: string,
   markdownViews?: () => any[],
   prev = "",
+  anchor?: { at: number },
 ): Promise<boolean> {
   const F = "`".repeat(3);
   const patch = (t: string): { next: string; ok: boolean } => {
+    // PLUGIN_GOAL 250: a reply may itself hold ```chat / ```chunk fences. A
+    // stream that re-searched "the first ```chat fence" on every rewrite found
+    // the one INSIDE its own reply and re-inserted itself above it -- a cascade
+    // of nested half-turns. The stream owns one span of the note; rewrite that
+    // span where it was written. Planted `__domvecPlantStreamRefind` restores the re-search.
+    if (anchor && prev && anchor.at >= 0 && !(window as any).__domvecPlantStreamRefind) {
+      let at = t.slice(anchor.at, anchor.at + prev.length) === prev ? anchor.at : -1;
+      if (at < 0) { const near = t.lastIndexOf(prev, anchor.at + prev.length); at = near >= 0 ? near : t.indexOf(prev); }
+      if (at >= 0) { anchor.at = at; return { next: t.slice(0, at) + turn + t.slice(at + prev.length), ok: true }; }
+    }
     const lines = t.split(NL);
     // The fence moves down as the turn grows: find it again rather than trust the hint.
     let at = hintLine !== undefined && lines[hintLine] !== undefined && lines[hintLine].trim().startsWith(F + "chat") && !prev
@@ -305,6 +317,7 @@ export async function writeTurnAboveChatFence(
     const tail = lines.slice(at).join(NL);
     // A streamed turn replaces its own previous state, so it is in the note once.
     if (prev && head.endsWith(prev)) head = head.slice(0, head.length - prev.length);
+    if (anchor) anchor.at = head.length;
     return { next: head + turn + tail, ok: true };
   };
   const openView = (markdownViews ? markdownViews() : app.workspace.getLeavesOfType("markdown").map((l) => l.view as any))

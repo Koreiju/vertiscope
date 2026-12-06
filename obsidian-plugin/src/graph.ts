@@ -2594,6 +2594,8 @@ export class GraphView extends ItemView {
     { asked: 0, flown: 0, arrived: 0, tagged: 0, tag_failed: 0, already: 0, last: null };
   /** Times the frame loop found the camera outside the world and reframed. */
   cameraRescues = { n: 0, last: null as any };
+  /** Camera destinations refused at the choke point (see the graph's build). */
+  cameraRefused = { n: 0, last: null as any };
   private flyRaf = 0;
   flyThroughPlane(cn: any): boolean {
     const C: any = this.craft, g: any = this.graph;
@@ -2992,7 +2994,13 @@ export class GraphView extends ItemView {
           // them there, collision only spacing them).
           node.fitX = got.pos[0]; node.fitY = got.pos[1]; node.fitZ = got.pos[2] * DEPTH;
           node.projX = node.fitX; node.projY = node.fitY; node.projZ = node.fitZ;
-          this.glide(node, [node.fitX, node.fitY, node.fitZ]);
+          // PLUGIN_GOAL 251 ("fix ... returning nodes"), traced live 2026-12-05:
+          // all 25 returns were holeRoom (fitChunkSizes) and this glide taking
+          // turns -- the hole put a chunk outside its page, this sent it back to
+          // the raw fit, the next pass out again. A chunk the hole places has
+          // ONE authority: fitChunkSizes runs below and places it.
+          // Planted `__domvecPlantHoleTwoAuthorities`: glided to the raw fit too.
+          if (!this.holeOwns(node)) this.glide(node, [node.fitX, node.fitY, node.fitZ]);
           this.life.moved++;
           moved++;
         } else if (!node && got.url && openUrls.has(got.url)) {
@@ -3044,7 +3052,7 @@ export class GraphView extends ItemView {
         this.fitChunkSizes(data);
         for (const [cid] of Object.entries<any>(d.chunks || {})) {
           const node = byId.get(cid);
-          if (node && Number.isFinite(node.fitX)) this.glide(node, [node.fitX, node.fitY, node.fitZ ?? 0]);
+          if (node && Number.isFinite(node.fitX) && !this.holeOwns(node)) this.glide(node, [node.fitX, node.fitY, node.fitZ ?? 0]);
         }
         for (const [url] of Object.entries<any>(d.pages || {})) {
           const node = byId.get("page:" + url);
@@ -5371,6 +5379,11 @@ export class GraphView extends ItemView {
     }
   }
 
+  /** A chunk whose place the hole decides (see pullDelta): placed by holeRoom alone. */
+  private holeOwns(n: any): boolean {
+    return !(window as any).__domvecPlantHoleTwoAuthorities && !this.plantRawMoves && !!n?.__holed && this.holeOn() && n.level !== "page";
+  }
+
   /** Every chunk of an open page shifted out by the page's drawn radius plus its own (G-94). */
   private holeRoom(page: any, chunks: any[], at: number[], relSize: number, media: boolean): void {
     const [px, py, pz] = at;
@@ -6252,7 +6265,7 @@ export class GraphView extends ItemView {
    */
   plantSnapOnRefit = false;
   private priorPose: { pages: Map<string, V3>; cam: V3; target: V3; up: V3; fullViewDist: number } | null = null;
-  refitStats = { captured: 0, registered: 0, reframed: 0, last_rms: 0, last_matched: 0, last_scale: 0 };
+  refitStats = { captured: 0, registered: 0, reframed: 0, rejected: 0, last_rms: 0, last_matched: 0, last_scale: 0 };
   capturePose(): void {
     const g: any = this.graph;
     if (!g) return;
@@ -6303,6 +6316,17 @@ export class GraphView extends ItemView {
       return { x: p[0], y: p[1], z: p[2] };
     }
     const p = similarityInverse(f, prior.cam), t = similarityInverse(f, prior.target), up = rotateInverse(f, prior.up);
+    // PLUGIN_GOAL 251 ("fix the camera"): a near-degenerate fit (tiny scale)
+    // inverts to a camera at ~1e10 -- run 1's G-89 saw it at 1.1e10 and the
+    // rescue guard pulled it back 111 times. A registered pose must stay near
+    // the pages it was registered against; otherwise reframe (return null).
+    // Planted `__domvecPlantRegisterAnyScale`: any fit is trusted.
+    if (!(window as any).__domvecPlantRegisterAnyScale) {
+      let ext = 1;
+      for (const q of dst) ext = Math.max(ext, Math.abs(q[0]), Math.abs(q[1]), Math.abs(q[2]));
+      const far = (v: V3) => !v.every(Number.isFinite) || Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2])) > ext * 50 + 1e4;
+      if (!(f.s > 1e-3 && f.s < 1e3) || far(p) || far(t)) { this.refitStats.rejected = (this.refitStats.rejected || 0) + 1; return null; }
+    }
     g.camera().up.set(up[0], up[1], up[2]);
     g.cameraPosition({ x: p[0], y: p[1], z: p[2] }, { x: t[0], y: t[1], z: t[2] }, 0);
     g.camera().updateMatrixWorld?.();
@@ -6344,6 +6368,12 @@ export class GraphView extends ItemView {
           if (!n.force || n.url !== url || n.projected || !Number.isFinite(n.x)) continue;
           n.x += dv[0]; n.y += dv[1]; n.z = (n.z ?? 0) + dv[2];
           if (n.holdAt) n.holdAt = [n.holdAt[0] + dv[0], n.holdAt[1] + dv[1], n.holdAt[2] + dv[2]];
+          // PLUGIN_GOAL 251 (returning nodes; the motion audit's writer pair,
+          // run 4 G-92: applyProjected / govern, 50 of 68): the governor's speed
+          // clamp measured this rigid placement from the node's previous tick and
+          // pulled it back as runaway motion. The tree moved as a whole; its
+          // reference point moves with it. Planted `__domvecPlantGovernRigid`.
+          if (n.__px !== undefined && !(window as any).__domvecPlantGovernRigid) { n.__px += dv[0]; n.__py += dv[1]; n.__pz += dv[2]; }
         }
         root.fx = page[0]; root.fy = page[1]; root.fz = page[2];
         root.rootPlaced = true;
@@ -7691,7 +7721,17 @@ export class GraphView extends ItemView {
       if (one) return { half: Math.cbrt(sized.val) * relSize * this.nodeScale * ps, translucent: false, alpha: 1, color: n.color || "#888888" };
       return { half, translucent: false, alpha: 1, color: n.color || "#888888" };
     }
-    return { half: Math.cbrt(Math.max(sized.val ?? 1, 1e-9)) * relSize * this.nodeScale * ps, translucent: false, alpha: 1,
+    let half = Math.cbrt(Math.max(sized.val ?? 1, 1e-9)) * relSize * this.nodeScale * ps;
+    // Bounded to the verbatim's own range (2026-10-24: "twice or three times
+    // as big" as their chunks; 2026-12-05: "the large nodes are *too*
+    // large", "giant url nodes are still a problem"): a page draws at most
+    // 3x a unit chunk, so membership still orders pages without one
+    // swallowing its neighbourhood (was up to 3.6x, 39 units). Planted
+    // `__domvecPlantUncappedPages`.
+    if (n.level === "page" && !(window as any).__domvecPlantUncappedPages) {
+      half = Math.min(half, 3 * Math.cbrt(Math.max(this.unitVal(), 1e-9)) * relSize * this.nodeScale);
+    }
+    return { half, translucent: false, alpha: 1,
              color: n.hovered ? "#ffffff" : (n.color || "#9aa0a6") };
   }
   /** Planted (G-21): every revealed picture floored to a readable size, as before. */
@@ -7711,7 +7751,7 @@ export class GraphView extends ItemView {
   /** A page (url) node's size over its chunks' (2026-10-24: "twice or three
    *  times"; 2026-10-30, item 41: "still much larger than their chunks, since
    *  they're hard to spot and interact with when scanning/unfolded"). */
-  pageScale = 2.5;
+  pageScale = 2;   // 2x..3x a chunk (the cap in baseLook): 2026-10-24 "twice or three times"
   /** Planted (item 39): the agent's flight survives the reader's drag. */
   plantHoldFlight = false;
   /** Planted (items 47-48): the hover dwell dedupes by object identity. */
@@ -7757,6 +7797,12 @@ export class GraphView extends ItemView {
         floor = Math.max(floor, this.fitDistance(f) + off);
       }
     }
+    // PLUGIN_GOAL 251 (camera; run 5's writer: TrackballControls._checkDistances
+    // tens of thousands of times a check): a camera already far gave a huge `off`,
+    // a huge floor, and _checkDistances pushed it further every frame. The floor
+    // is a NEAR stop; it never exceeds a quarter of the controls' far limit.
+    // Planted `__domvecPlantFloorUnbounded`.
+    if (!(window as any).__domvecPlantFloorUnbounded) floor = Math.min(floor, Math.max(1, (ctl.maxDistance || 50000) * 0.25));
     if (ctl.minDistance !== floor) { ctl.minDistance = floor; this.zoomFloorStats.set++; this.zoomFloorStats.last = Math.round(floor * 10) / 10; }
   }
   /** Planted: page nodes at the old sizes -- in chunk view, a chunk's. */
@@ -9116,7 +9162,16 @@ export class GraphView extends ItemView {
         const cp = g.camera?.()?.position, ct = g.controls?.()?.target;
         const far = (v: any) => !!v && (!Number.isFinite(v.x + v.y + v.z) || Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > 1e6);
         if ((far(cp) || far(ct)) && this.reframe) {
-          this.cameraRescues = { n: this.cameraRescues.n + 1, last: { at: Date.now(), cam: cp ? [cp.x, cp.y, cp.z] : null, target: ct ? [ct.x, ct.y, ct.z] : null, craftR: (this.craft as any)?.heldR ?? null, craftAnchor: (this.craft as any)?.stats?.anchor ?? null, worldR: (() => { try { return this.shellOf(g.graphData().nodes).r; } catch { return null; } })(), mode: (this as any).agent?.mode ?? null, focus: this.focusNode ? String(this.focusNode.id) : null } };
+          (this.cameraRescues as any).hist = [...((this.cameraRescues as any).hist || []).slice(-5), [Math.round(performance.now()), cp ? Math.round(cp.x) : null, ct ? Math.round(ct.x) : null, (this as any).agent?.mode ?? null]];
+          this.cameraRescues = { ...(this.cameraRescues as any), n: this.cameraRescues.n + 1, last: { at: Date.now(), cam: cp ? [cp.x, cp.y, cp.z] : null, target: ct ? [ct.x, ct.y, ct.z] : null, craftR: (this.craft as any)?.heldR ?? null, craftAnchor: (this.craft as any)?.stats?.anchor ?? null, worldR: (() => { try { return this.shellOf(g.graphData().nodes).r; } catch { return null; } })(), mode: (this as any).agent?.mode ?? null, focus: this.focusNode ? String(this.focusNode.id) : null } };
+          // SNAPPED inside the world first, then framed: the reframe's flight
+          // is animated, and a camera still far on the next frame was rescued
+          // again -- 111 rescues in one second, the camera flickering.
+          try {
+            const sh = this.shellOf(g.graphData().nodes);
+            const d = 3 * Math.max(sh.r || 0, 50);
+            ct?.set(sh.cx, sh.cy, sh.cz); cp?.set(sh.cx, sh.cy, sh.cz + d); g.controls?.()?.update?.();
+          } catch { /* the reframe below still runs */ }
           this.reframe();
         }
       }
@@ -9145,7 +9200,13 @@ export class GraphView extends ItemView {
           const sh = this.shellOf(g.graphData().nodes);
           // The cap moves slowly (a fifth of the way each refresh), so a
           // breathing cloud does not sweep links across it.
-          const want = this.plantLongLinks || !(sh.r > 0) ? Infinity : Math.max(4, sh.r * this.linkCapShare);
+          // OVERRULED 2026-12-05 (verbatim 249, on 137/138): "full trie. as
+          // in all links are things we see, with the color interpolation and
+          // everything". The cap hid 111 of 119 trie edges and strobed the
+          // rest at its edge; every link is drawn, at every length.
+          // Planted `__domvecPlantLinkCap`: the 10%-of-radius cap, as before.
+          const capped = !!(window as any).__domvecPlantLinkCap && !this.plantLongLinks;
+          const want = !capped || !(sh.r > 0) ? Infinity : Math.max(4, sh.r * this.linkCapShare);
           const was = this.batch.maxLinkLen;
           this.batch.maxLinkLen = !Number.isFinite(was) || !Number.isFinite(want) ? want : was + (want - was) * 0.2;
         }
@@ -10511,8 +10572,23 @@ export class GraphView extends ItemView {
       if (moved && it < this.relaxIterations) { requestAnimationFrame(step); return; }
       let maxShift = 0, shifted = 0;
       const save: (string | number)[][] = [];
+      // PLUGIN_GOAL 251 (returning nodes; run 4 G-92's writer pairs holeRoom /
+      // relax commit): the relax placed a chunk inside its open page's sphere,
+      // holeRoom pushed it out, the next relax put it back. The relax honours the
+      // same keep-out, so the hole finds it already outside and leaves it.
+      // Planted `__domvecPlantRelaxIgnoresHole`.
+      const holePages = new Map<string, any>();
+      if (this.holeOn() && !(window as any).__domvecPlantRelaxIgnoresHole)
+        for (const q of (this.graph as any).graphData().nodes as any[])
+          if (q.level === "page" && Number.isFinite(q.__holeR) && Number.isFinite(q.x)) holePages.set(q.url, q);
       nodes.forEach((n, i) => {
-        const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+        let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+        const hp = n.level !== "page" && !n.force ? holePages.get(n.url) : null;
+        if (hp) {
+          const dx = x - hp.x, dy = y - hp.y, dz = z - (hp.z ?? 0), r = Math.hypot(dx, dy, dz);
+          const keep = hp.__holeR + (this.drawnRadiusOf ? this.drawnRadiusOf(n) : H[i]);
+          if (r > 1e-9 && r < keep) { const f = keep / r; x = hp.x + dx * f; y = hp.y + dy * f; z = (hp.z ?? 0) + dz * f; }
+        }
         // Kept on the chunk when new or moved (PLUGIN_GOAL 108), in the
         // layout's frame (z without the pane's depth squash).
         const was = n.drawnAt;
@@ -10527,6 +10603,12 @@ export class GraphView extends ItemView {
         const sh = Math.hypot(x - F[3 * i], y - F[3 * i + 1], z - F[3 * i + 2]);
         if (sh > 1e-6) shifted++;
         maxShift = Math.max(maxShift, sh / H[i]);
+        // ONE animator per node: the relax's place ends any glide in flight.
+        // A glide left running carried the node on toward its old target the
+        // next frame, and the relax wrote it back at the next pass -- G-195's
+        // 70 returning nodes while hovering (2026-12-05). Planted
+        // `__domvecPlantRelaxKeepsGlide`.
+        if (n.__glide && !(window as any).__domvecPlantRelaxKeepsGlide) { delete n.__glide; this.glides.delete(n); }
         if (!this.haloHolds(n, x, y, z)) { n.x = n.fx = x; n.y = n.fy = y; n.z = n.fz = z; }
         n.relaxHalf = H[i];                 // the radius the leash was measured in
       });
@@ -12128,6 +12210,25 @@ export class GraphView extends ItemView {
     // and asleep. The seeding the row asks for is the fit as a STARTING
     // point; without a reheat it was the finishing point too.
     graph.d3ReheatSimulation();
+    // ONE choke point for every camera move (PLUGIN_GOAL 251, "fix the camera"):
+    // a destination that is not finite or lies far outside the world (beyond
+    // the controls' far limit x 20) is refused and its caller recorded -- run
+    // 5's tween carried the camera to 1.4e10. Getter calls pass through.
+    // Planted `__domvecPlantCameraAnyWhere`.
+    {
+      const orig = (graph as any).cameraPosition.bind(graph);
+      (graph as any).cameraPosition = (p?: any, t?: any, ms?: number) => {
+        if (p === undefined) return orig();
+        const lim = ((graph as any).controls()?.maxDistance || 50000) * 20;
+        const bad = (v: any) => !!v && ["x", "y", "z"].some((k) => v[k] !== undefined && !(Number.isFinite(v[k]) && Math.abs(v[k]) <= lim));
+        if (!(window as any).__domvecPlantCameraAnyWhere && (bad(p) || bad(t))) {
+          const s = (new Error().stack || "").split("\n").slice(2, 5).map((l) => l.trim()).join(" < ");
+          this.cameraRefused = { n: this.cameraRefused.n + 1, last: { p, t, by: s.slice(0, 300) } };
+          return graph;
+        }
+        return orig(p, t, ms);
+      };
+    }
     this.graph = graph;
     // Open panels follow their nodes into the new graph (same ids, new objects).
     if (!this.plantDropOnRedraw) {

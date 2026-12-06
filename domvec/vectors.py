@@ -140,6 +140,10 @@ def _locked(fn):
 #: so a one-cell edit re-embeds the whole note.
 PLANT_REEMBED_ALL = [False]
 
+#: Planted (PLUGIN_GOAL 250): query function words kept -- "and"/"of" pass
+#: every chunk holding them through the lexical gate.
+PLANT_QUERY_STOPWORDS = [False]
+
 #: Planted: the matrix unlocked, as before (the shapes race).
 _PLANT_NO_LOCK = [False]
 
@@ -554,7 +558,20 @@ class FreqMatrix:
         if not n_cols:
             return vec
         counts: Dict[int, int] = {}
-        for tok in tokens(query):
+        toks = tokens(query)
+        # PLUGIN_GOAL 250 (2026-12-05: "retrieval returns julia results while
+        # search scanning on the humanities query"): "and" / "of" gave every
+        # chunk that holds them a nonzero cosine, so 2,640 rows passed the
+        # lexical gate for "humanities and philosophy of ergonomics" and the
+        # semantic/pagerank factors ranked the store's largest site first. A
+        # function word is not evidence when the query has a content word.
+        # Planted `PLANT_QUERY_STOPWORDS`: kept, as before.
+        if not PLANT_QUERY_STOPWORDS[0]:
+            from .gitlog import _STOP
+            content = [t for t in toks if not all(p in _STOP for p in t.split(" "))]
+            if content:
+                toks = content
+        for tok in toks:
             col = self.vocab.get(tok)
             if col is not None:
                 counts[col] = counts.get(col, 0) + 1

@@ -175,6 +175,9 @@ def _unit(v: np.ndarray) -> np.ndarray:
 PLANT_NO_DEBIAS = [False]
 #: Planted (173 b): a re-fit the reader asks for takes the incremental path.
 PLANT_INCREMENTAL_REFIT = [False]
+#: Planted (2026-12-05): a page goes wherever its page vector projects, however
+#: far from its own chunks (5,900 units off a 70-unit cloud: an empty frame).
+PLANT_PAGE_ANYWHERE = [False]
 PLANT_NO_SCOPE_SWITCH = [False]
 
 
@@ -696,7 +699,7 @@ class ChunkProjector:
                 pp, ph = self._pages(projection, live, self.vec)
                 for u in pages:
                     if u in pp:
-                        self.page_pos[u] = pp[u]
+                        self.page_pos[u] = self._anchored(u, pp[u])
                         if u in ph:
                             self.page_hsv[u] = ph[u]
                     elif not self.by_url.get(u):
@@ -1192,6 +1195,30 @@ class ChunkProjector:
     def page_at(self, url: str) -> Optional[List[float]]:
         return self.page_pos.get(url)
 
+    def _anchored(self, url: str, xyz):
+        """A page's place, kept among its own chunks (2026-12-05).
+
+        A page vector is an aggregate of its chunks' vectors, and the fit can
+        throw an aggregate well outside where any of them land: a re-visited
+        forum page was placed 5,900 units from a cloud 70 across, and since
+        the frame must keep every node on screen (G-5) the whole world drew
+        as specks. A page projected farther from its chunks' centroid than
+        three times their spread (or 10 units, when they are tight) is placed
+        at that centroid. Caller holds the lock. Planted PLANT_PAGE_ANYWHERE.
+        """
+        if PLANT_PAGE_ANYWHERE[0]:
+            return xyz
+        pts = [self.pos[c][:self.dims] for c in (self.by_url.get(url) or ()) if c in self.pos]
+        if len(pts) < 2:
+            return xyz
+        P = np.asarray(pts, dtype=np.float64)
+        c = P.mean(axis=0)
+        spread = float(np.sqrt(((P - c) ** 2).sum(axis=1).mean()))
+        if float(np.linalg.norm(np.asarray(xyz[:self.dims], dtype=np.float64) - c)) <= max(10.0, 3.0 * spread):
+            return xyz
+        self.anchored_pages = getattr(self, "anchored_pages", 0) + 1
+        return [float(v) for v in c]
+
 
 # ---------------------------------------------------------------------------
 # Addendum VII: UMAP over one centroid per PAGE.
@@ -1513,6 +1540,7 @@ class PageProjector(ChunkProjector):
                 moved_pages = []
                 for u, xyz in new_pos.items():
                     was = old_pos.get(u)
+                    xyz = self._anchored(u, xyz)
                     self.page_pos[u] = xyz
                     if colour is not None:
                         self.page_hsv[u] = [float(v) for v in colour[urls.index(u)]]
@@ -2379,7 +2407,7 @@ class PageProjector(ChunkProjector):
             for i, u in enumerate(urls):
                 if where is None:
                     break
-                self.page_pos[u] = [float(v) for v in where[i][:self.dims]]
+                self.page_pos[u] = self._anchored(u, [float(v) for v in where[i][:self.dims]])
                 if colour is not None:
                     self.page_hsv[u] = [float(v) for v in colour[i]]
                 self.page_vec[u] = X[i]
