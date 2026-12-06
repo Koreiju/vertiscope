@@ -29264,6 +29264,21 @@ export function makeChecks(env) {
     CHECKS.sort((x, y) => rank(x) - rank(y) || at.get(x) - at.get(y));
   }
 
+  // COMPACTED TESTS (PLUGIN_GOAL 250: "20-40 compacted checks vs 400"). Each
+  // family, in run order, is cut into units of at most 16 checks; a unit is
+  // one test: one session, one reset before it, its members back to back with
+  // a verdict per requirement id. `unit:<name>` runs one (selectChecks).
+  {
+    const UNIT_MAX = 16, count = {};
+    const fams = {};
+    for (const c of CHECKS) if (!c.tier) (fams[c.family] ||= []).push(c);
+    for (const [f, cs] of Object.entries(fams)) {
+      const k = Math.ceil(cs.length / UNIT_MAX), per = Math.ceil(cs.length / k);
+      cs.forEach((c, i) => { c.unit = k > 1 ? f + "#" + (Math.floor(i / per) + 1) : f; count[c.unit] = (count[c.unit] || 0) + 1; });
+    }
+    for (const c of CHECKS) if (c.tier && !c.unit) c.unit = "tier:" + c.tier;
+  }
+
   Object.assign(T, { streamLife, ddgSearch, inPane, serveFixtures });
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats, arms, armStats, recordingsReadBy, FAMILY_ORDER };

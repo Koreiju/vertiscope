@@ -104,6 +104,23 @@ test("the minified bundle infers the same families and gates as the source", asy
   assert.ok(!/[^.\w]streamLife\(/.test(readFileSync(outM, "utf8")));
 });
 
+test("the default run is 20-40 compacted units, each one family, at most 16 checks", () => {
+  const { CHECKS } = make();
+  const units = new Map();
+  for (const c of CHECKS) if (!c.tier) { const u = units.get(c.unit) || []; u.push(c); units.set(c.unit, u); }
+  assert.ok(units.size >= 20 && units.size <= 40, String(units.size));
+  for (const [u, cs] of units) {
+    assert.ok(cs.length <= 16, u);
+    assert.equal(new Set(cs.map((c) => c.family)).size, 1, u);
+  }
+  // Consecutive in run order: a unit is one session.
+  const order = CHECKS.filter((c) => !c.tier).map((c) => c.unit);
+  const seen = new Set();
+  for (let i = 0; i < order.length; i++) { if (i && order[i] !== order[i - 1]) { assert.ok(!seen.has(order[i]), order[i] + " split"); } seen.add(order[i]); }
+  const one = selectChecks(CHECKS, ["unit:plane#1"], false);
+  assert.ok(one.length > 0 && one.every((c) => c.unit === "plane#1"));
+});
+
 test("family:<name> runs one family, without the legacy tier", () => {
   const { CHECKS } = make();
   const got = selectChecks(CHECKS, ["family:web:duckduckgo"], false);

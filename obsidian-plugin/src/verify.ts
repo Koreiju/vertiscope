@@ -28,6 +28,8 @@ export interface CheckResult {
   ms: number;
   /** The check's family (checks/live.mjs FAMILIES): the unit a run is grouped by. */
   family?: string;
+  /** The compacted test (unit) the check ran in. */
+  unit?: string;
   /**
    * Where the check's time went (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md):
    * the runner's reset before it, the fixed sleeps inside it (every check
@@ -115,13 +117,14 @@ const KEEP = "__domvecLastRun";
  */
 export function selectChecks(CHECKS: any[], ids: string[] | undefined, fresh: boolean): any[] {
   const all = ids || [];
-  const want = all.filter((i) => !i.startsWith("tier:") && !i.startsWith("family:"));
+  const want = all.filter((i) => !i.startsWith("tier:") && !i.startsWith("family:") && !i.startsWith("unit:"));
   const tiers = new Set(all.filter((i) => i.startsWith("tier:")).map((i) => i.slice(5)));
   // `family:<name>`: one family as a unit, without the tiers a full run leaves out.
   const fams = new Set(all.filter((i) => i.startsWith("family:")).map((i) => i.slice(7)));
+  const units = new Set(all.filter((i) => i.startsWith("unit:")).map((i) => i.slice(5)));
   const inTier = (c: any) => !c.tier || tiers.has(c.tier) || (c.tier === "fresh" && fresh);
-  if (want.length || tiers.size || fams.size)
-    return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)) || (fams.has(c.family) && inTier(c)));
+  if (want.length || tiers.size || fams.size || units.size)
+    return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)) || ((fams.has(c.family) || units.has(c.unit)) && inTier(c)));
   return CHECKS.filter((c: any) => !c.tier || (c.tier === "fresh" && fresh));
 }
 
@@ -394,6 +397,7 @@ export class Verifier {
   motionStats = { checks: 0, flagged: 0, last: null as any };
   /** Each check's motion verdict this run, for charging a recording's readers. */
   private motionById = new Map<string, any>();
+  private lastUnit = "";
   /** The module's `recordingsReadBy` for the run in progress. */
   private readsBy: ((id: string) => { key: string; maker: string }[]) | null = null;
   motionTolPx = 3;
@@ -666,7 +670,11 @@ export class Verifier {
         try { const w = (window as any).require("electron").remote.getCurrentWindow(); if (w.isMinimized()) { w.showInactive(); await new Promise((r) => window.setTimeout(r, 500)); } } catch { /* no remote */ }
         // Each check starts from the same UI, whatever the last one left.
         const tIso = performance.now();
-        const reset = await this.isolate();
+        // One reset per compacted unit (checks/live.mjs: a unit is one test,
+        // one session). Planted `__domvecPlantResetEveryCheck`: per check.
+        const sameUnit = !!check.unit && check.unit === this.lastUnit && !(window as any).__domvecPlantResetEveryCheck;
+        this.lastUnit = check.unit || "";
+        const reset = sameUnit ? { pins: 0, billboards: 0, menus: 0 } : await this.isolate();
         const isolateMs = Math.round(performance.now() - tIso);
         const slept0 = Number((window as any).__domvecSlept) || 0;
         const prep0 = Number((window as any).__domvecPrepMs) || 0, evals0 = Number((window as any).__domvecEvals) || 0;
@@ -729,6 +737,7 @@ export class Verifier {
           id: check.id, asks: check.asks, pass: !!got?.pass,
           evidence: got?.evidence ?? null, ms: Math.round(performance.now() - t0),
           family: check.family,
+          unit: check.unit,
         };
         if (motion) {
           const m = motion();
@@ -759,7 +768,8 @@ export class Verifier {
           }
         }
         if (ui0) {
-          await new Promise((r) => window.setTimeout(r, 600));   // a poll that re-draws a removed card shows by now
+          // A poll that re-draws a removed card shows by now; waited once per unit, at its end.
+          if (queue[0]?.unit !== check.unit || !check.unit) await new Promise((r) => window.setTimeout(r, 600));
           const ui1 = seen();
           const leaked = {
             cards: ui1.cards.filter((c) => !ui0.cards.includes(c)),
