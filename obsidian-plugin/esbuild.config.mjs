@@ -133,6 +133,9 @@ const ctx = await esbuild.context({
   minify: production && !process.env.DOMVEC_NO_MINIFY,
   keepNames: true,
   treeShaking: true,
+  // Where the repo is, for live checks that read its own files (README.md): the
+  // vault a reader opens is not the repo (2026-12-06, G-348). A local path, kept local.
+  define: { __DOMVEC_REPO_ROOT__: JSON.stringify(resolve(HERE, "..")) },
   outfile: "main.js",
   plugins: [{
     // three-forcegraph walks EVERY link on every frame to move link particles

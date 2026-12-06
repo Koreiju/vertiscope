@@ -13904,7 +13904,8 @@ export function makeChecks(env) {
             const b = btn("? 3D");
             if (b) { b.click(); await sleep(200); b.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false })); await sleep(400); out.pinned_stays = !!panelFor("? 3D"); b.click(); await sleep(200); out.unpinned = !panelFor("? 3D"); }
             // The README's first table, read here to compare names.
-            const text = await app.vault.adapter.read("README.md");
+            // The REPO's README, not the vault's: the vault in use is not the repo (2026-12-06).
+            const text = require("fs").readFileSync(window.__domvecRepoRoot + "/README.md", "utf8");
             const lines = text.split(String.fromCharCode(10)).map((l) => l.replace(String.fromCharCode(13), ""));
             const i = lines.findIndex((l) => /^\\s*\\|.*\\|\\s*$/.test(l));
             const names = [];

@@ -105,6 +105,8 @@ function guardCleanup(cb: () => any): () => void {
 (window as any).__domvecGuardCleanup = guardCleanup;
 (window as any).__domvecConflictingExtension = () => { const R: any = require; return R("@codemirror/autocomplete").autocompletion({ override: [() => null] }); };
 
+declare const __DOMVEC_REPO_ROOT__: string;
+
 export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost {
   settings: DomvecSettings = DEFAULTS;
 
@@ -209,6 +211,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   async onload() {
+    (window as any).__domvecRepoRoot = __DOMVEC_REPO_ROOT__;
     // A previous instance's editor extensions still registered (an unload that
     // stopped part-way, before the guard above existed or under its plant):
     // removed before ours go in, so the two can never conflict. Counted.
