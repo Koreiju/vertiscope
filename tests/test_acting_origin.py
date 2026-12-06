@@ -77,3 +77,14 @@ def test_planted_no_guard_lets_the_page_through_to_the_route(port, monkeypatch):
     monkeypatch.setattr(cls, "_acting_caller_ok", lambda self: True)
     # Unguarded, the page reaches the kernel route itself (off here, so it says so).
     assert "web pages" not in _error_of(port, "https://evil.example")
+
+
+def test_the_sidecar_listens_on_loopback_only(tmp_path):
+    # R-H2 "completely private": no other machine can reach the store at all.
+    from domvec.workspace import Workspace
+    with Workspace(tmp_path / "ws2") as ws:
+        srv = sc.serve(ws, port=0, block=False)
+        try:
+            assert srv.server_address[0] == "127.0.0.1"
+        finally:
+            srv.shutdown(); srv.server_close()
