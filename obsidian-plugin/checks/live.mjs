@@ -29481,6 +29481,133 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CHUNK-FENCE-PIN",
+      replaces: ["G-500", "G-501"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 247): one evaluate, the 3D view opened once, a stored web chunk's two forms read clean then planted -- (G-500) its billboard has no [markdown]/[page] flip and wears the slate outline header, and its unhydrated chunk fence in a note draws the page outside the cursor and rendered markdown inside; planted plantLegacyFlipButton + __domvecPlantEmptyChunkInside the flip returns; (G-501) pinned to the clipboard it registers in the 3D ego graph (EGO cids, a craft web orb, a chunk fence in clipboard.md) and is found by ego search; planted __domvecPlantPinNotInEgo + sidecar pin-not-in-ego none of it",
+      async run() {
+        const plantSide = (on) => env.evaluate(`(async () => { const base = (app.plugins.plugins["domvec-bridge"]?.settings?.sidecar || "").replace(/[/]+$/, "");
+          await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "pin-not-in-ego", on: ${on} }) }); })()`, { timeout: 10000 });
+        const run = (which, planted) => env.evaluate(`(async () => {
+          const fence = (async (planted) => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph");
+          await sleep(400);
+          const pl = app.plugins.getPlugin("domvec-bridge");
+          const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const desk = window.__domvecPlane;
+          if (!pl || !gv || !desk) return { error: "missing views" };
+          gv.plantLegacyFlipButton = planted;
+          window.__domvecPlantEmptyChunkInside = planted;
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
+          let cid = "";
+          for (const q of ["the", "trie", "search"]) {
+            const sr = await pl.sidecar.search(q, { k: 25 }).catch(() => null);
+            const h = (sr?.hits || []).find((x) => x.cid && /^https?:/.test(String(x.url || "")));
+            if (h) { cid = String(h.cid); break; }
+          }
+          if (!cid) { gv.plantLegacyFlipButton = false; window.__domvecPlantEmptyChunkInside = false; return { error: "no web chunk" }; }
+          const path = "domvec-checks/g500 " + (planted ? "p" : "c") + Date.now().toString(36) + ".md";
+          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => {});
+          // Unhydrated shorthand fence (no --- yet), matching slate 11 in Image 2!
+          const f = await app.vault.create(path, "# slate check" + NL + NL + F + "chunk" + NL + "cid: " + cid + NL + F + NL);
+          const fakeNode = { id: cid, url: "https://example.org", level: "chunk", virtual: true, x: 0, y: 0, z: 0 };
+          try {
+            await gv.openBillboard(fakeNode, false, true);
+            await sleep(300);
+            const bb = gv.billboards.get(cid);
+            const hasFlipBtn = !!bb?.el?.querySelector?.(".domvec-bb-form");
+            const hasSlateHead = !!bb?.el?.querySelector?.(".domvec-plane-head-node") && !!bb?.el?.querySelector?.(".domvec-plane-maps");
+            gv.closeBillboard(cid);
+
+            await desk.open(f);
+            await sleep(900);
+            const card = desk.panelOf(path)?.card;
+            const ed = desk.viewOf(path)?.editor;
+            if (ed) { ed.setCursor({ line: 0, ch: 0 }); await sleep(700); }
+            const outsideDual = !!card?.querySelector?.(".domvec-chunk-cell-dual");
+            let insideRendered = false;
+            if (ed) {
+              // Put cursor inside the fence even if hydration has not added ---
+              ed.focus();
+              ed.setCursor({ line: 3, ch: 0 });
+              await sleep(800);
+              insideRendered = !!card?.querySelector?.(".domvec-chunk-md-inside .markdown-rendered");
+              ed.setCursor({ line: 0, ch: 0 });
+            }
+            return { planted: planted, hasFlipBtn, hasSlateHead, outsideDual, insideRendered };
+          } finally {
+            gv.plantLegacyFlipButton = false;
+            window.__domvecPlantEmptyChunkInside = false;
+            gv.closeBillboard(cid);
+            try { desk.closePath(path); } catch {}
+            await sleep(200);
+            const x = app.vault.getAbstractFileByPath(path);
+            if (x) await app.vault.delete(x).catch(() => {});
+          }
+        });
+          const pin = (async (planted) => {
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+            await window.__domvec.act("open", "graph");
+            await sleep(400);
+            const pl = app.plugins.getPlugin("domvec-bridge");
+            const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+            if (!pl || !gv) return { error: "missing views" };
+            window.__domvecPlantPinNotInEgo = planted;
+            const clipPath = "domvec/clipboard.md";
+            const clipFile0 = app.vault.getAbstractFileByPath(clipPath);
+            const clipPrev = clipFile0 ? await app.vault.read(clipFile0) : null;
+            const egoPrev = await pl.sidecar.ego().catch(() => ({ cids: [] }));
+            const prevSet = new Set(egoPrev?.cids || []);
+            let pick = null, word = "";
+            for (const q of ["trie", "radix", "search", "the"]) {
+              const sr = await pl.sidecar.search(q, { k: 30 }).catch(() => null);
+              const h = (sr?.hits || []).find((x) => x.cid && /^https?:/.test(String(x.url || "")) && !prevSet.has(String(x.cid)));
+              if (h) { pick = h; word = q; break; }
+            }
+            if (!pick) { window.__domvecPlantPinNotInEgo = false; return { error: "no unpinned web chunk" }; }
+            const cid = String(pick.cid), url = String(pick.url);
+            const F = String.fromCharCode(96).repeat(3);
+            try {
+              await pl.clipboardAdd(cid, url);
+              await sleep(500);
+              if (gv.craft) await gv.craft.fresh().catch(() => {});
+              await sleep(300);
+              const egoNow = await pl.sidecar.ego().catch(() => ({ cids: [] }));
+              const inEgoCids = Array.isArray(egoNow?.cids) && egoNow.cids.includes(cid);
+              const hasWebOrb = Boolean(gv.craft?.body?.children?.some?.((s) => s?.__craft === "craft:web:" + cid));
+              const clipF = app.vault.getAbstractFileByPath(clipPath);
+              const clipText = clipF ? await app.vault.read(clipF) : "";
+              const hasChunkFence = clipText.includes(F + "chunk") && clipText.includes("cid: " + cid);
+              const egoSr = await pl.sidecar.search(word, { k: 40, where: "ego" }).catch(() => null);
+              const foundInEgoSearch = (egoSr?.hits || []).some((h) => String(h.cid) === cid);
+              return { planted: planted, cid, inEgoCids, hasWebOrb, hasChunkFence, foundInEgoSearch };
+            } finally {
+              window.__domvecPlantPinNotInEgo = false;
+              await pl.sidecar.egoPost("ego/tag", { cid, on: false }).catch(() => {});
+              try { window.__domvecPlane?.closePath?.(clipPath); } catch {}
+              const cf = app.vault.getAbstractFileByPath(clipPath);
+              if (cf && clipPrev !== null) await app.vault.modify(cf, clipPrev).catch(() => {});
+              else if (cf) await app.vault.delete(cf).catch(() => {});
+              if (gv.craft) await gv.craft.fresh().catch(() => {});
+            }
+          });
+          return await (${JSON.stringify(which)} === "fence" ? fence : pin)(${planted});
+        })()`, { timeout: 40000 });
+        try {
+          const fence = await run("fence", false), fence_planted = await run("fence", true);
+          const pin = await run("pin", false);
+          await plantSide(true); const pin_planted = await run("pin", true); await plantSide(false);
+          const ok = (x) => !!x && !x.error;
+          const verdicts = {
+            "G-500": ok(fence) && !fence.hasFlipBtn && fence.hasSlateHead && fence.outsideDual && fence.insideRendered && ok(fence_planted) && fence_planted.hasFlipBtn,
+            "G-501": ok(pin) && pin.inEgoCids && pin.hasWebOrb && pin.hasChunkFence && pin.foundInEgoSearch
+                     && ok(pin_planted) && !pin_planted.inEgoCids && !pin_planted.hasWebOrb && !pin_planted.foundInEgoSearch,
+          };
+          return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, fence, fence_planted, pin, pin_planted } };
+        } finally { await plantSide(false).catch(() => {}); }
+      },
+    },
+    {
       id: "G-500",
       asks: "billboard [markdown]/[page] flip-switch (.domvec-bb-form) is deleted and chunk panels use slate-style outline header + cursor-gated chunk fence (page outside, markdown inside, even on unhydrated fences; PLUGIN_GOAL 247 Image 2): planted plantLegacyFlipButton + __domvecPlantEmptyChunkInside restores flip button and empty unhydrated inside",
       async run() {
