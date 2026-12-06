@@ -18972,8 +18972,19 @@ export function makeChecks(env) {
               b.go("about:blank"); await sleep(800);
               const s0 = { ...b.versionStats };
               if (!(await land(PAGE, 30000))) return { error: "did not land" };
-              await sleep(32000);                 // the feed rotates for 30 s, then holds still
-              await sleep(15000);                 // the captures behind it finish
+              // Compacted (was a fixed 32 s + 15 s): the bar is >= 5 versions, and
+              // the feed rewrites a card every 1.2 s. Clean waits until the replies
+              // have named 6; planted waits the same 12 s window clean needs, so its
+              // "none stored" is read over a window where clean stored them. Then
+              // the captures behind it settle: the stored versions stable 3 reads.
+              const t0v = Date.now();
+              for (let i = 0; i < 94; i++) {
+                await sleep(500);
+                const named = b.versionStats.versions - s0.versions;
+                if (${planted} ? Date.now() - t0v >= 12000 : (named >= 6 && Date.now() - t0v >= 8000)) break;
+              }
+              { let last = "", same = 0;
+                for (let i = 0; i < 30 && same < 3; i++) { await sleep(1000); const now = (await v.sidecar.pageCids(PAGE + "#~v")).join(); same = now === last ? same + 1 : 0; last = now; } }
               const tree = b.forceTrees.get(PAGE);
               const kept = tree ? tree.retainedHeld().map((h) => h.id) : [];
               // Covered as the replies came (the fold then removes the spec,
