@@ -28,6 +28,12 @@ export interface CheckResult {
   ms: number;
   /** The check's family (checks/live.mjs FAMILIES): the unit a run is grouped by. */
   family?: string;
+  /**
+   * Where the check's time went (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md):
+   * the runner's reset before it, the fixed sleeps inside it (every check
+   * sleep counts into window.__domvecSlept), and the audits after it.
+   */
+  phases?: { isolate_ms: number; slept_ms: number; audit_ms: number };
 }
 
 export interface VerifyState {
@@ -658,7 +664,10 @@ export class Verifier {
         // timing or motion measured in it: restored (without focus) first.
         try { const w = (window as any).require("electron").remote.getCurrentWindow(); if (w.isMinimized()) { w.showInactive(); await new Promise((r) => window.setTimeout(r, 500)); } } catch { /* no remote */ }
         // Each check starts from the same UI, whatever the last one left.
+        const tIso = performance.now();
         const reset = await this.isolate();
+        const isolateMs = Math.round(performance.now() - tIso);
+        const slept0 = Number((window as any).__domvecSlept) || 0;
         // What the reader can SEE before the check: a check that leaves any of
         // it changed has leaked into the app (2026-11-30: a planted arm left a
         // browse card open and polling; "your tests and observability skills
@@ -678,12 +687,27 @@ export class Verifier {
         let got: any;
         try {
           const stopped = new Promise((r) => { this.stopNow = r; });
-          if (this.plantNoCheckCeiling) got = await Promise.race([check.run(), stopped]);
+          const running = Promise.resolve().then(() => check.run());
+          if (this.plantNoCheckCeiling) got = await Promise.race([running, stopped]);
           else {
             let timer = 0;
             const ceiling = Number(check.ceilingMs) || this.checkCeilingMs;
             const hung = new Promise((r) => { timer = window.setTimeout(() => r({ pass: false, evidence: { hung_ms: ceiling, why: "the check did not return within the run's per-check ceiling" } }), ceiling); });
-            try { got = await Promise.race([check.run(), hung, stopped]); } finally { window.clearTimeout(timer); this.stopNow = null; }
+            try { got = await Promise.race([running, hung, stopped]); } finally { window.clearTimeout(timer); this.stopNow = null; }
+            // Cut at the ceiling, the check's body is STILL running, and would go
+            // on driving the app under the next check. Every check sleep rejects
+            // once the run flag is up, so it unwinds through its own finally
+            // blocks (its plants put back, its notes removed): waited for, 10 s
+            // at most, then the flag comes down for the next check. Planted
+            // `__domvecPlantNoUnwind`: it runs on, as before.
+            if (got?.evidence?.hung_ms && !this.stopWhy && !(window as any).__domvecPlantNoUnwind) {
+              const w = window as any;
+              w.__domvecRunStopped = true;
+              const tu = performance.now();
+              const settled = await Promise.race([running.then(() => true, () => true), new Promise((r) => window.setTimeout(() => r(false), 10000))]);
+              if (!this.stopWhy) w.__domvecRunStopped = false;
+              got = { ...got, evidence: { ...got.evidence, unwound_ms: settled ? Math.round(performance.now() - tu) : null } };
+            }
           }
           // Stopped mid-check: its verdict was cut short, so it is not recorded.
           if (this.stopWhy && !(window as any).__domvecPlantStopBetweenChecks) { motion?.(); this.state.stoppedBecause = this.stopWhy; break; }
@@ -698,6 +722,7 @@ export class Verifier {
           queue.unshift(check);
           continue;
         }
+        const tAudit = performance.now();
         const result: CheckResult = {
           id: check.id, asks: check.asks, pass: !!got?.pass,
           evidence: got?.evidence ?? null, ms: Math.round(performance.now() - t0),
@@ -767,6 +792,11 @@ export class Verifier {
         if (reset.pins || reset.billboards || reset.menus) {
           result.evidence = { ...(result.evidence || {}), reset_before: reset };
         }
+        result.phases = {
+          isolate_ms: isolateMs,
+          slept_ms: Math.round((Number((window as any).__domvecSlept) || 0) - slept0),
+          audit_ms: Math.round(performance.now() - tAudit),
+        };
         // Same rule as the terminal runner: a dead sidecar fails every check
         // after it for THAT reason, so the run stops and says so.
         if (!result.pass && !(await this.sidecarAlive())) {
