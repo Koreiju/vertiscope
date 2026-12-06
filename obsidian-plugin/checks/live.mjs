@@ -29115,6 +29115,82 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "GRAPH-STEADY",
+      replaces: ["G-497", "G-498", "G-499"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 247): the 3D view open once, three things that must hold steady read in turn, each clean then planted -- (G-497) the search bar's input stays wide (>= 180 px) while active, and tiered results coalesce their apply() updates; planted __domvecPlantSqueezedSearch + __domvecPlantUnbatchedTiered wedge it under 80 px; (G-498) a clicked ego craft node's selection ring stays visible across cached exact frames; planted __domvecPlantSelRingFlicker hides it on cached frames; (G-499) a hover, a plane change and a glide cause no full-scene nodeColor digest and no per-frame full batch sync -- the glide moves positions only; planted __domvecPlantDigestFlicker calls the setter and forces full syncs",
+      async run() {
+        const got = await env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph");
+          const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!gv || !gv.graph) return { error: "no graph" };
+          const out = {};
+          // (G-497) the search bar
+          const sf = gv.searchField;
+          const search = async (planted) => {
+            window.__domvecPlantSqueezedSearch = planted; window.__domvecPlantUnbatchedTiered = planted;
+            const wasPanel = sf.el.classList.contains("is-panel");
+            try {
+              if (wasPanel) sf.setPanel(false);
+              sf.input.value = "the"; await sf.run(); await sleep(250);
+              return { inputW: Math.round(sf.input.getBoundingClientRect().width), active: sf.el.classList.contains("is-active"),
+                       applies: Number(sf.tierStats?.applies || 0), pagesDone: Number(sf.tierStats?.pages_done || 0) };
+            } finally {
+              window.__domvecPlantSqueezedSearch = false; window.__domvecPlantUnbatchedTiered = false;
+              sf.input.value = ""; await sf.run().catch(() => {}); if (wasPanel) sf.setPanel(true);
+            }
+          };
+          if (sf) { out.search = await search(false); out.search_planted = await search(true); }
+          // (G-498) the selection ring
+          const c = gv.craft;
+          if (c) {
+            if (!c.nodes?.length) await c.fresh().catch(() => {});
+            const pick = (c.nodes || []).find((n) => n.kind === "note") || (c.nodes || [])[0];
+            const ring = (planted) => {
+              window.__domvecPlantSelRingFlicker = planted;
+              try {
+                c.select(pick.id); c.exactKey = ""; c.frame(true);
+                const first = Boolean(c.selRing && c.selRing.visible), xs = [];
+                for (let i = 0; i < 6; i++) { c.frame(true); xs.push(Boolean(c.selRing && c.selRing.visible)); }
+                return { steady: first && xs.every(Boolean), samples: xs };
+              } finally { window.__domvecPlantSelRingFlicker = false; c.select(""); c.exactKey = ""; c.frame(true); }
+            };
+            if (pick) { out.ring = ring(false); out.ring_planted = ring(true); }
+          }
+          // (G-499) no full digest, no full sync during a glide
+          const digest = async (planted) => {
+            window.__domvecPlantDigestFlicker = planted;
+            const orig = gv.graph.nodeColor.bind(gv.graph); let setterCalls = 0;
+            gv.graph.nodeColor = function (...a) { if (a.length > 0) setterCalls++; return orig(...a); };
+            const n = gv.graph.graphData().nodes.find((x) => Number.isFinite(x.x));
+            if (!n) { gv.graph.nodeColor = orig; window.__domvecPlantDigestFlicker = false; return { error: "no node" }; }
+            const ox = n.x, oy = n.y, oz = n.z || 0;
+            try {
+              gv.highlightChunk(String(n.id), String(n.url || ""), String(n.id));
+              window.dispatchEvent(new CustomEvent("domvec-plane-changed"));
+              gv.batchDirty = true; await sleep(60); gv.batchSyncedAt = performance.now();
+              const s0 = gv.batchStats.synced, m0 = gv.batchStats.moved || 0;
+              gv.glide(n, [ox + 2, oy + 2, oz], 160, true); await sleep(180);
+              return { setterCalls, glideFullSyncs: gv.batchStats.synced - s0, glidePosMoves: (gv.batchStats.moved || 0) - m0 };
+            } finally {
+              gv.graph.nodeColor = orig; window.__domvecPlantDigestFlicker = false; gv.highlightChunk("", "", "");
+              n.x = n.fx = ox; n.y = n.fy = oy; n.z = n.fz = oz; gv.glides.delete(n); delete n.__glide; gv.posDirty = true;
+            }
+          };
+          out.digest = await digest(false); out.digest_planted = await digest(true);
+          return out;
+        })()`, { timeout: 45000 });
+        if (!got || got.error) return { pass: false, evidence: got };
+        const s = got.search || {}, sp = got.search_planted || {}, r = got.ring || {}, rp = got.ring_planted || {}, d = got.digest || {}, dp = got.digest_planted || {};
+        const verdicts = {
+          "G-497": !!got.search && s.active && s.inputW >= 180 && (s.pagesDone <= 3 || s.applies < s.pagesDone) && sp.inputW < 80,
+          "G-498": !!got.ring && r.steady && !rp.steady,
+          "G-499": !d.error && d.setterCalls === 0 && d.glideFullSyncs === 0 && d.glidePosMoves >= 2 && dp.setterCalls >= 1 && dp.glideFullSyncs >= 3,
+        };
+        return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
+      },
+    },
+    {
       id: "G-497",
       asks: "3D search bar input stays wide (>= 180px) when active with scopes and k/n results and coalesces tiered apply() updates (PLUGIN_GOAL 247 Image 3): planted __domvecPlantSqueezedSearch + __domvecPlantUnbatchedTiered wedges input (< 60px) and runs unbatched applies",
       async run() {
