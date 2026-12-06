@@ -30123,8 +30123,25 @@ export function makeChecks(env) {
             {
               // Each member keeps its own ceiling: the runner only times the unit, whose ceiling is the members' sum.
               const cap = m.ceilingMs || 300000; let timer;
-              const runCapped = () => Promise.race([m.run(), new Promise((_, j) => { timer = setTimeout(() => j(new Error("member ceiling " + Math.round(cap / 1000) + " s")), cap); })])
-                .catch((e) => ({ pass: false, evidence: { threw: String((e && e.message) || e) } })).finally(() => clearTimeout(timer));
+              // Cut at its ceiling, a member's body is STILL running and would drive the app
+              // under the next member, its cleanup never reached (run 3: G-366 cut, its notebook
+              // card left on the plane). As the runner does for a check: raise the stop flag so
+              // its sleeps reject and its finally blocks run, wait for that (10 s at most), lower it.
+              const runCapped = async () => {
+                const running = Promise.resolve().then(() => m.run());
+                let cut = false;
+                const got = await Promise.race([running, new Promise((_, j) => { timer = setTimeout(() => { cut = true; j(new Error("member ceiling " + Math.round(cap / 1000) + " s")); }, cap); })])
+                  .catch((e) => ({ pass: false, evidence: { threw: String((e && e.message) || e) } })).finally(() => clearTimeout(timer));
+                const G = globalThis;
+                if (cut && !G.__domvecPlantNoMemberUnwind && !G.__domvecRunStopped) {
+                  G.__domvecRunStopped = true;
+                  const t0 = Date.now();
+                  const settled = await Promise.race([running.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 10000))]);
+                  G.__domvecRunStopped = false;
+                  got.evidence = { ...(got.evidence || {}), unwound_ms: settled ? Date.now() - t0 : null };
+                }
+                return got;
+              };
               // The runner's motion and leak audit, per MEMBER, so the unit's evaluation names who jittered or leaked.
               if (env.auditMember) {
                 const a = await env.auditMember(m.id, runCapped, m.lagExempt);

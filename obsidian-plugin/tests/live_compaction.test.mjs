@@ -177,8 +177,11 @@ test("a hung member fails at its own ceiling, and its unit goes on to the next m
   m.forEach((c, i) => { c.ceilingMs = 50; c.run = i === 0 ? () => new Promise(() => {}) : async () => ({ pass: true }); });
   try {
     const t0 = Date.now(), r = await u.run();
-    assert.ok(Date.now() - t0 < 2000);
+    // A member that never settles and ignores the stop flag costs its ceiling plus the
+    // 10 s unwind wait, then the unit goes on; unwound_ms null says it never unwound.
+    assert.ok(Date.now() - t0 < 12000);
     assert.match(r.evidence.members[m[0].id].evidence.threw, /member ceiling/);
+    assert.equal(r.evidence.members[m[0].id].evidence.unwound_ms, null);
     assert.equal(r.evidence.members[m[1].id].pass, true);
   } finally { m.forEach((c, i) => { [c.run, c.ceilingMs] = saved[i]; }); }
 });
@@ -234,4 +237,41 @@ test("no check calls the outer arms() helper from inside the app", async () => {
 test("planted: a body that calls arms() in the app is caught", () => {
   assert.equal(inAppCallsArms("(async () => { const [a, b] = await arms(arm); })()"), true);
   assert.equal(inAppCallsArms("(async () => { x(); // arms() then skips\n })()"), false);
+});
+
+// A member cut at its ceiling kept running under the next one, its cleanup never reached
+// (run 3: G-366's card left on the plane). The cut now raises the stop flag the checks'
+// sleeps honour and waits for the member to unwind before the next starts.
+const unwindRun = async (plantNoUnwind) => {
+  const { CHECKS } = make({ noGates: true });
+  const u = selectChecks(CHECKS, undefined, false).find((c) => c.members.length >= 2);
+  const m = CHECKS.filter((c) => u.members.includes(c.id));
+  const saved = m.map((c) => [c.run, c.ceilingMs]);
+  const order = [];
+  const sleep = (ms) => new Promise((r, j) => (globalThis.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
+  m.forEach((c, i) => {
+    c.ceilingMs = 60;
+    c.run = i === 0
+      ? async () => { try { for (;;) await sleep(20); } finally { order.push("cleanup"); } }
+      : async () => { order.push("next:" + i); return { pass: true }; };
+  });
+  globalThis.__domvecPlantNoMemberUnwind = plantNoUnwind;
+  try { const r = await u.run(); return { r, order: order.slice(), first: m[0].id }; }
+  finally {
+    // A planted run leaves the cut member looping: stop it, so the test process can end.
+    globalThis.__domvecRunStopped = true; await new Promise((r2) => setTimeout(r2, 80));
+    globalThis.__domvecPlantNoMemberUnwind = false; globalThis.__domvecRunStopped = false;
+    m.forEach((c, i) => { [c.run, c.ceilingMs] = saved[i]; });
+  }
+};
+
+test("a member cut at its ceiling unwinds (its finally runs) before the next member starts", async () => {
+  const { r, order, first } = await unwindRun(false);
+  assert.equal(order[0], "cleanup", JSON.stringify(order));
+  assert.equal(typeof r.evidence.members[first].evidence.unwound_ms, "number");
+});
+
+test("planted: without the unwind the cut member is still running when the next starts", async () => {
+  const { order } = await unwindRun(true);
+  assert.notEqual(order[0], "cleanup", JSON.stringify(order));
 });
