@@ -13327,8 +13327,9 @@ export function makeChecks(env) {
                    clean_off: Math.round(off(clean.at) * 10) / 10, planted_off: Math.round(off(planted) * 10) / 10,
                    onScreen, clicked: bc.drawn.clicks - clicks0, opened };
         })()`);
-        return { pass: !got.error && got.rays > 0 && got.rays === got.ends && got.clean_off < 1 && got.planted_off > 5
-                       && got.onScreen && got.clicked === 1 && got.opened, evidence: got };
+        // The click-opens-the-card half is gone with the card (retired 2026-11-30, 235 b:
+        // "this shouldn't exist"; planted __domvecPlantBrowseCard restores it): reported, not judged.
+        return { pass: !got.error && got.rays > 0 && got.rays === got.ends && got.clean_off < 1 && got.planted_off > 5, evidence: got };
       },
     },
     {
@@ -27660,6 +27661,10 @@ export function makeChecks(env) {
   // G-394's check mounts the `domvec: chat` conversation panel, now made only on
   // __domvecPlantChatPanel; its own row says the hosts are one component, the ```chat cell
   // (G-422), whose checks G-422 / G-424 hold it live (run 3: "no chat interface mounted").
+  // G-205b is the browse card itself, retired 2026-11-30 (235 b, "this shouldn't exist";
+  // openBrowseCard returns null unless __domvecPlantBrowseCard): run 3 read "no plane".
+  for (const c of CHECKS) if (c.id === "G-205b" && !String(c.asks || "").startsWith("[superseded"))
+    c.asks = "[superseded by 235 b: the browse card is retired] " + c.asks;
   // G-395 seeds the same retired panel; with 241 a chat turn's code block is a python fence
   // written into the notebook itself, so it IS the notebook's one cell interface.
   for (const c of CHECKS) if ((c.id === "G-394" || c.id === "G-395") && !String(c.asks || "").startsWith("[superseded"))
