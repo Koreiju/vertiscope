@@ -19431,13 +19431,15 @@ export function makeChecks(env) {
     },
     {
       id: "PLANE-CELLS",
-      replaces: ["PG-134-magnet", "PG-134-magnet-links", "PG-134-reply-placeable", "PG-134-hover-copy"],
-      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 134): one set of cells on the plane walked through four requirements, each with its own planted arm read in the same session -- (magnet) a cell dropped 9 px short of another's right edge ends flush and records it as its left neighbour, planted __domvecPlantNoMagnet it stays 9 px off; (magnet-links) the snapped cell's context holds its neighbour AND the notes that neighbour links to, recursively, planted __domvecPlantMagnetNoLinks the neighbour alone; (reply-placeable) dragged 240 px away the cell leaves its neighbour's context, planted (no drag) it stays; (hover-copy) Ctrl+C over one cell with nothing selected and Ctrl+V over another pastes the first's text, planted __domvecPlantNoHoverCopy it does not",
+      replaces: ["PG-134-magnet", "PG-134-magnet-links", "PG-134-reply-placeable", "PG-134-hover-copy", "PG-134-chat", "PG-134-carry"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 134): one set of cells on the plane walked through four requirements, each with its own planted arm read in the same session -- (magnet) a cell dropped 9 px short of another's right edge ends flush and records it as its left neighbour, planted __domvecPlantNoMagnet it stays 9 px off; (magnet-links) the snapped cell's context holds its neighbour AND the notes that neighbour links to, recursively, planted __domvecPlantMagnetNoLinks the neighbour alone; (reply-placeable) dragged 240 px away the cell leaves its neighbour's context, planted (no drag) it stays; (hover-copy) Ctrl+C over one cell with nothing selected and Ctrl+V over another pastes the first's text, planted __domvecPlantNoHoverCopy it does not; (chat) a chat cell dropped against the context cell (\"the secret word is tangerine\") is asked: its reply names it, streamed in tokens with the first before the last, into a separate response cell snapped beneath it -- planted __domvecPlantNoMagnet nothing snaps, no context, no tangerine; (carry) a pinned chunk's panel right-clicked, carried over a cell and right-clicked again puts the chunk's markdown in that cell's note -- planted plantNoCarry nothing is carried",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           await window.__domvec.act("open", "graph");
           const desk = window.__domvecPlane, NL = String.fromCharCode(10), tag = "c" + Date.now();
+          const C = "domvec-checks/pgc-chat " + tag + ".md", made = [];
+          const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; let pinned = "", openedPage = null;
           const D = "domvec-checks/", A = D + "pgc-a " + tag + ".md", B = D + "pgc-b " + tag + ".md", L = D + "pgc-l " + tag + ".md", M = D + "pgc-m " + tag + ".md";
           const marker = "hover-copied text " + tag;
           const card = (p) => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === p);
@@ -19447,7 +19449,7 @@ export function makeChecks(env) {
           try {
             await app.vault.create(M, "m end");
             await app.vault.create(L, "l links [[pgc-m " + tag + "]]");
-            await desk.create("notebook", { path: A, text: marker + " -- a links [[pgc-l " + tag + "]]" + NL });
+            await desk.create("notebook", { path: A, text: "The secret word for this conversation is tangerine. " + marker + " -- a links [[pgc-l " + tag + "]]" + NL });
             await desk.create("notebook", { path: B, text: "b" + NL });
             let a = null, b = null;
             for (let i = 0; i < 20 && !(a && b); i++) { await sleep(300); a = card(A); b = card(B); }
@@ -19497,12 +19499,78 @@ export function makeChecks(env) {
             };
             window.__domvecPlantNoHoverCopy = true; out.copy_planted = { pasted: await copyPaste() }; window.__domvecPlantNoHoverCopy = false;
             out.copy = { pasted: await copyPaste() };
+
+            // (chat) the chat cell dropped where B was: planted (no magnet) first.
+            await desk.create("notebook", { path: C, text: ["---", "domvec: chat", "---", "What is the secret word? Answer with the word only.", ""].join(NL) });
+            // A chat cell keeps its conversation (G-444), so each arm asks its OWN
+            // cell: run 39's planted arm, asked in the clean arm's cell with no
+            // context, still answered tangerine from the first turn.
+            const chatCell = async (path) => {
+              if (!card(path)) await desk.create("notebook", { path, text: ["---", "domvec: chat", "---", "What is the secret word? Answer with the word only.", ""].join(NL) });
+              let c = null; for (let i = 0; i < 20 && !c; i++) { await sleep(300); c = card(path); }
+              if (c) { c.style.width = "150px"; c.style.right = "auto"; c.style.left = "260px"; c.style.top = "460px"; }
+              for (let i = 0; i < 20 && !(desk.chats && desk.chats.get(path)); i++) await sleep(200);
+              return c;
+            };
+            let c = await chatCell(C), CP = C;
+            if (!c) return { ...out, error: "no chat card" };
+            const ask = async () => {
+              const ra = a.getBoundingClientRect(), cr = c.getBoundingClientRect(); drag(c, ra.right + 8 - cr.left, ra.top + 10 - cr.top); await sleep(300);
+              const s0 = { ...desk.chatStats }, t0 = performance.now();
+              const reply = await desk.askChat(CP);
+              const rp = app.vault.getMarkdownFiles().map((f) => f.path).filter((x) => x.startsWith(CP.replace(/[.]md$/, "") + " reply") && !made.includes(x));
+              made.push(...rp);
+              const rc = rp[0] ? card(rp[0]) : null;
+              return { context_cells: desk.chatStats.context_cells, tokens: desk.chatStats.tokens - s0.tokens, first_token_ms: desk.chatStats.first_token_ms,
+                       total_ms: Math.round(performance.now() - t0), says_tangerine: /tangerine/i.test(reply || ""), reply: String(reply || "").slice(0, 60),
+                       response_cell: !!rc, response_below: !!(rc && rc.dataset.magnetTop === CP) };
+            };
+            // Clean first here: run 38 asked planted first and the clean re-drop then
+            // landed with 0 context cells (the planted reply cell held the slot).
+            out.chat = await ask();
+            for (const x of made) { try { desk.closePath(x); } catch (e) {} }
+            try { desk.closePath(C); } catch (e) {}
+            CP = "domvec-checks/pgc-chat-p " + tag + ".md"; made.push(CP);
+            c = await chatCell(CP); if (!c) return { ...out, error: "no planted chat card" };
+            window.__domvecPlantNoMagnet = true; out.chat_planted = await ask(); window.__domvecPlantNoMagnet = false;
+
+            // (carry) a pinned chunk's panel carried into B: planted first.
+            const chunks = () => gv.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
+            if (chunks().length < 2) {
+              const pg = gv.graph.graphData().nodes.find((n) => n.level === "page" && !n.force && (n.members || 0) >= 5 && (n.members || 0) <= 200 && /^https:/.test(String(n.url)));
+              if (pg) { const r = await gv.togglePage(pg); if (r && r.action === "expand") openedPage = pg; }
+              for (let i = 0; i < 20 && chunks().length < 2; i++) await sleep(500);
+            }
+            const cn = chunks()[0]; if (!cn) return { ...out, error: "no chunk to carry" };
+            pinned = String(cn.id); await gv.pinChunk(pinned);
+            let e = null; for (let i = 0; i < 12 && !e; i++) { await sleep(200); e = gv.billboards.get(pinned); }
+            if (!e) return { ...out, error: "no billboard" };
+            const pay = await gv.chunkPayload(pinned);
+            const first = String(((pay && pay.lines) || []).map((l) => l.text).find((t) => String(t || "").trim().length > 6) || "").trim().slice(0, 30);
+            const carry = async () => {
+              const hd = e.el.querySelector(".domvec-bb-head") || e.el, hr = hd.getBoundingClientRect(), s0 = { ...gv.carryStats };
+              hd.dispatchEvent(new MouseEvent("contextmenu", { clientX: hr.left + 8, clientY: hr.top + 6, bubbles: true, cancelable: true, button: 2 }));
+              await sleep(100);
+              const br = b.getBoundingClientRect(), tx = br.left + br.width / 2, ty = br.top + Math.min(br.height / 2, 60);
+              window.dispatchEvent(new MouseEvent("mousemove", { clientX: tx, clientY: ty, bubbles: true })); await sleep(100);
+              (document.elementFromPoint(tx, ty) || b).dispatchEvent(new MouseEvent("contextmenu", { clientX: tx, clientY: ty, bubbles: true, cancelable: true, button: 2 }));
+              let t = ""; for (let i = 0; i < 10; i++) { await sleep(200); t = await app.vault.read(app.vault.getAbstractFileByPath(B)); if (first && t.includes(first)) break; }
+              return { carried: gv.carryStats.carried - s0.carried, into_cell: gv.carryStats.into_cell - s0.into_cell, chunk_in_note: !!first && t.includes(first) };
+            };
+            gv.plantNoCarry = true; out.carry_planted = await carry(); gv.plantNoCarry = false;
+            // A planted carry that was not taken leaves nothing held; Escape clears any.
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            out.carry = await carry();
+            out.carry.first = first;
             return out;
           } finally {
             for (const k of plants) window[k] = false;
-            for (const p of [A, B, L, M]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            gv.plantNoCarry = false;
+            if (pinned) { gv.unpinChunk(pinned); gv.closeBillboard && gv.closeBillboard(pinned); }
+            if (openedPage) await gv.togglePage(openedPage);
+            for (const p of [A, B, L, M, C, ...made]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
-        })()`, { timeout: 90000 });
+        })()`, { timeout: 240000 });
         if (got.error) return { pass: false, evidence: got };
         const has = (xs, k) => (xs || []).includes(k);
         const verdicts = {
@@ -19510,6 +19578,9 @@ export function makeChecks(env) {
           "PG-134-magnet-links": has(got.links, "pgc-a") && has(got.links, "pgc-l") && has(got.links, "pgc-m") && has(got.links_planted, "pgc-a") && !has(got.links_planted, "pgc-l"),
           "PG-134-reply-placeable": got.placeable_planted.in_context && !got.placeable.in_context && !got.placeable.magnet_left,
           "PG-134-hover-copy": got.copy.pasted && !got.copy_planted.pasted,
+          "PG-134-chat": got.chat.context_cells >= 1 && got.chat.says_tangerine && got.chat.tokens >= 2 && got.chat.response_cell && got.chat.response_below
+                         && got.chat.first_token_ms < got.chat.total_ms && got.chat_planted.context_cells === 0 && !got.chat_planted.says_tangerine,
+          "PG-134-carry": got.carry.carried === 1 && got.carry.into_cell === 1 && got.carry.chunk_in_note && got.carry_planted.carried === 0 && !got.carry_planted.chunk_in_note,
         };
         return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
       },
