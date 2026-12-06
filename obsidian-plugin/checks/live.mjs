@@ -8706,10 +8706,16 @@ export function makeChecks(env) {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const drawn = () => [...new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith("tool://pane/")))];
           const before = drawn().length;
-          const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+          window.__domvecToolPanels = (window.__domvecToolPanels && window.__domvecToolPanels.run === (window.__domvecVerifier && window.__domvecVerifier.state.run)) ? window.__domvecToolPanels : { run: window.__domvecVerifier && window.__domvecVerifier.state.run, p: (async () => {
+            // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
+            const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+            const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
+            return r;
+          })() };
+          const r = await window.__domvecToolPanels.p;
           const stored = (r.panels || []).filter((x) => String(x.url).startsWith("tool://pane/")).map((x) => x.url).sort();
-          let after = [];
-          for (let i = 0; i < 90; i++) { after = drawn(); if (after.length >= 6) break; await sleep(1000); }
+          const after = drawn();
           const top = async (q) => { const j = await (await fetch(base + "/search?q=" + encodeURIComponent(q) + "&k=3")).json();
                                      return (j.hits || []).map((h) => h.url); };
           return { before, stored, drawn: after.sort(), ms: r.ms,
@@ -12377,9 +12383,15 @@ export function makeChecks(env) {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const drawn = () => v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith("tool://kernel/"));
           const before = drawn().length;
-          const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
-          let after = [];
-          for (let i = 0; i < 90; i++) { after = drawn(); if (new Set(after).size >= 6) break; await sleep(1000); }
+          window.__domvecToolPanels = (window.__domvecToolPanels && window.__domvecToolPanels.run === (window.__domvecVerifier && window.__domvecVerifier.state.run)) ? window.__domvecToolPanels : { run: window.__domvecVerifier && window.__domvecVerifier.state.run, p: (async () => {
+            // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
+            const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+            const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
+            return r;
+          })() };
+          const r = await window.__domvecToolPanels.p;
+          const after = drawn();
           const top = async (q) => { const j = await (await fetch(base + "/search?q=" + encodeURIComponent(q) + "&k=5")).json();
                                      return (j.hits || []).map((h) => h.url); };
           const found = await top("read-only Cypher query over the store");
