@@ -182,3 +182,31 @@ test("a hung member fails at its own ceiling, and its unit goes on to the next m
     assert.equal(r.evidence.members[m[1].id].pass, true);
   } finally { m.forEach((c, i) => { [c.run, c.ceilingMs] = saved[i]; }); }
 });
+
+test("a unit audits each member: one member's jitter fails that member by id, not its siblings", async () => {
+  const audited = [];
+  const auditMember = async (id, fn) => { audited.push(id); const result = await fn();
+    return { result, erratic: id === "__JITTER__" ? [{ what: "card 0", flickers: 9 }] : [], lag: { p50: 4 }, leaked: null, recording_motion: [] }; };
+  const { CHECKS } = make({ noGates: true, auditMember });
+  const u = selectChecks(CHECKS, undefined, false).find((c) => c.members.length >= 2);
+  const m = CHECKS.filter((c) => u.members.includes(c.id));
+  const saved = m.map((c) => [c.run, c.id]);
+  m.forEach((c) => { c.run = async () => ({ pass: true }); });
+  const jitterId = m[1].id;
+  const realAudit = auditMember;
+  try {
+    // Planted: the second member jitters.
+    const env2 = make({ noGates: true, auditMember: async (id, fn) => { const a = await realAudit(id, fn); if (id === jitterId) a.erratic = [{ what: "card 0" }]; return a; } });
+    const u2 = selectChecks(env2.CHECKS, undefined, false).find((c) => c.unit === u.unit);
+    env2.CHECKS.filter((c) => u2.members.includes(c.id)).forEach((c) => { c.run = async () => ({ pass: true }); });
+    const r = await u2.run();
+    assert.deepEqual(r.evidence.failed, [jitterId]);
+    assert.ok(r.evidence.members[jitterId].evidence.erratic_motion);
+    assert.equal(r.evidence.members[m[0].id].pass, true);
+    // Clean: nobody jitters, every member audited once.
+    audited.length = 0;
+    const clean = await u.run();
+    assert.equal(clean.pass, true);
+    assert.deepEqual(audited, u.members);
+  } finally { m.forEach((c, i) => { c.run = saved[i][0]; }); }
+});

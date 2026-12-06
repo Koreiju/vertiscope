@@ -12597,7 +12597,7 @@ export function makeChecks(env) {
             window.__domvecPlantDeprecatedSlate = false;
             window.__domvecPlantGraphForm = false; d.plantFlipForm = false; d.plantCardLinks = false;
             if (d.flipped) d.flip(0, 0);
-            for (const q of [a, b, s]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { await sleep(700); const f = app.vault.getAbstractFileByPath(q); if (!f) break; await app.vault.trash(f, true); } }
+            for (const q of [a, b, s]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { const f = app.vault.getAbstractFileByPath(q); if (!f) break; try { await app.vault.trash(f, true); break; } catch (e) { await sleep(700); } } }
           }
           return out;
         })()`, { timeout: 90000 });
@@ -12648,7 +12648,7 @@ export function makeChecks(env) {
           } finally {
             d.plantNoPlaneLinks = false;
             if (cf && before !== null) await app.vault.modify(cf, before);
-            for (const q of [a, b]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { await sleep(700); const f = app.vault.getAbstractFileByPath(q); if (!f) break; await app.vault.trash(f, true); } }
+            for (const q of [a, b]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { const f = app.vault.getAbstractFileByPath(q); if (!f) break; try { await app.vault.trash(f, true); break; } catch (e) { await sleep(700); } } }
           }
           return out;
         })()`, { timeout: 90000 });
@@ -30060,7 +30060,6 @@ export function makeChecks(env) {
     const compounds = [];
     for (const [unit, members] of byUnit) {
       for (const m of members) { m.tier = "unit-member"; m.compactedInto = "UNIT " + unit; }
-      const needSet = [...new Set(members.flatMap((m) => m.needs || []))];
       compounds.push({
         id: "UNIT " + unit, unit, family: members[0].family, compound: true,
         members: members.map((m) => m.id),
@@ -30072,17 +30071,24 @@ export function makeChecks(env) {
           const verdicts = {}, by_id = {};
           for (const m of members) {
             const t0 = Date.now();
-            // A member's own gates refuse it by name, here, without stopping its siblings.
-            let refused = null;
-            for (const n of m.needs || []) { const g = await gate(n).catch((e) => ({ ok: false, why: String(e) })); if (!g.ok) { refused = { gate: n, why: g.why }; break; } }
+            // A member's gates are already part of its run (the gate wrapper above), refusing it by name.
             let r;
-            if (refused) r = { pass: false, evidence: { refused } };
-            else {
+            {
               // Each member keeps its own ceiling: the runner only times the unit, whose ceiling is the members' sum.
               const cap = m.ceilingMs || 300000; let timer;
-              try { r = await Promise.race([m.run(), new Promise((_, j) => { timer = setTimeout(() => j(new Error("member ceiling " + Math.round(cap / 1000) + " s")), cap); })]); }
-              catch (e) { r = { pass: false, evidence: { threw: String((e && e.message) || e) } }; }
-              finally { clearTimeout(timer); }
+              const runCapped = () => Promise.race([m.run(), new Promise((_, j) => { timer = setTimeout(() => j(new Error("member ceiling " + Math.round(cap / 1000) + " s")), cap); })])
+                .catch((e) => ({ pass: false, evidence: { threw: String((e && e.message) || e) } })).finally(() => clearTimeout(timer));
+              // The runner's motion and leak audit, per MEMBER, so the unit's evaluation names who jittered or leaked.
+              if (env.auditMember) {
+                const a = await env.auditMember(m.id, runCapped, m.lagExempt);
+                r = a.result || { pass: false };
+                const ev = { ...(r.evidence || {}), frame_ms: a.lag };
+                let pass = !!r.pass;
+                if (a.erratic.length) { pass = false; ev.erratic_motion = a.erratic; }
+                if (a.leaked) { pass = false; ev.leaked_ui = a.leaked; }
+                if (a.recording_motion.length) { pass = false; ev.recording_motion = a.recording_motion; }
+                r = { pass, evidence: ev };
+              } else r = await runCapped();
             }
             verdicts[m.id] = !!(r && r.pass);
             by_id[m.id] = { pass: verdicts[m.id], ms: Date.now() - t0, evidence: (r && r.evidence) || null };
@@ -30092,7 +30098,6 @@ export function makeChecks(env) {
           return { pass: members.every((m) => verdicts[m.id] === true), evidence: { verdicts, failed, members: by_id } };
         },
       });
-      void needSet;
     }
     // Each compound takes its first member's place, so run order is unchanged.
     const firstAt = new Map(); CHECKS.forEach((c, i) => { if (c.tier === "unit-member" && !firstAt.has(c.unit)) firstAt.set(c.unit, i); });

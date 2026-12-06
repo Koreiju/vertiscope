@@ -152,7 +152,8 @@ export class Verifier {
       // Which check is running: a shared recording names its maker by it, and
       // every other check that reads the recording is charged the maker's
       // motion audit (runChecks).
-      currentCheck: () => this.state.current,
+      currentCheck: () => this.currentMember || this.state.current,
+      auditMember: (id: string, fn: () => Promise<any>, lagExempt?: string) => this.auditMember(id, fn, lagExempt),
       // The window's own eval, awaited, and handed back BY VALUE -- the
       // same shape CDP's `returnByValue` gives the terminal runner, so a
       // check cannot pass here on a live object it would not get there.
@@ -402,6 +403,48 @@ export class Verifier {
   private readsBy: ((id: string) => { key: string; maker: string }[]) | null = null;
   motionTolPx = 3;
   minFlickers = 3;
+
+  /** What the reader can see: plane cards, browse cards, their own notes (the leak audit's snapshot). */
+  seenUI(): { cards: string[]; browse: number; notes: string[] } {
+    const vis = (sel: string) => Array.from(document.querySelectorAll(sel)).filter((e) => (e as HTMLElement).offsetWidth > 0);
+    return {
+      cards: vis(".domvec-plane-card").map((c) => (c as HTMLElement).dataset.path || "?"),
+      browse: vis(".domvec-browse-card").length,
+      notes: (this.app as any).vault.getMarkdownFiles().map((f: any) => f.path)
+        .filter((p: string) => !p.startsWith("domvec-checks/") && !p.startsWith("domvec/chunks/")),
+    };
+  }
+
+  /** The member of a per-family unit now running (its recordings and audits are its own). */
+  private currentMember = "";
+
+  /**
+   * Run one member of a per-family unit under its OWN motion and leak audit,
+   * so a unit's evaluation says which requirement jittered or left UI behind
+   * (the user, 2026-12-06: "each finitude of the coarseness contained in the
+   * test evaluations"). Recordings it made are charged to its readers by id.
+   */
+  async auditMember(id: string, fn: () => Promise<any>, lagExempt?: string): Promise<{ result: any; erratic: any[]; lag: any; leaked: any; recording_motion: any[] }> {
+    this.currentMember = id;
+    const ui0 = this.plantNoLeakAudit ? null : this.seenUI();
+    const stop = this.plantNoMotionAudit ? null : this.watchMotion();
+    try {
+      const result = await fn();
+      const m = stop ? stop() : null;
+      let erratic = m ? m.erratic : [];
+      if (lagExempt) erratic = erratic.filter((e: any) => e.what !== "frames (lag)");
+      if (m) this.motionById.set(id, m);
+      let leaked: any = null;
+      if (ui0) {
+        const ui1 = this.seenUI();
+        const l = { cards: ui1.cards.filter((c) => !ui0.cards.includes(c)), browse: Math.max(0, ui1.browse - ui0.browse), notes: ui1.notes.filter((n) => !ui0.notes.includes(n)) };
+        if (l.cards.length || l.browse || l.notes.length) leaked = l;
+      }
+      const recording_motion = this.readsBy && !(window as any).__domvecPlantRecordingUncharged
+        ? this.readsBy(id).map((r) => ({ ...r, erratic: (this.motionById.get(r.maker)?.erratic || []).slice(0, 5) })).filter((r) => r.erratic.length) : [];
+      return { result, erratic, lag: m ? m.lag : null, leaked, recording_motion };
+    } finally { this.currentMember = ""; }
+  }
 
   watchMotion(): () => { frames: number; objects: number; erratic: { what: string; flickers: number; amp: number; at_ms: number[] }[]; lag: any } {
     // 2026-12-05 (hang_watch caught run 1 wedged HERE, in the stop analysis):
@@ -682,15 +725,7 @@ export class Verifier {
         // it changed has leaked into the app (2026-11-30: a planted arm left a
         // browse card open and polling; "your tests and observability skills
         // need a lot of improvement"). Planted `plantNoLeakAudit`.
-        const seen = () => {
-          const vis = (sel: string) => Array.from(document.querySelectorAll(sel)).filter((e) => (e as HTMLElement).offsetWidth > 0);
-          return {
-            cards: vis(".domvec-plane-card").map((c) => (c as HTMLElement).dataset.path || "?"),
-            browse: vis(".domvec-browse-card").length,
-            notes: (this.app as any).vault.getMarkdownFiles().map((f: any) => f.path)
-              .filter((p: string) => !p.startsWith("domvec-checks/") && !p.startsWith("domvec/chunks/")),
-          };
-        };
+        const seen = () => this.seenUI();
         const ui0 = this.plantNoLeakAudit ? null : seen();
         const motion = this.plantNoMotionAudit ? null : this.watchMotion();
         const t0 = performance.now();
