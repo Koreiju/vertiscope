@@ -9434,6 +9434,9 @@ export function makeChecks(env) {
             const line = (k) => { for (let i = 0; i < ed.lineCount(); i++) if (ed.getLine(i).trim().split(String.fromCharCode(9))[0] === k) return i; return -1; };
             const setVal = (k, v) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(v, { line: i, ch: at }, { line: i, ch: l.length }); };
             const valOf = (k) => { const l = ed.getLine(line(k)); return l.slice(l.lastIndexOf(String.fromCharCode(9)) + 1); };
+            // The cockpit's fields live in ego.md as slate lines; a vault whose ego.md has none
+            // (a plain reference notebook, G-458) is a precondition missing, not a crash (run 3: "Invalid line number 0").
+            for (const k of ["throttle"]) if (line(k) < 0) return { ...out, error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
             // In ONE tick: typed in the card (applied synchronously), then the
             // agent back to the value sync last saw -- no sync between them.
             const roundTrip = async () => {
