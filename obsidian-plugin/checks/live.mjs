@@ -6300,45 +6300,26 @@ export function makeChecks(env) {
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          await app.commands.executeCommandById("domvec-open-browser");
+          // Compacted (docs/SUITE_COMPACTION.md): the harness's own open (fast
+          // path when the pane is already up and boxed) replaces a fixed 2 s
+          // wait and three hand-rolled polls; one poll remains -- the cell has
+          // a real size, since a background leaf's guest reports 0x0 and every
+          // aim computed from a rect would be meaningless.
+          const d39 = window.__domvec;
+          await d39.act("open", "browser");
           await app.commands.executeCommandById("domvec-open-graph");
-          await sleep(2000);
-          // A leaf in a background tab hands back a DEFERRED stub with none of
-          // the view's methods on it. Fronting the projector backgrounds the
-          // browser cell, so this has to be forced before .view is read --
-          // otherwise b.webview is undefined and it reads as no browser pane.
-          for (const l of app.workspace.getLeavesOfType("domvec-browser-view")) {
-            if (l.loadIfDeferred) await l.loadIfDeferred();
-          }
-          for (const l of app.workspace.getLeavesOfType("domvec-graph-view")) {
-            if (l.loadIfDeferred) await l.loadIfDeferred();
-          }
-          // Loaded is not the same as USABLE. loadIfDeferred resolves before
-          // the guest emits dom-ready, and every webview method then throws
-          // "The WebView must be attached to the DOM and the dom-ready event
-          // emitted". Poll the cheapest one until it stops throwing.
-          for (let i = 0; i < 80; i++) {
-            const l0 = app.workspace.getLeavesOfType("domvec-browser-view")[0];
-            const w = l0 && l0.view && l0.view.webview;
-            if (!w) break;
-            try { w.getURL(); break; } catch (e) { await sleep(250); }
-          }
-          // And usable is still not VISIBLE. A leaf in a background tab has no
-          // layout, so the guest reports innerWidth/innerHeight of 0 and every
-          // click coordinate computed from a rect is meaningless -- the aim
-          // came out at (15, 319) in a 0x0 viewport and read as the link not
-          // being followed. Front the cell and wait for it to have a size.
+          for (const l of app.workspace.getLeavesOfType("domvec-graph-view")) { if (l.loadIfDeferred) await l.loadIfDeferred(); }
           {
             const l0 = app.workspace.getLeavesOfType("domvec-browser-view")[0];
             if (l0) {
+              if (l0.loadIfDeferred) await l0.loadIfDeferred();
               app.workspace.revealLeaf(l0);
               for (let i = 0; i < 60; i++) {
-                await sleep(250);
                 try {
-                  const size = await l0.view.webview.executeJavaScript(
-                    "[window.innerWidth, window.innerHeight]");
+                  const size = await l0.view.webview.executeJavaScript("[window.innerWidth, window.innerHeight]");
                   if (size && size[0] > 50 && size[1] > 50) break;
-                } catch (e) { /* not ready yet */ }
+                } catch (e) { /* not attached yet */ }
+                await sleep(250);
               }
             }
           }
@@ -6355,7 +6336,6 @@ export function makeChecks(env) {
               if (!b.webview.isLoading() && b.webview.getURL() === want) break;
             }
           }
-          await sleep(800);
           // A real element's centre, read from the page. Picking coordinates
           // by hand would test whatever happened to be at 200,300.
           // Into view FIRST, then SETTLE, then read the rect.
@@ -6469,7 +6449,7 @@ export function makeChecks(env) {
           // Let late input land, then let go of what this check pinned: a
           // right-click delivered after the check ended pinned chunks of the
           // NEXT check's page.
-          await sleep(1500);
+          await sleep(500);
           const heldPins = b.pinnedState().length;
           return {
             held_pins_at_end: heldPins,
@@ -6497,6 +6477,7 @@ export function makeChecks(env) {
             ringed_level: v
               ? (v.graph.graphData().nodes.find(n => n.hovered) || {}).level || null
               : null,
+            released: await d39.act("unpin", "all").then(() => true, () => false),
           };
         })()`);
         if (got.error) return { pass: false, evidence: got };
