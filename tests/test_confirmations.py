@@ -47,3 +47,27 @@ def test_an_old_replace_style_file_is_read_with_its_date(tmp_path):
                                out=tmp_path)
     by = {r["id"]: r for r in got["results"]}
     assert by["G-9"]["when"] == "2026-09-20"
+
+
+def test_a_unit_result_moves_each_requirement_row(tmp_path):
+    """The audit (2026-12-06): a per-family unit was recorded only under its own
+    id, so no G-row moved. Each member, and each verdict of a combined member,
+    gets its own row; an earlier row keeps its requirement text."""
+    confirmations.record([{"id": "G-1", "asks": "the real text", "pass": False}],
+                         store="s", runner="r", out=tmp_path)
+    unit = {"id": "UNIT plane#6", "asks": "unit", "pass": False, "evidence": {
+        "verdicts": {"G-1": True, "PLANE-CELLS": False},
+        "members": {"G-1": {"pass": True, "evidence": {"x": 1}},
+                    "PLANE-CELLS": {"pass": False, "evidence": {"verdicts": {"PG-134-magnet": True, "PG-134-chat": False}}}}}}
+    rows = {r["id"]: r for r in confirmations.record([unit], store="s", runner="r", out=tmp_path)["results"]}
+    assert rows["G-1"]["pass"] is True and rows["G-1"]["asks"] == "the real text"
+    assert rows["PG-134-magnet"]["pass"] is True and rows["PG-134-chat"]["pass"] is False
+    assert "UNIT plane#6" in rows
+
+
+def test_planted_unit_recorded_only_by_its_own_id_leaves_rows_stale(tmp_path, monkeypatch):
+    confirmations.record([{"id": "G-1", "asks": "t", "pass": False}], store="s", runner="r", out=tmp_path)
+    monkeypatch.setattr(confirmations, "_per_requirement", lambda rs: rs)
+    unit = {"id": "UNIT x", "pass": True, "evidence": {"members": {"G-1": {"pass": True}}}}
+    rows = {r["id"]: r for r in confirmations.record([unit], store="s", runner="r", out=tmp_path)["results"]}
+    assert rows["G-1"]["pass"] is False

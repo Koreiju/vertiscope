@@ -168,3 +168,17 @@ test("per-family coarseness: the default run is 20-40 units, covering every runn
     assert.equal(r.evidence.members[m[0].id].pass, true);
   } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
 });
+
+test("a hung member fails at its own ceiling, and its unit goes on to the next member", async () => {
+  const { CHECKS } = make({ noGates: true });
+  const u = selectChecks(CHECKS, undefined, false).find((c) => c.members.length >= 2);
+  const m = CHECKS.filter((c) => u.members.includes(c.id));
+  const saved = m.map((c) => [c.run, c.ceilingMs]);
+  m.forEach((c, i) => { c.ceilingMs = 50; c.run = i === 0 ? () => new Promise(() => {}) : async () => ({ pass: true }); });
+  try {
+    const t0 = Date.now(), r = await u.run();
+    assert.ok(Date.now() - t0 < 2000);
+    assert.match(r.evidence.members[m[0].id].evidence.threw, /member ceiling/);
+    assert.equal(r.evidence.members[m[1].id].pass, true);
+  } finally { m.forEach((c, i) => { [c.run, c.ceilingMs] = saved[i]; }); }
+});

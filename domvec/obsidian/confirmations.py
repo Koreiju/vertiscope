@@ -41,6 +41,26 @@ def _head() -> str:
         return ""
 
 
+def _per_requirement(results: List[Dict]) -> List[Dict]:
+    """A compacted check reports its requirements inside its evidence: a unit
+    (`UNIT ...`) under `members`, a combined check under `verdicts`. Each
+    becomes its own row, so a requirement's row moves when it is run, whatever
+    check ran it. The compacted check keeps its own row too."""
+    out: List[Dict] = []
+    for r in results:
+        out.append(r)
+        ev = r.get("evidence") if isinstance(r.get("evidence"), dict) else {}
+        members = ev.get("members") if isinstance(ev.get("members"), dict) else {}
+        for mid, m in members.items():
+            m = m if isinstance(m, dict) else {}
+            row = {"id": mid, "asks": "(in " + str(r.get("id")) + ")", "pass": bool(m.get("pass")), "evidence": m.get("evidence")}
+            out.extend(_per_requirement([row]))
+        verdicts = ev.get("verdicts") if isinstance(ev.get("verdicts"), dict) and not members else {}
+        for vid, ok in verdicts.items():
+            out.append({"id": vid, "asks": "(in " + str(r.get("id")) + ")", "pass": bool(ok), "evidence": {"in": r.get("id")}})
+    return out
+
+
 def record(results: List[Dict], *, store: str, runner: str,
            out: Path = OUT) -> Dict:
     """Merge `results` into the record; return the merged record."""
@@ -54,10 +74,14 @@ def record(results: List[Dict], *, store: str, runner: str,
             for r in blob.get("results") or [] if r.get("id")}
     when = time.strftime("%Y-%m-%d %H:%M")
     head = _head()
+    results = _per_requirement(results)
     for r in results:
         if not r.get("id"):
             continue
-        rows[r["id"]] = {"id": r["id"], "asks": r.get("asks", ""),
+        asks = r.get("asks", "")
+        if asks.startswith("(in ") and rows.get(r["id"], {}).get("asks"):
+            asks = rows[r["id"]]["asks"]  # a member row keeps its own requirement text
+        rows[r["id"]] = {"id": r["id"], "asks": asks,
                          "pass": bool(r.get("pass")), "evidence": r.get("evidence"),
                          "when": when, "commit": head, "store": store,
                          "runner": runner}

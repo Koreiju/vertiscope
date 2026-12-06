@@ -20069,7 +20069,9 @@ export function makeChecks(env) {
           const P = app.plugins.plugins["domvec-bridge"], v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const path = "domvec/clipboard.md";
           const wasOpen = !!window.__domvecPlane.panelOf(path);
-          const old = app.vault.getAbstractFileByPath(path); if (old) await app.vault.trash(old, true);
+          // The reader's clipboard is set aside and put back in finally (the audit, 2026-12-06: it was trashed every run).
+          const old = app.vault.getAbstractFileByPath(path), prev = old ? await app.vault.read(old) : null;
+          if (old) await app.vault.trash(old, true);
           try {
             const pg = v.graph.graphData().nodes.find((n) => n.level === "page" && !n.force && (n.members || 0) >= 5 && /^https:/.test(String(n.url)));
             if (!pg) return { error: "no page" };
@@ -20082,7 +20084,12 @@ export function makeChecks(env) {
             const blocks = (text.match(/<!-- cid:/g) || []).length;
             const open = !!window.__domvecPlane.panelOf(path);
             return { planted: ${planted}, blocks, added: P.clipStats.added - s0.added, repeats: P.clipStats.repeats - s0.repeats, open };
-          } finally { window.__domvecPlantNoClipboard = false; if (!wasOpen) { try { window.__domvecPlane.closePath(path); } catch (e) {} } }
+          } finally {
+            window.__domvecPlantNoClipboard = false; if (!wasOpen) { try { window.__domvecPlane.closePath(path); } catch (e) {} }
+            const now = app.vault.getAbstractFileByPath(path);
+            if (prev !== null) { if (now) await app.vault.modify(now, prev); else await app.vault.create(path, prev); }
+            else if (now) await app.vault.trash(now, true);
+          }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.blocks === 2 && clean.repeats === 1 && clean.open && !planted.error && planted.blocks === 0, evidence: { clean, planted } };
@@ -30070,7 +30077,13 @@ export function makeChecks(env) {
             for (const n of m.needs || []) { const g = await gate(n).catch((e) => ({ ok: false, why: String(e) })); if (!g.ok) { refused = { gate: n, why: g.why }; break; } }
             let r;
             if (refused) r = { pass: false, evidence: { refused } };
-            else { try { r = await m.run(); } catch (e) { r = { pass: false, evidence: { threw: String((e && e.message) || e) } }; } }
+            else {
+              // Each member keeps its own ceiling: the runner only times the unit, whose ceiling is the members' sum.
+              const cap = m.ceilingMs || 300000; let timer;
+              try { r = await Promise.race([m.run(), new Promise((_, j) => { timer = setTimeout(() => j(new Error("member ceiling " + Math.round(cap / 1000) + " s")), cap); })]); }
+              catch (e) { r = { pass: false, evidence: { threw: String((e && e.message) || e) } }; }
+              finally { clearTimeout(timer); }
+            }
             verdicts[m.id] = !!(r && r.pass);
             by_id[m.id] = { pass: verdicts[m.id], ms: Date.now() - t0, evidence: (r && r.evidence) || null };
             if (window_stopped()) { by_id[m.id].stopped = true; break; }
