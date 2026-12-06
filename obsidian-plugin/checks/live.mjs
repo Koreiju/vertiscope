@@ -28566,6 +28566,87 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "TRIE-DRAWN",
+      replaces: ["B-251", "B-252"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; verbatim 249, 2026-12-05): the julia forum's /latest landed afresh once, its patricia trie read twice -- (B-251) /page_map serves the trie's containment edges with its nodes (about one edge per chunk) and the landed page's chunk nodes carry links; planted page-map-no-edges (the page re-landed) 0 edges served, 0 links drawn; (B-252) on that same landed page every link is drawn at its full length -- none collapsed as 'long' -- with both ends on their nodes' drawn centres, and pictures are on with no switch; planted __domvecPlantLinkCap (switched on over the same page: the cap is applied as links are drawn) links hidden",
+      async run() {
+        const U = "https://discourse.julialang.org/latest";
+        const plant = (on) => fetch(SIDECAR + "/plant", { method: "POST",
+          headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
+          body: JSON.stringify({ name: "page-map-no-edges", on }) });
+        const landAndRead = (withDraw) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph");
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          app.workspace.revealLeaf(v.leaf);
+          let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
+          if (!leaf) { leaf = app.workspace.getLeaf("split"); await leaf.setViewState({ type: "domvec-browser-view" }); made = true; }
+          const bv = leaf.view;
+          for (let i = 0; i < 40 && !bv.webview; i++) await sleep(100);
+          const U = ${JSON.stringify(U)};
+          const d = v.graph.graphData();
+          const gone = new Set(d.nodes.filter((n) => n.url === U).map((n) => n.id));
+          v.graph.graphData({ nodes: d.nodes.filter((n) => !gone.has(n.id)),
+            links: d.links.filter((l) => !gone.has(l.source?.id ?? l.source) && !gone.has(l.target?.id ?? l.target)) });
+          try { bv.go("about:blank"); } catch {}
+          await sleep(600);
+          try { bv.go(U); } catch {}
+          // (B-251) the LANDING, read as soon as its nodes are in: the first capture
+          // brings its own trie edges a few seconds later and would mask the route.
+          const count = () => { const g = v.graph.graphData();
+            const mine = new Set(g.nodes.filter((n) => n.url === U && n.level === "chunk").map((n) => n.id));
+            return { chunks: mine.size, links: g.links.filter((l) => mine.has(l.target?.id ?? l.target)).length }; };
+          let land = count();
+          for (let i = 0; i < 40 && land.chunks < 5; i++) { await sleep(50); land = count(); }
+          await sleep(150); land = count();
+          const out = { chunks: land.chunks, links_into_chunks: land.links };
+          if (${withDraw}) {
+            // (B-252) the same landed page, drawn: clean, then the cap switched on.
+            const draw = async () => {
+              const b = v.batch, lp = b.linePos.array, links = b.drawnLinks, off = [b.opaque.offset.array, b.clear.offset.array, b.glass.offset.array];
+              let hidden = 0, off_centre = 0, ends = 0;
+              for (let j = 0; j < links.length; j++) { const L = links[j]; if (L.__long) { hidden++; continue; }
+                for (const [nd, o] of [[L.source, j * 6], [L.target, j * 6 + 3]]) { if (nd.__bi === undefined) continue;
+                  const a = off[nd.__bm], q = nd.__bi * 3; ends++;
+                  if (Math.hypot(lp[o] - a[q], lp[o + 1] - a[q + 1], lp[o + 2] - a[q + 2]) > 0.5) off_centre++; } }
+              return { links: links.length, hidden, ends, off_centre };
+            };
+            // Drawn once the landing's links are in the batch (was a fixed 6 s from the go).
+            for (let i = 0; i < 30 && v.batch.drawnLinks.length < 11; i++) await sleep(200);
+            await sleep(500);
+            out.draw = await draw();
+            const pl = app.plugins.getPlugin("domvec-bridge");
+            out.draw.media = !!pl.settings.loadRemoteMedia && v.media();
+            out.draw.media_toggle = !!app.commands?.commands?.["domvec-bridge:domvec-toggle-media"];
+            window.__domvecPlantLinkCap = true;
+            try {
+              v.batchDirty = true;
+              let p = null; for (let i = 0; i < 15; i++) { await sleep(200); p = await draw(); if (p.hidden > 0) break; }
+              out.draw_planted = p;
+            } finally { window.__domvecPlantLinkCap = false; v.batchDirty = true; }
+          }
+          if (made) leaf.detach();
+          return out;
+        })()`, { timeout: 40000 });
+        const pm = async () => { const r = await fetch(SIDECAR + "/page_map?url=" + encodeURIComponent(U), { headers: { "X-Domvec-Client": "obsidian-plugin" } }); const j = await r.json(); return { served_nodes: (j.nodes || []).length, served_edges: (j.edges || []).length }; };
+        let clean, planted;
+        try {
+          await plant(false);
+          clean = { ...(await pm()), ...(await landAndRead(true)) };
+          await plant(true);
+          planted = { ...(await pm()), ...(await landAndRead(false)) };
+        } finally { await plant(false); }
+        const tree = (a) => a.served_nodes > 10 && a.served_edges >= 0.8 * (a.served_nodes - 1);
+        const d = clean.draw || {}, dp = clean.draw_planted || {};
+        const verdicts = {
+          "B-251": tree(clean) && clean.chunks > 10 && clean.links_into_chunks >= 0.8 * clean.chunks
+                   && planted.served_edges === 0 && planted.links_into_chunks < 0.2 * Math.max(planted.chunks, 1),
+          "B-252": d.links > 10 && d.hidden === 0 && d.off_centre === 0 && d.media && !d.media_toggle && dp.hidden > 0,
+        };
+        return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, clean, planted } };
+      },
+    },
+    {
       id: "B-251",
       asks: "a stored page lands as its patricia trie, not loose dots (2026-12-05: 'zero links, 800 nodes ... our node chunks aren't true to their patricia tries'): /page_map serves the trie's containment edges with its nodes (a tree: about one edge per drawn chunk), and the world draws them -- the browsed page's chunk nodes carry links; planted page-map-no-edges (the route's nodes only, as before) is caught as 0 edges served and 0 links drawn",
       async run() {
