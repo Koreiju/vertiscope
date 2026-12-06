@@ -210,3 +210,28 @@ test("a unit audits each member: one member's jitter fails that member by id, no
     assert.deepEqual(audited, u.members);
   } finally { m.forEach((c, i) => { c.run = saved[i][0]; }); }
 });
+
+// The compaction sweep put the outer `arms()` helper INSIDE code sent to the app,
+// where it does not exist: G-270, B-231 and G-7 threw "arms is not defined" before
+// measuring (run 3, 2026-12-06). Every check's in-app code is captured from a fake
+// app and must not call it. Comments are stripped first (G-398 names it in one).
+const inAppCallsArms = (code) => /(^|[^.\w])arms\(/m.test(String(code).replace(/\/\/[^\n]*/g, ""));
+const appBodies = async (c) => {
+  const bodies = [];
+  const { CHECKS } = makeChecks({ evaluate: async (code) => { bodies.push(code); return null; }, SIDECAR: "", noCompounds: true, noGates: true, serveFixtures: async () => null });
+  const k = CHECKS.find((x) => x.id === c.id) || c;
+  try { await Promise.race([k.run(), new Promise((r) => setTimeout(r, 300))]); } catch { /* the fake app answers null */ }
+  return bodies;
+};
+
+test("no check calls the outer arms() helper from inside the app", async () => {
+  const { CHECKS } = make({ noCompounds: true });
+  const bad = [];
+  for (const c of CHECKS) if ((await appBodies(c)).some(inAppCallsArms)) bad.push(c.id);
+  assert.deepEqual(bad, []);
+});
+
+test("planted: a body that calls arms() in the app is caught", () => {
+  assert.equal(inAppCallsArms("(async () => { const [a, b] = await arms(arm); })()"), true);
+  assert.equal(inAppCallsArms("(async () => { x(); // arms() then skips\n })()"), false);
+});

@@ -24991,7 +24991,7 @@ export function makeChecks(env) {
               for (const u of urls) await purge(u);
             }
           };
-          const [clean, planted] = await arms(arm);
+          const [clean, planted] = [await arm(false), await arm(true)];
           // A purged note's projected chunks leave the projector AT ONCE --
           // its 3D node goes with the note -- not at the idle reconcile.
           // Planted (/plant purge-keeps-projected): still held after the purge.
@@ -25340,7 +25340,7 @@ export function makeChecks(env) {
                      links: answered && answered.links ? answered.links.length : 0, in_layout: inLayout, drawn, s: Math.round((Date.now() - t0) / 1000) };
           };
           try {
-            const [clean, planted] = await arms(arm);
+            const [clean, planted] = [await arm(false), await arm(true)];
             return { clean, planted };
           } finally {
             // The folder too, once the vault has seen its notes go (an empty
@@ -27841,7 +27841,7 @@ export function makeChecks(env) {
             await v.openBillboard(n, false, true); await sleep(200);
             const open = v.billboards.has(n.id); v.closeBillboard(n.id); window.__domvecPlantHoverReopen = false; return open;
           };
-          const [clean, planted] = await arms(arm);
+          const [clean, planted] = [await arm(false), await arm(true)];
           v.expiredAt.delete(String(n.id));
           return { clean_reopened: clean, planted_reopened: planted };
         })()`, { timeout: 30000 });
