@@ -6018,7 +6018,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-20",
-      asks: "force-directed relaxation is SEEDED from the fit, not replacing it",
+      asks: "every mapped node sits at its UMAP fit -- the old layout's contract (PLUGIN_GOAL 217: 'Back to the old layout'; the checks 'are to be rewritten to the old layout's contract'): no force that moves a mapped node (charge, center, collide) is on, and no node drifts from its fit; planted: one node pushed 50 off its fit is caught",
       async run() {
         const got = await T.inPane(`
           // **The picture this row is a claim about, established here.**
@@ -6047,8 +6047,12 @@ export function makeChecks(env) {
           drift.sort((a, b) => a - b);
           const forces = ["charge", "link", "center", "collide"]
             .map(f => [f, !!v.graph.d3Force(f)]);
+          // Planted: one node pushed off its fit -- the drift measure must see it.
+          const off = d.nodes.find((n) => n.fitX !== undefined);
+          let planted_off = 0;
+          if (off) { const x0 = off.x; off.x = x0 + 50; planted_off = d.nodes.filter((n) => n.fitX !== undefined && Math.hypot(n.x - n.fitX, n.y - n.fitY, n.z - n.fitZ) > 1e-3).length; off.x = x0; }
           return {
-            nodes: d.nodes.length, unmoved,
+            nodes: d.nodes.length, unmoved, planted_off,
             drift_p50: drift.length ? drift[Math.floor(drift.length * 0.5)] : null,
             drift_max: drift.length ? drift[drift.length - 1] : null,
             extent: clean.extent || null,
@@ -6058,10 +6062,10 @@ export function makeChecks(env) {
         if (got.error) return { pass: false, evidence: got };
         const on = Object.fromEntries(got.forces);
         return {
-          // Collision only. A charge or a link force would turn a UMAP of two
-          // vector spaces into a spring layout that happened to start there.
-          pass: on.collide === true && on.charge === false && on.center === false
-             && got.unmoved > 0,
+          // The old layout (217): UMAP is the authority, nothing relaxes a mapped node.
+          // (This asked for collision-only relaxation before 217 reverted to it.)
+          pass: on.collide === false && on.charge === false && on.center === false
+             && got.unmoved > 0 && got.drift_max !== null && got.drift_max < 1e-3 && got.planted_off >= 1,
           evidence: got,
         };
       },
@@ -27661,6 +27665,10 @@ export function makeChecks(env) {
   // G-394's check mounts the `domvec: chat` conversation panel, now made only on
   // __domvecPlantChatPanel; its own row says the hosts are one component, the ```chat cell
   // (G-422), whose checks G-422 / G-424 hold it live (run 3: "no chat interface mounted").
+  // PLUGIN_GOAL 217 ("Back to the old layout"): G-21 (never overlap) asserts the strict/collision
+  // layout the reader reverted, and G-324's own row was superseded by 127; run 3 failed both on it.
+  for (const c of CHECKS) if ((c.id === "G-21" || c.id === "G-324") && !String(c.asks || "").startsWith("[superseded"))
+    c.asks = "[superseded by PLUGIN_GOAL 217/127: the old layout, UMAP fit with overlaps] " + c.asks;
   // G-205b is the browse card itself, retired 2026-11-30 (235 b, "this shouldn't exist";
   // openBrowseCard returns null unless __domvecPlantBrowseCard): run 3 read "no plane".
   for (const c of CHECKS) if (c.id === "G-205b" && !String(c.asks || "").startsWith("[superseded"))
