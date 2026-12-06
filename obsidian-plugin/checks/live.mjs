@@ -604,6 +604,7 @@ export function makeChecks(env) {
   // Points over the page's own chunks, the smallest chunk at each (G-125, G-124).
   const SCAN_POINTS = "(function(){var h=window.__domvecSensor;var a=[];for(var y=40;y<innerHeight-30;y+=30)for(var x=40;x<Math.min(innerWidth,760);x+=90){var st=document.elementsFromPoint(x,y),bb=null,ba=Infinity;for(var i=0;i<st.length&&i<12;i++){var c=null;try{c=h.at(st[i]);}catch(e){}if(c&&c.box){var ar=c.box[2]*c.box[3];if(ar>0&&ar<ba){ba=ar;bb=c;}}}if(bb)a.push({x:x,y:y,id:bb.id});}return JSON.stringify(a);})()";
   const PREP = `
+    const __prepT0 = performance.now();
     const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
     await window.__domvec.act("open", "graph");
     await window.__domvec.act("open", "browser");
@@ -643,6 +644,8 @@ export function makeChecks(env) {
       }
       return false;
     };
+    // What this shared setup cost, per check (verify.ts phases.prep_ms).
+    window.__domvecPrepMs = (window.__domvecPrepMs || 0) + (performance.now() - __prepT0);
   `;
 
   // Offline (`G-59`/`G-61`/`G-62`), the cell's own webContents taken offline
@@ -905,6 +908,14 @@ export function makeChecks(env) {
     };
   `;
 
+  // HELPERS AS PROPERTIES. Each check's family and gates are read from its own
+  // source (FAMILIES, inferNeeds); the production build minifies a local's name
+  // at every call site (`streamLife()` became `Xe()` in-app, and run 3 of
+  // 2026-12-06 began with a Julia check filed under "app"), but keeps property
+  // names. So the helpers inference reads are called as `T.name(...)`.
+  // tests/live_compaction.test.mjs compares the minified bundle's inference
+  // with the source's.
+  const T = {};
   // One exhaustive web search, from the 3D field's search press -- the reader's
   // own gesture (item 107) -- recorded once per run (`share`) and read by G-158
   // (the field reaches DuckDuckGo, presses "More results", the page is stored)
@@ -1421,7 +1432,7 @@ export function makeChecks(env) {
         // an image, a VideoObject with a contentUrl and thumbnail), an
         // analytics script in HEAD, and an application/json state script in
         // the body carrying a session id beside a hero picture.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -1473,7 +1484,7 @@ export function makeChecks(env) {
         // Addendum IX: "all content that could possibly be detected, whether
         // it be text; json; images; videos; media". The JSON half is G-99;
         // this is the media half, surveyed kind by kind on one fixture.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const KINDS = { video_src: "okapi-walk.mp4", video_poster: "okapi-walk-poster.jpg",
           source_webm: "okapi-feeding.webm", source_mp4: "okapi-feeding.mp4", track_vtt: "okapi-feeding.en.vtt",
           audio_ogg: "okapi-call.ogg", audio_mp3: "okapi-call.mp3", iframe: "youtube-nocookie.com/embed/okapi",
@@ -1523,7 +1534,7 @@ export function makeChecks(env) {
         // A newsletter box served locally: a labelled button (a unit, so an
         // address) and an icon-only button with no words (no unit, so no
         // address). Opened from the GRAPH in page form, read in its frame.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -1648,7 +1659,7 @@ export function makeChecks(env) {
         // survive, or "no stand-ins" was bought by dropping pictures.
         // Planted, both halves of the old behaviour: the sensor's `xmlnsurl`
         // and the sidecar's `placeholder-target` (`POST /plant`).
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const plant = async (on) => {
           const res = await fetch(`${SIDECAR}/plant`, { method: "POST", headers: { "Content-Type": "application/json" },
                                                        body: JSON.stringify({ name: "placeholder-target", on }) });
@@ -1725,7 +1736,7 @@ export function makeChecks(env) {
         // read off the phase trace the fresh-store run recorded while it
         // seeded (G-87); C8 is performed here, after the fit: a page new to
         // the store, then a mutation on it.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/live_mutate.html";
         try {
           const got = await evaluate(`(async () => {
@@ -1871,7 +1882,7 @@ export function makeChecks(env) {
       id: "G-90",
       asks: "one drain, two outputs, one clock: the diff outlined on the page and in the 3D graph, both fast",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const got = await evaluate(`(async () => {
           const b = (app.workspace.getLeavesOfType("domvec-browser-view")[0] || {}).view;
           const v = (app.workspace.getLeavesOfType("domvec-graph-view")[0] || {}).view;
@@ -2234,7 +2245,7 @@ export function makeChecks(env) {
       id: "G-92",
       asks: "on a real page, the stream runs in Addendum IX's order: a diff node is drawn force-directed before the store, folds into its page's root the moment the store saves it, and its chunk is placed by the fit afterwards -- never out of order",
       async run() {
-        const r = await streamLife();
+        const r = await T.streamLife();
         const ok = (x) => !!x && x.saved >= 5 && x.folded >= Math.floor(x.saved * 0.9)
           && x.out_of_order.folded_before_saved === 0 && x.out_of_order.saved_not_folded === 0
           && x.out_of_order.placed_before_saved === 0
@@ -2248,7 +2259,7 @@ export function makeChecks(env) {
       id: "G-97",
       asks: "each projected chunk is drawn WHERE THE FIT PUT IT: the projection replaces the force position and only collision spacing moves it after",
       async run() {
-        const r = await streamLife();
+        const r = await T.streamLife();
         const ok = (x) => !!x && x.projected_drawn >= 10 && x.off_fit_colliders.p90 !== null && x.off_fit_colliders.p90 <= 2;
         // The page's own chunks when it has 10 drawn from the fit; otherwise every
         // projected chunk drawn (a re-visited page is duplicates of its stored copy).
@@ -2265,7 +2276,7 @@ export function makeChecks(env) {
       id: "G-98",
       asks: "nothing is drawn twice: no streaming node left beside the stored node it became, and the store holds each chunk's content once (measured on the page's stored chunks)",
       async run() {
-        const r = await streamLife();
+        const r = await T.streamLife();
         const ok = (x) => !!x && x.life.force_beside_stored === 0;
         return { pass: ok(r.clean) && !ok(r.dup),
                  evidence: { clean: { life: r.clean.life, store: r.clean.store }, planted_duplicate: { life: r.dup.life },
@@ -2283,7 +2294,7 @@ export function makeChecks(env) {
         // (deterministic content); the planted arm stores them one capture
         // per drain (`serial-ingest`), the clean one merges. Same page, same
         // content: the store must hold the SAME element addresses either way.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (serial) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -2366,7 +2377,7 @@ export function makeChecks(env) {
         // AND renames actually happened (non-vacuity of the clean arm).
         // Planted (`plantNoDiff`): the same page, the view ignores the diff --
         // it must read stale nodes, or the metric measures nothing.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -3297,7 +3308,7 @@ export function makeChecks(env) {
         // (40 batches, 120 ms apart), recorded with NO cameras -- screenshots
         // and inspection frames cut the frame rate from 197 to 57 fps and put
         // stalls into what they measured.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (flags, tag, seed) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -3553,7 +3564,7 @@ export function makeChecks(env) {
         // way the reader's mouse reaches the page. Each arm hovers a chunk the
         // store holds, reads the graph's own focus record and billboard log,
         // then leaves the page and reads whether the panel closed.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         const arm = (planted, given) => evaluate(`(async () => {
           ${PREP}
@@ -3882,7 +3893,7 @@ export function makeChecks(env) {
       id: "G-122",
       asks: "the overlay outlines the STORED chunk -- one forum row is one card and one outline, though the page's own chunking cuts it into cells; planted (plantPageUnit): the cell",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/practice_rows.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -3945,7 +3956,7 @@ export function makeChecks(env) {
       id: "G-123",
       asks: "a scanned chunk's page form is SAVED and renders with its page gone -- no 'unavailable' banner anywhere; planted (plantNoSaved): nothing kept from the scan, so no page form",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/practice_rows.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -4004,7 +4015,7 @@ export function makeChecks(env) {
       id: "G-130",
       asks: "both panel forms are COMPLETE and match: a mostly hidden menu's page form shows every item the chunk holds (what the page drew, then what it did not); planted (plantNoComplement): only what the page drew",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/practice_rows.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -4056,7 +4067,7 @@ export function makeChecks(env) {
       id: "G-129",
       asks: "the GLOBAL fit refits while the app is latent once the corpus has grown since the fit -- and not without the growth (null arm: latent, no growth, no refit)",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const got = await evaluate(`(async () => {
             ${PREP}
@@ -4107,7 +4118,7 @@ export function makeChecks(env) {
       id: "G-154",
       asks: "a sidecar that lost its session under an open page refuses the stale delta, the sensor resends everything, and captures resume with addresses the page holds; planted (no-resync): every capture after the loss is refused",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
             ${PREP}
@@ -4151,7 +4162,7 @@ export function makeChecks(env) {
       id: "P-B7",
       asks: "hovering a chunk on the page outlines, besides it, the other chunks it is embedded among (its trie node's parent): each box inside the container's own box on the page, none of them the hovered chunk, all gone when the pointer leaves; planted (plantNoStructure): only the hovered chunk",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         const arm = (planted, given, byId) => evaluate(`(async () => {
           ${PREP}
@@ -4322,7 +4333,7 @@ export function makeChecks(env) {
         // only the button (2026-10-11: a cell left "offline" docked and pinned
         // every hover panel after, so none ever expired -- found by G-125).
         // Planted (plantStickyOffline): only the button ends it.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const leave = (planted) => evaluate(`(async () => {
             ${PREP}
@@ -4776,7 +4787,7 @@ export function makeChecks(env) {
         // following a simple auto-scroll and clicking 'more results' each time".
         // Clean: the shared recording (ddgSearch, read by G-176 too) -- one
         // exhaustive search from the field per run, not one per check.
-        const clean = await ddgSearch();
+        const clean = await T.ddgSearch();
         // Planted: the press is made and the cell must stay where it is. Watched
         // for 12 s, the longest searchWeb itself waits to land on the results.
         const planted = clean.error ? { skipped: "the clean recording failed", error: "clean: " + clean.error } : await evaluate(`(async () => {
@@ -4889,7 +4900,7 @@ export function makeChecks(env) {
         // Clean: the shared recording (ddgSearch, read by G-158 too), the
         // field's own search to its end. Run 1 of 2026-12-06 ran this search
         // in full three times across the two checks (561 s); now once.
-        const clean = await ddgSearch();
+        const clean = await T.ddgSearch();
         const planted = clean.error ? { skipped: "the clean recording failed", error: "clean: " + clean.error, deltas: [] } : await evaluate(`(async () => {
           ${PREP}
           const start = b.webview.getURL();
@@ -4976,7 +4987,7 @@ export function makeChecks(env) {
       asks: "a page never stored, streamed in: each stage -- drain, grey nodes, projected nodes, stored chunks drawn -- is marked the first time it reaches the 3D view, in order, with its provenance (the drain trace and the sidecar's phases); hovers throughout are timed hover-to-panel per stage; and the stage strip in the browser's readout shows it; planted (plantNoProjected): the projected stage never arrives and the clock says so",
       async run() {
         // 2026-10-11, PLUGIN_GOAL 91.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/catalog.html";
         try {
           const arm = (planted, path) => evaluate(`(async () => {
@@ -5206,7 +5217,7 @@ export function makeChecks(env) {
         // *shows* the overlay chunk bounding boxes as on or off, while keeping
         // the regular functionality the same, just a difference basically of
         // the alpha-ing".
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -5252,7 +5263,7 @@ export function makeChecks(env) {
       id: "G-125",
       asks: "ONE hover panel persists: hovering a second chunk replaces the first; after the pointer leaves it stays, and closes itself after its time-to-live; planted (plantCloseOnLeave): it closes when the hover ends",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         // A page the store cuts into SEVERAL chunks: `practice_rows` is two, and one
         // holds its heading, table and nav, so every hover there resolves to it
         // (2026-10-11, once hovers resolve by address). The catalogue is eight.
@@ -5333,7 +5344,7 @@ export function makeChecks(env) {
       id: "G-124",
       asks: "in EGO traversal (where a hover flies), a navigation's first hover flight ZOOMS in; later flights keep the reader's own zoom and only re-aim -- the camera stops at the reader's distance from the new node; planted (plantAlwaysZoom) every flight zooms in, and (plantAgentIgnoresZoom) the first flight does not",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/practice_rows.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -5420,7 +5431,7 @@ export function makeChecks(env) {
       id: "G-132",
       asks: "a picture keeps its aspect ratio in the page form at a panel narrower than the page drew it (700x200, object-fit cover)",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/practice_rows.html";
         try {
           const got = await evaluate(`(async () => {
@@ -5463,7 +5474,7 @@ export function makeChecks(env) {
       id: "G-142",
       asks: "with the sensor's merge variant, every member of a re-rendered field list longer than the budget resolves to its merged chunk (at), stable across folds; planted (unseenmerged): the sweep untracks the merged run and its members resolve to nothing",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/field_list.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
@@ -5810,7 +5821,7 @@ export function makeChecks(env) {
       id: "G-6",
       asks: "patricia-trie links are DRAWN, with endpoints that resolve",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           // Establish the state this check is about, rather than inheriting
           // whatever the last run left. Run twice in a row without this, the
@@ -5946,7 +5957,7 @@ export function makeChecks(env) {
       id: "G-20",
       asks: "force-directed relaxation is SEEDED from the fit, not replacing it",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           // **The picture this row is a claim about, established here.**
           //
           // "Seeded from the fit, not replacing it" is about the default
@@ -5996,7 +6007,7 @@ export function makeChecks(env) {
       id: "G-21",
       asks: "nodes never overlap, with billboards sized as panels not spheres (planted: a node moved onto its nearest neighbour, in one synchronous block, is caught)",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           // The SETTLED picture: a freshly built view is sized to its room a
           // moment after it is drawn, and read at once (as this check runs
           // first after a reload) it scored 414 pairs that were gone 2 s later.
@@ -6757,7 +6768,7 @@ export function makeChecks(env) {
       id: "G-5",
       asks: "every node is on screen at the default camera, and STAYS on while the layout settles (2026-11-15: a fresh load spread after the tighten and left 14-206 page nodes off; the frame is held while nobody has moved the camera -- a cloud spread 1.35x after framing is still all on screen, and planted plantNoFrameHold it is not) (2026-10-30: at BOTH levels -- the row was Partly because the check only ever saw the level that happened to be open; planted plantFrameBulk, a frame fitted to the median offset per axis instead of the extremes, puts nodes off screen and is caught)",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           // Projected into normalised device coordinates: |x|,|y| <= 1 and
           // w > 0 is "inside the frustum". Counting nodes rather than
@@ -6855,7 +6866,7 @@ export function makeChecks(env) {
       id: "G-57",
       asks: "a chunk's panel opens as a draggable billboard IN the projector",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           // Clear the decks. Earlier checks click nodes, and a click now opens
           // a billboard -- and openBillboard TOGGLES, so running second this
@@ -7002,7 +7013,7 @@ export function makeChecks(env) {
         // picture: a node is discernible when its drawn sphere is clear of its
         // nearest neighbour's. In WORLD space, so depth is not conflated
         // (D-25) and the bar holds at every zoom; "most" read as 95%.
-        const got = await inPane(`
+        const got = await T.inPane(`
           const openDocs = () => new Set(String(v.lastExpanded || "").split("\\n").filter(Boolean).map((u) => u.split("#")[0]));
           const docOf = (n) => String(n.url || "").split("#")[0];
           let OPEN = new Set(), inCloud = 0;
@@ -7142,7 +7153,7 @@ export function makeChecks(env) {
         // input: a page's chunks come in one burst and are batched already;
         // a live page's mutations come a few at a time, and only there can
         // waiting gather company. Served fixtures, so nothing else streams.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const plant = (name, on) => fetch(SIDECAR + "/plant", {
           method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
           body: JSON.stringify({ name, on }) });
@@ -7251,7 +7262,7 @@ export function makeChecks(env) {
         const rows = (await (await fetch(SIDE + "/cypher", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ query: "MATCH (c:Chunk)-[:LinksTo]->(p:Page) RETURN DISTINCT c.url, p.url" }) })).json()).rows || [];
         const lay = await ask("/layout?dims=3");
-        const got = await inPane(`
+        const got = await T.inPane(`
           if (v.level === "chunk") {
             [...v.contentEl.querySelectorAll("button")].find((x) => x.textContent === "chunks")?.click();
             await sleep(6000);
@@ -7705,7 +7716,7 @@ export function makeChecks(env) {
         // stored chunk's own address -- what the sensor pushes -- the moment
         // the page's chunk map knows its chunks; every chunk's first frame
         // in the graph is timed.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted, tag) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -8716,7 +8727,7 @@ export function makeChecks(env) {
       id: "G-377b",
       asks: "the browser toolspace from a kernel cell, on a page whose only motion is ours (tests/fixtures/live_mutate.html): WebBrowser.controls lists the page's add button by its trie address, WebBrowser.act on that address presses it -- exactly one new list item in the live page -- and WebBrowser.pin pins the list as a panel; planted (plantNoToolAsks, run FIRST so the count is clean) the same cell adds no item and pins nothing",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const token = "g377b" + Date.now().toString(36);
         const page = fixtures.origin + "/live_mutate.html?token=" + token;
         try {
@@ -8941,7 +8952,7 @@ export function makeChecks(env) {
         // browser cells, resizable within the notebook, as well as allowing it
         // to resize along with the rest of the notebook within its panel
         // window" -- "the completeness of functionalities are the same".
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const got = await evaluate(`(async () => {
             const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -9174,7 +9185,7 @@ export function makeChecks(env) {
         // searches and anchored nodes within different modes. We will have a
         // throttle to set the speed, the pause, and be able to plan
         // efficiently that way." G-283 flies plans; this draws them.
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           app.workspace.revealLeaf(app.workspace.getLeavesOfType(TYPE)[0]);
           const a = v.agent, cam = () => v.graph.camera().position;
@@ -10013,7 +10024,7 @@ export function makeChecks(env) {
         // 2026-11-01: "our full web browser panel feature + all functionalities
         // should be translated to its draggable panel/computation graph
         // analogue; includes "cockpit" for browser tools/actions on the panel".
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
@@ -10631,7 +10642,7 @@ export function makeChecks(env) {
         // 2026-11-01: "originally designed with the intent of seamlessly
         // flowing between chunk-level rendering/interactions and the full
         // webpage and *then* the actual browser itself".
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
@@ -11161,7 +11172,7 @@ export function makeChecks(env) {
         // 2026-11-01: "several instances of browsers (each with several tabs)
         // could be running their own sessions at a time, and depending on
         // whcih one is being interacted with, all the 3D graph features follow".
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
@@ -13419,7 +13430,7 @@ export function makeChecks(env) {
       id: "D-54",
       asks: "a notebook browser cell scans new chunks as the standalone browser does, and is a regular Obsidian tab (PLUGIN_GOAL 167 e): the same growing page (busy_feed, a paragraph every 1.5 s) in the standalone pane and in a ```browser cell -- the store's chunk count for it grows in both, the cell's growth at least 80% of the pane's; and the cell's view is reachable as a workspace leaf where it sits (planted __domvecPlantNbUnregistered: not), and its pop-out opens the page it shows in a regular tab in the workspace's tree while the cell stays (173 c, both); null arm: a static page in the cell does not grow",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const got = await evaluate(`(async () => {
             const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -13558,7 +13569,7 @@ export function makeChecks(env) {
       id: "G-385-load",
       asks: "the chat cell streams on CUDA unblocked while the embedder works (PLUGIN_GOAL 171 c): the standalone browser on a fast-growing page (its captures embedded on the GPU) through a long chat turn -- the GPU gate made the embedder wait during the turn (so the load was real), and the stream kept a median gap under 30 ms; planted (no-gpu-gate) the embedder never waits, the same turn's gaps reported beside",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const plant = (on) => fetch(`${SIDECAR}/plant`, { method: "POST", headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
                                                           body: JSON.stringify({ name: "no-gpu-gate", on }) });
         const arm = async (planted) => {
@@ -14344,7 +14355,7 @@ export function makeChecks(env) {
       id: "G-358",
       asks: "a chunk's page form holds ALL of the chunk, across shadow roots (found 2026-11-14 tracing G-113: the fixture's streamed chunk spans several result cards, each its own shadow tree, and its snapshot held the FIRST card only -- 357 characters for 24 xpaths, exactly as for that card's 8): the snapshot of a streamed chunk whose addresses cross more than one shadow root, taken by the browser cell's own snapshotChunk on the live page, carries text from every card it addresses; planted (snapshotPlants.lightChain, the parentElement climb that stops at each shadow root) one card",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
@@ -18888,7 +18899,7 @@ export function makeChecks(env) {
       id: "G-253-versions",
       asks: "an earlier content a page rewrote in place is STORED, not overwritten (PLUGIN_GOAL 128: \"object permanence on chunk streaming and latency both; store\"): a served feed rewrites one of six cards every 1.2 s for 30 s -- the store keeps the contents it captured as versions (keyed by position and content, under the page's marked url), each capture reply names them, the view's kept grey nodes holding them are covered and fold into their page, and unfolded the page draws them at their projected place; the version write's own cost read from the capture profile; planted (sidecar no-versions) the store overwrites, as before, and nothing covers the kept nodes",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const plant = (name, on) => fetch(SIDECAR + "/plant", {
           method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
           body: JSON.stringify({ name, on }) });
@@ -19034,7 +19045,7 @@ export function makeChecks(env) {
       id: "G-257",
       asks: "a drag on empty space moves nothing -- every pick proxy is its node's DRAWN size, never larger (2026-10-12: \"clicking and dragging empty space somehow drags a nearby ... node\"): node sizes changed (nodeScale halved), then every proxy's scale against `proxyRadius`; planted (plantStaleProxies) proxies keep their old size",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantStaleProxies = ${planted};
           const was = v.nodeScale;
           try {
@@ -19139,7 +19150,7 @@ export function makeChecks(env) {
       id: "G-258",
       asks: "a second node clicked drives the browser as the first did (2026-10-12: \"clicking on a node after clicking on another node gives no response in the browser\"): two chunk nodes clicked in turn -- each hands the browser its page AND the element its first line draws, and the two differ; planted (plantRevealPathOnly) the node's own path only, which chunk nodes lack",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantRevealPathOnly = ${planted};
           const seen = []; const orig = v.onReveal;
           v.onReveal = (url, xpath) => { seen.push({ url: String(url).slice(-40), xpath }); };
@@ -19249,7 +19260,7 @@ export function makeChecks(env) {
       id: "G-221",
       asks: "going back to a scanned page resumes from what was kept (PLUGIN_GOAL 150): a served page landed, stored, left, and landed again -- on the return its stored chunks are settled at once, not drawn again as new streaming (grey) nodes; planted (drain-before-map) the first drain is checked before the map, as before",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -19322,7 +19333,7 @@ export function makeChecks(env) {
       id: "PG-133-stuck-pin",
       asks: "a chunk the browser pins emerges as a STUCK 2D panel (PLUGIN_GOAL 133), the same two-view billboard: a drawn chunk of a stored page pinned (`pinChunk`, what the browser's gesture calls), then the camera moved -- the panel holds its place on screen; planted (plantPinFollows) it follows its node",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantPinFollows = ${planted};
           let opened = null;
           const chunks = () => v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
@@ -19552,7 +19563,7 @@ export function makeChecks(env) {
       id: "PG-134-drop-plane",
       asks: "a carried chunk panel right-clicked over EMPTY plane stays there as its own stuck panel (PLUGIN_GOAL 134): a pinned chunk's billboard carried 200 px and dropped where no cell is -- it ends at the drop point, still open, and holds there when the camera moves; planted (plantNoCarry) it is not carried",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantNoCarry = ${planted};
           let opened = null, pinned = "";
           const chunks = () => v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
@@ -19594,7 +19605,7 @@ export function makeChecks(env) {
       id: "PG-133-one-markdown",
       asks: "one markdown panel, the same code everywhere (PLUGIN_GOAL 133): a stuck chunk panel's markdown half is a real Obsidian editor over the chunk's note -- the notebook cell's own editor, with its extensions -- not a separate static render; planted (plantStaticMarkdown) the static render, no editor",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantStaticMarkdown = ${planted};
           let opened = null, pinned = "";
           const chunks = () => v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
@@ -19818,7 +19829,7 @@ export function makeChecks(env) {
       id: "G-213",
       asks: "nodes in front of a presented picture are drawn dark, orb and glow (PLUGIN_GOAL 140): a scene staged by the CAMERA only -- placed on the line from a picture node P through another node Q, so Q stands between them -- and the pointer put on P: Q is dimmed (alpha <= 0.2) while P is presented; planted (plantNoFrontDim) nothing in front dims",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantNoFrontDim = ${planted};
           const g = v.graph, cam = g.camera(), keep = { ...g.cameraPosition() };
           try {
@@ -19877,7 +19888,7 @@ export function makeChecks(env) {
       id: "G-224",
       asks: "click-to-panel latency brought down (PLUGIN_GOAL 153): a page unfolded as a click unfolds it, six of its chunks opened through the click's own call, each timed until the chunk's OWN first line is in the panel -- with the payload prefetch, against planted (plantShortPayloadCache: no prefetch, cache emptied) the same six cold",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantShortPayloadCache = ${planted};
           let opened = null; const times = [];
           const chunks = () => v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
@@ -20034,7 +20045,7 @@ export function makeChecks(env) {
       id: "G-210",
       asks: "tiered retrieval (PLUGIN_GOAL 137): url nodes ranked first, then each page's chunks re-ranked into the readout page by page -- a query typed into the 3D search field: the readout repaints as pages land, its first ranked answer well before the last; planted (plantSingleTier) one answer, painted once",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           const sf = v.searchField; sf.plantSingleTier = ${planted};
           let paints = 0; const orig = sf.paint.bind(sf); sf.paint = (...a) => { paints++; return orig(...a); };
           try {
@@ -20056,7 +20067,7 @@ export function makeChecks(env) {
       id: "G-212",
       asks: "the 3D graph follows the most recent re-ranked set, tier by tier (PLUGIN_GOAL 139): a query typed into the 3D search field -- the view is handed each tier's re-ranked set as pages land (several follows, each the newest set), not one set at the end; planted (plantSingleTier) one follow",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           const sf = v.searchField; sf.plantSingleTier = ${planted};
           const follows = []; const orig = v.showSearch.bind(v);
           v.showSearch = (hits, d, soft) => { follows.push({ at: Math.round(performance.now()), n: (hits || []).length, top: String(((hits || [])[0] || {}).cid || "") }); return orig(hits, d, soft); };
@@ -20489,7 +20500,7 @@ export function makeChecks(env) {
       id: "G-120",
       asks: "a popup a page opens on hover is captured and LINKED to what opened it (2026-10-07): on a fixture whose tiles open a description pane on hover, the pane's chunk is recorded as opened by the hovered tile's chunk and the graph draws that link; planted (no-popup-link) nothing records the opener",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
             ${PREP}
@@ -20547,7 +20558,7 @@ export function makeChecks(env) {
       id: "G-231",
       asks: "retrieval works as the reader uses it (2026-10-18): a query asking n=200 draws its results from many pages, not the two that hold thousands of matches -- at least 6 distinct pages among the hits, and strip items named by page, not all one host's root; planted (plantUncappedShare) a page counted for all it holds; the share is the DOCUMENT's -- one page held under several fragments (Trie, Trie#, Trie#~v, Trie##~v) shares one sixth -- planted (plantShareByUrl) a share per url, and fewer pages",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           const sf = v.searchField; sf.plantUncappedShare = ${JSON.stringify(planted)} === true; sf.plantShareByUrl = ${JSON.stringify(planted)} === "byurl";
           const keepTotal = sf.total; sf.total = 200;
           try {
@@ -20600,7 +20611,7 @@ export function makeChecks(env) {
       id: "G-491",
       asks: "a narrow browser cell shows the page at native width (Item 216, 'Native when narrow'): with the cell's page 300px wide the page lays out unscaled (zoom 1, ~300 CSS px) and the width button reads 'native'; at 900px it keeps the desktop layout (zoom 0.7, >= 1100 CSS px; Item 135); planted no-narrow-native: 300px draws the page at ~0.23x",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           await window.__domvec.act("open", "browser");
@@ -20633,7 +20644,7 @@ export function makeChecks(env) {
       id: "Q-002",
       asks: "a hover pane's content is KEPT after the pane closes (2026-11-07: \"Q.002: Yes\"): on the hover-popup fixture the VHS Vault pane's chunks, recorded when it opened, are still in the store after another tile's hover replaces the pane -- and after the page is visited again; planted (retire-in-session + no-versions) the closed pane's text is gone",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         try {
@@ -20752,7 +20763,7 @@ export function makeChecks(env) {
       id: "PG-137-rerank-debounce",
       asks: "PLUGIN_GOAL 137 (19): a standing query is re-ranked once after arrivals rest, not once per arrival -- 10 placements streaming in 2 s under a standing query cause at most 2 rankings (one per rest); planted (plantRerankEveryAbsorb) 10",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantRerankEveryAbsorb = ${planted};
           let reranks = 0; const sf = v.searchField; const ou = sf.update.bind(sf); sf.update = async () => { reranks++; return null; }; const kq = sf.query; sf.query = "radix trie";
           const keep = v.followQuery; v.followQuery = "radix trie"; v.followStore("radix trie");
@@ -20774,7 +20785,7 @@ export function makeChecks(env) {
       id: "PG-137-panels-over",
       asks: "PLUGIN_GOAL 137 (2): a chunk panel near the 3D view's edge is drawn OVER the browser pane beside it, not cut by the pane -- the panel's box extends past the canvas edge and the element on top at that point is the panel; planted (plantLayerInPane) the pane clips it",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantLayerInPane = ${planted};
           if (v.billboardLayer) { for (const id of [...v.billboards.keys()]) v.closeBillboard(id); v.billboardLayer.remove(); v.billboardLayer = null; }
           const n = v.graph.graphData().nodes.find((x) => !x.force && Number.isFinite(x.x));
@@ -20847,7 +20858,7 @@ export function makeChecks(env) {
       id: "PG-137-switch-keeps",
       asks: "PLUGIN_GOAL 137 (15): switching pages <-> chunks keeps what the layout does not hold -- a grey unit node and an open panel on a stored node survive two switches, the panel still bound to a node in the graph; planted (plantDropOnRedraw) the grey node is gone",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantDropOnRedraw = ${planted};
           const id = "pg137unit|" + Date.now();
           try {
@@ -20971,7 +20982,7 @@ export function makeChecks(env) {
       id: "PG-138-no-long-links",
       asks: "PLUGIN_GOAL 138: no long links in the 3D view -- every drawn segment is at most 10% of the cloud's radius (the spider web of streamed chunks tied to their tree parent across the map is gone); planted (plantLongLinks) segments run across the map",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantLongLinks = ${planted}; v.linkCapAt = 0;
           await sleep(1500);
           const b = v.batch; if (!b) return { error: "no batch" };
@@ -20994,7 +21005,7 @@ export function makeChecks(env) {
       id: "PG-138-no-flicker",
       asks: "PLUGIN_GOAL 138 (2026-11-07: 'a TON of flickering links'): a hidden long link stays hidden on EVERY frame -- sampled each animation frame for 4 s, no frame's line buffer holds a segment over the cap; planted (__domvecPlantSyncUncapped: the sync path writes long links in full) frames show them",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           window.__domvecPlantSyncUncapped = ${planted};
           const b = v.batch; if (!b) return { error: "no batch" };
           v.graph.d3ReheatSimulation && v.graph.d3ReheatSimulation();
@@ -21048,7 +21059,7 @@ export function makeChecks(env) {
       id: "B-239c",
       asks: "rule 7 holds at all times; the video sheet is a measured last-resort fallback (239.3): on a page with no <video> nothing is inserted (applied 0, skipped 1); the fallback's reach is counted (videoFallback); planted video-sheet-always it goes into every page",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
             const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -21092,7 +21103,7 @@ export function makeChecks(env) {
       id: "PG-135-link-toggle",
       asks: "PLUGIN_GOAL 135(d): a right-click on a drawn link toggles it as a memory link -- solid (alpha 0.95) when on, translucent (0.05) when off, a second right-click flipping it; a right-click off any link is unchanged; planted (plantNoLinkToggle) nothing toggles",
       async run() {
-        const arm = (planted) => inPane(`
+        const arm = (planted) => T.inPane(`
           v.plantNoLinkToggle = ${planted};
           const b = v.batch; if (!b) return { error: "no batch" };
           await sleep(800);
@@ -21434,7 +21445,7 @@ export function makeChecks(env) {
       id: "PG-137-new-window",
       asks: "137(13)/(18): a new-window link (target=_blank) clicked in a browser cell loads in THAT cell -- not nowhere, not another tab. Planted (__domvecPlantNoPopups, set before the cell's webview is made): the link opens nothing",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
             const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -21568,7 +21579,7 @@ export function makeChecks(env) {
       id: "G-71",
       asks: "scoped results unfold by the same mechanics as the overlay's",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           const fresh = await (await fetch(${JSON.stringify(SIDECAR)} + "/layout?level=page")).json();
           v.graph.graphData({ nodes: fresh.nodes.map(n => v.nodeFrom(n)), links: [] });
@@ -22071,7 +22082,7 @@ export function makeChecks(env) {
         // buttons and fields, not the view's methods -- and each step scored
         // on what the app then shows. Local fixtures for the navigation arms
         // (a page whose only motion is ours), the seeded store for retrieval.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const A = fixtures.origin + "/inline_prose.html";
         const B = fixtures.origin + "/link_family.html";
         // Words the store holds, from a seeded page, for the retrieval arm.
@@ -22189,7 +22200,7 @@ export function makeChecks(env) {
       id: "R-J1",
       asks: "adjacent nodes are separable -- median gap >= one node diameter",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           for (let i = 0; i < 60 && !(v.graph && v.graph.graphData().nodes.length); i++) await sleep(500);
           // A clean page-level picture: this is a claim about the LAYOUT, and
           // an unfolded ball of chunks is a different population.
@@ -22306,7 +22317,7 @@ export function makeChecks(env) {
             blocked: "the sidecar was not started with --enact: panel gestures are adjudicated by it, and this check cannot run without the flag",
             enact: health.enact } };
         }
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/panel_act.html";
         try {
           const got = await evaluate(`(async () => {
@@ -22486,7 +22497,7 @@ export function makeChecks(env) {
       id: "S-7",
       asks: "a page interaction is observed and persisted to db and trie",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const token = "domvecprobe" + Date.now().toString(36);
         const pagesBefore = (await ask("/pages")).n;
         const page = fixtures.origin + "/live_mutate.html?token=" + token;
@@ -22521,7 +22532,7 @@ export function makeChecks(env) {
       id: "S-12",
       asks: "one capture reaches the graph and BOTH forms of a pinned chunk, uniformly",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const token = "domvecuniform" + Date.now().toString(36);
         const pagesBefore = (await ask("/pages")).n;
         const page = fixtures.origin + "/live_mutate.html?token=" + token;
@@ -22564,7 +22575,7 @@ export function makeChecks(env) {
       id: "S-8",
       asks: "the scroll is tuned to the page, and captures no less for it",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const pages = {
           short: fixtures.origin + "/live_mutate.html",
           tall: fixtures.origin + "/live_tall.html",
@@ -22615,7 +22626,7 @@ export function makeChecks(env) {
       id: "T-3",
       asks: "a shadow node sits under its host in the trie, not beside it",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         try {
           const pagesBefore = (await ask("/pages")).n;
@@ -25032,7 +25043,7 @@ export function makeChecks(env) {
         // 2026-10-24, reported by the reader with three cells open: grey
         // nodes lit, panels missing (39 skipped) -- the cell built last
         // answered every grey-panel lookup.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         try {
           const got = await evaluate(`(async () => {
             ${PREP}
@@ -25236,7 +25247,7 @@ export function makeChecks(env) {
         // A feed of 300 short siblings (merged into runs), five appends and
         // two edits; every pushed drain logged by its chunks' digests, sizes
         // and line counts, and its repair's phases.
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           ${PREP}
           b.plant.delete("mergedlines");
@@ -25287,7 +25298,7 @@ export function makeChecks(env) {
       id: "S-1",
       asks: "a shadow delta folds in milliseconds, and in O(delta)",
       async run() {
-        const fixtures = await serveFixtures();
+        const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/shadow_catalogue.html";
         try {
           const pagesBefore = (await ask("/pages")).n;
@@ -25531,7 +25542,7 @@ export function makeChecks(env) {
       id: "G-77",
       asks: "a chunk's shadow-DOM form is a billboard in the graph; there is no chunk pane -- judged on a chunk the store HOLDS a form for (2026-11-16: the first chunk found had none, a 404, and the check read that as the feature failing); null arm: a chunk with no saved form draws none",
       async run() {
-        const got = await inPane(`
+        const got = await T.inPane(`
           const d = window.__domvec;
           const base = v.sidecar.base().trim().replace(/[/]+$/, "");
           const get = (path) => fetch(base + path).then((r) => r.ok ? r.json() : null).catch(() => null);
@@ -26912,8 +26923,14 @@ export function makeChecks(env) {
     ["app", /(?:)/],
   ];
   const FAMILY_ORDER = ["app", "graph", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
+  // Where the source and the minified bundle disagree -- a comment outside a
+  // template names a page the code never loads, and the minifier drops it --
+  // the check is named here, as the code it runs reads (tests/
+  // live_compaction.test.mjs fails on any new disagreement).
+  const FAMILY_OF_ID = { "G-333": "graph", "G-318": "app", "G-109": "fixture:busy_feed" };
   const familyOf = (c) => {
     if (c.family) return c.family;
+    if (FAMILY_OF_ID[c.id]) return FAMILY_OF_ID[c.id];
     const src = (c.src || String(c.run)) + " " + (c.asks || "");
     for (const [name, re] of FAMILIES) if (re.test(src)) return name;
     return "app";
@@ -26977,7 +26994,7 @@ export function makeChecks(env) {
     pipeAt = Date.now();
     pipeRun = (async () => {
       if (!serveFixtures) return { capture: { ok: false, why: "no fixture server in this harness" }, place: { ok: false, why: "no fixture server" } };
-      const fx = await serveFixtures();
+      const fx = await T.serveFixtures();
       const page = fx.origin + "/practice_rows.html?gate=" + Date.now();
       return evaluate(`(async () => {
         ${PREP}
@@ -26990,11 +27007,11 @@ export function makeChecks(env) {
         let cov = null;
         for (let i = 0; i < 25; i++) {
           cov = await (await fetch(SIDE + "/snapshot_coverage?url=" + encodeURIComponent(PAGE))).json().catch(() => null);
-          if (cov && cov.chunks > 0 && cov.saved >= 1) break;
+          if (cov && cov.chunks > 0) break;   // STORED. ("saved" counts chunks with a saved page form -- offline snapshots -- and read 0 on a store that captures fine: run 4 refused 9 checks on it.)
           await sleep(1000);
         }
         const capture = plant === "capture" ? { ok: false, why: "planted" }
-          : (cov && cov.saved >= 1 ? { ok: true, ms: ms(), cov } : { ok: false, why: "a new page was not stored in 25 s", cov });
+          : (cov && cov.chunks > 0 ? { ok: true, ms: ms(), cov } : { ok: false, why: "a new page was not stored in 25 s", cov });
         if (!capture.ok) return { capture, place: { ok: false, why: "capture: " + capture.why } };
         const cids = v ? await v.sidecar.pageCids(PAGE).catch(() => []) : [];
         let placed = false;
@@ -27090,18 +27107,38 @@ export function makeChecks(env) {
     },
   });
   CHECKS.push({
+    id: "B-256",
+    needs: ["graph"],
+    asks: "opening a pane that is already open costs no wait (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md: `open` slept 1.8 s per call, ~450 calls a run): act('open','graph') on the open graph returns in under 250 ms, saying so; planted __domvecPlantOpenSleeps it takes the old 1.8 s",
+    async run() {
+      return evaluate(`(async () => {
+        const t = async () => { const t0 = performance.now(); const r = await window.__domvec.act("open", "graph"); return { ...r, ms: Math.round(performance.now() - t0) }; };
+        await t();
+        const clean = await t();
+        window.__domvecPlantOpenSleeps = true;
+        let planted;
+        try { planted = await t(); } finally { window.__domvecPlantOpenSleeps = false; }
+        return { clean, planted };
+      })()`, { timeout: 60000 }).then((r) => ({
+        pass: !!r && r.clean.already === true && r.clean.ms < 250 && !r.planted.already && r.planted.ms >= 1700,
+        evidence: r,
+      }));
+    },
+  });
+  CHECKS.push({
     id: "B-254",
     needs: [],
-    asks: "a gate refuses by name and at once (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md): the graph and plane gates answer ok on the running app; planted __domvecPlantGateDown='plane' makes the plane gate refuse, naming itself, in under 2 s -- so a broken precondition costs one named refusal, not a timeout per check",
+    asks: "a gate refuses by name and at once (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md): the graph, plane, capture and place gates answer ok on the running app (run 4: a capture gate reading the wrong field refused 9 healthy checks); planted __domvecPlantGateDown='plane' makes the plane gate refuse, naming itself, in under 2 s -- so a broken precondition costs one named refusal, not a timeout per check",
     async run() {
       const set = (v) => evaluate(`(() => { window.__domvecPlantGateDown = ${JSON.stringify(v)}; return true; })()`, { timeout: 10000 }).catch(() => false);
       const graph = await gate("graph"), plane = await gate("plane");
+      const capture = await gate("capture"), place = await gate("place");
       await set("plane");
       let refused, ms;
       try { const t0 = Date.now(); refused = await gate("plane"); ms = Date.now() - t0; }
       finally { await set(false); }
-      return { pass: !!graph.ok && !!plane.ok && !!refused && !refused.ok && /planted/.test(refused.why || "") && ms < 2000,
-               evidence: { graph, plane, planted: { ...refused, ms }, stats: gateStats } };
+      return { pass: !!graph.ok && !!plane.ok && !!capture.ok && !!place.ok && !!refused && !refused.ok && /planted/.test(refused.why || "") && ms < 2000,
+               evidence: { graph, plane, capture, place, planted: { ...refused, ms }, stats: gateStats } };
     },
   });
   if (!env.noGates) for (const c of CHECKS) {
@@ -29226,6 +29263,8 @@ export function makeChecks(env) {
     const at = new Map(CHECKS.map((c, i) => [c, i]));
     CHECKS.sort((x, y) => rank(x) - rank(y) || at.get(x) - at.get(y));
   }
+
+  Object.assign(T, { streamLife, ddgSearch, inPane, serveFixtures });
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats, arms, armStats, recordingsReadBy, FAMILY_ORDER };
 }

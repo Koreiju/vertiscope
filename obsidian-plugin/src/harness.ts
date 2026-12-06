@@ -276,12 +276,34 @@ export function installHarness(app: App, sidecarBase: () => string) {
         // and does nothing -- so `open` was a no-op for every pane, and it
         // looked as though it worked only because the graph happened to be
         // open already. It says so now when a command does not run.
+        // On conditions, not fixed sleeps (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md):
+        // `open` slept 1.8 s on every call -- 1,200 ms after the command and
+        // 600 ms after the reveal -- and the checks call it ~450 times a run
+        // (PREP calls it twice per arm), nearly always on a pane already open:
+        // ~13 minutes of a full run waiting on nothing. An open, loaded pane
+        // with a box is revealed and returned at once; otherwise the command
+        // runs and `ready` polls until it is loaded, revealed and sized, and
+        // one frame lets the layout land. Planted `__domvecPlantOpenSleeps`:
+        // the fixed sleeps, as before.
+        const type = "domvec-" + arg + "-view";
+        const planted = !!(window as any).__domvecPlantOpenSleeps;
+        // As the commands choose: a browser hosted in a notebook cell is not the cell.
+        const have: any = app.workspace.getLeavesOfType(type).find((l: any) => !l.__domvecHosted);
+        const boxed = (l: any) => { const r = l?.view?.containerEl?.getBoundingClientRect?.(); return !!(r && r.width > 50 && r.height > 50); };
+        if (!planted && have && have.view && !have.isDeferred && boxed(have)) {
+          app.workspace.revealLeaf(have);
+          return { opened: arg, already: true };
+        }
         const ran = (app as any).commands.executeCommandById("domvec-bridge:" + cmd);
         if (!ran) return { error: "command did not run: domvec-bridge:" + cmd };
-        await sleep(1200);
-        const l = await ready("domvec-" + arg + "-view");
+        if (planted) await sleep(1200);
+        const l = await ready(type);
         if (l) app.workspace.revealLeaf(l);
-        await sleep(600);
+        if (planted) await sleep(600);
+        else {
+          for (let i = 0; i < 25 && l && !boxed(l); i++) await sleep(120);
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
+        }
         return { opened: arg };
       }
       case "reveal": {

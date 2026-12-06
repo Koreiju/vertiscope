@@ -82,6 +82,28 @@ test("a check cannot pass with its planted arm skipped", async () => {
   assert.equal(r.pass, false);
 });
 
+// Run 3 (2026-12-06) began with a Julia check filed under "app": the production
+// build minifies a local's name at every call site, and inference read names.
+// The same module bundled AS the plugin bundles it must infer the same.
+test("the minified bundle infers the same families and gates as the source", async () => {
+  const outM = join(mkdtempSync(join(tmpdir(), "livemin-")), "live.mjs");
+  await build({ entryPoints: ["checks/live.mjs"], bundle: true, format: "esm", platform: "node", outfile: outM,
+                logLevel: "silent", minify: true, keepNames: true });
+  const min = (await import(pathToFileURL(outM).href)).makeChecks({ evaluate: async () => null, SIDECAR: "", serveFixtures: async () => null });
+  const src = make({ serveFixtures: async () => null });
+  const famOf = (r) => new Map(r.CHECKS.map((c) => [c.id, c.family]));
+  const needsOf = (r) => new Map(r.CHECKS.map((c) => [c.id, (c.needs || []).join(",")]));
+  const a = famOf(src), b = famOf(min);
+  const famDiff = [...a].filter(([id, f]) => b.get(id) !== f).map(([id, f]) => `${id}: ${f} vs ${b.get(id)}`);
+  assert.deepEqual(famDiff, []);
+  const na = needsOf(src), nb = needsOf(min);
+  const needDiff = [...na].filter(([id, n]) => nb.get(id) !== n).map(([id, n]) => `${id}: ${n} vs ${nb.get(id)}`);
+  assert.deepEqual(needDiff, []);
+  // Non-vacuity: the helpers the rules read really are minified away as locals.
+  const { readFileSync } = await import("node:fs");
+  assert.ok(!/[^.\w]streamLife\(/.test(readFileSync(outM, "utf8")));
+});
+
 test("family:<name> runs one family, without the legacy tier", () => {
   const { CHECKS } = make();
   const got = selectChecks(CHECKS, ["family:web:duckduckgo"], false);

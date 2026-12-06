@@ -33,7 +33,7 @@ export interface CheckResult {
    * the runner's reset before it, the fixed sleeps inside it (every check
    * sleep counts into window.__domvecSlept), and the audits after it.
    */
-  phases?: { isolate_ms: number; slept_ms: number; audit_ms: number };
+  phases?: { isolate_ms: number; slept_ms: number; audit_ms: number; prep_ms: number; evals: number };
 }
 
 export interface VerifyState {
@@ -157,6 +157,7 @@ export class Verifier {
       // in-app check once waited forever on a request that never answered,
       // and the whole run stood behind it (G-307, G-309; 2026-11-01).
       evaluate: async (code: string, opts?: { timeout?: number }) => {
+        (window as any).__domvecEvals = ((window as any).__domvecEvals || 0) + 1;
         const ms = Math.max(1000, Number(opts && opts.timeout) || 600000);
         let timer = 0;
         const timedOut = new Promise((_, reject) => { timer = window.setTimeout(() => reject(new Error(`evaluate timed out after ${ms} ms`)), ms); });
@@ -668,6 +669,7 @@ export class Verifier {
         const reset = await this.isolate();
         const isolateMs = Math.round(performance.now() - tIso);
         const slept0 = Number((window as any).__domvecSlept) || 0;
+        const prep0 = Number((window as any).__domvecPrepMs) || 0, evals0 = Number((window as any).__domvecEvals) || 0;
         // What the reader can SEE before the check: a check that leaves any of
         // it changed has leaked into the app (2026-11-30: a planted arm left a
         // browse card open and polling; "your tests and observability skills
@@ -796,6 +798,8 @@ export class Verifier {
           isolate_ms: isolateMs,
           slept_ms: Math.round((Number((window as any).__domvecSlept) || 0) - slept0),
           audit_ms: Math.round(performance.now() - tAudit),
+          prep_ms: Math.round((Number((window as any).__domvecPrepMs) || 0) - prep0),
+          evals: (Number((window as any).__domvecEvals) || 0) - evals0,
         };
         // Same rule as the terminal runner: a dead sidecar fails every check
         // after it for THAT reason, so the run stops and says so.
