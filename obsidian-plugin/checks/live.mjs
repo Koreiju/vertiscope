@@ -27607,7 +27607,7 @@ export function makeChecks(env) {
 
   // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
   // cross-notebook variables replace fence-line {ref} and {code://...} braces).
-  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-402", "G-403", "PG-136-run-links"]);
+  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-402", "G-403", "PG-136-run-links", "G-308", "G-322"]);
   for (const c of CHECKS) {
     if (!SUPERSEDED_BY_213.has(c.id)) continue;
     const orig = c.run.bind(c);
@@ -29999,7 +29999,7 @@ export function makeChecks(env) {
   // control-note form of the browser panel. These checks assert those forms; they leave the
   // default run as legacy, still runnable by id.
   const SUPERSEDED_252 = new Set(["G-453", "G-457", "G-458", "G-459", "G-466", "G-467", "G-468", "G-470", "G-472", "B-239b",
-                                  "SLATE-TEXT", "PG-137-slate-url", "G-421", "G-300", "G-313", "G-277", "G-278"]);
+                                  "SLATE-TEXT", "PG-137-slate-url", "G-421", "G-300", "G-313", "G-277", "G-278", "G-297"]);
   for (const c of CHECKS) if (SUPERSEDED_252.has(c.id) && !String(c.asks || "").startsWith("[superseded"))
     c.asks = "[superseded by PLUGIN_GOAL 252: fences are the tooling; the tool cell and the slate browser panel are deprecated] " + c.asks;
   const REPLACED = new Set(CHECKS.flatMap((c) => c.replaces || []));
