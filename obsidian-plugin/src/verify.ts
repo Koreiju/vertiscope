@@ -115,6 +115,17 @@ const KEEP = "__domvecLastRun";
  * -- G-129 spent 132 s finding "growth out of reach on this store"). Nothing is
  * dropped from the record: a row keeps its latest verdict.
  */
+/** A node that is a check's own, not the world's (run 3, 2026-12-06): its scratch notes
+ *  (the app's `isOwnDoc`), local fixture pages, and probe pages a check browsed under its
+ *  own tag (`?d35=`, `?g93=`, `?b253=`, `?life=`). Checks make and remove these on purpose,
+ *  so their nodes coming and going is the check's gesture, not the world returning. */
+export function probeNode(url: string, isOwnDoc?: (u: string) => boolean): boolean {
+  if (!url) return false;
+  if (isOwnDoc && isOwnDoc(url)) return true;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) return true;
+  return /[?&]([a-z]\d+[a-z]?|life|ret)=/.test(url);
+}
+
 export function selectChecks(CHECKS: any[], ids: string[] | undefined, fresh: boolean): any[] {
   const all = ids || [];
   const want = all.filter((i) => !i.startsWith("tier:") && !i.startsWith("family:") && !i.startsWith("unit:"));
@@ -153,7 +164,7 @@ export class Verifier {
       // every other check that reads the recording is charged the maker's
       // motion audit (runChecks).
       currentCheck: () => this.currentMember || this.state.current,
-      auditMember: (id: string, fn: () => Promise<any>, lagExempt?: string) => this.auditMember(id, fn, lagExempt),
+      auditMember: (id: string, fn: () => Promise<any>, lagExempt?: string, worldExempt?: string) => this.auditMember(id, fn, lagExempt, worldExempt),
       // The window's own eval, awaited, and handed back BY VALUE -- the
       // same shape CDP's `returnByValue` gives the terminal runner, so a
       // check cannot pass here on a live object it would not get there.
@@ -424,7 +435,7 @@ export class Verifier {
    * (the user, 2026-12-06: "each finitude of the coarseness contained in the
    * test evaluations"). Recordings it made are charged to its readers by id.
    */
-  async auditMember(id: string, fn: () => Promise<any>, lagExempt?: string): Promise<{ result: any; erratic: any[]; lag: any; leaked: any; recording_motion: any[] }> {
+  async auditMember(id: string, fn: () => Promise<any>, lagExempt?: string, worldExempt?: string): Promise<{ result: any; erratic: any[]; lag: any; leaked: any; recording_motion: any[] }> {
     this.currentMember = id;
     const ui0 = this.plantNoLeakAudit ? null : this.seenUI();
     const stop = this.plantNoMotionAudit ? null : this.watchMotion();
@@ -433,6 +444,7 @@ export class Verifier {
       const m = stop ? stop() : null;
       let erratic = m ? m.erratic : [];
       if (lagExempt) erratic = erratic.filter((e: any) => e.what !== "frames (lag)");
+      if (worldExempt) erratic = erratic.filter((e: any) => !/^world nodes returning/.test(e.what));
       if (m) this.motionById.set(id, m);
       let leaked: any = null;
       if (ui0) {
@@ -576,7 +588,8 @@ export class Verifier {
             // threw ~1,000 nodes to their raw fit and slid them back, 0.5-1.5 s
             // apart -- too slow for the per-frame flicker and shake tests).
             traceNode(n);
-            if (Number.isFinite(n.x)) {
+            const probe = !(window as any).__domvecPlantCountProbes && probeNode(String(n.url || (String(n.id).startsWith("page:") ? String(n.id).slice(5) : "")), (u) => !!gv.isOwnDoc?.(u));
+            if (Number.isFinite(n.x) && !probe) {
               const p = [n.x, n.y, n.z || 0]; const h = worldHist.get(n.id);
               if (!h) worldHist.set(n.id, { cur: p, prev: null, ret: 0 });
               else if (Math.hypot(p[0] - h.cur[0], p[1] - h.cur[1], p[2] - h.cur[2]) > 5) {
@@ -781,6 +794,8 @@ export class Verifier {
           result.evidence = { ...(result.evidence || {}), frame_ms: m.lag };
           // A check that blocks on purpose names why; its lag is reported, not failed.
           if (check.lagExempt) { m.erratic = m.erratic.filter((e: any) => e.what !== "frames (lag)"); result.evidence = { ...(result.evidence || {}), lag_exempt: check.lagExempt }; }
+          // A check whose own gesture moves the world and puts it back names why.
+          if (check.worldExempt) { m.erratic = m.erratic.filter((e: any) => !/^world nodes returning/.test(e.what)); result.evidence = { ...(result.evidence || {}), world_exempt: check.worldExempt }; }
           if (m.erratic.length) {
             this.motionStats.flagged++; this.motionStats.last = { id: check.id, ...m };
             result.pass = false;

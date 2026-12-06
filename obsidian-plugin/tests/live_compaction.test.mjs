@@ -13,7 +13,7 @@ import { makeChecks } from "../checks/live.mjs";
 
 const out = join(mkdtempSync(join(tmpdir(), "verify-")), "verify.mjs");
 await build({ entryPoints: ["src/verify.ts"], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", external: ["obsidian", "electron"] });
-const { selectChecks } = await import(pathToFileURL(out).href);
+const { selectChecks, probeNode } = await import(pathToFileURL(out).href);
 
 const make = (extra = {}) => makeChecks({ evaluate: async () => null, SIDECAR: "", ...extra });
 
@@ -274,4 +274,21 @@ test("a member cut at its ceiling unwinds (its finally runs) before the next mem
 test("planted: without the unwind the cut member is still running when the next starts", async () => {
   const { order } = await unwindRun(true);
   assert.notEqual(order[0], "cleanup", JSON.stringify(order));
+});
+
+
+// The motion audit's "world nodes returning" counted the checks' own scratch notes, local
+// fixtures and tagged probe pages (run 3: B-235b failed on its own g415 slate note).
+test("probe nodes are the checks' own: scratch notes, fixtures, tagged probe pages", () => {
+  const own = (u) => /domvec-checks\//.test(u);
+  for (const u of ["vault://test/domvec-checks/g415 slate.md", "http://127.0.0.1:41492/busy_feed.html?every=120",
+                   "https://discourse.julialang.org/latest?life=scatter1796", "https://discourse.julialang.org/latest?d35=p1796",
+                   "http://localhost:8000/x.html", "https://en.wikipedia.org/wiki/B-tree?b253=c1796"]) assert.equal(probeNode(u, own), true, u);
+});
+
+test("planted: real pages are NOT probe nodes, so a real return still fails a check", () => {
+  const own = (u) => /domvec-checks\//.test(u);
+  for (const u of ["https://en.wikipedia.org/wiki/Radix_tree", "https://discourse.julialang.org/latest",
+                   "vault://test/domvec/ego.md", "https://duckduckgo.com/?q=notebook+b240&ia=web",
+                   "https://www.youtube.com/watch?v=abc"]) assert.equal(probeNode(u, own), false, u);
 });

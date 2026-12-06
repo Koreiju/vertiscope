@@ -5865,6 +5865,7 @@ export function makeChecks(env) {
     },
     {
       id: "D-11",
+      worldExempt: "switches the projection to S3 and back: every node moves out and returns by design",
       asks: "`?space=S3` reaches the DEFAULT level and says which fit it gave",
       async run() {
         const [eu, s3] = await Promise.all([
@@ -7858,6 +7859,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-84",
+      worldExempt: "unfolds a page's whole tree and folds it back: its chunks leave and return by design",
       asks: "left-click on a folded page node opens its WHOLE tree -- every chunk the store can place for it -- drawn as a tree: each chunk exactly one parent, every chunk reaching the page node; right-click folds it whole; planted plantUnfoldOnClick (one patricia step per click, as the row recorded) draws less than the tree",
       async run() {
         // Addendum VII: "expands its FULL patricia TREE"; "intermediate path
@@ -24607,6 +24609,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-284",
+      worldExempt: "slides the halo's nodes along their rays and back: the transport is the gesture",
       asks: "the halo's cone transport (UR O.18, O.3): the cursor on a stuck slate's literal-text field fires a halo -- its retrieved nodes transported onto the camera's cone (every node at the cone's half-angle from the axis, the more similar nearer the apex); orbiting the camera 25 deg, they slide and stay on the new cone; each node's similarity is the three-part score pagerank x max(minmax(nomic), minmax(tfidf)) (O.22; planted plantHaloSearchOrder: the retrieval's ranks instead); a double right-click on a halo node sends it home and transports in the next from the queue (O.14; planted plantNoHaloQueue: the halo shrinks); a stream delta mid-halo moves a transported node's home, not the node (planted plantHaloOverwritten: dragged off the cone); the cursor on a pure {ref} field ends it and every node is home again; planted (plantNoHaloTransport) nothing moves",
       async run() {
         const got = await evaluate(`(async () => {
@@ -30150,10 +30153,11 @@ export function makeChecks(env) {
               };
               // The runner's motion and leak audit, per MEMBER, so the unit's evaluation names who jittered or leaked.
               if (env.auditMember) {
-                const a = await env.auditMember(m.id, runCapped, m.lagExempt);
+                const a = await env.auditMember(m.id, runCapped, m.lagExempt, m.worldExempt);
                 r = a.result || { pass: false };
                 const ev = { ...(r.evidence || {}), frame_ms: a.lag };
                 let pass = !!r.pass;
+                if (m.worldExempt) ev.world_exempt = m.worldExempt;
                 if (a.erratic.length) { pass = false; ev.erratic_motion = a.erratic; }
                 if (a.leaked) { pass = false; ev.leaked_ui = a.leaked; }
                 if (a.recording_motion.length) { pass = false; ev.recording_motion = a.recording_motion; }
