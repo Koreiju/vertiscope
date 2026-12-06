@@ -636,7 +636,7 @@ def _render_unit(
         # `_echoes_its_element` is the existing predicate for this question --
         # it compares the value against the address's own last step, so it
         # needs no list of tags to maintain.
-        if _echoes_its_element(address, shown):
+        if _echoes_its_element(address, shown) and not PLANT_TAG_AS_NAME:
             shown = ""
         sub = address.subcategory
         # A control that *is* a heading keeps both facts. 34% of the corpus's
@@ -803,6 +803,8 @@ def _join_labels(lines: List[MarkdownLine]) -> List[MarkdownLine]:
 
 #: Planted (`G-197`): the first url at an element names it, stand-in or not.
 PLANT_PLACEHOLDER_TARGET = False
+#: Planted (M-9 / R-K3): an unnamed control is drawn under its tag, `[ ] input`.
+PLANT_TAG_AS_NAME = False
 
 _DRAWN_SVG = re.compile(r"<(path|image|circle|ellipse|rect|polygon|polyline|line|g|text|use)\b", re.I)
 
