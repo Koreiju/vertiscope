@@ -19442,7 +19442,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, gap_px: Math.round(rb.left - ra.right), magnet_left: (b.dataset.magnetLeft || "") === A };
           } finally {
             window.__domvecPlantNoMagnet = false;
-            for (const p of [A, B]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of [A, B]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
@@ -19496,7 +19496,7 @@ export function makeChecks(env) {
                      reply: String(reply || "").slice(0, 80), response_cell: !!rcard, response_below: !!(rcard && rcard.dataset.magnetTop === C) };
           } finally {
             window.__domvecPlantNoMagnet = false;
-            for (const p of made) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of made) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 240000 });
         const [clean, planted] = await arms(arm);
@@ -19554,7 +19554,7 @@ export function makeChecks(env) {
             v.plantNoCarry = false;
             if (pinned) { v.unpinChunk(pinned); v.closeBillboard && v.closeBillboard(pinned); }
             if (opened) await v.togglePage(opened);
-            const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
+            try { desk.closePath(path); } catch (e) {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
@@ -19740,7 +19740,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, diag, cursor_dots, results, folded_other: foldedB, still_mouse_travel: travelled, cursor_moved: moved, reached_result: reached, restored_on_close: restoredB };
           } finally {
             halo.plantDeltaSlide = false; halo.plantNoFold = false; window.__domvecPlantHaloCursor = false; halo.close();
-            for (const p of ps) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of ps) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 150000 });
         const [clean, planted] = await arms(arm);
@@ -19785,7 +19785,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, on_browser: onBrowser, at_drop: atDrop, back_on_plane: back };
           } finally {
             window.__domvecPlantNoCrossPane = false;
-            const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
+            try { desk.closePath(path); } catch (e) {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
@@ -19801,6 +19801,7 @@ export function makeChecks(env) {
           window.__domvecPlantNoClipboard = ${planted};
           const P = app.plugins.plugins["domvec-bridge"], v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const path = "domvec/clipboard.md";
+          const wasOpen = !!window.__domvecPlane.panelOf(path);
           const old = app.vault.getAbstractFileByPath(path); if (old) await app.vault.trash(old, true);
           try {
             const pg = v.graph.graphData().nodes.find((n) => n.level === "page" && !n.force && (n.members || 0) >= 5 && /^https:/.test(String(n.url)));
@@ -19814,7 +19815,7 @@ export function makeChecks(env) {
             const blocks = (text.match(/<!-- cid:/g) || []).length;
             const open = !!window.__domvecPlane.panelOf(path);
             return { planted: ${planted}, blocks, added: P.clipStats.added - s0.added, repeats: P.clipStats.repeats - s0.repeats, open };
-          } finally { window.__domvecPlantNoClipboard = false; }
+          } finally { window.__domvecPlantNoClipboard = false; if (!wasOpen) { try { window.__domvecPlane.closePath(path); } catch (e) {} } }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.blocks === 2 && clean.repeats === 1 && clean.open && !planted.error && planted.blocks === 0, evidence: { clean, planted } };
@@ -19857,7 +19858,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, pasted_into_y: text.includes(marker), stats: P.hoverCopyStats };
           } finally {
             window.__domvecPlantNoHoverCopy = false;
-            for (const p of [X, Y]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of [X, Y]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
@@ -20267,7 +20268,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, context: ctx.map((x) => x.split("/").pop().split(" ")[0]) };
           } finally {
             window.__domvecPlantMagnetNoLinks = false;
-            for (const p of [A, B, L, M]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of [A, B, L, M]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
@@ -20306,7 +20307,7 @@ export function makeChecks(env) {
             }
             return { planted: ${planted}, in_context_before: before, in_context_after: desk.magnetized(A).includes(R), magnet_top: r.dataset.magnetTop || "" };
           } finally {
-            for (const p of [A, R]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
+            for (const p of [A, R]) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
