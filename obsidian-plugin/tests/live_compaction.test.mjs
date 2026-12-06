@@ -144,8 +144,9 @@ test("family:<name> runs that family's compacted unit(s), whose members include 
   assert.ok(got.every((c) => c.family === "web:duckduckgo" && c.compound));
   const members = got.flatMap((c) => c.members);
   assert.ok(members.includes("G-158") && members.includes("G-176"));
-  // A plain id list is unchanged.
-  assert.deepEqual(selectChecks(CHECKS, ["G-158"], false).map((c) => c.id), ["G-158"]);
+  // A member's id comes back as its unit, running only that member.
+  const one = selectChecks(CHECKS, ["G-158"], false);
+  assert.equal(one.length, 1); assert.ok(one[0].compound); assert.deepEqual(one[0].members, ["G-158"]);
 });
 
 test("per-family coarseness: the default run is 20-40 units, covering every runnable check once, verdicts by id", async () => {
@@ -291,4 +292,25 @@ test("planted: real pages are NOT probe nodes, so a real return still fails a ch
   for (const u of ["https://en.wikipedia.org/wiki/Radix_tree", "https://discourse.julialang.org/latest",
                    "vault://test/domvec/ego.md", "https://duckduckgo.com/?q=notebook+b240&ia=web",
                    "https://www.youtube.com/watch?v=abc"]) assert.equal(probeNode(u, own), false, u);
+});
+
+// A rerun by member id ran each member as its own check (run 4: 172 checks for 172 failed
+// members). Members asked for by id now come back inside their units, only those members run.
+test("rerunning members by id groups them into their units, running only those members", async () => {
+  const { CHECKS } = make({ noGates: true });
+  const units = selectChecks(CHECKS, undefined, false).filter((c) => c.members.length >= 3).slice(0, 2);
+  const pick = [units[0].members[0], units[0].members[2], units[1].members[1]];
+  const sel = selectChecks(CHECKS, pick, false);
+  assert.deepEqual(sel.map((c) => c.id).sort(), units.map((u) => u.id).sort());
+  const ran = [];
+  const m = CHECKS.filter((c) => pick.includes(c.id) || units.some((u) => u.members.includes(c.id)));
+  const saved = m.map((c) => c.run);
+  m.forEach((c) => { c.run = async () => { ran.push(c.id); return { pass: true }; }; });
+  try { for (const u of sel) await u.run(); } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
+  assert.deepEqual(ran.sort(), pick.slice().sort());
+  // Planted: the full unit runs every member, not only the picked ones.
+  ran.length = 0;
+  m.forEach((c) => { c.run = async () => { ran.push(c.id); return { pass: true }; }; });
+  try { await units[0].run(); } finally { m.forEach((c, i) => { c.run = saved[i]; }); }
+  assert.ok(ran.length > 2);
 });

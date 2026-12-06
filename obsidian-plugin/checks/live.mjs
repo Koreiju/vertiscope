@@ -30125,7 +30125,9 @@ export function makeChecks(env) {
         src: members.map((m) => m.src || "").join("\n"),
         async run() {
           const verdicts = {}, by_id = {};
-          for (const m of members) {
+          // A rerun by id runs the UNIT with only the members asked for (selectChecks sets `only`).
+          const runMembers = Array.isArray(this && this.only) ? members.filter((m) => this.only.includes(m.id)) : members;
+          for (const m of runMembers) {
             const t0 = Date.now();
             // A member's gates are already part of its run (the gate wrapper above), refusing it by name.
             let r;

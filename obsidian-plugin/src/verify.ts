@@ -134,8 +134,22 @@ export function selectChecks(CHECKS: any[], ids: string[] | undefined, fresh: bo
   const fams = new Set(all.filter((i) => i.startsWith("family:")).map((i) => i.slice(7)));
   const units = new Set(all.filter((i) => i.startsWith("unit:")).map((i) => i.slice(5)));
   const inTier = (c: any) => !c.tier || tiers.has(c.tier) || (c.tier === "fresh" && fresh);
-  if (want.length || tiers.size || fams.size || units.size)
-    return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)) || ((fams.has(c.family) || units.has(c.unit)) && inTier(c)));
+  if (want.length || tiers.size || fams.size || units.size) {
+    // A unit member asked for by id runs inside its UNIT, with only the members asked for:
+    // a rerun of failures stays a handful of units, not one check per member (2026-12-06:
+    // 172 failed members reran as 172 checks -- "these are supposed to be 30 ish").
+    const byCompound = new Map<string, string[]>();
+    for (const c of CHECKS) if (want.includes(c.id) && c.tier === "unit-member" && c.compactedInto) {
+      const l = byCompound.get(c.compactedInto) || []; l.push(c.id); byCompound.set(c.compactedInto, l);
+    }
+    const out: any[] = [];
+    for (const c of CHECKS) {
+      if (byCompound.has(c.id)) { const only = byCompound.get(c.id)!; out.push(Object.assign(Object.create(c), { only, members: only })); continue; }
+      if (c.tier === "unit-member" && want.includes(c.id)) continue;
+      if (want.includes(c.id) || (c.tier && tiers.has(c.tier)) || ((fams.has(c.family) || units.has(c.unit)) && inTier(c))) out.push(c);
+    }
+    return out;
+  }
   return CHECKS.filter((c: any) => !c.tier || (c.tier === "fresh" && fresh));
 }
 
