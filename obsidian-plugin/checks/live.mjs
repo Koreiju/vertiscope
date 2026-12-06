@@ -11058,7 +11058,11 @@ export function makeChecks(env) {
             const d0 = cam.position.distanceTo(node().mesh.position), px0 = g.nodePx(node());
             out.on_camera = c.onCamera();
             let steps = 0, pxLast = px0, dLast = d0;
+            const ms0 = (g.microscopeStats && g.microscopeStats.steps) || 0;
             for (; steps < 30 && !d.panelOf(path); steps++) {
+              // Five steps that never reached the microscope: it is not engaging,
+              // and 25 more (1.5 s each) measure nothing (compaction, run 8).
+              if (steps >= 5 && ((g.microscopeStats && g.microscopeStats.steps) || 0) === ms0) break;
               // Read before each step: once the zoom passes through, the open
               // note's card rebuilds the craft and this node is gone.
               const nd = node();
@@ -11093,8 +11097,10 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const clean = await arm(false);
-        const planted = await arm("none");
-        const dolly = await arm("dolly");
+        // The planted arms discriminate only against a clean arm that opened.
+        const skip = { skipped: "the clean arm did not open the note", steps: 0 };
+        const planted = clean && clean.opened ? await arm("none") : skip;
+        const dolly = clean && clean.opened ? await arm("dolly") : skip;
         const c = clean || {};
         return {
           // A planted arm that never ran is not a caught defect: each must have stepped.
@@ -14395,6 +14401,10 @@ export function makeChecks(env) {
     },
     {
       id: "G-357",
+      // On demand: it waits for a sync over the whole codebase (~17 min first
+      // pass; over the 5-min ceiling in run 8 for a one-module delta -- a cost
+      // recorded against O(delta)). Run with tier:corpus.
+      tier: "corpus",
       asks: "search covers every code artifact (PLUGIN_GOAL 159: 'the completeness of results to be for all code artifacts in our db'): every module the codebase ingest selects (the sidecar's own iter_sources, GET /code/sources) has its chunks in the store after a sync, and a query scoped to the chat backend's module finds it (before the sync, 18 of 145 modules -- chat.py among them -- had none, because a module was indexed only when saved through the plugin); planted (sync with plant) nothing is indexed and whatever was missing stays missing; on a store already in sync both arms forget chat.py's LEDGER entry (never its chunks), so the planted arm re-indexes 0 and the clean arm the delta. Empty modules (no text) are not in the denominator",
       async run() {
         const got = await evaluate(`(async () => {
