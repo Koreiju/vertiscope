@@ -26,6 +26,8 @@ export interface CheckResult {
   pass: boolean;
   evidence: any;
   ms: number;
+  /** The check's family (checks/live.mjs FAMILIES): the unit a run is grouped by. */
+  family?: string;
 }
 
 export interface VerifyState {
@@ -106,9 +108,14 @@ const KEEP = "__domvecLastRun";
  * dropped from the record: a row keeps its latest verdict.
  */
 export function selectChecks(CHECKS: any[], ids: string[] | undefined, fresh: boolean): any[] {
-  const want = (ids || []).filter((i) => !i.startsWith("tier:"));
-  const tiers = new Set((ids || []).filter((i) => i.startsWith("tier:")).map((i) => i.slice(5)));
-  if (want.length || tiers.size) return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)));
+  const all = ids || [];
+  const want = all.filter((i) => !i.startsWith("tier:") && !i.startsWith("family:"));
+  const tiers = new Set(all.filter((i) => i.startsWith("tier:")).map((i) => i.slice(5)));
+  // `family:<name>`: one family as a unit, without the tiers a full run leaves out.
+  const fams = new Set(all.filter((i) => i.startsWith("family:")).map((i) => i.slice(7)));
+  const inTier = (c: any) => !c.tier || tiers.has(c.tier) || (c.tier === "fresh" && fresh);
+  if (want.length || tiers.size || fams.size)
+    return CHECKS.filter((c: any) => want.includes(c.id) || (c.tier && tiers.has(c.tier)) || (fams.has(c.family) && inTier(c)));
   return CHECKS.filter((c: any) => !c.tier || (c.tier === "fresh" && fresh));
 }
 
@@ -133,6 +140,10 @@ export class Verifier {
     const SIDECAR = this.sidecarUrl().trim().replace(/\/+$/, "");
     return {
       SIDECAR,
+      // Which check is running: a shared recording names its maker by it, and
+      // every other check that reads the recording is charged the maker's
+      // motion audit (runChecks).
+      currentCheck: () => this.state.current,
       // The window's own eval, awaited, and handed back BY VALUE -- the
       // same shape CDP's `returnByValue` gives the terminal runner, so a
       // check cannot pass here on a live object it would not get there.
@@ -226,13 +237,14 @@ export class Verifier {
 
   /** Start a run and return at once; `state` says how it is going. */
   start(ids?: string[], label = ""): VerifyState {
-    if (!this.state.running) void this.run(ids, label);
+    if (!this.state.running) { this.armStop(); void this.run(ids, label); }
     return this.state;
   }
 
   async run(ids?: string[], label = ""): Promise<VerifyState> {
     if (this.state.running) return this.state;
-    const { CHECKS, wakeProjector } = makeChecks(this.env());
+    const { CHECKS, wakeProjector, recordingsReadBy } = makeChecks(this.env());
+    this.readsBy = recordingsReadBy || null;
     const chosen = selectChecks(CHECKS, ids, false);
     this.state = {
       run: this.state.run + 1, running: true, total: chosen.length, done: 0,
@@ -320,17 +332,38 @@ export class Verifier {
     }
   }
 
-  /** Asked to stop: the run ends before its next check. */
+  /**
+   * Asked to stop: the run ends NOW, not after the check in flight (2026-12-06:
+   * "i dont think the stop works" -- it only set a flag read between checks,
+   * so a 300 s check ran on, and a plugin reload left the old run going with no
+   * handle on it). The check in flight is raced against the stop, the page-side
+   * helpers throw on `__domvecRunStopped`, and unloading the plugin stops it.
+   * Planted `__domvecPlantStopBetweenChecks`: the old flag-only stop.
+   */
   private stopWhy = "";
-  stop(why = "asked to stop"): void { this.stopWhy = why; }
+  private stopNow: ((r: any) => void) | null = null;
+  stop(why = "asked to stop"): void {
+    this.stopWhy = why;
+    if ((window as any).__domvecPlantStopBetweenChecks) return;
+    (window as any).__domvecRunStopped = true;
+    if (this.state.running) this.state.stoppedBecause = why;
+    const s = this.stopNow; this.stopNow = null;
+    s?.({ pass: false, evidence: { stopped: why } });
+  }
+  /** A fresh run starts un-stopped. */
+  private armStop(): void { this.stopWhy = ""; (window as any).__domvecRunStopped = false; }
   /**
    * The longest one check may run before it is failed and the run goes on.
    * Run 69 (2026-11-15) sat on G-101 for 44+ minutes; a stop asked meanwhile
    * could never land, because a stop is read only BETWEEN checks. A check
    * past this is a fail with `hung_ms` in its evidence. Planted
    * `plantNoCheckCeiling`: a hung check holds the run for ever, as before.
+   *
+   * 5 minutes, not 20 (PLUGIN_GOAL 250, docs/SUITE_COMPACTION.md): the
+   * slowest check of run 1 (2026-12-06) took 316 s and FAILED; the slowest
+   * that passed took 194 s. A check that needs longer says so (`ceilingMs`).
    */
-  checkCeilingMs = 20 * 60 * 1000;
+  checkCeilingMs = 5 * 60 * 1000;
   plantNoCheckCeiling = false;
   plantNoLeakAudit = false;
   leakStats = { checks: 0, last: null as any };
@@ -352,6 +385,10 @@ export class Verifier {
   plantMotionLag = false;
   private motionTmp: any = null;
   motionStats = { checks: 0, flagged: 0, last: null as any };
+  /** Each check's motion verdict this run, for charging a recording's readers. */
+  private motionById = new Map<string, any>();
+  /** The module's `recordingsReadBy` for the run in progress. */
+  private readsBy: ((id: string) => { key: string; maker: string }[]) | null = null;
   motionTolPx = 3;
   minFlickers = 3;
 
@@ -582,7 +619,9 @@ export class Verifier {
 
   private async runChecks(chosen: any[], wakeProjector: () => Promise<any>): Promise<void> {
     this.state.total = chosen.length;
-    this.stopWhy = "";
+    this.motionById.clear();
+    // (Not reset here: a stop asked while the run was seeding or waking the
+    // projector would be wiped. `armStop` resets it when a run starts.)
     // The READER's last input when the run began: a run never goes on over
     // the reader (2026-10-10: a run drove the browser cell while the reader
     // navigated to archive.org). Its own synthetic hovers do not stamp this.
@@ -638,13 +677,16 @@ export class Verifier {
         const t0 = performance.now();
         let got: any;
         try {
-          if (this.plantNoCheckCeiling) got = await check.run();
+          const stopped = new Promise((r) => { this.stopNow = r; });
+          if (this.plantNoCheckCeiling) got = await Promise.race([check.run(), stopped]);
           else {
             let timer = 0;
-            const ceiling = this.checkCeilingMs;
+            const ceiling = Number(check.ceilingMs) || this.checkCeilingMs;
             const hung = new Promise((r) => { timer = window.setTimeout(() => r({ pass: false, evidence: { hung_ms: ceiling, why: "the check did not return within the run's per-check ceiling" } }), ceiling); });
-            try { got = await Promise.race([check.run(), hung]); } finally { window.clearTimeout(timer); }
+            try { got = await Promise.race([check.run(), hung, stopped]); } finally { window.clearTimeout(timer); this.stopNow = null; }
           }
+          // Stopped mid-check: its verdict was cut short, so it is not recorded.
+          if (this.stopWhy && !(window as any).__domvecPlantStopBetweenChecks) { motion?.(); this.state.stoppedBecause = this.stopWhy; break; }
         } catch (err: any) {
           got = { pass: false, evidence: { threw: String(err?.message || err).slice(0, 300) } };
         }
@@ -659,6 +701,7 @@ export class Verifier {
         const result: CheckResult = {
           id: check.id, asks: check.asks, pass: !!got?.pass,
           evidence: got?.evidence ?? null, ms: Math.round(performance.now() - t0),
+          family: check.family,
         };
         if (motion) {
           const m = motion();
@@ -671,6 +714,21 @@ export class Verifier {
             this.motionStats.flagged++; this.motionStats.last = { id: check.id, ...m };
             result.pass = false;
             result.evidence = { ...(result.evidence || {}), erratic_motion: m };
+          }
+          this.motionById.set(check.id, m);
+        }
+        // A shared recording was watched while its MAKER ran; this check read
+        // it later and saw none of that motion. The maker's erratic list is
+        // charged here too, so the second id cannot pass on motion it never
+        // watched. Planted `__domvecPlantRecordingUncharged`.
+        if (this.readsBy && !(window as any).__domvecPlantRecordingUncharged) {
+          const read = this.readsBy(check.id);
+          const charged = read.map((r) => ({ ...r, erratic: (this.motionById.get(r.maker)?.erratic || []).slice(0, 5) }))
+            .filter((r) => r.erratic.length);
+          if (read.length) result.evidence = { ...(result.evidence || {}), recordings_read: read };
+          if (charged.length) {
+            result.pass = false;
+            result.evidence = { ...(result.evidence || {}), recording_motion: charged };
           }
         }
         if (ui0) {
@@ -728,7 +786,7 @@ export class Verifier {
 
   /** Start a fresh-store run and return at once. */
   startFresh(ids?: string[]): VerifyState {
-    if (!this.state.running) void this.runFresh(ids);
+    if (!this.state.running) { this.armStop(); void this.runFresh(ids); }
     return this.state;
   }
 
@@ -879,7 +937,8 @@ export class Verifier {
       // sidecar's address once, when it is called; built before step 3, every
       // check asked the WORKING store while the app captured into the test
       // one (S-12 read 137 pages on a 12-page store, 2026-09-26).
-      const { CHECKS, wakeProjector } = makeChecks(this.env());
+      const { CHECKS, wakeProjector, recordingsReadBy } = makeChecks(this.env());
+      this.readsBy = recordingsReadBy || null;
       const chosen = selectChecks(CHECKS, ids, true);
       await this.runChecks(chosen, wakeProjector);
     } catch (err: any) {

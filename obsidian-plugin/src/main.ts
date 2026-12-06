@@ -293,6 +293,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // work it caused. The checks used to read JavaScript properties, which
     // is how three of them passed while the pane showed a clump.
     installHarness(this.app, () => this.settings.sidecar);
+    // A run belongs to the instance that started it: unloading stops it, so a
+    // reload never leaves an old run driving the app with no handle on it.
+    { const ver = (window as any).__domvecVerifier; this.register(() => { try { ver?.stop?.("the plugin unloaded"); } catch { /* gone */ } }); }
 
     // When the READER last used THIS app (2026-09-28: "Idle's never going to
     // finish" -- the machine-wide idle clock counted every keystroke in every

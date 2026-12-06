@@ -53,3 +53,34 @@ are keyed by it). What changes is what an id costs.
 4. App-only checks: batched behind the graph gate; sleeps to polls.
 
 Target: the full sweep under one hour; a fast tier of the recordings alone in minutes.
+
+## Pass 1 (2026-12-06): what is in, and what it is worth
+
+Where run 1's time went: of 5,525 s over 158 checks, **3,697 s was 26 checks over 60 s, and
+24 of those failed**. The slowest check that passed took 194 s (G-92, a recording). So the suite
+is slow mainly because failures wait. Passing checks being slow is a much smaller cost.
+
+- **Families.** Every check has one of ten (`checks/live.mjs` `FAMILIES`): plane 147,
+  graph 113, app 65, fixtures 22, page:wikipedia 21, web:other 18, stream:julia 12,
+  fixture:practice_rows 12, web:duckduckgo 10, fixture:busy_feed 9. A run takes them family by
+  family, app-only first and the long web recordings last. `family:<name>` runs one family on
+  its own (verify.ts `selectChecks`). The verdict is still per id, and each result names its
+  family.
+- **Shared recordings, charged to every reader.** `share` records the check that made a
+  recording; the runner charges that maker's motion audit to every check that later reads it.
+  The DuckDuckGo exhaustive search (G-158, G-176) and the Julia stream (G-92, G-97, G-98) are
+  recordings. The search ran in full three times in run 1 (561 s); now it runs once.
+- **Planted twin skipped after a failed clean arm.** 259 arm pairs go through `arms`. A clean
+  arm that fails its own precondition measured nothing, so its planted twin is not run, and
+  the evidence says why. A check cannot pass that way. Planted: `plantArmsAlways`. In run 1,
+  8 such checks took 515 s.
+- **Tiers.** Earlier pass: `legacy`, 32 superseded checks, out of a full run (G-309, G-316
+  and G-307 alone took 469 s); `fresh`, G-89 and G-129, run only on a fresh store.
+- **Ceiling.** Per check, 5 min instead of 20; a check that needs more declares `ceilingMs`.
+- **Gates** (earlier pass): graph, plane, capture and place. Each refuses by name.
+
+Estimated saving against run 1's sample, from run-1 costs: about 1,100 s of 5,525 s (≈1.25×).
+**That is not the 2-3× asked for.** The rest is the 24 slow failures: each has to fail at its
+gate in seconds, or be fixed and pass. That is the joint evaluation after a full run, not
+more restructuring. Tested offline: `tests/live_compaction.test.mjs`, 7 tests, with planted
+arms for the arm skip and the family order.

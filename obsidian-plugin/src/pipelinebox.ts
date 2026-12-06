@@ -1260,6 +1260,12 @@ export class PipelineBox {
       row.setText("not run in this session");
       row.addClass("domvec-pipebox-muted");
     }
+    if (st.running) {
+      // Stopping ends the check in flight, not only the ones after it: the
+      // verifier races the running check against the stop (verify.ts stop).
+      const halt = row.createEl("button", { text: "stop", cls: "domvec-pipebox-run domvec-pipebox-stop" });
+      halt.onclick = (e) => { e.stopPropagation(); v.stop?.("stopped by the reader"); this.draw(); };
+    }
     if (!st.running) {
       const go = row.createEl("button", { text: "run all", cls: "domvec-pipebox-run" });
       go.onclick = (e) => { e.stopPropagation(); v.start(); this.draw(); };

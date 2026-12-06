@@ -42,7 +42,7 @@ export function makeChecks(env) {
    * particular state establishes that state.
    */
   const inPane = (body) => evaluate(`(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const TYPE = ${JSON.stringify(GRAPH_VIEW)};
     if (!app.workspace.getLeavesOfType(TYPE).length) {
       await app.commands.executeCommandById("domvec-open-graph");
@@ -130,7 +130,7 @@ export function makeChecks(env) {
   //: or it does not. That is the affine map stated as a test: what you see in
   //: the page is what you get out of the trie.
   const mutateProbe = (page, token, sidecar) => `(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const PAGE = ${JSON.stringify(page)};
     const TOKEN = ${JSON.stringify(token)};
     const SIDE = ${JSON.stringify(sidecar)};
@@ -352,7 +352,7 @@ export function makeChecks(env) {
   //: wrong; a panel already open has to be told. Reporting them as one number
   //: would let the second hide behind the first.
   const uniformProbe = (page, token, sidecar) => `(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const PAGE = ${JSON.stringify(page)};
     const TOKEN = ${JSON.stringify(token)};
     const SIDE = ${JSON.stringify(sidecar)};
@@ -604,7 +604,7 @@ export function makeChecks(env) {
   // Points over the page's own chunks, the smallest chunk at each (G-125, G-124).
   const SCAN_POINTS = "(function(){var h=window.__domvecSensor;var a=[];for(var y=40;y<innerHeight-30;y+=30)for(var x=40;x<Math.min(innerWidth,760);x+=90){var st=document.elementsFromPoint(x,y),bb=null,ba=Infinity;for(var i=0;i<st.length&&i<12;i++){var c=null;try{c=h.at(st[i]);}catch(e){}if(c&&c.box){var ar=c.box[2]*c.box[3];if(ar>0&&ar<ba){ba=ar;bb=c;}}}if(bb)a.push({x:x,y:y,id:bb.id});}return JSON.stringify(a);})()";
   const PREP = `
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     await window.__domvec.act("open", "graph");
     await window.__domvec.act("open", "browser");
     for (const l of app.workspace.getLeavesOfType("domvec-graph-view")) { if (l.loadIfDeferred) await l.loadIfDeferred(); }
@@ -905,14 +905,48 @@ export function makeChecks(env) {
     };
   `;
 
+  // One exhaustive web search, from the 3D field's search press -- the reader's
+  // own gesture (item 107) -- recorded once per run (`share`) and read by G-158
+  // (the field reaches DuckDuckGo, presses "More results", the page is stored)
+  // and G-176 (the loop runs until a round adds nothing, and says which ended
+  // it). Polled to the search's own end -- searchWeb stamps `ms` last -- not a
+  // fixed wait: G-158's 180 s wait read a search still running (stopped "").
+  const DDG_Q = "okapi giraffe relative habitat";
+  const ddgSearch = () => share("ddg:field-exhaustive", () => evaluate(`(async () => {
+    ${PREP}
+    const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+    for (let i = 0; i < 60 && !(v.graph && v.searchField); i++) await sleep(500);
+    const f = v.searchField;
+    if (!f) return { error: "no search field on the graph pane" };
+    const start = b.webview.getURL();
+    try { b.setLive(true); } catch (e) {}
+    const q = ${JSON.stringify(DDG_Q)};
+    const s = b.webSearchStats, asked0 = s.asked, clicked0 = s.clicked;
+    const t0 = Date.now();
+    try {
+      f.input.value = q; await f.run(); await f.submit();
+      for (let i = 0; i < 1200 && !(s.asked > asked0 && s.ms && s.last === q); i++) await sleep(500);
+      const url = b.webview.getURL();
+      const onDdg = /duckduckgo[.]com/.test(url);
+      let stored = 0;
+      if (onDdg) for (let i = 0; i < 30; i++) { stored = (await v.sidecar.pageCids(url).catch(() => [])).length; if (stored) break; await sleep(1000); }
+      return { query: q, asked: s.asked - asked0, clicked: s.clicked - clicked0, rounds: s.rounds, results: s.results, stopped: s.stopped,
+               deltas: s.deltas.slice(), finished: !!s.ms && s.last === q, ms: Date.now() - t0, on_ddg: onDdg, url: url.slice(0, 80),
+               stored_chunks: stored, merged: v.searchStats.web_merged };
+    } finally {
+      f.input.value = ""; await f.run();
+      if (b.webview.getURL() !== start && /^https?:/.test(start)) { b.go(start); await sleep(1500); }
+    }
+  })()`, { timeout: 660000 }));
+
   // One real page's stream, run once and read by G-92, G-97 and G-98
   // (2026-09-28: "chase this processing sequence down"; "my suspicions here
   // about deduplication and duplicate nodes in the 3D graph view"). The
   // Julia forum's /latest, new to the store under a query string of its own
   // per arm, scrolled so new topics keep arriving; then the graph's own
   // lifecycle record for that page, stage by stage.
-  let lifeRun = null;
-  const streamLife = () => lifeRun || (lifeRun = (async () => {
+  // Shared (`share`): its readers are charged the motion its maker watched.
+  const streamLife = () => share("julia:stream-life", async () => {
     const arm = (plant) => evaluate(`(async () => {
       ${PREP}
       const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -985,7 +1019,7 @@ export function makeChecks(env) {
       }
     })()`, { timeout: 150000 });
     return { clean: await arm(""), late: await arm("late"), scatter: await arm("scatter"), dup: await arm("dup") };
-  })());
+  });
 
   const tidyFixtures = async (origin, asPrefix = false) => {
     try {
@@ -1043,7 +1077,7 @@ export function makeChecks(env) {
   //: holds drains nothing, and the tuned arm stops when the trie stops
   //: changing -- so without the purge it would "win" by measuring nothing.
   const paceProbe = (pages, sidecar) => `(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const PAGES = ${JSON.stringify(pages)};
     const SIDE = ${JSON.stringify(sidecar)};
 
@@ -1138,7 +1172,7 @@ export function makeChecks(env) {
   //: same sensor, read from the sidecar at request time, and driving a second
   //: browser for this would leak processes for no extra evidence.
   const shadowProbe = (page, sidecar) => `(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const PAGE = ${JSON.stringify(page)};
     const SIDE = ${JSON.stringify(sidecar)};
     const BOUND = "/#shadow-root";
@@ -1244,7 +1278,7 @@ export function makeChecks(env) {
   //: on 08-31, two days AFTER they were written, and a store is a recording
   //: of what some past version did.
   const deltaProbe = (page, sidecar) => `(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const PAGE = ${JSON.stringify(page)};
     const SIDE = ${JSON.stringify(sidecar)};
     const HANDLE = "__domvecSensor";
@@ -1361,7 +1395,7 @@ export function makeChecks(env) {
    * deferred stub has no methods, so that read as the feature being missing.
    */
   const wakeProjector = () => evaluate(`(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
     const TYPE = ${JSON.stringify(GRAPH_VIEW)};
     if (!app.workspace.getLeavesOfType(TYPE).length) {
       await app.commands.executeCommandById("domvec-open-graph");
@@ -1424,8 +1458,7 @@ export function makeChecks(env) {
           } finally { b.plant.delete("nojson"); }
         })()`, { timeout: 120000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const ok = (x) => !!x && !x.error && x.ld_name && x.ld_description && x.ld_image && x.ld_video
             && x.ld_video_thumb && x.app_hero && x.leaked.length === 0 && x.body_text;
           return { pass: ok(clean) && !ok(planted),
@@ -1475,8 +1508,7 @@ export function makeChecks(env) {
           } finally { b.plant.delete("nomedia"); }
         })()`, { timeout: 120000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const n = (x) => x && x.found ? Object.values(x.found).filter(Boolean).length : 0;
           return { pass: !!clean && !clean.error && clean.missing.length === 0 && clean.body_text
                      && !!planted && !planted.error && planted.body_text && n(planted) < n(clean),
@@ -1533,8 +1565,7 @@ export function makeChecks(env) {
           } finally { cfg.plantInertLooksLive = false; }
         })()`, { timeout: 150000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const deadSays = (x) => !!x && x.inert_marked && x.aria_disabled && x.cursor === "not-allowed" && x.opacity < 0.9 && x.title.length > 10;
           const liveLooksLive = (x) => !!x && x.live && !x.inert_marked && x.cursor !== "not-allowed";
           const ok = (r) => !!r && !r.error && liveLooksLive(r.subscribe) && deadSays(r.icon);
@@ -1598,8 +1629,7 @@ export function makeChecks(env) {
             v.setPanelsOn(mode);
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && !x.error && x.moves_on_new_chunk >= 6 && x.opened >= 0.8 * x.moves_on_new_chunk
           && x.p50 !== null && x.p50 < 250 && x.p90 !== null && x.p90 < 600;
         return { pass: ok(clean) && !ok(planted),
@@ -1675,8 +1705,7 @@ export function makeChecks(env) {
           } finally { await plant(false); }
         };
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const ok = (x) => !!x && !x.error && x.namespace_pictures === 0 && x.lazy_photo_drawn && x.data_src_photo_drawn
             && x.standins_drawn === 0 && x.drawing_svg_kept && x.captions_kept === 3
             && x.panels.length >= 1 && x.panels.every((p) => p.md && p.md.drawn && p.md.images_broken === 0
@@ -1700,7 +1729,7 @@ export function makeChecks(env) {
         const page = fixtures.origin + "/live_mutate.html";
         try {
           const got = await evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const st = window.__domvec.verify.state();
             const gl = app.workspace.getLeavesOfType("domvec-graph-view")[0];
             if (gl && gl.loadIfDeferred) await gl.loadIfDeferred();
@@ -1913,7 +1942,7 @@ export function makeChecks(env) {
         // H-1): sampled every 150 ms while the reader moves between two
         // pages the fresh store already holds and has projected.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
@@ -2073,8 +2102,7 @@ export function makeChecks(env) {
             await dropPage(KEY);
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         // What the page changed while its first capture was stored reached the
         // GUI fast (p95 < 150 ms over at least 3 such changes), and hover
         // answered from the page (our share p95 < 50 ms). The planted arm -- drains held
@@ -2182,8 +2210,7 @@ export function makeChecks(env) {
             await dropPage(KEY);
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         // A live page moves on its own and its network decides how many topics
         // arrive; the bar asks for enough of them to judge, and for the LAST
         // third of the scroll to be as fast as the first.
@@ -2400,8 +2427,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 150000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const cleanOk = !clean.error && clean.drawn_chunks > 0 && clean.stale === 0
             && clean.diff.applied > 0 && clean.diff.renamed > 0;
           const plantedBites = !planted.error && !!planted.planted_cid && planted.stale > 0;
@@ -2461,8 +2487,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 120000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const ok = (x) => x.max_visible_after_scroll >= 3;
           return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
         } finally { /* nothing served */ }
@@ -2602,8 +2627,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 120000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           // The pin's aim: the menu event is in the window's DIPs, the page's
           // elementFromPoint takes CSS px. Planted `menu-dip`: Obsidian's zoom not
           // divided out, every point 44 px left (2026-11-29). `unscaled-pin` is reported
@@ -3492,8 +3516,7 @@ export function makeChecks(env) {
             v.plantNoToggle = false;
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const foldsAndStays = (x) => !x.error && x.opened > 0 && x.collapsed.drawn === 0 && x.collapsed.page_node === 1
           && x.collapsed.scope_calls === 0 && x.collapsed.in_set && x.stays_collapsed === true;
         // The expansion is the whole stored set: nothing the sidecar can place
@@ -3898,8 +3921,7 @@ export function makeChecks(env) {
                        stored_unit_ms: b.pipebox.storedUnitMs.slice(-3).map(Math.round) };
             } finally { b.pipebox.plantPageUnit = false; }
           })()`, { timeout: 120000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           // The outline must COVER the row (2 px of rounding each side), not
           // merely be as wide: the fixture's third cell is 663 px of a 760 px
           // row, 0.87, so the old width bar (>= 0.8) read the planted cell as a
@@ -3971,8 +3993,7 @@ export function makeChecks(env) {
               return out;
             } finally { v.plantNoSaved = false; }
           })()`, { timeout: 200000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.cov && clean.cov.saved >= clean.cov.chunks && clean.form === "page" && clean.saved_form
                          && clean.page_text_has && clean.banners === 0 && planted.form !== "page" && planted.banners === 0,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
@@ -4024,8 +4045,7 @@ export function makeChecks(env) {
               return out;
             } finally { v.plantNoComplement = false; }
           })()`, { timeout: 150000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.form === "page" && clean.items_shown === clean.of && clean.banners === 0
                          && planted.items_shown < planted.of,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
@@ -4117,8 +4137,7 @@ export function makeChecks(env) {
                        stored_addresses: xs.length, page_holds: held };
             } finally { b.plant.delete("no-resync"); }
           })()`, { timeout: 120000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return {
             pass: !clean.error && clean.resyncs >= 1 && clean.refused_after_loss >= 1 && clean.stored_after_loss >= 1
                   && clean.stored_addresses > 0 && clean.page_holds >= 0.9 * clean.stored_addresses
@@ -4219,7 +4238,7 @@ export function makeChecks(env) {
       asks: "typing `[query]()` in a note opens ranked results in a block UNDER the line: the line below moves down by the block's height and is not covered (R-2/R-3), scrolling to the bottom fetches more (G-69), and clicking a result infills its link between the parentheses (R-4); planted (plantOverlay): the floating shape, the line below does not move and is covered",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const pl = app.plugins.getPlugin("domvec-bridge");
           const g = pl.gesture;
           const path = "domvec-checks/R-gesture-" + Date.now() + ".md";
@@ -4283,8 +4302,7 @@ export function makeChecks(env) {
             if (dir && dir.children && dir.children.length === 0) await app.vault.trash(dir, true);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => x && !x.error;
         return {
           pass: ok(clean) && clean.results > 0 && clean.scrollable && clean.after_scroll > clean.results
@@ -4369,7 +4387,7 @@ export function makeChecks(env) {
             if (drawnOf(page.url)) await v.togglePage(page);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.first >= 0.8 * clean.stored && clean.second === 0
                        && !planted.error && planted.second > 0,
                  evidence: { clean, planted } };
@@ -4415,7 +4433,7 @@ export function makeChecks(env) {
             v.onWebSearch = was; f.input.value = ""; await f.run();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.standing && clean.active && Math.abs(clean.turned) > 0.02 && clean.hue_moved
                        && planted.standing && !planted.active && Math.abs(planted.turned) < 0.005,
                  evidence: { clean, planted } };
@@ -4429,7 +4447,7 @@ export function makeChecks(env) {
         // cartesian and color coordinates slowly but noticeably whenever there
         // is no user activity".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           // A flight left by an earlier check owns the camera and holds the drift off
@@ -4472,7 +4490,7 @@ export function makeChecks(env) {
             if (mine.includes(window.__domvecReaderAt)) window.__domvecReaderAt = stamp0;
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: c.enabled_by_default === true && !!c.button && c.idle.active && Math.abs(c.idle.turned) > 0.1 && c.idle.hue > 0.08 && !c.idle.colours_written && c.idle.distance_kept && c.idle.glass_hue === c.idle.hue
                        && !c.acted.active && Math.abs(c.acted.turned) < 0.005 && c.acted.hue === 0
@@ -4487,7 +4505,7 @@ export function makeChecks(env) {
         // 2026-10-11: "lets standardize the latent glowing glass orbs as the
         // default, with the light sources adjusting per the query scroll window".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !(v.graph && v.batch); i++) await sleep(500);
@@ -4516,7 +4534,7 @@ export function makeChecks(env) {
                      streaming, stream_orbs: streamOrbs, old_material: oldMaterial, batch: { ...v.batch.lastStats } };
           } finally { v.plantOpaqueOrbs = false; v.batchSync(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.plain > 0 && clean.orbs === clean.plain && clean.own_colour === clean.plain && clean.picture_glass === 0
                        && clean.picture_orbs === 0 && clean.stream_orbs === clean.streaming && clean.old_material === 0
                        && clean.batch.glass >= clean.plain && clean.batch.spheres <= 1 && planted.orbs === 0 && planted.old_material > 0,
@@ -4529,7 +4547,7 @@ export function makeChecks(env) {
       async run() {
         // 2026-10-11, PLUGIN_GOAL 84/86/87/88.
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !(v.graph && v.searchField); i++) await sleep(500);
@@ -4627,7 +4645,7 @@ export function makeChecks(env) {
             if (v.level !== startLevel && unit) { unit.click(); await settle(); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         const pass = !c.error && c.placement.naked && c.placement.placeholder === "search" && Math.abs(c.placement.centre_off) <= 4 && c.placement.bottom_gap < 60
           && c.left.hits >= 2 && c.left.shown === 1 && /^showing \/ results · (\d+ retrieved of )?\d+ matching$/.test(c.left.count_text)
@@ -4648,7 +4666,7 @@ export function makeChecks(env) {
         // ... that work unaffected by the retrieval results (since that's just
         // a brightness and fly-to-node thing)".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !(v.graph && v.searchField); i++) await sleep(500);
@@ -4685,7 +4703,7 @@ export function makeChecks(env) {
             if (v.level !== start && unit) { unit.click(); await settle(); }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.level === "" && clean.during_same && clean.after_same && clean.resolved_page >= 1 && clean.glowing >= 1
                        && planted.added > 0 && !planted.during_same,
                  evidence: { clean, planted } };
@@ -4699,7 +4717,7 @@ export function makeChecks(env) {
         // of force-directed is still worth, but not to the extent that we have
         // to break our memory bank or see nodes exploding everywhere".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !v.graph; i++) await sleep(500);
@@ -4741,7 +4759,7 @@ export function makeChecks(env) {
             if (v.level !== start && unit) { unit.click(); }
           }
         })()`, { timeout: 240000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: !c.error && c.ran === 1 && c.stats.overlaps_after < 0.5 * c.stats.overlaps_before && c.max_shift_radii <= 4.05 && c.fit_kept
                        && (c.frame_max ?? 0) < 120 && (c.stats.worst_frame_ms ?? 99) < 40 && !planted.error && planted.ran === 0 && planted.max_shift_radii < 1e-6,
@@ -4750,41 +4768,37 @@ export function makeChecks(env) {
     },
     {
       id: "G-158",
+      // Whichever of G-158 / G-176 runs first makes the exhaustive search (~260 s).
+      ceilingMs: 12 * 60 * 1000,
       asks: "a query from the 3D field also searches DuckDuckGo in the browser cell: it lands on the results, scrolls and presses 'More results', and the page is captured into the store as it streams; planted (plantNoWebSearch): the cell never leaves its page",
       async run() {
         // 2026-10-11, PLUGIN_GOAL 85: "search duckduckgo automatically,
         // following a simple auto-scroll and clicking 'more results' each time".
-        const arm = (planted) => evaluate(`(async () => {
+        // Clean: the shared recording (ddgSearch, read by G-176 too) -- one
+        // exhaustive search from the field per run, not one per check.
+        const clean = await ddgSearch();
+        // Planted: the press is made and the cell must stay where it is. Watched
+        // for 12 s, the longest searchWeb itself waits to land on the results.
+        const planted = clean.error ? { skipped: "the clean recording failed", error: "clean: " + clean.error } : await evaluate(`(async () => {
           ${PREP}
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !(v.graph && v.searchField); i++) await sleep(500);
           const f = v.searchField;
           const start = b.webview.getURL();
-          b.plantNoWebSearch = ${planted};
-          try { b.setLive(true); } catch (e) {}
-          const q = "okapi giraffe relative habitat " + (${planted} ? "b" : "a");
-          const asked0 = b.webSearchStats.asked, clicked0 = b.webSearchStats.clicked;
+          b.plantNoWebSearch = true;
+          const asked0 = b.webSearchStats.asked;
           try {
-            // The SEARCH press (item 107: typing never reaches the browser cell).
-            f.input.value = q; await f.run(); await f.submit();
-            let url = "";
-            for (let i = 0; i < 360; i++) { await sleep(500); url = b.webview.getURL(); if (b.webSearchStats.asked > asked0 && b.webSearchStats.ms && b.webSearchStats.last === q) break; if (${planted} && i > 60) break; }
-            await sleep(3000);
-            url = b.webview.getURL();
-            const onDdg = /duckduckgo\\.com/.test(url);
-            let stored = 0;
-            if (onDdg) for (let i = 0; i < 30; i++) { stored = (await v.sidecar.pageCids(url).catch(() => [])).length; if (stored) break; await sleep(1000); }
-            return { planted: ${planted}, asked: b.webSearchStats.asked - asked0, clicked: b.webSearchStats.clicked - clicked0,
-                     results: b.webSearchStats.results, stopped: b.webSearchStats.stopped, on_ddg: onDdg, url: url.slice(0, 80), stored_chunks: stored,
-                     merged: v.searchStats.web_merged };
+            f.input.value = ${JSON.stringify(DDG_Q + " b")}; await f.run(); await f.submit();
+            let left = "";
+            for (let i = 0; i < 24 && !left; i++) { await sleep(500); const u = b.webview.getURL(); if (/duckduckgo[.]com/.test(u)) left = u; }
+            return { planted: true, asked: b.webSearchStats.asked - asked0, on_ddg: !!left, url: (left || b.webview.getURL()).slice(0, 80) };
           } finally {
             b.plantNoWebSearch = false;
             f.input.value = ""; await f.run();
             if (b.webview.getURL() !== start && /^https?:/.test(start)) { b.go(start); await sleep(1500); }
           }
-        })()`, { timeout: 300000 });
-        const clean = await arm(false), planted = await arm(true);
-        return { pass: clean.asked === 1 && clean.on_ddg && clean.results > 0 && clean.clicked >= 1 && clean.stored_chunks > 0
+        })()`, { timeout: 60000 });
+        return { pass: !clean.error && clean.asked === 1 && clean.on_ddg && clean.results > 0 && clean.clicked >= 1 && clean.stored_chunks > 0
                        && planted.asked === 0 && !planted.on_ddg,
                  evidence: { clean, planted } };
       },
@@ -4816,7 +4830,7 @@ export function makeChecks(env) {
             f.input.value = ""; await f.run();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.button && clean.typed_sent === 0 && clean.pressed_sent === 1 && planted.typed_sent === 3,
                  evidence: { clean, planted } };
       },
@@ -4855,7 +4869,7 @@ export function makeChecks(env) {
             f.input.value = ""; await f.run();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.following && clean.hits > 1 && clean.restored && clean.diff && clean.diff.moved > 0
                        && clean.scroll_kept && clean.gradient_stops >= 2 && !planted.following,
                  evidence: { clean, planted } };
@@ -4863,6 +4877,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-176",
+      ceilingMs: 12 * 60 * 1000,
       asks: "the web half of a search is exhaustive: it scrolls and presses 'More results' until a round adds nothing or the button is gone, and says which ended it; planted (plantFixedRounds = 3): it stops after three rounds with results still to come",
       async run() {
         // 2026-10-11, PLUGIN_GOAL 105: "scrolling and 'more results' in search
@@ -4871,25 +4886,28 @@ export function makeChecks(env) {
         // The same query in both arms, so the page's own supply is the
         // denominator: the planted arm only discriminates if its cap FIRED
         // (results were still coming), and then clean must hold more.
-        const arm = (cap) => evaluate(`(async () => {
+        // Clean: the shared recording (ddgSearch, read by G-158 too), the
+        // field's own search to its end. Run 1 of 2026-12-06 ran this search
+        // in full three times across the two checks (561 s); now once.
+        const clean = await ddgSearch();
+        const planted = clean.error ? { skipped: "the clean recording failed", error: "clean: " + clean.error, deltas: [] } : await evaluate(`(async () => {
           ${PREP}
           const start = b.webview.getURL();
-          b.plantFixedRounds = ${cap};
+          b.plantFixedRounds = 3;
           const s = b.webSearchStats;
           try {
             const t0 = Date.now();
-            const got = await b.searchWeb("okapi forest giraffe ecology");
-            return { cap: ${cap}, ok: !!got, rounds: s.rounds, clicked: s.clicked, results: s.results, stopped: s.stopped,
+            const got = await b.searchWeb(${JSON.stringify(DDG_Q)});
+            return { cap: 3, ok: !!got, rounds: s.rounds, clicked: s.clicked, results: s.results, stopped: s.stopped,
                      deltas: s.deltas.slice(), ms: Date.now() - t0 };
           } finally {
             b.plantFixedRounds = 0;
             if (/^https?:/.test(start) && b.webview.getURL() !== start) { b.go(start); await sleep(1500); }
           }
-        })()`, { timeout: 600000 });
-        const clean = await arm(0), planted = await arm(3);
+        })()`, { timeout: 120000 });
         const exhausted = clean.stopped === "no delta" || clean.stopped === "no more-results button";
         const capFired = planted.stopped === "fixed rounds (planted)" && planted.deltas.length && planted.deltas[planted.deltas.length - 1] > 0;
-        return { pass: clean.ok && exhausted && clean.results > 0 && capFired && clean.results > planted.results,
+        return { pass: !clean.error && clean.finished && exhausted && clean.results > 0 && capFired && clean.results > planted.results,
                  evidence: { clean, planted, exhausted, cap_fired_with_results_coming: !!capFired } };
       },
     },
@@ -4902,7 +4920,7 @@ export function makeChecks(env) {
         // add the glow effect ... within a certain region of the mouse on the
         // camera normal".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !(v.graph && v.batch); i++) await sleep(500);
@@ -4945,7 +4963,7 @@ export function makeChecks(env) {
                      orbs_glowing: orbGlow, pictures: picKept, pictures_glowing: picGlow, glowing_outside: far };
           } finally { v.plantNoHoverGlow = false; v.batchSync(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: c.region > 0 && c.top === 1 && c.edge < c.top && c.orbs_glowing + c.pictures_glowing > 0
                        && c.pictures_glowing === c.pictures && c.glowing_outside === 0
@@ -5019,7 +5037,7 @@ export function makeChecks(env) {
         // 2026-10-11, PLUGIN_GOAL 104: "node hover and image/glow features
         // seem to work but have a noticeably slow latency".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !v.graph; i++) await sleep(500);
@@ -5091,7 +5109,7 @@ export function makeChecks(env) {
             if (v.level !== start && unit) unit.click();
           }
         })()`, { timeout: 300000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean, i = c.integrity || {};
         return { pass: !c.error && c.n >= 20 && c.p50 < 40 && c.patches > 0 && c.picks && c.picks.tried >= 5 && c.picks.picked === c.picks.tried && i.slot_mismatch === 0 && i.outside === 0 && i.wrong_mesh === 0
                        && !planted.error && planted.frame_per_move_ms >= 1.5 * c.frame_per_move_ms,
@@ -5107,7 +5125,7 @@ export function makeChecks(env) {
         // investigate further, since this is a recurring item that needs
         // continuous clarity on its representations in the 3D graph viewer".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           for (let i = 0; i < 60 && !v.graph; i++) await sleep(500);
@@ -5223,7 +5241,7 @@ export function makeChecks(env) {
               wc.sendInputEvent({ type: "mouseMove", x: -8, y: -8 }); wc.sendInputEvent({ type: "mouseLeave", x: -8, y: -8 });
             }
           })()`, { timeout: 90000 });
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: clean.off.hovered && clean.off.asked >= 1 && clean.off.shown && clean.off.opacity === 0
                          && clean.on.hovered && clean.on.opacity === 1 && !planted.off.hovered && planted.off.asked === 0,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
@@ -5304,8 +5322,7 @@ export function makeChecks(env) {
                        open_1500_after_leave: at1500, open_after_ttl: afterTtl };
             } finally { v.plantCloseOnLeave = false; v.hoverPanelTtlMs = 60000; }
           })()`, { timeout: 150000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.a_opened && clean.b_opened && !clean.a_after_b && clean.open_after_b === 1
                          && clean.open_1500_after_leave === 1 && clean.open_after_ttl === 0 && planted.open_1500_after_leave === 0,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
@@ -5450,7 +5467,7 @@ export function makeChecks(env) {
         const page = fixtures.origin + "/field_list.html";
         try {
           const arm = (planted) => evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const v = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
             const src = (await v.sidecar.sensor()).source;
             const { BrowserWindow } = window.require("@electron/remote");
@@ -5469,8 +5486,7 @@ export function makeChecks(env) {
               return { planted: ${planted}, first, second };
             } finally { w.destroy(); }
           })()`, { timeout: 90000 });
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const resolved = (x) => x.second.filter((i) => i !== null).length;
           const units = (x) => new Set(x.second.filter((i) => i !== null)).size;
           // A list longer than the budget is SEVERAL merged units, never one
@@ -5702,8 +5718,7 @@ export function makeChecks(env) {
             v.plantNoIcons = false;
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => x.pages > 0 && x.pages_image_loaded >= Math.ceil(x.pages * 0.8)
           && (x.chunks_with_picture === 0 || x.chunks_picture_loaded >= Math.ceil(x.chunks_with_picture * 0.8));
         // The chunk half: a chunk that holds a picture is DRAWN as it, and
@@ -6083,7 +6098,7 @@ export function makeChecks(env) {
       asks: "clicking a node takes the BROWSER to that chunk, same session",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await app.commands.executeCommandById("domvec-open-browser");
           await app.commands.executeCommandById("domvec-open-graph");
           await sleep(2500);
@@ -6228,7 +6243,7 @@ export function makeChecks(env) {
       asks: "right-click is the browser's menu; DOUBLE right-click pins the chunk, which emerges as a STUCK panel on the 2D plane with its content (PLUGIN_GOAL 133: \"instead of showing in the clipboard\" -- the side card stays hidden), its address an xpath, and rings the node; the single right-click is the null arm: a menu, no pin",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await app.commands.executeCommandById("domvec-open-browser");
           await app.commands.executeCommandById("domvec-open-graph");
           await sleep(2000);
@@ -6665,7 +6680,7 @@ export function makeChecks(env) {
       asks: "nothing is injected into the page the browser is showing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await app.commands.executeCommandById("domvec-open-browser");
           await sleep(1200);
           // A leaf in a background tab hands back a DEFERRED stub with none of
@@ -7212,7 +7227,7 @@ export function makeChecks(env) {
         // with nothing in it cannot fail. A note linking two stored pages,
         // indexed as the [](...) gesture indexes it; removed afterwards.
         const note = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const NL = String.fromCharCode(10);
@@ -7421,8 +7436,7 @@ export function makeChecks(env) {
         // reloads the plugin, so the graph starts without one): a copy whose
         // lead is on another page left undrawn, ringing its page (PLUGIN_GOAL 162).
         const undrawn = await arm(false, true);
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && !x.error && x.hovers >= 6 && x.outlined_without_text >= 0.8
           && x.banner_moves === 0 && x.one_ring >= 0.8 && x.ring_is_chunk >= 0.9
           && x.lead_folded_ring_page === x.lead_folded;
@@ -7572,7 +7586,7 @@ export function makeChecks(env) {
       asks: "the notebook chat (L-2..L-9, G-44's notebook half): a panel at the foot of the selected cell that follows the scroll; a new rewind only when the cursor lands on a new cell; the rewind ends at that cell, goes backwards over the note as it stands (outputs included), is injected ahead of the prompt, @N limits it, and it stays within a safety share of the model's window; each cell reaches the conversation once; planted rewind-on-scroll and no-budget are caught",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const chats = window.__domvecNbChats;
           if (!chats) return { error: "no notebook chats" };
@@ -7784,7 +7798,7 @@ export function makeChecks(env) {
         // one parent per node. The handlers are the pane's own, fired as the
         // graph fires them.
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const g = v.graph;
           const poll = async (cond, ms) => { const t = performance.now(); while (performance.now() - t < ms) { if (cond()) return true; await sleep(250); } return cond(); };
@@ -7851,8 +7865,7 @@ export function makeChecks(env) {
             return out;
           } finally { v.plantUnfoldOnClick = false; }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.folded_before === 0 && clean.placeable > 0
           && clean.drawn_placeable === clean.placeable
           && clean.many_parents === 0 && clean.no_parent === 0 && clean.reach_page === clean.drawn
@@ -7872,7 +7885,7 @@ export function makeChecks(env) {
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -7963,7 +7976,7 @@ export function makeChecks(env) {
         // chunked similarly to our webpages and continuously diff-updated to
         // the db (including re-vectorization and chunk assignment)".
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8054,7 +8067,7 @@ export function makeChecks(env) {
         // for markdown rendering in the alternative panel by the user to
         // annotate the context fed to our small language model".
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const marks = plugin.marks;
@@ -8151,7 +8164,7 @@ export function makeChecks(env) {
       asks: "what the reader marked IS the model's context: with a chunk marked in a notebook, the chat's turn is given exactly that chunk -- its store cid, its current text -- and not the rewind; planted (plantIgnoreMarks) the rewind's cells are sent instead",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8226,7 +8239,7 @@ export function makeChecks(env) {
         // PLUGIN_GOAL: "the hovering chat is always below the boundary of the
         // scrollable markdown window".
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
@@ -8309,7 +8322,7 @@ export function makeChecks(env) {
         // graph view". One scratch module of this repository, made, opened in
         // the code artifact panel, edited through its editor, then removed.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8372,7 +8385,7 @@ export function makeChecks(env) {
         // graph view". One scratch module of this repository, made, opened in
         // the code artifact panel, edited through its editor, then removed.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8431,7 +8444,7 @@ export function makeChecks(env) {
       asks: "a mined trie-path pattern type is a node on the 2D plane (PLUGIN_GOAL 186f, 175 a): typing 'type' in the plane's retrieval bar lists mined types; picking one opens a cell holding its strict pydantic model, a table of its fields each linked to the address it was read from, and a type -> fields graph, with the instance count the miner reported; every mined type spans 2+ pages with 2+ shared fields; planted (no-shape) the miner admits single-page or shapeless repeats",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8504,7 +8517,7 @@ export function makeChecks(env) {
       asks: "rank-dominance collapse on the 2D plane's craft (PLUGIN_GOAL 175 b): the rule folds a node's lower-ranked neighbours whose top neighbour it is, with their own, and not a node another outranking neighbour owns (planted DOMINANCE_PLANT.all takes it); in EACH view -- the map, the ego view's third person and its first person (the cockpit) -- a real right-click on a craft node on screen hides exactly what it dominates, labels it (+k), keeps the fold through a rebuild, and a second right-click restores every node; planted (plantNoFold) the right-click changes nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const out = {};
           // 1. The rule on a graph whose answer is known: P has five chunks,
@@ -8596,7 +8609,7 @@ export function makeChecks(env) {
       asks: "every toolspace call runs in a real kernel cell (G-376, G-377; COMPUTATION_GRAPH_EDITOR_SPEC 8): the reads -- similar, chunk, page_form, resolve, pages, ego, types, check, WebBrowser.controls -- answer from the store (a missing chunk is None, a slate referencing nothing has a diagnostic and a clean one none), and the asks -- view, attach, unfold, focus -- change the app when the cell ends: the ego view in third person, the chunk tagged into the ego; planted (plantNoToolAsks) the cell runs and the world does not change",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), TAB = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
           await window.__domvec.act("open", "graph"); await sleep(800);
@@ -8658,7 +8671,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0); if (g.agent.view !== view0) g.agent.setView(view0);
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const r = clean.reads || {};
         const reads_ok = r.similar > 0 && r.chunk_lines > 0 && r.missing_chunk === null && r.resolve === true && r.pages > 0
           && r.pages_some <= r.pages && (r.ego_keys || []).includes("cids") && r.types > 0
@@ -8676,7 +8689,7 @@ export function makeChecks(env) {
       asks: "the toolspaces are the README's panes (PLUGIN_GOAL 167 b): after POST /tool_panels each of the six panes -- search, browser cell, panels, 3D graph, the ego, notebook / slates -- is a tool://pane/ page drawn as a graph node, and the store's search finds the right pane by what it does (first or third person -> the ego; fly to a node / unfold a page -> the 3D graph); planted: a nonsense query does not rank a pane first",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(800);
           const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/[/]+$/, "");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
@@ -8708,7 +8721,7 @@ export function makeChecks(env) {
         const page = fixtures.origin + "/live_mutate.html?token=" + token;
         try {
           const got = await evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const plugin = app.plugins.getPlugin("domvec-bridge");
             const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
             const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8796,7 +8809,7 @@ export function makeChecks(env) {
         // graph view". One scratch module of this repository, made, opened in
         // the code artifact panel, edited through its editor, then removed.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -8881,7 +8894,7 @@ export function makeChecks(env) {
         // and terminal options". P-N3 and P-M4 run each option; this asks
         // where they live.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
           if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
@@ -8931,7 +8944,7 @@ export function makeChecks(env) {
         const fixtures = await serveFixtures();
         try {
           const got = await evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
             const plugin = app.plugins.getPlugin("domvec-bridge");
             const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -9013,7 +9026,7 @@ export function makeChecks(env) {
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks/pn4 lab " + Date.now() + (${planted} ? "p" : "c");
@@ -9065,7 +9078,7 @@ export function makeChecks(env) {
         // pull existing chunk panels into a new chat ... and run code
         // experiments in the jupyter kernel terminals".
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -9236,7 +9249,7 @@ export function makeChecks(env) {
         // This is the vault-cell half; the web-code-block half and the
         // vectorisation half are recorded as open.
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -9317,7 +9330,7 @@ export function makeChecks(env) {
             try { await window.__domvecPlane.trash(file); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return {
           pass: !clean.error && clean.opened.type === "domvec-code-view" && clean.opened.editable && clean.opened.source === "x = 40"
                 && clean.opened.trie.length >= 1 && clean.saved.in_fence && clean.saved.other_cell
@@ -9334,7 +9347,7 @@ export function makeChecks(env) {
         // 2026-11-01: "The current ego control panel is detached from the 2D
         // computation graph plane overtop of the 3D graph editor."
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const c = plugin.cockpit;
@@ -9480,7 +9493,7 @@ export function makeChecks(env) {
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
@@ -9574,7 +9587,7 @@ export function makeChecks(env) {
         // of how we go between the two. There are very specific points to be
         // made on this part within the mortegon docs."
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const c = plugin.cockpit;
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
@@ -9664,7 +9677,7 @@ export function makeChecks(env) {
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         const lint = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
           const folder = "domvec-checks";
@@ -9692,7 +9705,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 60000 });
         const kernel = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
@@ -9756,7 +9769,7 @@ export function makeChecks(env) {
         // never their own view. This encourages the exercise of editor tools
         // accompanying the graph editor (i.e. create/delete etc)".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
           const d = window.__domvecPlane;
@@ -9846,8 +9859,7 @@ export function makeChecks(env) {
             if (f) { try { await d.trash(f); } catch (e) { /* gone */ } }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: !!c.on_plane && !c.in_tab && c.native_view && !!c.head && c.printed
@@ -9869,7 +9881,7 @@ export function makeChecks(env) {
         // interconnected in 3D ... this being where our "cockpit" view
         // really comes in".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
           const d = window.__domvecPlane, c = window.__domvecCraft;
@@ -10003,7 +10015,7 @@ export function makeChecks(env) {
         // analogue; includes "cockpit" for browser tools/actions on the panel".
         const fixtures = await serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const bp = window.__domvecBrowserPanel, d = window.__domvecPlane;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -10095,7 +10107,7 @@ export function makeChecks(env) {
         // to our db and cockpit graph get an extra field, then, with the
         // specification of retrieving ego-artifacts vs the web maps."
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10156,8 +10168,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.tagged && c.stored && c.craft_web_node && c.io >= 1 && c.ego_hits >= 1 && c.ego_all_in_ego && c.ego_has_tag
@@ -10209,7 +10220,7 @@ export function makeChecks(env) {
         // computation graph/reservoir in place of "knowledge keys" of
         // variously collected artifacts at the ego-umap level".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10298,7 +10309,7 @@ export function makeChecks(env) {
           await plant(planted);
           try {
             return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 500) await sleep(500); return !!(await ok()); };
               const plugin = app.plugins.getPlugin("domvec-bridge");
               const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10334,8 +10345,7 @@ export function makeChecks(env) {
             await plant(false);
           }
         };
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: !!c.ego_ready && c.ego_at_output && c.ego_output_alone && Array.isArray(c.all) && c.all.length === 0
@@ -10353,7 +10363,7 @@ export function makeChecks(env) {
         // proximity diffs local to the node" -- "moving the mouse fast in a
         // short distance is the same as moving it slow in a long distance".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10447,8 +10457,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 150000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.ego_ready && c.opened && c.results >= 2 && c.all_ego && c.radius_monotone && c.neighbour_sim >= c.random_sim
@@ -10467,7 +10476,7 @@ export function makeChecks(env) {
         // outputs are linked either to the ego or the web umap based on a
         // panel/node toggle".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10531,8 +10540,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 150000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.a_in_ego && c.chip === "web" && c.fm_after_click === "ego" && c.ego_input_is_a && c.io_to_ego >= 1
@@ -10549,7 +10557,7 @@ export function makeChecks(env) {
         // 2026-11-01: "adaptive black-box recursively unfoldable containment on
         // references, good for unnesting complex and high-level code modules".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10606,8 +10614,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: (c.rank1 || []).length >= 3 && c.rank1_all_refs && c.class_node && c.nested_under_class && !!c.method && !!c.signature
@@ -10626,7 +10633,7 @@ export function makeChecks(env) {
         // webpage and *then* the actual browser itself".
         const fixtures = await serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const bp = window.__domvecBrowserPanel, d = window.__domvecPlane;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
@@ -10686,7 +10693,7 @@ export function makeChecks(env) {
         // (ie seeing immediate search results if i were to unnest black box
         // panels to obtain the computation graph for that component)".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10739,7 +10746,7 @@ export function makeChecks(env) {
         // retrieval keys for the dynamic force directed polar coordinate and
         // radially normalised similarity distance of k-many similar node/panels".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -10799,8 +10806,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 150000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.ego_ready && !!c.navigated_to && c.rekeyed >= 1 && c.focus_moved && c.history.length >= 1 && c.passed_left_out
@@ -10817,7 +10823,7 @@ export function makeChecks(env) {
         // 2026-11-01: "these computations must be clearly visible lights from
         // the active triples being computed ... at both 2d and 3d views".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 150) await sleep(150); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, c = window.__domvecCraft;
@@ -10849,8 +10855,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: !!c.during && c.during.panel_lit && c.during.craft_lit && c.during.craft_scale > 1.5 && /255, 210, 122/.test(String(c.during.head_bg))
@@ -10870,7 +10875,7 @@ export function makeChecks(env) {
         // cells created after that cell, along with the "sooner cell", with
         // 'similar cell' being the toggle for our 2d retrieval".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
@@ -10916,8 +10921,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         return {
@@ -10937,7 +10941,7 @@ export function makeChecks(env) {
         // supposed to extend outwards with a horizontal-scrollable-slider
         // in-place of the hovered continuous float within its detected ranges."
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, cp = plugin.cockpit;
@@ -10976,7 +10980,7 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         // The slider, in the cockpit (its numbers' home).
         const slider = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const cp = app.plugins.getPlugin("domvec-bridge").cockpit, v = cp.view();
           if (!v) return { error: "no cockpit" };
           if (v.contentEl.querySelector(".domvec-slate-graph")) { cp.flipForm(v); await sleep(800); }
@@ -11018,7 +11022,7 @@ export function makeChecks(env) {
         // and similar more compact scaling that enables zoom to pass into the
         // microscope of the ego".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const d = window.__domvecPlane, c = window.__domvecCraft;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -11099,7 +11103,7 @@ export function makeChecks(env) {
         // computation graph iterative-recursive unrolls ... mapped
         // bidirectionally with undirected lookup/indexing links".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const d = window.__domvecPlane, c = window.__domvecCraft;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -11142,8 +11146,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.readout && c.forward_from_cell && c.fed >= 1 && c.io_ends_on_readout >= 1 && !!planted && !planted.readout,
@@ -11160,7 +11163,7 @@ export function makeChecks(env) {
         // whcih one is being interacted with, all the 3D graph features follow".
         const fixtures = await serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
           const pl = window.__domvecBrowsers, d = window.__domvecPlane, c = window.__domvecCraft;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
@@ -11221,7 +11224,7 @@ export function makeChecks(env) {
         // similar node/panels of the similar most datatype and layer of
         // abstraction (think pagerank for datatypes and type inheritance ...)".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -11260,8 +11263,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 300000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
           pass: c.ready && c.gap !== null && c.gap > 0 && !!planted && planted.gap !== null && c.gap > planted.gap + 10,
@@ -11276,7 +11278,7 @@ export function makeChecks(env) {
         // 2026-11-01: "pagerank on a global library ast ... we might extend the
         // ast to include perhaps cst's (https://pypi.org/project/libcst/)".
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
@@ -11313,7 +11315,7 @@ export function makeChecks(env) {
         // motion ... umap-collision-scaled only"; "there are no overlaps because
         // umap scaling is for collisions strictly"; "No nudging nodes".
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const c = v.craft;
           // The scaled map is an option now, off by default (PLUGIN_GOAL 127):
@@ -11341,8 +11343,7 @@ export function makeChecks(env) {
             await v.reload();
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const strict = (x) => !!x && x.census.mapped > 10 && x.census.overlapping_pairs - x.census.coincident === 0
           && x.moved_max < 0.5 && (!x.craft || x.craft.notes < 2 || x.craft.left_overlapping === 0);
         return { pass: strict(clean) && clean.off_target === 0 && !strict(planted), evidence: { clean, planted } };
@@ -11353,7 +11354,7 @@ export function makeChecks(env) {
       asks: "panel and node are one fold parameter (PLUGIN_GOAL 110): a panel on the plane is as tall as the fields it shows -- folding one section shrinks it, folding all to its root makes it its node, restoring the node unfolds it to its full height again; planted (plantFixedSize) the card keeps its size whatever is folded and never becomes the node",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, NL = String.fromCharCode(10);
           // Short enough that the whole note fits the plane: a card clamped at
           // the plane's height cannot shrink by folding one section (run 42).
@@ -11387,8 +11388,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.one_folded < x.full - 20 && x.all_folded.node && !x.restored.node && x.restored.height > x.one_folded + 20;
         return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
       },
@@ -11398,7 +11398,7 @@ export function makeChecks(env) {
       asks: "the containment gesture (PLUGIN_GOAL 111): Alt+click on a panel's node on the plane gathers the collapsed-panel nodes LINKED to it (either way) under it, in a drawn container, leaving an unlinked collapsed node where it was; the same gesture puts them back where they were; planted (plantContainNoLinks) the unlinked node is gathered too",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const d = window.__domvecPlane, NL = String.fromCharCode(10), st = Date.now();
           const name = (k) => "g327 " + k + " " + st;
@@ -11432,8 +11432,7 @@ export function makeChecks(env) {
             for (const k of ["hub", "a", "b", "lone"]) { try { await d.trash(pth(k)); } catch (e) { /* gone */ } }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && !!x.members && x.members.length === 2 && x.members.includes("a") && x.members.includes("b")
           && x.container && x.under && x.lone_kept && x.released;
         return { pass: ok(clean) && !ok(planted) && !!planted.members && planted.members.includes("lone"), evidence: { clean, planted } };
@@ -11444,7 +11443,7 @@ export function makeChecks(env) {
       asks: "unnest where the reader selects (PLUGIN_GOAL 112): a cell's unnest makes a black-box panel on the plane linked to its note -- its imports as boxes that unnest again, through the store's /ref, into the library module's own imports (json -> json.decoder), a compiled base module a leaf, its definitions typed; the selection does the same for a dotted name; planted (plantUnnestFlat) the rows are text with nothing to unnest",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const H = { "X-Domvec-Client": "obsidian-plugin" };
@@ -11480,8 +11479,7 @@ export function makeChecks(env) {
             for (const p of [path, ...made]) { try { await d.trash(p); } catch (e) { /* gone */ } }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.boxes >= 2 && x.leaf && x.on_plane && x.links_back && x.next_level.length >= 1 && x.selection_box
           && x.rows.some((r) => r.startsWith("def f") && r.includes("-> str"));
         return { pass: ok(clean) && !ok(planted) && planted.boxes === 0, evidence: { clean, planted } };
@@ -11492,7 +11490,7 @@ export function makeChecks(env) {
       asks: "the halo is type-strict (PLUGIN_GOAL 113): a notebook's polar retrieval field holds only notebooks -- markdown notes of the same words are left out -- and re-keying keeps the trace back to the root focus; planted (plantLooseType) the markdown notes join the field",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -11528,8 +11526,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 300000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const strict = (x) => !!x && x.ready && x.kinds.length >= 1 && x.kinds.every((k) => k === "notebook")
           && (!x.after_rekey_kinds || x.after_rekey_kinds.every((k) => k === "notebook")) && (x.history || 0) >= 1;
         return { pass: strict(clean) && !!planted && planted.kinds.includes("markdown"), evidence: { clean, planted } };
@@ -11540,7 +11537,7 @@ export function makeChecks(env) {
       asks: "signal-flow glow, iterative-recursive (PLUGIN_GOAL 114): a finished run sends a glowing pulse from its note down the craft's edges -- to its cells, then on from each cell to its readout -- hop by hop (more hops than the note's own edges), pulses visibly in flight, and a panel the pulse reaches flashes on the plane; the readout is in the craft when the run ends, read from the open panel (planted plantDiskText: from disk, not yet); planted (plantNoPulse) no pulse",
       async run() {
         const arm = (planted, disk = false) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, c = window.__domvecCraft, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -11577,8 +11574,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const disk = await arm(false, true);
         const ok = (x) => !!x && x.started >= 1 && x.hops / x.started > x.direct && x.in_flight >= 1 && x.panel_flashed && x.readout_at_pulse;
         return { pass: ok(clean) && !!planted && planted.hops === 0 && !!disk && !disk.readout_at_pulse,
@@ -11637,14 +11633,13 @@ export function makeChecks(env) {
             a.setMode(save.mode);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         // The camera from the cockpit panel (149/150: "selecting the camera
         // view"), both ways, at rest: V writes the view into the slate's
         // camera field; an edit of the field picks the view. Planted
         // (cockpit.plantNoCameraField): the text never follows V.
         const panel = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
           const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, a = v.agent;
@@ -11693,7 +11688,7 @@ export function makeChecks(env) {
       asks: "the ego is the reader's tool space, not the checks' (PLUGIN_GOAL 158: 'It's supposed to be a more compact representation of the *tool space* of the ego'): measured 2026-11-14, 9 of the ego's 11 notes were live-check scratch notes; a slate in domvec-checks/ stays OFF the ego when no verify run is in progress, and joins it during one (the checks measure through the craft); planted (plantCheckNotesOnEgo) it is on the ego with no run",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const c = window.__domvecCraft;
           if (!c) return { error: "no craft" };
           const NL = String.fromCharCode(10);
@@ -11717,7 +11712,7 @@ export function makeChecks(env) {
             await c.fresh();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.idle === false && c.running === true && c.kept_off >= 1 && c.check_notes === 0
@@ -11731,7 +11726,7 @@ export function makeChecks(env) {
       asks: "the node form follows the panel form DURING a drag, not on release (PLUGIN_GOAL 159: 'There is also lag with the node form and the panel form'): dragging a card on the plane by its header (the real mouse gesture), its node in the ego's flat layout moves with each frame of the drag -- halfway through, before the button is released, the node has covered at least a third of the way it ends up moving; planted (__domvecPlantNodeOnDrop) the node does not move until the release",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           await window.__domvec.act("open", "graph"); await sleep(1200);
           const c = window.__domvecCraft, desk = window.__domvecPlane;
@@ -11773,7 +11768,7 @@ export function makeChecks(env) {
             await c.fresh();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.total > 0 && c.half_share >= 0.33 && !p.error && p.total > 0 && Math.abs(p.half_share) < 0.05,
@@ -11786,7 +11781,7 @@ export function makeChecks(env) {
       asks: "the 2D plane editor IS the ego's 2D plane (PLUGIN_GOAL 158: 'The 2D editor's graph is 2D truly ... be able to convert to our 2D plane more strictly'): a note with a card on the plane takes the card's place in the ego's flat layout, in the PLANE's frame -- a card in the plane's left half puts its node left of the ego, and DRAGGING the card (the real header gesture) to the right half moves the node right of the ego at once, by the replane, with no rebuild; planted (plantNoReplane) the node stays where it was until the next rebuild",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1200);
           const c = window.__domvecCraft, desk = window.__domvecPlane;
           if (!c || !desk) return { error: "no craft or plane" };
@@ -11827,7 +11822,7 @@ export function makeChecks(env) {
             await c.fresh();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.q0 && c.q0.x < 0 && c.a && c.a.x < -0.2 * c.R
@@ -11842,7 +11837,7 @@ export function makeChecks(env) {
       asks: "a panel is above the scene, not part of it (PLUGIN_GOAL 159: 'I also can't scroll when hovered over the panels'; 'Clicking on notebook panel doesn't block clicks from reaching the 3D graph editor'): a press, release, click, wheel and shift+wheel on a panel on the 2D plane reach NONE of the scene's gestures -- no craft pick (drag, click), no screen pick (the click fallback), no zoom-through, no plane zoom -- so the panel scrolls and clicks as itself; planted (plantPanelsPassThrough) the same events reach the scene's picks, as before",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1000);
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft, desk = window.__domvecPlane;
@@ -11881,7 +11876,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         const none = (k) => Object.values(k || {}).every((n) => n === 0);
         return {
@@ -11896,7 +11891,7 @@ export function makeChecks(env) {
       asks: "the ego's 2D plane is ON THE CAMERA, centred, in the map view too (PLUGIN_GOAL 159: 'the 2D plane must be always at a constant distance from the UI HUD. Currently, it is stuck to a 3D origin rather than the origin of the camera plane'; 'There is also parallax on camera pans of the ego which is incorrect because the ego needs to be centroided'): after a pan, an orbit and a dolly (zoom) of the camera, the craft's centre in CAMERA space is where it was -- on the view axis (|x|,|y| under 2% of its depth) at the same depth (within 0.5%), a fixed distance from the lens; planted (plantPlaneOnWorld) it sits on the world anchor (the focus), and the dolly changes its distance from the lens by more than 10%",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
           if (!g || !c || !g.graph) return { error: "no graph or craft" };
@@ -11945,7 +11940,7 @@ export function makeChecks(env) {
             g.agent.setMode(save.mode);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const on = (v, z0) => !!v && Math.abs(v.x) < 0.02 * Math.abs(z0) && Math.abs(v.y) < 0.02 * Math.abs(z0) && Math.abs(v.z - z0) < 0.005 * Math.abs(z0);
         const c = clean || {}, p = planted || {};
         const z0 = c.before ? c.before.z : 0;
@@ -11961,7 +11956,7 @@ export function makeChecks(env) {
       asks: "a chunk tagged into the ego is named and opens (PLUGIN_GOAL 159: 'Clicking on an ego node should open the markdown or linked nodes locally'; 'Also not sure what \"beef\" ego node is about, nothing shows when it's clicked either'): its ego node's label is a title -- not its cid -- and one click on it, through the pane's own pointer handlers, opens THAT chunk's panel (the world node's own, placed first if its page is not unfolded); a tag whose chunk the store does not hold (the 'beef' node was one) is not drawn at all; planted (plantCidLabel) the label is the cid, (plantWebNodeNoOpen) the click opens nothing, (plantDrawMissingTags) the missing tags are drawn",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -12090,8 +12085,7 @@ export function makeChecks(env) {
             if (!wasOpen && desk && desk.closePath) desk.closePath("domvec/ego.md");
           }
         })()`);
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (r) => !r.error && r.shown >= 3 && r.on_screen > 0 && r.drawn === r.on_screen && r.named === r.drawn && r.ends === r.drawn
           && r.after_clear === 0 && r.cockpit_open && r.inputs === 1 && r.in_at_search_node !== false;
         return { pass: ok(clean) && !ok(planted) && planted.drawn === 0 && planted.inputs === 0 && planted.shown >= 3, evidence: { clean, planted } };
@@ -12143,8 +12137,7 @@ export function makeChecks(env) {
             f.input.value = ""; await f.run();
           }
         })()`);
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (r) => !r.error && r.asked === 1 && r.by_ref === 1 && r.field_encoder_calls === 0 && r.direct_encoder_calls === 0
           && !!r.ref && r.top === r.ref && r.direct_top === r.ref && r.input.startsWith("≈") && r.hits >= 3
           && (!r.ref_drawn || r.ref_in === "ref:" + r.ref) && r.ref_after_typing === "";
@@ -12192,8 +12185,7 @@ export function makeChecks(env) {
             v.onWebSearch = was; v.plantNoWebInput = false;
           }
         })()`);
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (r) => !r.error && r.sent === 1 && !r.typed.web && r.keys.includes("web") && r.web_line && r.faces === true && r.after_clear;
         return { pass: ok(clean) && !ok(planted) && planted.sent === 1 && !planted.web_line, evidence: { clean, planted } };
       },
@@ -12269,8 +12261,7 @@ export function makeChecks(env) {
             v.fitChunkSizes(v.graph.graphData());
           }
         })()`);
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (r) => r.open_pages >= 1 && r.chunks >= 5 && r.inside === 0 && r.off_direction === 0 && r.order_inversions === 0 && r.pages_full_size === r.open_pages;
         return { pass: ok(clean) && !ok(planted) && planted.inside > 0, evidence: { clean, planted } };
       },
@@ -12409,7 +12400,7 @@ export function makeChecks(env) {
       asks: "browse, the browser centroid's ONE tool (PLUGIN_GOAL 132, 177): a domain query widens host -> registrable domain -> dual-embedding neighbours, each result labelled with its level; down=cid opens the result's page in the reader's OWN browser cell (carried by the plugin's carryToolAsk); where the cell goes next streams into that result's trace as a diff; up returns to the results; planted browse-host-only: the domain scope never leaves the host",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/\\/+$/, "");
           const post = async (path, body) => (await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
           const OF = "https://aesthetics.fandom.com/wiki/Hipster", Q = "90s aesthetic fashion";
@@ -12454,7 +12445,7 @@ export function makeChecks(env) {
       asks: "the retrieval artifact's own view (G-205, BROWSER_CENTROID_DESIGN §4): a card on the plane, not a note (177 d), drawing the session's ONE artifact grouped by level; a move made OUTSIDE the card (an agent's or a cell's) appears on it as a diff; a click on a result descends (down) from the card; the plane's retrieval bar offers the query as a browse; planted plantNoPoll: the outside move never shows",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/\\/+$/, "");
           const post = async (body) => (await fetch(base + "/browse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
           const c = window.__domvecBrowseCard;
@@ -12501,7 +12492,7 @@ export function makeChecks(env) {
       asks: "no circles in 2D (PLUGIN_GOAL 183 'circles gone in 2D', 182 'Both'): a collapsed panel is its HEADER BAR -- wider than tall, square-ish corners -- not a circle; a slate never enters graph form (a double-click flip is refused) and a slate stored in graph form draws its panel; the ground flip to graph form is refused; a card dropped on another card is PLACEMENT and writes no link (G-404, 136: 'magnetizing new panels together doesn't create new links'; retargeted 2026-11-25); planted __domvecPlantGraphForm + plantFlipForm: the graph form and the flip come back; planted plantCardLinks: a card on a card writes a link",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, P = app.plugins.getPlugin("domvec-bridge"), NL = String.fromCharCode(10);
           // The slate itself is deprecated outside domvec-checks/ (G-443..): without it the
           // planted graph form has no slate to draw on (run 58: graph_drawn false planted).
@@ -12542,7 +12533,7 @@ export function makeChecks(env) {
           }
           return out;
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: c.collapsed.w > c.collapsed.h * 1.5 && c.collapsed.radius < 16
                        && c.slate_flip.returned === false && !c.slate_flip.graph_drawn && c.ground_flip === 0
@@ -12557,7 +12548,7 @@ export function makeChecks(env) {
       asks: "links between the pulled-apart panels (PLUGIN_GOAL 183 'Links between panels'): two open cards whose notes link (a compiled link, `Vault.read` in a cell of one, G-420 -- retargeted 2026-11-25 from a wiki link) are joined by a line on the plane, border to border -- its ends on the cards' edges, never under a card's middle -- and the line follows a card that moves; the ego canvas half is retired with the canvas (193/194) -- pulling out is G-427; planted plantNoPlaneLinks: no line",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, NL = String.fromCharCode(10), CP = "domvec/ego canvas.md";
           d.plantNoPlaneLinks = ${planted};
           const tok = Date.now().toString(36), a = "domvec/graph/g398 a " + tok + ".md", b = "domvec/graph/g398 b " + tok + ".md";
@@ -12593,7 +12584,7 @@ export function makeChecks(env) {
           }
           return out;
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.linked && clean.ends_on_edges && clean.follows && !planted.linked,
                  evidence: { clean, planted } };
       },
@@ -12603,7 +12594,7 @@ export function makeChecks(env) {
       asks: "the ego canvas's graph operations (PLUGIN_GOAL 183: pull out / push in, order = compile order; 184: the nesting FIELD on the panel's own header): a CLICK on a nested panel's header folds it and pulls nothing; a header HELD past the debounce and dropped off the canvas turns its line into a link `[[...]]` and opens the component as its own panel at the drop; that panel's card dropped on the canvas turns the line back into `![[...]]` AT the drop position and closes the panel; a header held and dropped inside the canvas moves its line there; the heading's `in canvas` field clicked frees the panel beside the canvas (its line a link, its field `free`) and clicked again nests it back; planted plantPullNoLine: the pulled-out component's line still claims it is contained",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, C = d.canvas.constructor, CP = "domvec/ego canvas.md";
           await d.openCanvas(); await d.canvas.render(); await sleep(800);
           const file = app.vault.getAbstractFileByPath(CP), before = await app.vault.read(file);
@@ -12680,7 +12671,7 @@ export function makeChecks(env) {
           }
           return out;
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: !c.error && c.click.clicks === 1 && c.click.pulled === 0 && c.click.unfolded
                        && c.pull.line_is_link && c.pull.same_index && c.pull.panel_open && c.pull.near_drop
@@ -12696,7 +12687,7 @@ export function makeChecks(env) {
       asks: "the ego as ONE central artifact canvas (PLUGIN_GOAL 183, 184): `domvec/ego canvas.md` holds the cockpit and the ego's members as embedded sections (`![[...]]`), seeded from the craft's membership; drawn at the plane's CENTRE; each contained line is a NESTED PLANE PANEL -- the same card, header bar and native Obsidian markdown leaf a note gets anywhere, in line order, no section rows of the canvas's own -- the cockpit's panel open with its LIVE editor (the slate's own text), a headed panel folded to its header bar with nothing else drawn; a header click unfolds it (its leaf drawn) and folds it again; ONE panel per note: the cockpit opened elsewhere IS the nested panel (no cockpit card), a contained note opened from anywhere reaches the nested panel; planted plantDuplicates: the free card stays beside it; SEAMLESS (185): no component drawn as a box -- no border, no scrollbar of its own, its editor as tall as its content, the canvas the one surface (planted plantBoxed: 184's boxes); the canvas FOLLOWS the ego -- a note made after the seed joins it, contained (a check's scratch note never does); planted plantSeedOnce: it does not",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, C = d.canvas.constructor;
           C.plantBoxed = ${planted};
           const out = { planted: ${planted} };
@@ -12771,7 +12762,7 @@ export function makeChecks(env) {
           } finally { C.plantBoxed = false; C.plantSeedOnce = false; d.plantDuplicates = false; await d.canvas.render(); }
           return out;
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean;
         return { pass: c.centred && c.first === "domvec/ego.md" && c.embedded === c.sections && c.members > 0 && c.members_contained === c.members
                        && c.nested === c.sections && c.in_line_order && c.own_rows === 0 && c.native
@@ -12788,7 +12779,7 @@ export function makeChecks(env) {
       asks: "ONE interface per python code artifact (PLUGIN_GOAL 182: 'generalized in their interfaces no matter whether or not they are within a markdown panel or their own panel'): the same source as a block in a chat turn (a rendered markdown block) and as a code card of its own draws the SAME typed rows (G-322); editing a row's value under the model's REPEATED block rewrites THAT fence in the note and not the first copy; a click on a row field is the editor's, never a pull; planted plantCardOnly: the block in the chat has no rows",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const plugin = app.plugins.getPlugin("domvec-bridge"), rows = plugin.codeRows;
           const tok = Date.now().toString(36), chat = "domvec/graph/g395 chat " + tok + ".md", card = "domvec/graph/g395 card " + tok + ".md";
@@ -12837,7 +12828,7 @@ export function makeChecks(env) {
           }
           return out;
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean, same = JSON.stringify(c.chat_rows && c.chat_rows[0]) === JSON.stringify(c.card_rows) && (c.card_rows || []).length >= 2;
         return { pass: same && JSON.stringify(c.chat_rows[0]) === JSON.stringify(c.chat_rows[1])
                        && c.field_pulled === 0 && /0\.5/.test(c.first_rate || "") && /0\.75/.test(c.second_rate || "")
@@ -12850,7 +12841,7 @@ export function makeChecks(env) {
       asks: "ONE chat interface, as a chat (PLUGIN_GOAL 182): a conversation note (`domvec: chat`) on the plane draws as speaker rows (You / the model's name), typed blocks -- prose, and each ```language block under a header naming its language -- above a clear input box; a prompt sent from that box appends `## You` and `## <model>` turns to the NOTE (the note is the state); each block carries its address (turn, block); a CLICK and a click-DRAG on a block stay the editor's (182: 'shouldn't block basic clicks for a text cursor ... click and hold with a debounce') and pull nothing; a press HELD on lines selected inside a code block, dragged off the conversation, pulls exactly those lines out as their own code panel at the drop point, its frontmatter naming the address with the line range; planted plantNoDebounce: a click-drag pulls; planted plantNoPieces: blocks carry no address; a code block in a turn has the SAME tools as any code cell -- run, terminal, open, unnest (182, 'the same for both chat and generally') -- and run on a block the model REPEATED stores its output after that fence, not the first copy; the pulled piece has them too; planted plantNoLine: the block carries no fence line and the repeated block's run is not stored there",
       async run() {
         const arm = (plant) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const tok = Date.now().toString(36), path = "domvec/graph/g394 chat " + tok + ".md";
           const code = ["def add(a, b):", "    total = a + b", "    print(total)", "    return total", "", "add(20, " + (Date.now() % 1000) + ")"];
@@ -12976,7 +12967,7 @@ export function makeChecks(env) {
       asks: "the typed-decision role, jev, from a kernel cell (PLUGIN_GOAL 166, 179 'Per role', 181): run_role('jev', state=..., questions=...) reads OpenJev's first-position logits through llama-cpp-python and returns each question's calibrated distribution over ITS options -- a checkout page's 'which completes the purchase' picks Place order, 'is there a coupon field' is yes, and the job is a run of model://jev; planted jev-letter-shift: the readout scores the next letter and the choice moves off Place order",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), base = plugin.settings.sidecar.replace(/[/]+$/, "");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const post = (path, body) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -13007,7 +12998,7 @@ export function makeChecks(env) {
           out.planted = ${planted};
           return out;
         })()`, { timeout: 600000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const a = clean.answers || {}, route = a.route || {}, pr = (planted.answers || {}).route || {};
         return { pass: !clean.error && clean.ok === true && route.choice === "click_place_order"
                        && (route.probabilities || {}).click_place_order > 0.5
@@ -13022,7 +13013,7 @@ export function makeChecks(env) {
       asks: "a TYPED model role from a kernel cell over the one model table (THROUGH_STACK_SYNTHESIS 1a-b, PLUGIN_GOAL 181): run_role('triplex', cid=...) returns the role's type -- entities and triples -- for a stored chunk, and the job is a run of model://triplex reading that chunk (G-391); a role the table does not hold is refused with the roles it does, never coerced (jev became runnable, G-237)",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), base = plugin.settings.sidecar.replace(/[/]+$/, "");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           // A WEB chunk with relations in it: the top hit had become a check's own
@@ -13063,7 +13054,7 @@ export function makeChecks(env) {
       asks: "propose, the reader approves (PLUGIN_GOAL 179-180, synthesis 1d): a cell's create + review puts a card with a question and an answer slot on the plane; answer(card) is None until the reader writes in the slot (in the card's own editor), then returns that text to the next cell; planted plantNoAnswerSlot: the review has no slot and a typed reply is never returned",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const tok = (${planted} ? "p" : "c") + Date.now().toString(36);
@@ -13109,7 +13100,7 @@ export function makeChecks(env) {
             }
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.slot && clean.before && clean.before.a === null && clean.after && clean.after.a === "yes, build it"
                        && !planted.error && planted.slot === false && planted.after && planted.after.a === null,
                  evidence: { clean, planted } };
@@ -13120,7 +13111,7 @@ export function makeChecks(env) {
       asks: "tool calls are runs of the dependency graph (THROUGH_STACK_SYNTHESIS 1c, PLUGIN_GOAL 180): a browse move is recorded as a Run keyed by its CALLER (line -1) whose inputs are its results, /inverse_map from a result finds it, and a kernel cell's focus ask is recorded under the cell's note with the chunk it named; planted no-call-runs: the same move records nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), base = plugin.settings.sidecar.replace(/[/]+$/, "");
           const post = async (path, body) => (await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
           const runs = async (note) => ((await (await fetch(base + "/runs?note=" + encodeURIComponent(note))).json()).runs || []);
@@ -13163,7 +13154,7 @@ export function makeChecks(env) {
       asks: "browse from a KERNEL CELL (G-205: one surface for the agent and the cell): a cell's browse(query, scope='domain', of) returns the artifact with its levels, browse(down=cid) moves the reader's own browser cell to that result's page when the cell ends, and two moves in one call are refused; planted plantNoToolAsks: the same cell makes the artifact but the browser cell does not move",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const b = plugin.activeBrowser();
@@ -13222,7 +13213,7 @@ export function makeChecks(env) {
       asks: "the browser centroid NODE in 3D (G-205, BROWSER_CENTROID_DESIGN §4.3): an artifact made outside the card (as an agent's call) puts a node in the world at the centroid of its results as drawn -- a chunk's node, else its page's -- with one ray per placed result; a click on it opens the artifact's card on the plane; planted plantAtOrigin: the node is not at its results' centroid",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/\\/+$/, "");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no 3D view" };
@@ -13270,7 +13261,7 @@ export function makeChecks(env) {
       asks: "the editor's own calls from a kernel cell (PLUGIN_GOAL 172 [3]; mortegon 3A.7, the cards are the API): one cell calls create, link, invoke, commit and review, and the plane holds two new cards linked, the invoked card's output written into it, a subgraph card linking both, and a review question on the first, the subgraph and the invoked card stored as vault:// pages (G-382); a link to a card that does not exist is refused, not invented; planted (plantNoCarry) no card appears",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -13323,8 +13314,7 @@ export function makeChecks(env) {
             for (const q of [driver, P(A), P(B), P(S)]) { try { await d.trash(q); } catch (e) { /* gone */ } }
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.cards.every(Boolean) && clean.a_b_linked && clean.subgraph.every(Boolean) && clean.invoked && clean.review && clean.pages.every(Boolean)
           && JSON.stringify(clean.counts) === JSON.stringify([2, 1, 1, 1, 1, 1]) && /no card/.test(String(clean.refused || ""));
         const plantedOk = !!planted && planted.cards.every((x) => !x);
@@ -13336,7 +13326,7 @@ export function makeChecks(env) {
       asks: "marimo-style reactive runs (PLUGIN_GOAL 167 f): a note of cells x = 21 / y = x * 2 / print('Y', y) / z = 5, all run; x is edited to 5 and ONLY its cell is run -- the cells that read x and y re-run after it in order, so the print cell's output reads Y 10, and the z cell, which reads nothing of x, is not re-run; planted (plantNoRerun) the print cell still reads Y 42",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const path = "domvec/graph/g380 " + (${planted} ? "p" : "c") + " " + Date.now().toString(36) + ".md";
@@ -13371,8 +13361,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.first === "Y 42" && clean.after === "Y 10" && clean.reran === 2 && !clean.z_rerun
                        && !!planted && planted.first === "Y 42" && planted.after === "Y 42" && planted.reran === 0,
                  evidence: { clean, planted } };
@@ -13383,7 +13372,7 @@ export function makeChecks(env) {
       asks: "a code card's typed rows are fields on its plane card (PLUGIN_GOAL 167 c; mortegon M.2-M.5): a card whose cell holds a commented typed binding, a plain one and a function shows a rows strip -- name : type = value, the function's parameters beneath it -- and typing 7 into depth's value field writes depth = 7 back into the cell with the comment and every other line kept; renaming depth to levels follows its read in the function's default; planted (plantNoWrite) the cell is unchanged",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -13417,8 +13406,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const kept = (t) => t.includes("url: str = 'https://duckduckgo.com'   # where it looks") && t.includes("    return [q, k]");
         const ok = !!clean && clean.strip && clean.fields.includes("value:depth=3") && clean.fields.includes("type:q=str")
           && clean.after_value.includes("depth = 7") && kept(clean.after_value)
@@ -13434,7 +13422,7 @@ export function makeChecks(env) {
         const fixtures = await serveFixtures();
         try {
           const got = await evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
             const plugin = app.plugins.getPlugin("domvec-bridge");
             const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -13502,7 +13490,7 @@ export function makeChecks(env) {
           await plant(planted);
           try {
             return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               const plugin = app.plugins.getPlugin("domvec-bridge"), base = plugin.settings.sidecar.replace(/\\/+$/, "");
               const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
               const ids = () => new Set(v.graph.graphData().nodes.filter((n) => Number.isFinite(n.x)).map((n) => String(n.id)));
@@ -13577,7 +13565,7 @@ export function makeChecks(env) {
           await plant(planted);
           try {
             return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/\\/+$/, "");
               const prof = async () => { const j = await (await fetch(base + "/profile")).json(); return (j.chat_stream || []).slice(-1)[0] || {}; };
               const stats = (st) => { const g = st.slice(1).map((x, i) => x - st[i]).sort((a, b) => a - b);
@@ -13601,8 +13589,7 @@ export function makeChecks(env) {
           } finally { await plant(false); }
         };
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !!clean && clean.engine === "cuda" && clean.gate_waits > 0 && clean.gap_p50 < 30
                          && !!planted && planted.gate_waits === 0,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
@@ -13647,8 +13634,7 @@ export function makeChecks(env) {
             page.homeFit = undefined; page.homeAnchor = undefined;
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const kept = (x) => !!x && !x.error && x.moved_back < 0.5;
         return { pass: kept(clean) && !!planted && !planted.error && !kept(planted),
                  evidence: { clean, planted, bar: "clean: the sent fit survives the restoring pass (< 0.5 units); planted: put back to the old home" } };
@@ -13659,7 +13645,7 @@ export function makeChecks(env) {
       asks: "the world's panel opens AT the ego node on the 2D plane (PLUGIN_GOAL 159: 'keep consistent ... the 3D world's nodes and their panel representations as the authority of how we extend on the representations and their interactions at the precise level in the 2D computation graph plane'): a click on a tagged chunk's ego node, through the pane's own pointer handlers, opens THAT chunk's world panel (the same billboard the world draws, its tether to the world node) beside the ego node -- the node within 40 px of the panel's rectangle -- and wholly inside the pane; planted (plantPanelAtWorld) it opens where the world node projects (measured 2026-11-15: 290 px off and clipped by the pane's bottom edge)",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -13708,7 +13694,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0); c.dirty();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         // Non-vacuous only where the world node is not already beside the ego node.
         const apart = p.world_to_node_px == null || p.world_to_node_px > 60;
@@ -13749,7 +13735,7 @@ export function makeChecks(env) {
             try { const e2 = await g.sidecar.ego(); g.egoTags = new Set((e2 && e2.cids) || []); } catch (e) {}
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.ok === true && c.real_tagged && !c.force_tagged && c.unsaved_ok === false && !c.unsaved_tagged
@@ -13763,7 +13749,7 @@ export function makeChecks(env) {
       asks: "panels resize from any edge, found by hovering (PLUGIN_GOAL 159: 'panels should be resizable with regular hover on edges, since our current displays are quite tight'): over a chunk panel's right edge the pointer shows ew-resize and a drag of 140 px widens it by 140 past its old 340/500 px cap; its left edge drag moves the left edge and keeps the right; over a plane card's bottom edge ns-resize, and a 90 px drag makes it 90 px taller and marks it sized by the reader; planted (__domvecPlantNoEdgeResize) no edge shows a cursor and no drag resizes",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, desk = window.__domvecPlane;
           if (!g || !g.graph || !desk) return { error: "no graph or plane" };
           window.__domvecPlantNoEdgeResize = ${planted};
@@ -13806,7 +13792,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.bb_cursor === "ew-resize" && Math.abs(c.bb_widened - 140) <= 3 && c.left_moved >= 55 && c.right_kept
@@ -13821,7 +13807,7 @@ export function makeChecks(env) {
       asks: "gesture guides on the graph's bar (PLUGIN_GOAL 159: 'clearer instructions on how gestures for the 2D editor work in some hoverable button that expands into a full panel ... another button for that which corresponds to the 3D gestures like moving the camera with wasd+arrows etc, also simple guides on the fundamental tool cell sets that we have outlined in our README, where each row in the first table is a different cell-level tool'): hovering '? 2D', '? 3D' and '? tools' each expands a panel of rows; the 3D panel names every key the agent answers (W A S D Q E V, the arrows, throttle) as the agent's own table has them -- A and D slide, Q and E roll; the tools panel has exactly the README first table's rows, by name; a click pins a panel, leaving does not close it, a second click does; planted (__domvecPlantNoHelp) hovering opens nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!g) return { error: "no graph" };
           window.__domvecPlantNoHelp = ${planted};
@@ -13854,7 +13840,7 @@ export function makeChecks(env) {
             for (const p of document.querySelectorAll(".domvec-help-panel")) p.remove();
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         const keys3 = (c["? 3D"]?.rows || []).map((r) => r[0] + " " + r[1]);
         const has = (k, what) => keys3.some((s) => s.startsWith(k + " ") && s.includes(what));
@@ -13874,7 +13860,7 @@ export function makeChecks(env) {
       asks: "a code:// link opens the module in the app, never the OS (PLUGIN_GOAL 159 screenshot: a notebook's 'module repl.model' link raised Windows' 'Open external link?' for code://repo/repl/model.py#L1): window.open of a code:// address and a click on an <a href=code://...> each open the code panel for THAT address and return nothing to the OS; planted (__domvecPlantCodeLinksOut) the anchor click is left to the default (the OS) -- measured with the default cancelled by the check, so no dialog is raised",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const url = "code://repo/domvec/trie.py#L1";
           const views = () => app.workspace.getLeavesOfType("domvec-code-view").filter((l) => l.view && l.view.url === url);
@@ -13900,7 +13886,7 @@ export function makeChecks(env) {
             for (const l of views()) l.detach();
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.window_open_returned === null && c.after_open >= 1 && c.after_click >= 1 && c.code_in === 2 && !c.default_cancelled_by_check
@@ -13924,7 +13910,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, mats: mats.map((m) => { const u = m.material && m.material.uniforms; return u ? { near: u.uNear && u.uNear.value, pow: u.uNearPow && u.uNearPow.value, min: u.uNearMin && u.uNearMin.value } : null; }).filter(Boolean) };
           } finally { g.plantNearOld = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const all = (x, f) => !!x && !x.error && x.mats.length >= 3 && x.mats.every(f);
         return {
           pass: all(clean, (m) => m.near === 40 && m.pow === 0.5 && m.min === 0.4) && all(planted, (m) => m.near === 12 && m.pow === 1 && m.min === 0.25),
@@ -13949,7 +13935,7 @@ export function makeChecks(env) {
               plain: L("Sher Lee"), wordless: L("| --- |") };
           } finally { window.__domvecPlantRawLabels = false; }
         })()`, { timeout: 15000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         const head = (s) => String(s || "").split("<br>")[0];
         return {
@@ -13966,7 +13952,7 @@ export function makeChecks(env) {
       asks: "nothing of the ego is drawn over a panel (PLUGIN_GOAL 159: 'I can also see the selected node in the background of the panel' -- the tether's end ring, drawn in a layer above the cards, at a node now under them): with a plane card placed over its own ego node, no tether ring or line end lies inside any card; the node is counted as under a panel; planted (plantTetherOverPanels) the ring is drawn inside the card",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           await window.__domvec.act("open", "graph"); await sleep(800);
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, c = window.__domvecCraft, desk = window.__domvecPlane;
@@ -14002,7 +13988,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.node_under_card === true && c.rings_in_cards === 0 && c.under_panel >= 1
@@ -14026,7 +14012,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, mats: [b.opaque, b.clear].filter(Boolean).map((m) => { const u = m.mesh.material.uniforms; return { min: u.uMinPicPx && u.uMinPicPx.value, shown_max: u.uMaxShownPx && u.uMaxShownPx.value, others_max: u.uMaxPicPx && u.uMaxPicPx.value }; }) };
           } finally { g.plantSmallPresented = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const all = (x, f) => !!x && !x.error && x.mats.length === 2 && x.mats.every(f);
         return {
           pass: all(clean, (m) => m.min === 64 && m.shown_max === 140 && m.others_max === 28) && all(planted, (m) => m.min === 22 && m.shown_max === 28 && m.others_max === 28),
@@ -14039,7 +14025,7 @@ export function makeChecks(env) {
       asks: "a double-click flies the plane to what a node links (PLUGIN_GOAL 159: 'double-clicking on nodes that bring in links to other nodes should be such that the ego in the 2D camera plane flies to the linked node in 3D at the same level where the ego camera plane intersects with the selected linked node (or a centroid for the case of MIMO nodes local to rank-1)'): a double-click on a tagged chunk's ego node, through the pane's own pointer handlers, carries the camera until the 2D plane's centre lies ON that chunk's world node (miss under 1% of the travel), keeping the camera's orientation; the linked chunk is then in the ego (tagged, or already); planted (plantDblNoFly) the camera does not move",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -14086,7 +14072,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0); c.dirty();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.flown === 1 && c.arrived === 1 && c.travel > 0 && c.miss !== null && c.miss <= Math.max(0.05, c.travel * 0.01)
@@ -14101,7 +14087,7 @@ export function makeChecks(env) {
       asks: "picture sizes have an upper limit and a midpoint (PLUGIN_GOAL 161: 'the image billboard sizing needs a better upper limit but also a better midpoint'): with one picture hovered and its neighbours lit, the hovered one is drawn 72-144 px wide, each lit one 28-56 px (the midpoint, a band), every other picture at most 28 px, widths as drawn on screen; planted (plantOldPicTiers): every lit picture drew in the presented range and every limit at twice its number",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(800);
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.batch) return { error: "no graph" };
@@ -14148,7 +14134,7 @@ export function makeChecks(env) {
       asks: "a hovered chunk's tooltip carries keyword anchors under its header (PLUGIN_GOAL 159: 'add at least some headers or local semantic keyword anchors that go along with the image previews on hovered nodes'): through the graph's OWN label accessor, the first hover asks the store for the chunk's own distinctive words, and the tooltip on screen is rewritten with them when they arrive -- at least 2 words, none of them a word most chunks hold; planted (__domvecPlantNoKeywords) no anchors",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(800);
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!g || !g.graph) return { error: "no graph" };
@@ -14192,7 +14178,7 @@ export function makeChecks(env) {
       asks: "the tiered search streams pages in and its top result can change while the query is the same: the flight and its panel follow the top the strip ends up leading with, and the superseded flight's panel is closed (found 2026-11-15: flown to the first page's top, the panel on a result no longer first); planted (plantFirstTopOnly): the first top is the one flown to, whatever leads after",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1000);
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const f = v && v.searchField;
@@ -14245,7 +14231,7 @@ export function makeChecks(env) {
       asks: "a panel the reader closed opens again (found 2026-11-14 by G-157): search a query and its top result's panel opens; close that panel; clear the search and ask the same query again -- its top result's panel opens again; planted (plantHoverBbSticks: closing left the graph believing the panel still open) it never reopens",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1000);
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const f = v && v.searchField;
@@ -14287,7 +14273,7 @@ export function makeChecks(env) {
             f.input.value = ""; await f.run();
           }
         })()`, { timeout: 200000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.opened1 && c.closed && c.same_top && c.reopened === true && !p.error && p.opened1 && p.same_top && p.reopened === false,
@@ -14300,7 +14286,7 @@ export function makeChecks(env) {
       asks: "the search bar is the database retrieval CELL PANEL (PLUGIN_GOAL 159: 'The search bar should be expanded and become a draggable cell panel that is the database retrieval function in our README'): on the 3D pane the search field is a panel with a header naming it; the real pointer dragging that header moves it by the drag (and keeps it in the pane); dragging its right edge widens it; a query typed into it fills it with results; planted (__domvecPlantNakedSearch) it stays the naked bar",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1000);
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const f = g && g.searchField;
@@ -14344,7 +14330,7 @@ export function makeChecks(env) {
             try { const sp = JSON.parse(savedPlace || "null"); f.el.style.width = ""; f.el.style.height = ""; f.setPanel(!sp || sp.panel !== false); } catch (e) {}
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.panel === true && /retrieval/.test(c.title) && (c.want[0] + c.want[1]) >= 20
@@ -14388,7 +14374,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, cid, cards_addressed: cards, text_len: text.trim().length, records: records.size, sample: [...records].slice(0, 6) };
           } finally { b.snapshotPlants.lightChain = false; }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.cards_addressed >= 2 && c.records === c.cards_addressed && !p.error && p.records === 1,
@@ -14456,7 +14442,7 @@ export function makeChecks(env) {
           const recs = (p.chat_stream || []).filter((x) => x.dry).slice(-2).map((x) => ({ in_flight: x.in_flight, waited_ms: x.waited_ms, ms: x.ms, unlocked: x.unlocked }));
           return { planted: ${planted}, got, recs };
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && Array.isArray(x.recs) && x.recs.length === 2 && x.got.every((g) => g.status === 200 && g.n > 0);
         const c = clean || {}, p = planted || {};
         return {
@@ -14471,7 +14457,7 @@ export function makeChecks(env) {
       asks: "two zooms (PLUGIN_GOAL 158: 'while scroll actions in the 3D view zoom on the 3D graph, pinching and unpinching actions or shift scroll should zoom in and out on the 2D graph plane'): in the map view, shift+scroll (sent as a horizontal delta, as Windows does) scales the 2D ego plane and leaves the camera's distance alone; a pinch (wheel + ctrl) does NOT touch the plane (159: 'remove the pinch gesture ... stick to shift scroll'); a plain scroll moves the camera and leaves the plane's scale alone; planted (plantPlaneZoomIs3D) shift+scroll zooms the 3D view",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -14495,7 +14481,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         const still = (x) => Math.abs(x - 1) < 0.01;
         return {
@@ -14512,7 +14498,7 @@ export function makeChecks(env) {
       asks: "the ego graph is a 2D plane you can select in (PLUGIN_GOAL 158: 'I also can't select the nodes in the 2D editor ... The 2D editor's graph is 2D truly, but the current graph clicking and dragging is in 3D ... We still want the 3D representation, but also be able to convert to our 2D plane more strictly'): in the map view with the ego graph in 2D, every craft node lies in ONE plane facing the camera (camera-space depth spread under 1% of the craft's radius) and a press-release on a note SELECTS it -- a ring drawn on it; notes with a card on the 2D plane editor take the card's place; 3D (the toggle) is the spatial layout again; planted (selection disabled) a click leaves nothing selected, (3D) the depth spreads",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -14565,7 +14551,7 @@ export function makeChecks(env) {
       asks: "the ego graph does not clump (PLUGIN_GOAL 158: 'Still a little bit of clumping in the 2D graph layout, maybe more collision and boundary radius and force directed care'): in the first-person inset, measured in SCREEN pixels -- every node's drawn disc and every label's drawn rectangle -- no two node discs overlap, at most 10% of label pairs that could collide do, and every node is inside the inset's boundary; planted (plantNoRelax: the ego places as given, items 119/121) node discs and labels pile up",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -14610,7 +14596,7 @@ export function makeChecks(env) {
             g.agent.setMode(mode0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.nodes > 10 && c.disc_overlaps === 0 && c.outside === 0
@@ -14625,7 +14611,7 @@ export function makeChecks(env) {
       asks: "the ego inset holds still on screen while the camera moves, can be dragged by any of its nodes, and is legible (2026-11-14: 'significant shaking of the ego when moving around in the 3D graph with panning and mouse moving. I should also be able to click and drag the ego graph when grabbing one of the nodes ... see the nodes much larger'): in the first-person view, with the camera yawed every frame by the agent's own arrow key, the ego node's place on screen AT EACH DRAW moves under 0.5% of the screen; a press on a craft node and a 60 px drag moves the whole inset about 60 px and does not turn the camera; the ego node is drawn at least 10 px across; every craft node one shape (2026-11-14: 'one uniform display of node and links. No fancy shapes'); planted (plantStaleMatrices) drawn and picked where it was a frame ago -- the shake's cause; plantInsetOnTick is reported, not required: it did not discriminate once the matrices were fresh, (plantNoCraftDrag) the drag turns the camera instead",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
@@ -14735,7 +14721,7 @@ export function makeChecks(env) {
       asks: "a slate is drawn as a plain Obsidian panel (PLUGIN_GOAL 193 a: 'remove the purple nodes and simply keep the highlighting as regular obsidian panels exactly'): on the open cockpit, every name and {ref} is Obsidian's link colour with no tint, no border and no padding, and no lint squiggle is drawn (the message stays in the element's title); planted (body.domvec-plant-slate-chips) the pills and squiggles return",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.getPlugin("domvec-bridge");
           document.body.classList.toggle("domvec-plant-slate-chips", ${planted});
           try {
@@ -14763,7 +14749,7 @@ export function makeChecks(env) {
             };
           } finally { document.body.classList.remove("domvec-plant-slate-chips"); app.workspace.getLeavesOfType("markdown").filter((l) => l.view?.file?.path === "domvec-checks/g415 slate.md").forEach((l) => l.detach()); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.names >= 2 && clean.link_colour === clean.names
           && clean.tinted === 0 && clean.boxed === 0 && clean.squiggles === 0 && clean.errors_titled === clean.errors;
         const caught = !!planted && !planted.error && planted.tinted >= 1 && (planted.errors === 0 || planted.squiggles >= 1);
@@ -14775,7 +14761,7 @@ export function makeChecks(env) {
       asks: "the chat is a formal chat input cell in the note, not a strip hovering on the panel (2026-11-24: 'replaced with a formal chat input cell as a canvas that then streams the chat output inline in the same obsidian panel'): a ```chat block in a note draws an input; Enter streams the reply token by token INTO the note above the block (amended by Item 210: not into a box in the cell), which stays at the foot; the context sent is the note above the cell; planted (__domvecPlantChatStrip) no cell",
       async run() {
         const arm = (planted, dry = 900) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           window.__domvecPlantChatStrip = ${planted}; window.__domvecChatDryMs = ${dry};
           const path = "domvec-checks/g422 chat.md";
@@ -14799,7 +14785,7 @@ export function makeChecks(env) {
                      no_strip: !document.querySelector(".domvec-chat:not(.domvec-chat-cell)") };
           } finally { leaf.detach(); window.__domvecPlantChatStrip = false; window.__domvecChatDryMs = 0; }
         })()`, { timeout: 240000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         // The real model, once (llama.cpp on CUDA, G-385): a turn it wrote, not the dry ticks.
         const real = await arm(false, 0);
         // The browser cell's own note ends in the cell, and the cell has no strip.
@@ -14825,7 +14811,7 @@ export function makeChecks(env) {
       asks: "a card's title is its editable header field and its grip, in every syntax (2026-11-24: 'I can't click and drag the ego panel anywhere'; 'the titles of cards are editable header fields for all syntaxes, markdown or otherwise'): on the ego card, pressing its # heading and moving 60px drags the card 60px; a still click there moves nothing and leaves the heading in the editable editor; Obsidian's inline title is hidden only where a # heading is the title; planted (__domvecPlantNoHeadingGrip) the press-and-move leaves the card where it was",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoHeadingGrip = ${planted};
           try {
             await app.plugins.getPlugin("domvec-bridge").cockpit.open(); await sleep(800);
@@ -14856,7 +14842,7 @@ export function makeChecks(env) {
                      cards: titles.length, title_rule_ok: titles.every((t) => t.h1 ? !t.inline : t.shown) };
           } finally { window.__domvecPlantNoHeadingGrip = false; }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.still_dx === 0 && Math.abs(clean.drag_dx + 60) <= 4 && clean.editable && clean.title_rule_ok;
         return { pass: ok && !!planted && !planted.error && planted.drag_dx === 0, evidence: { clean, planted } };
       },
@@ -14866,7 +14852,7 @@ export function makeChecks(env) {
       asks: "a +chat cell accompanies each panel (2026-11-24: 'A +chat cell should accompany the panels'): the ego card carries a +chat cell; pressing it gives the card's note a ```chat cell at its foot, drawn in the card with the cursor in its input; pressing again adds no second one; planted (__domvecPlantNoPlusChat) no +chat cell",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3);
           window.__domvecPlantCornerPlusChat = true;
           window.__domvecPlantNoPlusChat = ${planted};
@@ -14893,7 +14879,7 @@ export function makeChecks(env) {
             cp.undock(); await cp.open();      // leave the card clean (no corner +chat)
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.plus && clean.cells_in_note === 1 && clean.at_foot && clean.drawn && clean.focused;
         return { pass: ok && !!planted && planted.plus === false, evidence: { clean, planted } };
       },
@@ -14903,7 +14889,7 @@ export function makeChecks(env) {
       asks: "the ego card resizes from its edges (2026-11-25: 'I can't resize the ego markdown panel'): dragging its top-left corner 60px left and 50px up grows the card by that much, the editor inside grows with it, and the size is remembered; planted (__domvecPlantNoEdgeResize) the drag changes nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoEdgeResize = ${planted};
           const cp = app.plugins.getPlugin("domvec-bridge").cockpit;
           const K = "domvec-plane-card:ego:size", keepK = localStorage.getItem(K);
@@ -14927,7 +14913,7 @@ export function makeChecks(env) {
             if (keepK == null) localStorage.removeItem(K); else localStorage.setItem(K, keepK);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && Math.abs(clean.dw - 60) <= 3 && Math.abs(clean.dh - 50) <= 3 && clean.leaf_dh >= 40 && clean.saved;
         return { pass: ok && !!planted && !planted.error && planted.dw === 0 && planted.dh === 0, evidence: { clean, planted } };
       },
@@ -14937,7 +14923,7 @@ export function makeChecks(env) {
       asks: "edges between notes are live (2026-11-25: 'I also doubt we have any completeness on our dependency graph'): note a has a cell reading note b (b = Vault.read(...), a compiled link, G-420); editing b -- no Run press in a -- re-runs that cell, whose output then shows b's new text; planted (crossRun.plantOff) a's cell is not re-run and never sees the edit",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), cr = pl.crossRun;
           cr.plantOff = ${planted};
@@ -14958,7 +14944,7 @@ export function makeChecks(env) {
             for (const p of [pa, pb]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.edge_indexed === 1 && clean.reran >= 1 && clean.sees_after;
         return { pass: ok && !!planted && planted.edge_indexed === 1 && planted.reran === 0 && !planted.sees_after, evidence: { clean, planted } };
       },
@@ -14968,7 +14954,7 @@ export function makeChecks(env) {
       asks: "pull-apart (2026-11-24: 'dragging the sub-panels in and out of the main panels as their own cells and canvas'; 2026-11-25: 'pull-apart with our clear slate'): the pull-out button on a cell moves it into a note of its own drawn as a card on the plane, the source keeping a compiled link (Vault.read) where it stood; dropping that card on the source panel puts the cell back in the link's place and trashes the card's note -- the text round-trips; planted (pull.plantNoPull) nothing moves",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           pl.pull.plantNoPull = ${planted};
@@ -15009,7 +14995,7 @@ export function makeChecks(env) {
             for (const p of [path, np]) { const g = p && app.vault.getAbstractFileByPath(p); if (g) { try { desk.closePath(p); } catch {} await app.vault.delete(g).catch(() => 0); } }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.button && clean.pulled && clean.link_in_src && clean.cell_left_src && clean.card_on_plane && clean.cell_in_new
           && clean.drop_taken && clean.back_in && clean.in_place && clean.card_gone && clean.note_trashed;
         return { pass: ok && !!planted && !planted.error && planted.button && !planted.pulled, evidence: { clean, planted } };
@@ -15020,7 +15006,7 @@ export function makeChecks(env) {
       asks: "A note's panel moves between Obsidian's tabs and the 2D plane both ways: a tab dropped on the plane becomes a card at the drop point and the tab closes; a card dropped on a tab bar becomes a tab there and leaves the plane (2026-11-25).",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecPlantNoTabDrag = ${planted};
           const tag = (${planted} ? "p" : "c") + Date.now().toString(36), path = "domvec-checks/g433 " + tag + ".md";
@@ -15064,7 +15050,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.hover && clean.card_in && clean.tab_closed && clean.bar_hit && clean.drop_taken && clean.tab_out && clean.card_left && clean.same_group;
         return { pass: ok && !!planted && !planted.error && !planted.card_in && !planted.hover, evidence: { clean, planted } };
       },
@@ -15074,7 +15060,7 @@ export function makeChecks(env) {
       asks: "node definitions from the live namespace (PLUGIN_GOAL 187, spec 13d'): a python cell that defines a function and a class is run; the note's kernel publishes each with its ports -- a primitive with a default a widget [8], a Literal a choice, an object type a socket, the return an output; a HasTraits class's traits are widgets (Knob.level [3]); an imported name is not a node -- and the card draws one row per node; its widgets and choices are edited in place (B14) and write that one default into the cell, which re-runs (planted __domvecPlantNoEditRerun: the kernel keeps the old default); planted __domvecPlantAllSockets + __domvecPlantNoWidgetEdit: every port a socket, nothing editable",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecPlantAllSockets = ${planted}; window.__domvecPlantNoWidgetEdit = ${planted};
@@ -15135,7 +15121,7 @@ export function makeChecks(env) {
             for (let k = 0; k < 2; k++) { const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0); await sleep(1200); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.names.join() === "Box,Knob,scan" && clean.traits.level && clean.traits.bump && planted.traits.row.includes("level [3]") && clean.k_widget && clean.mode_choice && clean.url_socket && clean.out_list && clean.box_area
           && clean.rows.length === 3 && clean.rows.some((r) => r.startsWith("scan(url ●str, k ") && r.includes("→ list"))
           && clean.edited.inputs === 4 && clean.edited.k12 && clean.edited.deep && clean.edited.size && clean.edited.rest_kept
@@ -15149,7 +15135,7 @@ export function makeChecks(env) {
       asks: "the craft's circles and dashed edges are gone in 2D and 3D (PLUGIN_GOAL 182-186: 'completely do away with the graph view', 'circles gone', 'leftover edge and the deprecated node-based graph view artifacts'; 192 d: the dotted lines): with the graph open the craft group is not drawn and no tether line is on the plane; planted (__domvecPlantCraft) the group is drawn again",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const l = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           if (l && l.loadIfDeferred) await l.loadIfDeferred();
           const g = l && l.view; if (!g || !g.craft) return { error: "no graph view / craft" };
@@ -15165,7 +15151,7 @@ export function makeChecks(env) {
                      tether_lines: document.querySelectorAll(".domvec-tethers line, .domvec-tethers path").length };
           } finally { window.__domvecPlantCraft = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && !clean.graph_visible && clean.tethers === 0 && clean.body_shown && clean.body_orbs > 0;
         return { pass: ok && !!planted && !planted.error && planted.graph_visible, evidence: { clean, planted } };
       },
@@ -15175,7 +15161,7 @@ export function makeChecks(env) {
       asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): in a note where two cells define x, running the first marks BOTH fences in the editor with the one-definition message; after the second is changed to define y, a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantNoProblemMarks = ${planted};
@@ -15199,7 +15185,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.marked === 2 && clean.msg.includes("one definition") && clean.cleared;
         return { pass: ok && !!planted && planted.marked === 0, evidence: { clean, planted } };
       },
@@ -15209,7 +15195,7 @@ export function makeChecks(env) {
       asks: "an agent's run appears live in the app (G-384: 'Not built: the run appearing live in the app'): a ```agent block's button starts a smolagents CodeAgent over the kernel's tool panels, whose run is a new note under domvec/agents/ opened on the plane, growing one cell per step while the agent works -- the note is seen holding 1 cell before it holds 2; planted (plant_write_at_end) the note goes from 0 cells to 2 at once",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecAgentDry = { pace_s: 1.5, plant: ${planted}, replies: [
@@ -15239,7 +15225,7 @@ export function makeChecks(env) {
             for (const p of [path, note]) { const g = p && app.vault.getAbstractFileByPath(p); if (g) { try { desk.closePath(p); } catch {} await app.vault.delete(g).catch(() => 0); } } if (note && await app.vault.adapter.exists(note)) { try { desk.closePath(note); } catch {} await app.vault.adapter.remove(note).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.button && clean.counts.includes(1) && clean.counts.includes(2) && clean.on_plane;
         return { pass: ok && !!planted && planted.button && !planted.counts.includes(1) && planted.counts.includes(2), evidence: { clean, planted } };
       },
@@ -15249,7 +15235,7 @@ export function makeChecks(env) {
       asks: "the editor's five calls are the agent's tools (G-384: 'the editor's five calls (spec 11d) as tools'): an agent step calling create(...) makes that card on the 2D plane by the reader's own gesture method (EditorCalls.carry), while the run goes on; planted (plant_no_editor_tools) the agent has no create and no card appears",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           const tag = (${planted} ? "p" : "c") + Date.now().toString(36), card = "g430 card " + tag, cardPath = "domvec/graph/" + card + ".md";
@@ -15282,7 +15268,7 @@ export function makeChecks(env) {
             for (const p of [path, note, cardPath]) { const g = p && app.vault.getAbstractFileByPath(p); if (g) { try { desk.closePath(p); } catch {} await app.vault.delete(g).catch(() => 0); } } if (note && await app.vault.adapter.exists(note)) { try { desk.closePath(note); } catch {} await app.vault.adapter.remove(note).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.button && clean.created === 1 && clean.card && clean.body && clean.on_plane;
         return { pass: ok && !!planted && planted.button && planted.created === 0 && !planted.card, evidence: { clean, planted } };
       },
@@ -15292,7 +15278,7 @@ export function makeChecks(env) {
       asks: "a second slot kind, card: (G-240, Addendum XI 169 'everything is a plugin'): the +chat cell is a decoration in slot card:plus-chat; an extension added while running fills its own card: slot and every new card carries it; one whose decoration throws is recorded and the card is drawn regardless, +chat and all; one that asks for card:plus-chat, held by another, is refused; planted __domvecPlantNoSlotGuard: the taker gets the slot and new cards lose their +chat",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk, CS = window.__domvecCardSlot;
           const keep = CS.decorators.get("plus-chat");
           window.__domvecPlantCornerPlusChat = true;
@@ -15321,7 +15307,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.plus_chat_ext && clean.mark === "loaded" && clean.boom === "loaded" && clean.steal === "refused"
           && clean.drawn && clean.marked && clean.has_plus && clean.boom_recorded;
         return { pass: ok && !!planted && planted.steal === "loaded" && planted.drawn && !planted.has_plus, evidence: { clean, planted } };
@@ -15332,7 +15318,7 @@ export function makeChecks(env) {
       asks: "a revealed field of a MARKDOWN record is edited in place and written to its own record (spec 12h; M.8, 104): a slate's {ref} to a vault slate revealed, its row 'color blue' typed to 'color green' in place -- the record's own line becomes color<TAB>green, its other line untouched, and the reveal redraws from it; a web/code chunk's reveal stays read-only (151); planted __domvecPlantRevealReadOnly: no row edits, the record unchanged",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane, cp = plugin.cockpit;
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
@@ -15366,7 +15352,7 @@ export function makeChecks(env) {
             for (const q of [host, rec]) { try { d.closePath(q); } catch {} const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.revealed === "ok" && clean.editable.length >= 2 && clean.web_editable === 0 && clean.written && clean.other_kept && clean.redrawn;
         return { pass: ok && !!planted && planted.revealed === "ok" && planted.editable.length === 0 && !planted.written, evidence: { clean, planted } };
       },
@@ -15376,7 +15362,7 @@ export function makeChecks(env) {
       asks: "resolved-external for markdown records (spec 12h; 182, 184 a, O.1a): a slate field's {ref} HELD past the debounce and dropped on the plane opens its record as a panel at the drop point, joined to the slate by a SOLID line; a quick click opens nothing; held and dropped again it MOVES the one placement (no second card); the field's braces are kept and marked external while it is out; the panel dropped back on the slate closes and the field is revealed again, unmarked; planted plantNoExternal: the hold opens nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane, cp = plugin.cockpit;
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
           cp.plantNoExternal = ${planted};
@@ -15427,7 +15413,7 @@ export function makeChecks(env) {
             d.externals.clear();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.ref_under && !clean.click_opened && clean.placed && clean.near_drop && clean.line && clean.solid
           && clean.cards_of_rec === 1 && clean.moved && clean.back_taken && clean.back_closed && clean.back_revealed && clean.braces_external && clean.back_unmarked;
         return { pass: ok && !!planted && planted.ref_under && !planted.placed, evidence: { clean, planted } };
@@ -15438,7 +15424,7 @@ export function makeChecks(env) {
       asks: "the base tools as live objects -- a view's change re-runs the readers (187, 166, 167 c, T-10; spec 13h): a note whose python cell reads WebBrowser.url is indexed as a reader of the browser; when the browser cell's shown page changes (its own noteShown, as a navigation calls it) the cell re-runs with no Run press and its output is the new run's; a cell that does not read the browser is not re-run; planted toolRun.plantOff: no re-run",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), tr = pl.toolRun;
           tr.plantOff = ${planted};
@@ -15478,7 +15464,7 @@ export function makeChecks(env) {
             for (let k = 0; k < 2; k++) { for (const q of [path, other]) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); } await sleep(1200); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.indexed && !clean.other_indexed && clean.reran >= 1 && /g413 c/.test(clean.last) && clean.output && !clean.other_output;
         return { pass: ok && !!planted && !planted.error && planted.indexed && planted.reran === 0 && !planted.output, evidence: { clean, planted } };
       },
@@ -15488,7 +15474,7 @@ export function makeChecks(env) {
       asks: "chat as a live object (187, 182; spec 13h): Chat.messages() in a note's kernel is the note's turns, read from the note (the note is the record); a python cell reading it re-runs when the ```chat cell writes a turn, and prints the new count (2: the question and the reply); planted toolRun.plantOff: the reader is not re-run",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), tr = pl.toolRun;
           tr.plantOff = ${planted}; window.__domvecChatDryMs = 600;
@@ -15522,7 +15508,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.indexed && clean.turn_written && clean.reran >= 1 && clean.prints_2;
         return { pass: ok && !!planted && !planted.error && planted.turn_written && planted.reran === 0 && !planted.prints_2, evidence: { clean, planted } };
       },
@@ -15532,7 +15518,7 @@ export function makeChecks(env) {
       asks: "each code block of a chat reply is a cell (G-412; 187, 182; spec 13h: 'each code block a cell with the one code interface'): a ```chat turn whose reply holds a python block writes that block into the note as a fence that carries the cell controls (run, pull out) and runs -- print(6 * 7) gives 42 -- and Chat.messages() holds the reply with its block; planted __domvecPlantReplyFlat: the reply's fences are flattened to text, no cell",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecChatDryMs = 600; window.__domvecPlantReplyFlat = ${planted};
@@ -15570,7 +15556,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.fence_in_note && clean.controls.some((c) => /run/.test(c)) && clean.runs_42
           && /ROLES.*user.*assistant.*BLOCK/.test(clean.messages || "") && !/NOBLOCK/.test(clean.messages || "");
         return { pass: ok && !!planted && !planted.error && !planted.fence_in_note && planted.controls.length === 0, evidence: { clean, planted } };
@@ -15581,7 +15567,7 @@ export function makeChecks(env) {
       asks: "cell-defined tools handed to the agent (G-412; spec 13h, B20: 'a tool defined in a cell is a node on the plane AND a tool the agent is handed'): a note's python cell defines triple(x: int) -> int and is run; the note's ```agent block's run hands the agent triple as a tool that calls the live definition in that note's kernel -- the agent's step print(triple(5)) prints 15 into the run's note; planted plantNoCellTools: no such tool, the step fails on the name",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecAgentDry = { pace_s: 0.3, plantNoCellTools: ${planted}, replies: [
@@ -15615,7 +15601,7 @@ export function makeChecks(env) {
             for (const p of [path, note]) { const g = p && app.vault.getAbstractFileByPath(p); if (g) { try { desk.closePath(p); } catch {} await app.vault.delete(g).catch(() => 0); } } if (note && await app.vault.adapter.exists(note)) { try { desk.closePath(note); } catch {} await app.vault.adapter.remove(note).catch(() => 0); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.button && (clean.cell_tools || []).includes("triple") && clean.tripled_15;
         return { pass: ok && !!planted && planted.button && !(planted.cell_tools || []).includes("triple") && !planted.tripled_15, evidence: { clean, planted } };
       },
@@ -15625,7 +15611,7 @@ export function makeChecks(env) {
       asks: "the ego in 3D as the world is drawn (PLUGIN_GOAL 183: 'for 3D, we follow the graph formatting exactly as world: glowing 3D nodes ... hovering over higher rank nodes means more comprehensive canvases are billboarded ... selected and clicked for including and excluding from the plane view to relegate to the 3D UMAP'): an ego note not on the plane is a GLOWING world node in the ego's colour; the pointer held on it billboards its canvas (a note's outline, level 2; the ego's own canvas, level 3, lists its components -- more comprehensive); a click includes it on the plane and it leaves 3D; its card closed, it is relegated back and glows again; planted plantEgoHidden: item 76's rule -- no ego node drawn, nothing billboarded",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, desk = window.__domvecPlane;
           if (!g || !g.graph) return { error: "no graph" };
           g.plantEgoHidden = ${planted};
@@ -15663,7 +15649,7 @@ export function makeChecks(env) {
             return out;
           } finally { g.plantEgoHidden = false; g.egoHover(-1, -1); if (opened) { try { desk.closePath(opened); } catch {} } }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.free > 0 && clean.glowing === clean.free && clean.colour === "#ffc857"
           && clean.board && clean.board.level >= 2 && clean.ego_level === 3 && clean.ego_lines > clean.board.lines - 1 && clean.included && clean.left_3d && clean.relegated;
         return { pass: ok && !!planted && !planted.error && planted.glowing === 0 && !planted.board, evidence: { clean, planted } };
@@ -15674,7 +15660,7 @@ export function makeChecks(env) {
       asks: "the ego's artifacts' graph structure as links in 3D (G-400; PLUGIN_GOAL 183: 'glowing 3D nodes for chunks and the full graph structure of the ego's artifacts'): an ego note whose text links another ego note by [title](encodeURI(path)) is linked to it (brace-free, Item 213: no {ref}, no Vault.read); the lines drawn between the glowing world nodes are exactly the drawn pairs (two vertices each, in the ego's colour); planted plantNoEgoLinks: no pairs, no lines",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, d = window.__domvecPlane;
           if (!g || !g.graph) return { error: "no graph" };
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
@@ -15703,7 +15689,7 @@ export function makeChecks(env) {
             for (const p of [a, b, c]) { try { d.closePath(p); } catch {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.in_ego && clean.links_a.length === 2 && clean.links_a.every((p) => /g438 [bc] /.test(p))
           && clean.vertices === clean.pairs * 2 && clean.colour === "#ffc857" && clean.edges_stat === clean.pairs;
         return { pass: ok && !!planted && !planted.error && planted.links_a.length === 0 && planted.pairs === 0 && planted.vertices === 0, evidence: { clean, planted } };
@@ -15714,7 +15700,7 @@ export function makeChecks(env) {
       asks: "a third slot kind, cell: (G-240, Addendum XI 169 'everything is a plugin'): the cell controls beyond the core's run / terminal / open / unnest are extensions -- pull out in cell:pull-out, complete in cell:complete (on a wireframe only); an extension added while running puts its control on every newly drawn code cell; one that throws is recorded and the cell keeps the rest; a taker for cell:pull-out is refused; planted __domvecPlantNoSlotGuard: the taker wins and cells lose pull out",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), CS = window.__domvecCardSlot;
           const keep = CS.cellCtl.get("pull-out");
@@ -15746,7 +15732,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const has = (a, x) => (a || []).includes(x);
         const ok = !!clean && clean.exts.length === 2 && clean.mark === "loaded" && clean.boom === "loaded" && clean.steal === "refused" && clean.core_kept
           && clean.cells.length === 2 && clean.cells.every((c) => has(c, "cell:pull-out") && has(c, "cell:g439"))
@@ -15759,7 +15745,7 @@ export function makeChecks(env) {
       asks: "the terminal as a live object (G-413; spec 13h, the base tools): Terminal.last() in a kernel is the terminal pane's last command and output; a drawn note's cell that reads it re-runs when the pane runs a command -- with no Run press, its output naming that command; planted toolRun.plantOff: not re-run",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), tr = pl.toolRun, desk = pl.desk;
           tr.plantOff = ${planted};
@@ -15789,7 +15775,7 @@ export function makeChecks(env) {
             for (let k = 0; k < 2; k++) { const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0); await sleep(1000); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.indexed && clean.reran >= 1 && clean.names_command;
         return { pass: ok && !!planted && planted.indexed && planted.reran === 0 && !planted.names_command, evidence: { clean, planted } };
       },
@@ -15799,7 +15785,7 @@ export function makeChecks(env) {
       asks: "the search field as a live object (G-413; spec 13h, the base tools): Search.last() in a kernel is the 3D search field's query and the hits it shows; a drawn note's cell that reads it re-runs when the field searches -- with no Run press, its output naming the query; planted toolRun.plantOff: not re-run",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), tr = pl.toolRun, desk = pl.desk;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -15830,7 +15816,7 @@ export function makeChecks(env) {
             for (let k = 0; k < 2; k++) { const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0); await sleep(1000); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.indexed && clean.field_hits >= 0 && clean.reran >= 1 && clean.names_query;
         return { pass: ok && !!planted && !planted.error && planted.indexed && planted.reran === 0 && !planted.names_query, evidence: { clean, planted } };
       },
@@ -15840,7 +15826,7 @@ export function makeChecks(env) {
       asks: "a Stop cancels the chat's stream (G-412; spec 13h: 'a Stop cancels it'): while a reply streams, the chat cell shows a stop control; pressed, the stream ends at once, what streamed is kept as the turn, marked (stopped), and the input is free again; planted __domvecPlantNoStop: no stop control -- the reply runs to its end",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           window.__domvecChatDryMs = ${planted} ? 2500 : 6000; window.__domvecPlantNoStop = ${planted};
           const path = "domvec-checks/g442 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
@@ -15875,7 +15861,7 @@ export function makeChecks(env) {
             const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.stop_shown && clean.ms < 3000 && clean.turn_written && clean.marked && clean.stopped === 1 && clean.input_free && clean.stop_hidden;
         return { pass: ok && !!planted && !planted.error && !planted.stop_shown && planted.ms >= 2400 && !planted.marked, evidence: { clean, planted } };
       },
@@ -15885,7 +15871,7 @@ export function makeChecks(env) {
       asks: "chat centralized to + chat in cellbar.ts alongside + code, + terminal, + browser cell; no duplicate corner .domvec-plus-chat or floating .domvec-nbchat; 2D browser card split/exit controls grouped without overlap (PLUGIN_GOAL 200 d); planted (__domvecPlantNoCellBarChat + __domvecPlantCornerPlusChat) loses cellbar + chat and restores duplicate corner badge",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecPlantNoCellBarChat = ${planted};
@@ -15935,7 +15921,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.has_bar_chat && clean.corner_plus === 0 && clean.nbchat_overlay === 0
           && clean.chat_created && clean.chat_drawn && clean.browser_buttons_disjoint && clean.browser_corner_plus === 0;
         const caught = !!planted && !planted.error && !planted.has_bar_chat && planted.corner_plus === 1;
@@ -15981,7 +15967,7 @@ export function makeChecks(env) {
             await fetch(base + "/chat_stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: sess, reset: true }) }).catch(() => 0);
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.knows_code && clean.knows_port
           && clean.meta.history_turns === 1
           && (clean.meta.dropped_pins || []).includes("g444-pinA")
@@ -15995,7 +15981,7 @@ export function makeChecks(env) {
       asks: "panels: fly-to flies towards hovered 3D chunk nodes in chunks view and hovered browser panels (PLUGIN_GOAL 200 a; amends G-414): setting panels: fly-to ensures agent ego flight mode, hovering a chunk node in 3D chunks view moves the camera closer/aimed at it while previewing its billboard, and hovering a browser chunk engages fly-to; planted (plantNo3DHoverFly + rightclick) 0 3D hover flights",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
@@ -16075,7 +16061,7 @@ export function makeChecks(env) {
             if (plane) plane.style.visibility = planeVis;
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.mode_after_toggle === "ego" && clean.flown3d >= 1 && clean.cam_moved > 0.1
           && clean.browser_asked >= 1 && clean.post_search_flown >= 1 && clean.post_search_mode === "ego";
         const caught = !!planted && !planted.error && planted.flown3d === 0 && planted.browser_asked === 0 && planted.post_search_flown === 0;
@@ -16087,7 +16073,7 @@ export function makeChecks(env) {
       asks: "cell-graph connectivity & collapsed lone cells in ego.md (PLUGIN_GOAL 200 b): creating a cell links it in domvec/ego.md under ## Code cells as - [title](encodeURI(path)) and draws a 2D plane edge to cockpit.card; a lone unlinked cell collapsed on the plane attaches under ## Code cells in ego.md, and clicking that link unfolds it back on the plane; trashing cleans up; planted (desk.plantNoEgoAttach) no heading/link and 0 edges",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk, cp = pl.cockpit;
           const egoFile = app.vault.getAbstractFileByPath("domvec/ego.md");
@@ -16131,7 +16117,7 @@ export function makeChecks(env) {
             desk.refCache?.clear?.(); desk.drawLinks();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.linked_on_create && clean.edge_drawn && clean.unlinked_mid && clean.attached_on_collapse && clean.cleaned_on_remove;
         const caught = !!planted && !planted.linked_on_create && !planted.edge_drawn && !planted.attached_on_collapse;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -16142,7 +16128,7 @@ export function makeChecks(env) {
       asks: "fence-adaptive VS Code editor tools and clean single-row fence toolbar in markdown layout (PLUGIN_GOAL 200 e, 133): fence buttons sit on one non-overlapping row with language flair hidden; inside ```python fences, completions resolve installed modules ('from network' -> 'networkx'), cross-cell functions, and app tools, goto jumps across fences, and prose outside fences returns null; planted (__domvecPlantNoFenceVscode) disables fence tools",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           window.__domvecPlantNoFenceVscode = ${planted};
@@ -16214,7 +16200,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.single_row && clean.flairs_visible === 0
           && clean.prose_null && clean.has_networkx && clean.has_calc_metric && clean.jumped && clean.jump_line === 4;
         const caught = !!planted && !planted.error && !planted.has_networkx && !planted.has_calc_metric && !planted.jumped;
@@ -16226,7 +16212,7 @@ export function makeChecks(env) {
       asks: "deprecate purple slate_N variable notes and unify cell-graph / panel dialect (PLUGIN_GOAL 201 a): deprecated slate_N variable stubs migrate to plain # Heading markdown without purple slate chrome; panel header node syncs dynamically with the main # Heading and right-clicking toggles fold; standard [title](encodeURI(path)) links and Python variable dependencies draw visible links on the 2D plane and compile recursively in Craft; planted (__domvecPlantKeepDeprecatedSlate) leaves purple slate_N variable notes unmigrated",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk;
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -16296,7 +16282,7 @@ export function makeChecks(env) {
             desk.refCache?.clear?.(); desk.drawLinks();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && !clean.has_slate_fm && clean.has_heading && !clean.purple_slate
           && clean.head_synced && clean.plane_linked && clean.collapsed_ok && clean.craft_has_sec && clean.craft_has_edge;
         const caught = !!planted && !planted.error && planted.has_slate_fm;
@@ -16308,7 +16294,7 @@ export function makeChecks(env) {
       asks: "cursor-exit fence evaluation and inline tracebacks without Notice spam (PLUGIN_GOAL 201 b; amends G-419): typing incomplete Python ('math.') while cursor stays inside a ```python fence triggers 0 kernel runs, 0 SyntaxError Notice toasts, and 0 fence-header problem banners; exiting the fence runs the cell and renders outputs and tracebacks inline; planted (autoRun.plantRunInsideFence) fires mid-typing inside the fence",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const P = app.plugins.getPlugin("domvec-bridge");
           P.autoRun.plantRunInsideFence = ${planted};
@@ -16364,7 +16350,7 @@ export function makeChecks(env) {
             const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.runs_inside === 0 && clean.syntax_notices === 0
           && clean.df_banners === 0 && clean.fac_ok && clean.inline_trace && clean.err_notices === 0;
         const caught = !!planted && !planted.error && planted.runs_inside >= 1;
@@ -16376,7 +16362,7 @@ export function makeChecks(env) {
       asks: "low-latency complete VS Code helper standard for fenced code cells (PLUGIN_GOAL 201 c): completing after 'np.' resolves numpy's real attributes ('array', 'zeros', 'linalg') without buffer-word pollution ('import', 'numpy'), caches receiver attributes locally for < 15 ms repeat prefix completions, and offers auto-imports ('Path' -> pathlib) and Python snippets; planted (__domvecPlantPollutedAttrComplete) pollutes 'np.' with buffer words",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const desk = app.plugins.getPlugin("domvec-bridge").desk;
           window.__domvecPlantPolluteDotCompletions = ${planted};
@@ -16435,7 +16421,7 @@ export function makeChecks(env) {
             const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.has_array && clean.has_zeros && clean.has_linalg
           && !clean.polluted_import && !clean.polluted_numpy && clean.cached_ms < 25 && clean.cached_has_array
           && clean.has_auto_import && clean.has_def_snippet;
@@ -16448,7 +16434,7 @@ export function makeChecks(env) {
       asks: "direct cross-notebook variable references and global topological DAG compilation (PLUGIN_GOAL 201 d; closes O-5): variables defined in one notebook are referenced directly in another notebook without Vault.read; running the downstream notebook compiles and runs upstream cells first in topological order, editing the upstream notebook re-runs the downstream notebook automatically, and 2D plane links draw variable edges; planted (no-cross-vars + dataflow.plantNoCrossNote) fails with NameError",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const P = app.plugins.getPlugin("domvec-bridge"), desk = P.desk;
           const base = P.settings.sidecar.replace(/[/]+$/, "");
@@ -16499,7 +16485,7 @@ export function makeChecks(env) {
             desk.refCache?.clear?.(); desk.drawLinks();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.edge_drawn && clean.first_60 && clean.updated_600;
         const caught = !!planted && !planted.error && !planted.first_60 && !planted.updated_600;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -16510,7 +16496,7 @@ export function makeChecks(env) {
       asks: "ego default system prompt, per-chat-cell system prompt UI, and programmatic Chat.send streaming (PLUGIN_GOAL 201 e): domvec/ego.md holds ## System prompt instructing how to instantiate base cells and slim tool calls; each ```chat cell displays/edits its system prompt defaulting to ego.md's; Chat.send(prompt, note=...) in Python streams replies into markdown notebooks in-context; planted (no-chat-system + __domvecPlantNoChatSysUI) hides UI and strips ego system prompt",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const P = app.plugins.getPlugin("domvec-bridge");
           const base = P.settings.sidecar.replace(/[/]+$/, "");
@@ -16563,7 +16549,7 @@ export function makeChecks(env) {
             }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.ego_has_tool_inst && clean.has_sys_ui
           && clean.sys_ui_matches_ego && clean.streamed_in_note && clean.system_chars > 120;
         const caught = !!planted && !planted.error && !planted.has_sys_ui && planted.system_chars < 40;
@@ -16575,7 +16561,7 @@ export function makeChecks(env) {
       asks: "interactive recursively-chunked ```tool cells, slim smolagents dict schemas, cursor-exit calls, back/forward stack, and vanishing upward history (PLUGIN_GOAL 201 f; extends G-421): a ```tool block with {\"search\": {\"search\": \"trie\", \"chunks\": true}} renders markdown instructions, back/forward stack buttons, and recursive child chunks; cursor-exit executes in-place, back/forward navigates the stack, and compact history lines above ```tool collapse into a vanishing strip that expands on hover; planted (no-tool-cell + __domvecPlantNoToolHistory) disables execution and history",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const P = app.plugins.getPlugin("domvec-bridge");
           const base = P.settings.sidecar.replace(/[/]+$/, "");
@@ -16641,7 +16627,7 @@ export function makeChecks(env) {
             const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.drawn && clean.has_instructions && clean.nav_btns >= 2
           && clean.child_btns >= 1 && clean.back_ok && clean.hist_count >= 2 && clean.vanished_lines >= 1;
         const caught = !!planted && !planted.error && !planted.back_ok && planted.hist_count === 0;
@@ -16653,7 +16639,7 @@ export function makeChecks(env) {
       asks: "unified vertical []() retrieval UI matching 3D SearchField (PLUGIN_GOAL 201 g): typing [query]() renders the vertical twin of SearchField with showing k / n results · retrieved of matching, web search button, rank badges, ≈ similar pivot, soft scroll brightness, and live 3D hover fly-to; planted (__domvecPlantUnunifiedRetrieval) falls back to legacy header without k/n controls, rank badges, or ≈ pivot",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10);
           const P = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantUnunifiedRetrieval = ${planted};
@@ -16700,7 +16686,7 @@ export function makeChecks(env) {
             const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.is_vertical_twin && clean.k_inputs === 2
           && clean.rank_badges >= 1 && clean.sim_btns >= 1 && clean.hover_delta >= 1 && clean.sim_delta >= 1;
         const caught = !!planted && !planted.error && !planted.is_vertical_twin && planted.k_inputs === 0 && planted.rank_badges === 0;
@@ -16712,7 +16698,7 @@ export function makeChecks(env) {
       asks: "every note the plugin writes links by the standard [title](encodeURI(path)) (G-446/G-448, AGENT_HANDOFF invariant 3: never [[wiki]]): a chat turn's prompt, reply and index notes link their notebook, each other and a vault context note in that form, and every such link resolves to a note; planted: the same detector over the legacy [[...]] text flags it",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const chats = window.__domvecNbChats;
           if (!chats || !chats.record) return { error: "no record" };
           const folder = "domvec-checks", stem = "g456-" + Date.now().toString(36);
@@ -16754,7 +16740,7 @@ export function makeChecks(env) {
       asks: "a chat reply streams INTO the note and nowhere else (2026-11-28: 'duplicate outputs streamed to our markdown from chat responses ... stream everything into the markdown cell ... using special ``` based blocks'): while it streams, the note already holds the partial turn above the ```chat fence; at the end the reply's text is on screen exactly once, a ``` block in it renders as a cell, and the chat cell is still at the foot -- on the 2D graph editor's card AND in a tab of the same note, alike, and after the note is DRAGGED tab -> card and card -> tab (Item 212: the two views of one notebook stay uniform); planted __domvecPlantStreamAppend: each streamed rewrite is appended, not replaced -- the reply is in the note (and on screen) more than once",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const mark = "MARKg457" + (${planted} ? "p" : "c") + Date.now().toString(36);
           window.__domvecChatDryText = mark + " here is code:" + NL + NL + F + "python" + NL + "x457 = 1" + NL + F + NL + NL + "done.";
@@ -16839,7 +16825,7 @@ export function makeChecks(env) {
       asks: "the ego's cell graph links by the pivot's two edge kinds in 3D AND on the 2D editor alike (G-438 aligned to Items 200-201: 'show the code dependency graph and variable links between cells as the same pure-graph form'; Item 212): a notebook that READS a top-level name another notebook DEFINES is linked to it, and a [title](encodeURI(path)) link is an edge too; the 2D plane draws the same variable pair, and the three cards open where none covers another (a link stays visible); planted plantNoEgoVarLinks: the 3D variable edge is gone while the markdown-link edge stays; planted __domvecPlantCascade: the cards cover each other",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, d = window.__domvecPlane;
           if (!g || !g.graph) return { error: "no graph" };
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -16874,7 +16860,7 @@ export function makeChecks(env) {
             for (const p of [a, b, c]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.in_ego && clean.var_3d && clean.md_3d && clean.var_2d && !clean.overlap;
         return { pass: ok && !!planted && !planted.error && !planted.var_3d && planted.md_3d && planted.overlap, evidence: { clean, planted } };
       },
@@ -16884,7 +16870,7 @@ export function makeChecks(env) {
       asks: "links between panels on the 2D editor redraw on the next frame (2026-11-28: 'significant latency on links drawing between panels'): an edit that makes one notebook read another's variable shows the link in < 80 ms, and a dragged card's link follows it in < 80 ms, over 4 trials each; the plane holds ONE link layer (none left by a reloaded desk); planted __domvecPlantLinkPoll: only the 250 ms poll -- the slowest trial is >= 100 ms",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantLinkPoll = ${planted};
           d.linksOff(); d.linksOn();
@@ -16924,7 +16910,7 @@ export function makeChecks(env) {
             for (const p of [a, b]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const max = (xs) => Math.max(...(xs || [2000]));
         const ok = !!clean && max(clean.edit_ms) < 80 && max(clean.drag_ms) < 80 && clean.layers === 1;
         return { pass: ok && !!planted && Math.max(max(planted.edit_ms), max(planted.drag_ms)) >= 100, evidence: { clean, planted } };
@@ -16935,7 +16921,7 @@ export function makeChecks(env) {
       asks: "brace-free links (Item 213: 'we're going brace-free on our markdown syntax'): a note whose text holds {other} or Vault.read('other') is NOT linked to it -- not on the 2D editor, not in 3D -- while a [title](encodeURI(path)) link in the same kind of note is; planted __domvecPlantBraceLinks: the old brace/Vault.read parse links them again",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, d = window.__domvecPlane;
           if (!g) return { error: "no graph" };
           const NL = String.fromCharCode(10), L = String.fromCharCode(123), R = String.fromCharCode(125);
@@ -16965,7 +16951,7 @@ export function makeChecks(env) {
             for (const p of [t, br, md]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && !clean.brace_3d && !clean.brace_2d && clean.md_3d && clean.md_2d;
         return { pass: ok && !!planted && !planted.error && planted.brace_3d && planted.brace_2d, evidence: { clean, planted } };
       },
@@ -16975,7 +16961,7 @@ export function makeChecks(env) {
       asks: "the chat -> tool loop in place (Item 201: 'linked calls on the tool-chain are rendered in-place from chat model outputs ... tool call histories ... just above the main tool cell'): a chat reply holding a ```tool block renders it as a tool cell, the call runs, and its compact history line is written just above that tool cell; the hits read as text (never '<bound method'); on the 2D editor card AND in a tab; planted __domvecPlantNoReplyTools: the block renders but never runs (no history line)",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
           const path = "domvec-checks/g466 " + tag + ".md";
@@ -17020,7 +17006,7 @@ export function makeChecks(env) {
       asks: "+ tool in the cell bar (Item 201: 'instantiate the tool cell, which effectively exposes all actions that can be taken on a given cell's interactive components'): pressed in a note holding a ```browser cell, it appends a ```tool cell bound to THAT cell's page with chunks on, which draws as a tool cell -- on the 2D editor card AND in a tab; planted __domvecPlantNoCellBarTool: no + tool",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
           const path = "domvec-checks/g467 " + tag + ".md", url = "https://example.org/g467";
@@ -17060,7 +17046,7 @@ export function makeChecks(env) {
       asks: "a browser tool cell with chunks: true opens onto its page's stored chunks (Item 201: 'chunks:bool is meant to indicate the navigation to linked tools'; B2): for a page the store holds, the drawn tool cell lists that page's chunks -- not 'navigate or scan a page' -- on the 2D editor card AND in a tab; planted: a page the store does not hold shows exactly that message (the detector can tell the two apart)",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge");
           let url = ""; try { url = pl.activeBrowser().webview.getURL(); } catch {}
@@ -17099,7 +17085,7 @@ export function makeChecks(env) {
       asks: "a browser cell's bar is not jumbled on the 2D editor (Item 200: 'the buttons on the markdown panel are way too jumbled together'): in a narrow card or a tab it is ONE row with nothing overflowing -- back, forward, reload, address, and a '⋯' nothing covers -- and '⋯' opens the six toggles (scan, live, save offline, offline, desktop, boxes); the same note in a wide tab shows them in the row; planted __domvecPlantJumbledBar: the old bar (more than one row, or overflowing)",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantJumbledBar = ${planted};
           const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
@@ -17146,7 +17132,7 @@ export function makeChecks(env) {
       asks: "drawing a ```tool cell is not a call (Item 201: 'exiting the ``` fields would then produce the call'): re-opening the same note's card three times leaves its tool stack where it was -- on the 2D editor card AND in a tab; planted __domvecPlantNoPeek: each draw pushes a frame",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantNoPeek = ${planted};
           const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
@@ -17185,7 +17171,7 @@ export function makeChecks(env) {
       asks: "the 3D graph fills its Obsidian tab at any size without warping (Item 215): the canvas reaches the tab's bottom edge, and after shrinking the tab to 500px and restoring it the camera aspect equals the canvas's own width/height; planted domvec-plant-graph-pad: Obsidian's view padding comes back and a band shows under the canvas",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const lf = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           if (!lf) return { error: "no graph view" };
           const v = lf.view, c = v.contentEl, gc = c.querySelector(".domvec-graph-canvas");
@@ -17204,7 +17190,7 @@ export function makeChecks(env) {
           return out;
           } finally { c.style.height = ""; c.toggleClass("domvec-plant-graph-pad", false); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const fits = (x) => Math.abs(x.aspect - x.want) < 0.01;
         const ok = !!clean && !clean.error && clean.gap <= 1 && clean.back.gap <= 1 && fits(clean.small) && fits(clean.back);
         return { pass: ok && !!planted && !planted.error && planted.gap >= 20, evidence: { clean, planted } };
@@ -17215,7 +17201,7 @@ export function makeChecks(env) {
       asks: "back/forward in a tool cell move the NOTE with the view (Item 201: the cell's stack is navigable; the fence is the call): after two searches, back shows the first and the fence holds the first, forward the second; one query key in the fence, not a stale search beside a new query -- on the 2D editor card AND in a tab; planted __domvecPlantNavKeepsFence + __domvecPlantTwoQueryKeys: the fence keeps the last call after back",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantNavKeepsFence = ${planted}; window.__domvecPlantTwoQueryKeys = ${planted};
           const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
@@ -17262,7 +17248,7 @@ export function makeChecks(env) {
       asks: "every control on a 2D editor card's header says what it does (the goal's 'ambiguous behavior'): web/ego, sooner, later, similar, minimise and close each carry a tooltip naming its action; planted __domvecPlantNoHeadTitles: bare words, as before",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, NL = String.fromCharCode(10);
           window.__domvecPlantNoHeadTitles = ${planted};
           const path = "domvec-checks/g473 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
@@ -17281,7 +17267,7 @@ export function makeChecks(env) {
             const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.shown >= 6 && clean.titled === clean.shown;
         return { pass: ok && !!planted && !planted.error && planted.titled === 0, evidence: { clean, planted } };
       },
@@ -17291,7 +17277,7 @@ export function makeChecks(env) {
       asks: "a notebook's prose wraps to its card (Items 131-132 keep the slate's type and tabs; the goal's flaws pass): domvec/ego.md on the 2D editor AND in a tab holds no prose line wider than its editor; planted body.domvec-plant-nb-nowrap: the old no-wrap, a paragraph runs off the card",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, path = "domvec/ego.md";
           document.body.toggleClass("domvec-plant-nb-nowrap", ${planted});
           let leaf = null, opened = false;
@@ -17324,7 +17310,7 @@ export function makeChecks(env) {
       asks: "a cell's output markers are not prose (the goal's screenshot pass, 2026-11-28: the Downstream Consumer card drew '<!-- nb-output hash=... -->' as four wrapped lines): a note with a recorded output, on the 2D editor AND in a tab, draws neither marker line while the cursor is elsewhere, still draws the output, and draws the open marker again when the cursor is on it; planted __domvecPlantMarkersVisible: both drawn",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantMarkersVisible = ${planted};
           const path = "domvec-checks/g477 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
@@ -17404,7 +17390,7 @@ export function makeChecks(env) {
             if (f && prev !== null) await app.vault.modify(f, prev);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && !clean.error && clean.added && clean.absolute_written && !clean.relative_written
                    && !!planted && !planted.error && planted.relative_written && !planted.absolute_written,
                  evidence: { clean, planted } };
@@ -17415,7 +17401,7 @@ export function makeChecks(env) {
       asks: "a pin's address line is not prose (screenshot pass 2026-11-29: the clipboard card drew '<!-- cid:... -->' as three wrapped lines per pin): a note of pins, on the 2D editor AND in a tab, draws no cid line while the cursor is elsewhere, still draws the pinned text, and draws the line again when the cursor is on it; planted __domvecPlantCidMarkersVisible: both drawn",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantCidMarkersVisible = ${planted};
           const path = "domvec-checks/g493 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
@@ -17457,7 +17443,7 @@ export function makeChecks(env) {
       asks: "opening a notebook writes nothing to the vault until someone chats (2026-11-29: an empty chat panel wrote 'domvec/chunks/chat <note>.md' for every notebook drawn -- 3,744 files): a fresh notebook opened on the 2D editor AND in a tab adds no file under domvec/chunks; planted __domvecPlantChatNoteAlways: the placeholder note is written, as before",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantChatNoteAlways = ${planted};
           const path = "domvec-checks/g492 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
@@ -17496,7 +17482,7 @@ export function makeChecks(env) {
       asks: "a chunk fence whose cid the store does not hold says so -- not 'sidecar unreachable' while the sidecar is serving (the goal's 'ambiguous behavior'; screenshot pass): a stored page's note whose cid is absent reads 'not in the store' on the 2D editor card AND in a tab, with /health answering; planted __domvecPlantOfflineAmbiguous: 'sidecar unreachable', as before",
       async run() {
         const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantOfflineAmbiguous = ${planted};
           const pl = app.plugins.getPlugin("domvec-bridge");
@@ -17531,7 +17517,7 @@ export function makeChecks(env) {
       asks: "clicking a card's header node compiles its note over its pulled-out cells (Item 201: 'clicking on the node compiles the markdown in sequence over the node containment'): a note with two code cells, one pulled out (its line now [title](path)), on the 2D editor -- a plain click on the pill shows the note in sequence with the pulled cell's code back in its place; a second click restores the editor; planted __domvecPlantNoCompile: the click does nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantNoCompile = ${planted};
           const tag = (${planted} ? "p" : "c") + Date.now().toString(36);
@@ -17574,7 +17560,7 @@ export function makeChecks(env) {
             for (const q of [path, ...made]) { const x = app.vault.getAbstractFileByPath(q); if (x) await app.vault.delete(x).catch(() => 0); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.pulledOut && clean.compiled && clean.inlined >= 1 && clean.inSequence && clean.restored;
         return { pass: ok && !!planted && !planted.error && planted.pulledOut && !planted.compiled, evidence: { clean, planted } };
       },
@@ -17584,7 +17570,7 @@ export function makeChecks(env) {
       asks: "everything is a plugin (G-240, Addendum XI 169): the block features are extensions in named slots -- the running plugin has agent, chat and tool loaded in codeblock slots; its own Slots, given an extension claiming the core's python slot, one that throws, and one switched off, refuses the first (it never runs), records and skips the second, leaves the third unloaded, and loads the rest; the core runs on (the cockpit opens); planted (__domvecPlantNoSlotGuard) the core slot is taken",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantNoSlotGuard = ${planted};
           try {
@@ -17601,7 +17587,7 @@ export function makeChecks(env) {
                      ran, core_runs: !!document.querySelector(".domvec-cockpit-card") };
           } finally { window.__domvecPlantNoSlotGuard = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const has = (xs, x) => Array.isArray(xs) && xs.includes(x);
         const ok = !!clean && ["agent", "chat", "tool"].every((x) => has(clean.live_loaded, x)) && has(clean.refused, "evil") && !has(clean.ran, "evil")
           && has(clean.failed, "boom") && has(clean.off, "off1") && !has(clean.ran, "off1") && has(clean.ran, "good") && clean.core_runs;
@@ -17613,7 +17599,7 @@ export function makeChecks(env) {
       asks: "natural-language-first prototyping (G-238, Addendum XI 167): a python cell that is a wireframe -- def add(a, b) with a docstring and a ... body -- shows a complete control; pressing it retrieves from the store with the docstring, the local model completes the function, and the cell is rewritten with the docstring kept and a real body, which runs: add(2, 3) prints 5; a cell that is not a wireframe shows no control; planted (__domvecPlantNoComplete) the cell stays a wireframe",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantNoComplete = ${planted};
@@ -17648,7 +17634,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.buttons === 1 && clean.per[1] === 0 && clean.completed && clean.runs_5;
         return { pass: ok && !!planted && planted.buttons === 1 && !planted.completed, evidence: { clean, planted } };
       },
@@ -17658,7 +17644,7 @@ export function makeChecks(env) {
       asks: "a whole multi-component wireframe completed in order (G-238, Addendum XI 167: 'then each component completed'): one python cell holds two wireframes, sum_squares (its docstring names square) above square; complete fills BOTH, square first, then sum_squares with square handed to it as already written; the cell runs and sum_squares([1, 2, 3]) prints 14; planted __domvecPlantCompleteUnordered: source order (sum_squares first, nothing handed on)",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantCompleteUnordered = ${planted};
@@ -17694,7 +17680,7 @@ export function makeChecks(env) {
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 240000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.button && clean.order.join() === "square,sum_squares" && clean.both && clean.runs14;
         return { pass: ok && !!planted && planted.button && planted.order[0] === "sum_squares", evidence: { clean, planted } };
       },
@@ -17704,7 +17690,7 @@ export function makeChecks(env) {
       asks: "the comm bridge (spec 13e; the live objects of 187 and 194's 'measuring the changes instantly'): a cell run with the plugin's own runCell opens a comm; the plugin's comm() reads its open and its message from the note kernel's log; a comm_msg the plugin sends reaches the object, whose state the next run reads back; planted (__domvecPlantNoComm) the traffic is never seen",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.getPlugin("domvec-bridge"), S = P.sidecar;
           const note = "domvec-checks/g408 comm " + (${planted} ? "planted" : "clean") + ".md";
           window.__domvecPlantNoComm = ${planted};
@@ -17725,7 +17711,7 @@ export function makeChecks(env) {
                      msg_v2: msgs.some((m) => m.type === "comm_msg" && m.data && m.data.v === 2), seq: log && log.seq, back };
           } finally { window.__domvecPlantNoComm = false; }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.opened && clean.msg_v2 && clean.back === "3";
         const caught = !!planted && !planted.error && !planted.opened && !planted.msg_v2;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -17754,7 +17740,7 @@ export function makeChecks(env) {
       asks: "the cockpit is a PLAIN Obsidian note (PLUGIN_GOAL 193-194: 'the second image is what I would have expected'; the syntax's work offloaded to code cells): domvec/ego.md is a heading, prose and one python cell; its card draws no slate layer (no field rows, no {ref} chips); editing throttle and query IN THE CELL moves the craft's throttle and runs the search; planted (__domvecPlantSlateOnly) the cell is not read and the edits do nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.getPlugin("domvec-bridge");
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           window.__domvecPlantSlateOnly = ${planted};
@@ -17779,7 +17765,7 @@ export function makeChecks(env) {
           }
           return out;
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.heading && clean.cell && clean.slate_layers === 0 && clean.titles_drawn === 0 && clean.wrote && clean.throttle === clean.want && clean.searched;
         const caught = !!planted && !planted.error && planted.throttle !== planted.want && !planted.searched;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -17790,7 +17776,7 @@ export function makeChecks(env) {
       asks: "edits re-run (PLUGIN_GOAL 194: 'measuring the changes instantly ... do away with calling in the terminal'): in a note of two python cells (x = 1; y = x * 2, printed), editing x to 5 and pausing -- no Run press -- runs that cell and its reader, whose output reads Y 10; planted (autoRun.plantOff) the output stays Y 2",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.getPlugin("domvec-bridge");
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const path = "domvec-checks/g419 autorun " + (${planted} ? "planted" : "clean") + " " + Date.now().toString(36) + ".md";
@@ -17813,7 +17799,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, before, y10: after.includes("Y 10"), stats: { ...P.autoRun.stats } };
           } finally { P.autoRun.plantOff = false; leaf.detach(); }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !!clean && !clean.error && clean.before && clean.y10 && !!planted && !planted.error && planted.before && !planted.y10;
         return { pass, evidence: { clean, planted } };
       },
@@ -17823,7 +17809,7 @@ export function makeChecks(env) {
       asks: "links are compiled, never wiki links (PLUGIN_GOAL 194, T-4; O-7): link(a, b) writes a python cell in a reading b (`b = Vault.read(...)`), the plane draws a line between their cards from it, and commit(s, a, b) makes a NEW note whose one cell reads each member and RUNS on the reservoir (194 f); planted (editor.plantWikiLink) link writes a wiki link and no cell",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane;
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const tag = (${planted} ? "p" : "c") + Date.now().toString(36);
@@ -17849,7 +17835,7 @@ export function makeChecks(env) {
             for (const q of [driver, P(A), P(B), P(S)]) { try { await d.trash(q); } catch (e) {} }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.a_cell && !clean.a_wiki && clean.drawn && clean.s_reads === 2 && clean.s_ran && !clean.s_wiki;
         const caught = !!planted && !planted.error && planted.a_wiki && !planted.a_cell;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -17860,7 +17846,7 @@ export function makeChecks(env) {
       asks: "an app tool in its base canvas form, in the same editor (PLUGIN_GOAL 195: 'agent-facing smol-tools interfaces ... exposed in the same graphical editor for the user to verify ... rendered in their base canvas form that is likely the pure string form the agents/code would effectively see'): a ```tool block naming Database draws its calls-only listing, read-only, holding Database.search; planted (__domvecPlantNoToolPanel) only the raw block",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           window.__domvecPlantNoToolPanel = ${planted};
           const path = "domvec-checks/g421 tool " + Date.now().toString(36) + ".md";
@@ -17873,7 +17859,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, drawn: !!box, calls: !!pre && pre.textContent.includes("Database.search("), readonly: !!box && !box.querySelector("[contenteditable=true], textarea, input") };
           } finally { window.__domvecPlantNoToolPanel = false; leaf.detach(); await app.vault.delete(f); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !!clean && clean.drawn && clean.calls && clean.readonly && !!planted && !planted.drawn;
         return { pass, evidence: { clean, planted } };
       },
@@ -17883,7 +17869,7 @@ export function makeChecks(env) {
       asks: "hovering a CHUNK node in the 3D view opens its billboard as a preview (PLUGIN_GOAL 192: 'I should be able to view the panel billboard previews when hovering'): in fly-to mode, a pointer move onto chunk nodes on screen -- through the pane's own pointer handler -- opens THAT node's panel (or its unit's) within the dwell, and a move off onto empty canvas lets it go; planted (plantNo3DHoverPanel) no hover opens anything",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
@@ -17946,8 +17932,7 @@ export function makeChecks(env) {
             v.setPanelsOn(was); if (plane) plane.style.visibility = planeVis;
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.tried >= 3 && clean.own >= Math.ceil(clean.tried * 0.75) && clean.released >= Math.ceil(clean.tried * 0.75);
         const caught = !!planted && !planted.error && planted.tried >= 3 && planted.opened === 0;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -17958,7 +17943,7 @@ export function makeChecks(env) {
       asks: "hover a chunk node, then click it, and ITS panel opens (PLUGIN_GOAL 157: 'hovering the mouse over one of the chunk nodes ... doesn't allow me to click on the hovered node to open the panel'): in chunk view, for chunk nodes on screen, a pointer move onto the node then a press and release at the same point -- through the pane's own pointer handlers -- leaves that node's panel open and not a mere preview, and what is under the pointer at the node is the 3D canvas (or a pass-through preview), never another panel; planted (every pick proxy's raycast disabled AND plantNoClickFallback -- the click resolved as the hover shows it) no click reaches a node",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const frame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
@@ -18036,8 +18021,7 @@ export function makeChecks(env) {
             for (const id of [...v.billboards.keys()]) if (!open0.has(id)) v.closeBillboard(id);
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.tried >= 8 && c.blocked === 0 && c.opened >= Math.ceil(c.tried * 0.9) && !p.error && p.opened === 0,
@@ -18050,7 +18034,7 @@ export function makeChecks(env) {
       asks: "a graph click takes ONE browser to the page -- the one on screen (PLUGIN_GOAL 157: two browser tabs, 'both browser tabs open the same page when I click on a node', the hidden one was playing music): with a shown browser tab and a hidden one used more recently, the graph's reveal reaches only the shown tab, no other browser leaf; planted (plantRevealAll) every browser leaf is sent",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.plugins["domvec-bridge"];
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!plugin || !g) return { error: "no plugin or graph" };
@@ -18105,8 +18089,7 @@ export function makeChecks(env) {
             try { app.workspace.requestResize?.(); } catch (e) { /* older API */ }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return {
           pass: !c.error && c.a_rect && c.a_rect[0] === 0 && c.b_rect[0] > 0
@@ -18121,7 +18104,7 @@ export function makeChecks(env) {
       asks: "keys typed into text never drive (PLUGIN_GOAL 116): with the pointer over the 3D view, a W pressed while a plane panel's markdown editor or an input field has the focus is the text's -- the camera does not move and the refusal is counted -- and the same W with nothing focused drives; planted (plantKeysThroughText) the editor's W drives the camera",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const d = window.__domvecPlane, cam = v.graph.camera(), ctl = v.graph.controls();
           const save = { p: cam.position.clone(), t: ctl.target.clone() };
@@ -18152,8 +18135,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.editor_focused && !x.in_editor.took && x.in_editor.moved === 0 && !x.in_input.took && x.in_input.moved === 0
           && x.nothing_focused.took && x.nothing_focused.moved > 0 && x.refused >= 2;
         return { pass: ok(clean) && !!planted && planted.in_editor.took && planted.in_editor.moved > 0, evidence: { clean, planted } };
@@ -18186,8 +18168,7 @@ export function makeChecks(env) {
             v.plantDriftCap = false; v.driftInCheck = false;
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.idle && clean.ratio >= 0.95 && planted.ratio <= 0.15, evidence: { clean, planted } };
       },
     },
@@ -18196,7 +18177,7 @@ export function makeChecks(env) {
       asks: "zoom passes through the cockpit (PLUGIN_GOAL 75, G-274): in the ego view's third person, wheel-in over the 3D view closes the chase on the vehicle and passes INTO the cockpit -- first person, the camera at the vehicle -- and wheel-out from that cockpit backs out to third person; a wheel-out in a cockpit entered by the keyboard is the ordinary zoom -- and its leftover momentum does not carry into the chase or the cockpit after V (the chase only closes, the cockpit is AT the vehicle); planted (plantNoZoomThrough) the wheel never changes the view, (plantKeepMomentum) the controls' damped zoom keeps moving the placed camera; a recentre's camera tween still in flight, and its deferred tighten, do not overwrite the chase or the cockpit (planted plantKeepTween + plantLateTighten: they do); a zoom floor the map left (the focus node's fit) does not clamp the chase -- planted plantFloorInChase it does; the chase is D behind and 0.35 D up PERPENDICULAR to the heading even when the camera's up leans along it -- planted plantLeanUp it is not (run 96)",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const a = v.agent, cam = v.graph.camera(), ctl = v.graph.controls();
           const el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
@@ -18307,8 +18288,7 @@ export function makeChecks(env) {
             a.setMode(save.mode);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.entered && x.at_vehicle < 1e-3 && x.closing.length >= 2 && x.closing[1] < x.closing[0]
           && x.backed_out && x.keyboard_cockpit_kept;
         const m = (clean && clean.momentum) || {}, mc = m.clean || {}, mp = m.planted || {};
@@ -18329,7 +18309,7 @@ export function makeChecks(env) {
       asks: "the reader's own artifacts live in the ego (PLUGIN_GOAL 74c, 77): a prompt sent from a notebook's chat is written, as it is sent, into a prompts note linked back to its notebook and out to what it was given -- and that note, like a plain markdown panel on the plane, is an ego artifact: a node of the craft and a member of the sidecar's ego set; planted (plantPromptsUnkept) the prompt leaves nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -18376,8 +18356,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.prompts_note && x.has_prompt && !x.index_dup && x.links_back && x.craft_has_prompts && x.ego_has_prompts && x.craft_has_md && x.ego_has_md;
         return { pass: ok(clean) && !!planted && !planted.prompts_note, evidence: { clean, planted } };
       },
@@ -18387,7 +18366,7 @@ export function makeChecks(env) {
       asks: "chat cells (PLUGIN_GOAL 159: 'chat cells in prompts and responses in their own cells, chained after one another with hard links'; 'whether or not we have context control correct'): two turns sent from a notebook's chat leave FOUR ego notes -- prompt 1, reply 1, prompt 2, reply 2 -- each reply in its own cell, prompt 2 'after [[reply 1]]', each reply 'answers [[its prompt]]', each prompt cell naming what it was sent (new to the chat / already in it); the craft draws the chain as link edges between those notes; the prompts note indexes the cells; planted (plantNoNoteLinks) the notes stand unlinked in the craft, (plantChatOneNote) a turn leaves no cell",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, c = window.__domvecCraft, chats = window.__domvecNbChats;
@@ -18479,7 +18458,7 @@ export function makeChecks(env) {
           await plant(planted);
           try {
             return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               const plugin = app.plugins.getPlugin("domvec-bridge");
               const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
               const H = { "X-Domvec-Client": "obsidian-plugin" };
@@ -18507,8 +18486,7 @@ export function makeChecks(env) {
             })()`, { timeout: 120000 });
           } finally { await plant(false); }
         };
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const TAB = String.fromCharCode(9);
         const whole = (x) => !!x && x.lines.includes("duckduckgo url" + TAB + "https://www.duckduckgo.com/") && x.lines.includes("scan for duckduckgo url" + TAB + "true");
         return { pass: !!clean && clean.resolved && whole(clean) && !!planted && planted.resolved && !whole(planted), evidence: { clean, planted } };
@@ -18519,7 +18497,7 @@ export function makeChecks(env) {
       asks: "WebBrowser in a cell's kernel (G-279, the mothership's F.2 base objects): a cell reads `WebBrowser.url` -- what the browser in use shows -- and `WebBrowser.chunks()` -- what the store holds of that page -- and `WebBrowser.go(url)` sends the browser there when the cell ends, the kernel never reaching the plugin itself (an ask, as `search(duckduckgo=True)`); planted (plantNoBrowserAsk) the browser stays",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -18551,8 +18529,7 @@ export function makeChecks(env) {
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.read_url === "https://en.wikipedia.org/wiki/Trie" && x.chunks > 0 && x.went;
         return { pass: ok(clean) && !!planted && planted.read_url === "https://en.wikipedia.org/wiki/Trie" && !planted.went, evidence: { clean, planted } };
       },
@@ -18583,8 +18560,7 @@ export function makeChecks(env) {
             })()`, { timeout: 300000 });
           } finally { await plant(false); }
         };
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.ok && /ready/i.test(clean.agent || "") && !!clean.model && !!planted && planted.name_error,
                  evidence: { clean, planted } };
       },
@@ -18594,7 +18570,7 @@ export function makeChecks(env) {
       asks: "every panel is a notebook cell; the computation graph is the rendered notebook (PLUGIN_GOAL 73): a notebook, a slate, a markdown panel and a browser panel opened on the plane (the 2D form) are each a node of the craft (the 3D form) -- one set, two renderings -- every note panel on the plane is in the craft, and a panel closed into its node is still that node; planted (craft plantPlaneNotCells) a panel that is not a slate or a ran notebook falls out of the 3D form",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, c = window.__domvecCraft, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), T = String.fromCharCode(9);
@@ -18630,8 +18606,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.ready && ["notebook", "slate", "markdown"].every((k) => x.kinds[k] && x.kinds[k].on_plane && x.kinds[k].in_craft)
           && x.browser.on_plane && x.browser.code_instance && x.plane_not_in_craft.length === 0 && x.closed_still_node;
         return { pass: ok(clean) && !ok(planted) && !!planted && !planted.kinds.markdown.in_craft, evidence: { clean, planted } };
@@ -18685,7 +18660,7 @@ export function makeChecks(env) {
       asks: "the code graph web in the ego (PLUGIN_GOAL 93-95: \"its nodes an ego-UMAP network\"): the code graph's most central modules are code nodes of the craft, joined by the calls/imports/inherits between them, placed by the ego's OWN projection of their code:// address -- and still the world's pages, drawn there; OFF the ego by default -- the ego is its tool space (PLUGIN_GOAL 158) -- and when put on it (codeOnEgo), FOLDED behind one codebase hub, unfolded by a click, its modules then on the hub, none on the ego; planted (plantNoCodeNet) the craft holds no module",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
           const c = window.__domvecCraft, v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           c.plantNoCodeNet = ${planted};
@@ -18718,8 +18693,7 @@ export function makeChecks(env) {
             c.plantNoCodeNet = false; c.codeOpen = open0; c.codeOnEgo = onEgo0; c.dirty();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !!x && x.modules >= 8 && x.module_edges >= 5 && x.by_ego >= Math.ceil(x.modules / 2)
           && x.hidden_in_world === 0 && x.distinct_places === x.modules
           && x.tool_space && !x.tool_space.hub && x.tool_space.modules === 0
@@ -18732,7 +18706,7 @@ export function makeChecks(env) {
       asks: "a flight between DISTINCT nodes from the results strip (G-222, PLUGIN_GOAL 151; owed since 2026-10-18): with a query whose results span pages, hovering one strip item flies the camera to its result's node and hovering another flies on to a DIFFERENT node -- the look point ends on each in turn; planted (plantStripNoFlight) the hovers fly nowhere",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const f = v.searchField, a = v.agent, cam = v.graph.camera(), ctl = v.graph.controls();
           const save = { p: cam.position.clone(), t: ctl.target.clone(), mode: a.mode };
@@ -18773,8 +18747,7 @@ export function makeChecks(env) {
             a.setMode(save.mode);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const went = (v, sep) => v.own < 0.3 * sep && v.own < v.other;
         const ok = (x) => !!x && !x.error && x.distinct_nodes > 5 && went(x.first, x.distinct_nodes) && went(x.second, x.distinct_nodes);
         return { pass: ok(clean) && !!planted && !planted.error && !went(planted.second, planted.distinct_nodes), evidence: { clean, planted } };
@@ -18819,8 +18792,7 @@ export function makeChecks(env) {
             try { await fetch(SIDE + "/purge", { method: "POST", headers: H, body: JSON.stringify({ url }) }); } catch (e) { /* best effort */ }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return {
           pass: !!clean && clean.written && clean.diff_adds_call && clean.file_calls && clean.store_calls >= 1
             && clean.removed_written && clean.round_trip && clean.store_calls_after === 0
@@ -18834,7 +18806,7 @@ export function makeChecks(env) {
       asks: "node sizes during a search (PLUGIN_GOAL 157: \"why some orbs are huge in front of small results\"): with a query standing, no non-result orb is drawn larger than the results' size -- the big page orbs that stood 1.8-3x a result are capped to it -- read through the app's own lookOf; planted (plantSearchBigLens) the page orbs keep their full size",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const f = v.searchField;
           v.plantSearchBigLens = ${planted};
@@ -18861,8 +18833,7 @@ export function makeChecks(env) {
             f.input.value = ""; await f.run();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.others > 0 && clean.would_be_over > 0 && clean.over_result_size === 0
                        && !!planted && planted.over_result_size > 0, evidence: { clean, planted } };
       },
@@ -18872,7 +18843,7 @@ export function makeChecks(env) {
       asks: "a url node stands at the centroid of its chunks (PLUGIN_GOAL 174): six pages of different sizes unfolded as a click unfolds them, settled -- each page node's distance to its drawn chunks' centroid, as a fraction of the cloud's rms radius, median at most 0.35 (0 = dead centre, ~1 = at the cloud's edge) -- and how far the drawn chunks sit from their targets; planted (plantOffCentre) the cloud is telescoped off the page point and the node sits toward its edge",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           v.plantOffCentre = ${planted};
           const opened = [];
@@ -18908,8 +18879,7 @@ export function makeChecks(env) {
             v.plantOffCentre = false;
           }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.pages >= 3 && clean.median_ratio <= 0.35 && !!planted && planted.median_ratio > clean.median_ratio * 1.5,
                  evidence: { clean, planted } };
       },
@@ -18988,8 +18958,7 @@ export function makeChecks(env) {
           } finally { await plant("no-versions", false); }
         };
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const ok = !!clean && !clean.error && clean.versions_stored >= 5 && clean.reply_versions >= clean.versions_stored * 0.8
             && clean.covered_by_version >= Math.min(clean.versions_stored, clean.kept) * 0.6 && clean.versions_drawn >= 1
             && !!planted && !planted.error && planted.versions_stored === 0 && planted.covered_by_version === 0;
@@ -19054,8 +19023,7 @@ export function makeChecks(env) {
             })()`, { timeout: 240000 });
           } finally { await plant("record-split-at-window", false); }
         };
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.cards >= 10 && clean.cards_seen >= clean.cards * 0.9
           && clean.split_within_bound === 0 && clean.chunks_mixing_cards === 0 && clean.chunks_card_and_page === 0
           && !!planted && !planted.error && (planted.split_within_bound > 0 || planted.chunks_card_and_page > 0);
@@ -19083,7 +19051,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, proxies: n, larger_than_drawn: stale, worst_ratio: +worst.toFixed(2) };
           } finally { v.nodeScale = was; v.plantStaleProxies = false; v.graph.nodeVal(v.graph.nodeVal()); await sleep(1500); }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.proxies > 50 && clean.larger_than_drawn === 0 && planted.larger_than_drawn > 0,
                  evidence: { clean, planted } };
       },
@@ -19093,7 +19061,7 @@ export function makeChecks(env) {
       asks: "a hovered node presents its picture in chunk view at a readable size (12-64 px of radius on screen): the pointer put on six picture nodes in turn, the presented one measured on screen; planted (plantTinyReveal) the picture at the one orb size. G-213 (nodes in front drawn dark) is reported, not scored: these scenes put nothing in front",
       async run() {
         const JS = `(async (planted) => {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
   
   const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
   if (v.level !== "chunk") { const b = [...v.containerEl.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "pages"); if (b) b.click(); }
@@ -19132,7 +19100,7 @@ export function makeChecks(env) {
   } finally { v.plantTinyReveal = false; v.plantNoFrontDim = false; v.plantNoDrift = false; }
 })`;
         const arm = async (planted) => JSON.parse(await evaluate("(" + JS + ")(" + planted + ")", { timeout: 180000 }));
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const px = (r) => r.out.filter((x) => x.loaded).map((x) => x.radius_px);
         const dark = (r) => r.out.reduce((a, x) => a + x.front_dark, 0), front = (r) => r.out.reduce((a, x) => a + x.front, 0);
         const cp = px(clean), pp = px(planted);
@@ -19163,7 +19131,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, field_kept_keyboard: kept, reader_click_kept_in_page: readerClickHonoured, stats: b.focusStats };
           } finally { b.plantKeepFocus = false; inp.remove(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.field_kept_keyboard && clean.reader_click_kept_in_page && !planted.field_kept_keyboard, evidence: { clean, planted } };
       },
     },
@@ -19190,7 +19158,7 @@ export function makeChecks(env) {
                      distinct: new Set(seen.map((s) => s.xpath)).size };
           } finally { v.onReveal = orig; v.plantRevealPathOnly = false; if (typeof opened !== "undefined" && opened) await v.togglePage(opened); }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.clicked === 2 && clean.with_xpath === 2 && clean.distinct === 2 && planted.with_xpath === 0, evidence: { clean, planted } };
       },
     },
@@ -19199,7 +19167,7 @@ export function makeChecks(env) {
       asks: "the graph bar's sidecar trigger (PLUGIN_GOAL 130): where \"euclidean\" was, a button whose dot is the sidecar's state; a click verifies it (store counts, powers) and heals a stale settings.sidecar port from sidecarLaunch without spawning a duplicate supervisor -- answering, it reads sidecar ●; planted (stale port + no launch on record) it reads sidecar ✕",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const P = app.plugins.plugins["domvec-bridge"];
           const b = document.querySelector("button.domvec-sidecar-trigger");
@@ -19234,7 +19202,7 @@ export function makeChecks(env) {
             P.settings.sidecar = s0;
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return {
           pass: clean.text === "sidecar ●" && !clean.euclid && clean.checked === 1
              && clean.started === 0 && !/:1$/.test(clean.healed_url)
@@ -19248,7 +19216,7 @@ export function makeChecks(env) {
       asks: "a notebook's markdown is a slate (PLUGIN_GOAL 131-132: \"the slate is the markdown part of the notebook\"): a notebook opened on the plane -- its markdown lines in the slate's form (serif, tab fields) and the slate's gestures hooked, its code cell still a code cell; planted (__domvecPlantNotebookPlain) the markdown plain",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNotebookPlain = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
@@ -19272,7 +19240,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) { try { desk.close && desk.close(path); } catch (e) {} await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const serif = (f) => /Georgia/.test(f);
         return { pass: clean.card && serif(clean.md_font) && !serif(clean.code_font) && !serif(planted.md_font), evidence: { clean, planted } };
       },
@@ -19304,7 +19272,7 @@ export function makeChecks(env) {
           } finally { b.plant.delete("drain-before-map"); b.plant.delete("slow-map"); }
         })()`, { timeout: 150000 });
         try {
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.stored > 3 && clean.streamed_again_peak <= Math.ceil(clean.stored * 0.2) && planted.streamed_again_peak > clean.streamed_again_peak,
                    evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin) } };
         } finally { await fixtures.close(); }
@@ -19315,7 +19283,7 @@ export function makeChecks(env) {
       asks: "notebook panels (PLUGIN_GOAL 133): no soft-link field (subsumed by similar); a minimize and an exit tool on the header; Ctrl+= and Ctrl+- resize the panel; planted (plantSoftLinkField + plantNoPanelZoom) the field is back and the keys do nothing",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
           desk.plantSoftLinkField = ${planted}; desk.plantNoPanelZoom = ${planted};
@@ -19344,7 +19312,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && !clean.soft_field && clean.minimize && clean.exit && clean.zoom_up > 1.05 && Math.abs(clean.zoom_back - 1) < 0.02
                        && clean.collapsed && clean.closed && planted.soft_field && planted.zoom_up === 1,
                  evidence: { clean, planted } };
@@ -19381,7 +19349,7 @@ export function makeChecks(env) {
             return res;
           } finally { v.plantPinFollows = false; if (opened) await v.togglePage(opened); }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.stuck && clean.cls && clean.moved_px <= 2 && !planted.error && planted.moved_px > 10, evidence: { clean, planted } };
       },
     },
@@ -19390,7 +19358,7 @@ export function makeChecks(env) {
       asks: "cells snap on magnetic bare edges with no added visual element (PLUGIN_GOAL 134): two notebook panels on the plane, the second dropped 9 px short of the first's right edge -- it ends flush against it and records the first as its left neighbour; planted (__domvecPlantNoMagnet) it stays where dropped",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoMagnet = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
@@ -19427,7 +19395,7 @@ export function makeChecks(env) {
             for (const p of [A, B]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && Math.abs(clean.gap_px) <= 1 && clean.magnet_left && !planted.error && planted.gap_px >= 7 && !planted.magnet_left,
                  evidence: { clean, planted } };
       },
@@ -19437,7 +19405,7 @@ export function makeChecks(env) {
       asks: "a chat-model cell on the plane (PLUGIN_GOAL 134): its text the prompt, the cells magnetized around its edges the ONLY context, the reply a separate response cell snapped beneath it and streamed per token -- a context cell (\"the secret word is tangerine\") snapped to the chat cell's left edge, the chat asked: the reply names it, in many tokens with the first well before the last; planted (__domvecPlantNoMagnet) nothing snaps, so no context and no tangerine",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoMagnet = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
@@ -19481,7 +19449,7 @@ export function makeChecks(env) {
             for (const p of made) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 240000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.context_cells >= 1 && clean.says_tangerine && clean.tokens >= 2 && clean.response_cell && clean.response_below
                        && clean.first_token_ms < clean.total_ms && !planted.error && planted.context_cells === 0 && !planted.says_tangerine,
                  evidence: { clean, planted } };
@@ -19492,7 +19460,7 @@ export function makeChecks(env) {
       asks: "a right-clicked chunk panel sticks to the mouse and is carried until the next right-click (PLUGIN_GOAL 134): a pinned chunk's billboard right-clicked, carried over a notebook panel and right-clicked again -- the chunk's markdown is now in that cell's note; planted (plantNoCarry) nothing is carried and the note is unchanged",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           v.plantNoCarry = ${planted};
@@ -19539,7 +19507,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.carried === 1 && clean.into_cell === 1 && clean.chunk_in_note && !planted.error && planted.carried === 0 && !planted.chunk_in_note,
                  evidence: { clean, planted } };
       },
@@ -19549,7 +19517,7 @@ export function makeChecks(env) {
       asks: "the plane's create buttons become a RETRIEVAL BAR (PLUGIN_GOAL 133): one field whose results are the general code / markdown / browser cells and every typed node of the code property graph matching the query, each with its kind; a node picked opens as a cell referencing it; planted (plantToolButtons) the three buttons, no bar",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const D = window.__domvecPlane; D.plantToolButtons = ${planted};
           for (const t of document.querySelectorAll(".domvec-plane-tools")) t.remove();
@@ -19575,7 +19543,7 @@ export function makeChecks(env) {
           D.plantToolButtons = false; for (const t of document.querySelectorAll(".domvec-plane-tools")) t.remove(); D.toolsEl = null; D.ensureTools();
           return { planted: ${planted}, bar: true, buttons, general, node_hits: hits.length, kinds, opened: opened.slice(0, 80) };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.bar && clean.buttons === 0 && clean.general.filter((g) => g.startsWith("cell ")).length >= 3 && clean.node_hits >= 1 && clean.kinds.length >= 1 && /\]\(code:\/\//.test(clean.opened)
                        && !planted.bar && planted.buttons >= 2, evidence: { clean, planted } };
       },
@@ -19617,7 +19585,7 @@ export function makeChecks(env) {
                      held_after_camera: Math.round(Math.hypot(r2.left - r1.left, r2.top - r1.top)) };
           } finally { v.plantNoCarry = false; if (pinned) { v.unpinChunk(pinned); v.closeBillboard && v.closeBillboard(pinned); } if (opened) await v.togglePage(opened); }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.carried === 1 && clean.onto_plane === 1 && clean.moved_by_carry > 150 && clean.still_open && clean.held_after_camera <= 2
                        && !planted.error && planted.carried === 0 && planted.moved_by_carry < 20, evidence: { clean, planted } };
       },
@@ -19661,7 +19629,7 @@ export function makeChecks(env) {
             if (opened) await v.togglePage(opened);
           }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.editor && /^domvec\/chunks\//.test(clean.note) && clean.has_text && !planted.error && !planted.editor && planted.static_render,
                  evidence: { clean, planted } };
       },
@@ -19671,7 +19639,7 @@ export function makeChecks(env) {
       asks: "(and PLUGIN_GOAL 137 (12): no yellow dot follows the pointer) \"similar\" opens a polar navigation surface (PLUGIN_GOAL 134g): the rest of the plane folds onto the querying panel, the query node is a fixed invisible origin, and the surface moves with a velocity set by the mouse's offset from it -- a STILL mouse held off the origin keeps it moving; closing unfolds the rest; planted (plantDeltaSlide + plantNoFold) a still mouse moves nothing and nothing folds",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const P = app.plugins.plugins["domvec-bridge"], desk = window.__domvecPlane, halo = P.halo;
           halo.plantDeltaSlide = ${planted}; halo.plantNoFold = ${planted}; window.__domvecPlantHaloCursor = ${planted};
@@ -19725,7 +19693,7 @@ export function makeChecks(env) {
             for (const p of ps) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 150000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.results >= 1 && clean.reached_result && clean.folded_other && clean.cursor_moved > 5 && clean.restored_on_close && clean.cursor_dots === 0
                        && !planted.error && !planted.folded_other && planted.cursor_moved === 0 && planted.cursor_dots >= 1, evidence: { clean, planted } };
       },
@@ -19770,7 +19738,7 @@ export function makeChecks(env) {
             const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.on_browser && clean.at_drop && clean.back_on_plane && !planted.error && !planted.on_browser, evidence: { clean, planted } };
       },
     },
@@ -19798,7 +19766,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, blocks, added: P.clipStats.added - s0.added, repeats: P.clipStats.repeats - s0.repeats, open };
           } finally { window.__domvecPlantNoClipboard = false; }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.blocks === 2 && clean.repeats === 1 && clean.open && !planted.error && planted.blocks === 0, evidence: { clean, planted } };
       },
     },
@@ -19807,7 +19775,7 @@ export function makeChecks(env) {
       asks: "copy-paste from the cell under the mouse (PLUGIN_GOAL 134): mouse over one cell, Ctrl+C with nothing selected; mouse over another, Ctrl+V outside an editor -- the second cell's note now holds the first's text; planted (__domvecPlantNoHoverCopy) it does not",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoHoverCopy = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane, NL = String.fromCharCode(10), tag = (${planted} ? "p" : "c") + Date.now();
@@ -19842,7 +19810,7 @@ export function makeChecks(env) {
             for (const p of [X, Y]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.pasted_into_y && !planted.error && !planted.pasted_into_y, evidence: { clean, planted } };
       },
     },
@@ -19901,7 +19869,7 @@ export function makeChecks(env) {
           } finally { v.plantNoFrontDim = false; g.cameraPosition(keep, undefined, 0); }
         `);
         await arm(true);                      // warm-up: chunk view in, pictures landed; discarded
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.q_in_front && clean.q_alpha <= 0.2 && !planted.error && !planted.q_in_front, evidence: { clean, planted } };
       },
     },
@@ -19961,7 +19929,7 @@ export function makeChecks(env) {
         // -- run 34: planted p90 158 ms against clean 576, page forms 5 of 6
         // against 2 of 6. Both measured arms now start from the same store.
         await arm(false);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.n >= 4 && !planted.error && planted.n >= 4 && clean.p90 < planted.p90, evidence: { clean, planted } };
       },
     },
@@ -20034,7 +20002,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, n: ok.length, p50: ok[ok.length >> 1], p90: ok[Math.floor(0.9 * (ok.length - 1))], max: ok[ok.length - 1], times };
           } finally { v.plantShortPayloadCache = false; v.setPanelsOn(was); if (opened) await v.togglePage(opened); }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.n >= 4 && !planted.error && planted.n >= 4 && clean.p90 < planted.p90, evidence: { clean, planted } };
       },
     },
@@ -20043,7 +20011,7 @@ export function makeChecks(env) {
       asks: "one ego card, however often the plugin reloads (2026-11-07, the reader's screenshot of stacked ego panels): a stray ego card left on the plane as a reload left it, then the cockpit docked -- exactly one ego card remains; planted (__domvecPlantKeepOrphans) the stray stays beside it",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantKeepOrphans = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const P = app.plugins.plugins["domvec-bridge"], ck = P.cockpit;
@@ -20058,7 +20026,7 @@ export function makeChecks(env) {
             for (const c of Array.from(plane.querySelectorAll(".domvec-cockpit-card"))) if (c !== ck.card) c.remove();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.ego_cards === 1 && !clean.stray_left && planted.ego_cards === 2 && planted.stray_left, evidence: { clean, planted } };
       },
     },
@@ -20079,7 +20047,7 @@ export function makeChecks(env) {
             return res;
           } finally { sf.paint = orig; sf.plantSingleTier = false; }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.hits > 0 && clean.paints >= 3 && clean.tier.pages_done >= 2 && clean.tier.first_ms < clean.total_ms
                        && !planted.error && planted.paints <= 2, evidence: { clean, planted } };
       },
@@ -20102,7 +20070,7 @@ export function makeChecks(env) {
             return res;
           } finally { v.showSearch = orig; sf.plantSingleTier = false; }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.follows >= 3 && clean.last_n > 0 && !planted.error && planted.follows <= 2, evidence: { clean, planted } };
       },
     },
@@ -20111,7 +20079,7 @@ export function makeChecks(env) {
       asks: "one markdown panel for code panels too (PLUGIN_GOAL 133: the same code over billboards, code panels and notebook cells): a code:// module opened in its code panel -- its trie side is a real Obsidian editor over a note of the module's chunks, each under its address; planted (plantStaticCodeChunks) a static render per chunk, no editor",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.plugins["domvec-bridge"];
           const url = "code://repo/trie.py";
           for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
@@ -20130,7 +20098,7 @@ export function makeChecks(env) {
           for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
           return { planted: ${planted}, editor: !!editor, editor_px, static_chunks: chunks, note_sections: sections };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.editor && clean.editor_px >= 100 && clean.note_sections >= 3 && !planted.error && !planted.editor && planted.static_chunks >= 3, evidence: { clean, planted } };
       },
     },
@@ -20139,7 +20107,7 @@ export function makeChecks(env) {
       asks: "one markdown panel for the browser chat too (PLUGIN_GOAL 133): the conversation is a note in a real Obsidian editor; planted (plantStaticChat) a static render, no editor",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0];
           if (!leaf) return { error: "no browser view" };
           const chat = leaf.view.chat;
@@ -20156,7 +20124,7 @@ export function makeChecks(env) {
           chat.turns = keep; chat.plantStaticChat = false; chat.destroy(); chat.refresh();
           return { planted: ${planted}, editor, text_shown: text, note_written: note };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.editor && clean.note_written && !planted.error && !planted.editor && planted.text_shown, evidence: { clean, planted } };
       },
     },
@@ -20165,7 +20133,7 @@ export function makeChecks(env) {
       asks: "one markdown panel for the notebook chat too (PLUGIN_GOAL 133): a notebook's chat conversation is a note in a real Obsidian editor; planted (plantStaticChat) a static render, no editor",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.plugins["domvec-bridge"];
           const NL = String.fromCharCode(10), F = "~~~";
           const path = "domvec-checks/nbchat-check.md";
@@ -20189,7 +20157,7 @@ export function makeChecks(env) {
           if (nf) await app.vault.delete(nf).catch(() => 0);
           return { planted: ${planted}, editor, text_shown: text, note_written: note };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.editor && clean.note_written && !planted.error && !planted.editor && planted.text_shown, evidence: { clean, planted } };
       },
     },
@@ -20198,7 +20166,7 @@ export function makeChecks(env) {
       asks: "the slate is the markdown part of the notebook (PLUGIN_GOAL 131/132/133): the browser's pinned chunks are sections of ONE note in a real Obsidian editor, each with a handle; planted (plantStaticSide) a static card per pin, no editor",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0];
           if (!leaf) return { error: "no browser view" };
           const b = leaf.view;
@@ -20218,7 +20186,7 @@ export function makeChecks(env) {
           b.plantStaticSide = false; await b.renderSide();
           return { planted: ${planted}, editors, handles, cards, text_shown: text, note_sections: sections };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.editors === 1 && clean.handles === 3 && clean.note_sections === 3 && clean.text_shown
           && !planted.error && planted.editors === 0 && planted.cards === 3, evidence: { clean, planted } };
       },
@@ -20228,7 +20196,7 @@ export function makeChecks(env) {
       asks: "the block-magnet respects hard links (PLUGIN_GOAL 134): a chat cell's context is the cells magnetized to it AND the notes those link to, recursively -- B snapped to A, A links [[L]], L links [[M]]: B's context holds A, L, M; planted (__domvecPlantMagnetNoLinks) A alone",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantMagnetNoLinks = ${planted};
           await window.__domvec.act("open", "graph"); await sleep(1200);
           const desk = window.__domvecPlane;
@@ -20252,7 +20220,7 @@ export function makeChecks(env) {
             for (const p of [A, B, L, M]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const has = (r, k) => (r.context || []).includes(k);
         return { pass: !clean.error && has(clean, "pgml-a") && has(clean, "pgml-l") && has(clean, "pgml-m")
           && !planted.error && has(planted, "pgml-a") && !has(planted, "pgml-l"), evidence: { clean, planted } };
@@ -20263,7 +20231,7 @@ export function makeChecks(env) {
       asks: "prompt and response are separate cells that can be picked and placed (PLUGIN_GOAL 134): a reply snapped beneath its prompt is in the prompt's magnet context; dragged 240 px away it is unsnapped and leaves it; planted (__domvecPlantNoMagnet off-switch kept, drag skipped) it stays in context",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1200);
           const desk = window.__domvecPlane;
           const tag = (${planted} ? "p" : "c") + Date.now(), NL = String.fromCharCode(10);
@@ -20291,7 +20259,7 @@ export function makeChecks(env) {
             for (const p of [A, R]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.in_context_before && !clean.in_context_after && !clean.magnet_top
           && !planted.error && planted.in_context_after, evidence: { clean, planted } };
       },
@@ -20301,7 +20269,7 @@ export function makeChecks(env) {
       asks: "a chat cell is one of the primary cells (PLUGIN_GOAL 134): the retrieval bar offers 'chat cell'; picked, it opens a notebook panel whose note is domvec: chat and whose head shows ask; planted (plantNoChatEntry) no such entry",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1200);
           const D = window.__domvecPlane; D.plantNoChatEntry = ${planted};
           for (const t of document.querySelectorAll(".domvec-plane-tools")) t.remove();
@@ -20327,7 +20295,7 @@ export function makeChecks(env) {
           D.plantNoChatEntry = false; for (const t of document.querySelectorAll(".domvec-plane-tools")) t.remove(); D.toolsEl = null; D.ensureTools();
           return { planted: ${planted}, entry: !!hit, frontmatter: fm, ask_shown: ask };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.entry && clean.frontmatter === "chat" && clean.ask_shown && !planted.error && !planted.entry, evidence: { clean, planted } };
       },
     },
@@ -20336,7 +20304,7 @@ export function makeChecks(env) {
       asks: "code cells have the full set of vscode capabilities (PLUGIN_GOAL 133): code://repo/trie.py in its code cell has line numbers, a fold gutter, Python highlighting, bracket auto-close, completion offering code-graph names, Mod-/ comment toggle and go-to-definition opening the definition's code cell; planted (__domvecPlantPlainCodeCell) a bare editor with none",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.plugins["domvec-bridge"];
           window.__domvecPlantPlainCodeCell = ${planted};
           for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
@@ -20388,7 +20356,7 @@ export function makeChecks(env) {
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         // CodeMirror highlights only the lines it draws: a short cell in a 445 px pane drew
         // 15 spans (run 92) against 0 planted. At least 8, and 4x the planted count below.
         return { pass: !clean.error && clean.line_numbers && clean.fold_gutter && clean.highlighted_spans >= 8
@@ -20402,7 +20370,7 @@ export function makeChecks(env) {
       asks: "a pin (as PLUGIN_GOAL 133 has it: the side card replaced by a STUCK 2D panel): right-click pins a chunk -- its outline on the page and its panel stuck on the plane; the panel's x lets go of the pin, outline and all; planted (plantStuckXKeepsPin) the panel closes and the pin and outline stay",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           await d.act("open", "browser"); await d.act("unpin", "all");
           await d.act("navigate", "https://en.wikipedia.org/wiki/Radix_tree");
@@ -20432,7 +20400,7 @@ export function makeChecks(env) {
           g.plantStuckXKeepsPin = false; await d.act("unpin", "all");
           return { planted: ${planted}, pin, before, after };
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.before.pins === 1 && clean.before.outlines >= 1 && clean.before.stuck && clean.before.in_doc
             && clean.after.pins === 0 && clean.after.outlines === 0 && !clean.after.panel
             && !planted.error && planted.before.stuck && !planted.after.panel && planted.after.pins === 1 && planted.after.outlines >= 1,
@@ -20444,7 +20412,7 @@ export function makeChecks(env) {
       asks: "one markdown panel for hover previews too (PLUGIN_GOAL 133): a hovered (unstuck) billboard's markdown form is the same Obsidian editor as a stuck one, its light render painted within 400 ms and swapped for the editor once mounted; planted (plantHoverStatic) the static render, no editor",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           g.plantHoverStatic = ${planted};
           try {
@@ -20466,7 +20434,7 @@ export function makeChecks(env) {
             return out;
           } finally { g.plantHoverStatic = false; }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && !clean.stuck && clean.editor && clean.editor_px > 20 && clean.ms <= 400 && clean.first_paint && !clean.static
           && !planted.error && !planted.editor && planted.static, evidence: { clean, planted } };
       },
@@ -20476,7 +20444,7 @@ export function makeChecks(env) {
       asks: "grey nodes show their markdown at once; the shadow-DOM panel streams in after; vectorisation and projection come last (Addendum X) -- on a page purged from the store, the first grey node's hover panel: markdown first, page form after, the chunk placed last; planted (no-force-panel) no markdown before the store answers",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           const PAGE = "https://en.wikipedia.org/wiki/Suffix_tree";
           await d.act("open", "browser");
@@ -20511,7 +20479,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, stale_nodes: old.size, grey_after_nav_ms: tGrey, markdown_ms: tMd, page_form_ms: tPage, placed_ms: tPlaced };
           } finally { b.plant.delete("no-force-panel"); }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const first = (r) => r.markdown_ms !== null && (r.placed_ms === null || r.markdown_ms < r.placed_ms) && (r.page_form_ms === null || r.markdown_ms <= r.page_form_ms);
         return { pass: !clean.error && first(clean) && clean.markdown_ms <= 500 && !planted.error && !(planted.markdown_ms !== null && planted.markdown_ms <= 500),
                  evidence: { clean, planted } };
@@ -20568,7 +20536,7 @@ export function makeChecks(env) {
               return { planted: ${planted}, unfolded, drawn_link: drawnLink, diffs, pane_opened: opened, links: links.length, texts, graph_links: g.popupLinks.size, stats: b.popupStats };
             } finally { b.plant.delete("no-popup-link"); }
           })()`, { timeout: 120000 });
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const right = (r) => r.texts.some((t) => /About VHS Vault/.test(t.popup) && /### VHS Vault/.test(t.opener) && !/About VHS/.test(t.opener));
           return { pass: !clean.error && clean.pane_opened && clean.links >= 1 && right(clean) && clean.drawn_link && !planted.error && !planted.drawn_link && planted.pane_opened && planted.links === 0,
                    evidence: { clean, planted } };
@@ -20609,7 +20577,7 @@ export function makeChecks(env) {
       asks: "the browser cell renders a page as a desktop browser does (2026-11-07: the Cyberpunk wiki's tiles lost their pictures in the cell): the page lays out at 1280 CSS px scaled to the cell, so its tile slider draws its image tiles; planted (native-width) the cell's own width, the narrow layout",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           if (${planted}) b.plant.add("native-width"); else b.plant.delete("native-width");
@@ -20623,7 +20591,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, zoom: b.webview.getZoomFactor(), cell_px: Math.round(b.webview.getBoundingClientRect().width), css_width: r.w, image_tiles: r.tiles, err: r.err };
           } finally { b.plant.delete("native-width"); box.style.width = wasW; box.style.flex = ""; await sleep(300); b.fitDesktopWidth(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && !clean.err && clean.css_width >= 1100 && clean.image_tiles >= 5
                        && !planted.error && planted.css_width < 1000 && planted.image_tiles === 0, evidence: { clean, planted } };
       },
@@ -20634,7 +20602,7 @@ export function makeChecks(env) {
       async run() {
         const fixtures = await serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           const wv = b.webview, box = wv.parentElement, was = box.style.width, wasNative = b.nativeWidth;
@@ -20655,7 +20623,7 @@ export function makeChecks(env) {
             box.style.width = was; box.style.flex = ""; await sleep(300); b.fitDesktopWidth();
           }
         })()`, { timeout: 40000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.narrow.px <= 320 && clean.narrow.zoom === 1 && clean.narrow.css <= 330 && clean.narrow.button === "native"
           && clean.wide.css >= 1100 && clean.wide.zoom < 0.8;
         return { pass: ok && !!planted && !planted.error && planted.narrow.zoom < 0.3 && planted.narrow.css >= 1000, evidence: { clean, planted } };
@@ -20710,7 +20678,7 @@ export function makeChecks(env) {
               })()`, { timeout: 150000 });
             } finally { await plant("retire-in-session", false); await plant("no-versions", false); }
           };
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.pane_chunks >= 1 && /Radio/.test(clean.pane_now) && clean.after_close >= 1 && clean.after_revisit >= 1
                          && !planted.error && planted.after_close === 0, evidence: { clean, planted } };
         } finally { await fixtures.close(); }
@@ -20721,7 +20689,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (16)(7)(13)(11)(8)(14): a url ending '#' is the same page session as without it; a code:// link opens the code panel, never the OS; a window.open link loads in the cell; the first read of a browser cell's control note does not swap in the offline copy; back/forward/scan read false; a 2D browser cell has an exit -- each planted (fragment-pages, os-schemes, os-windows, plantScopeFirstRead, plantGoActions, plantNoExit) shows the old behaviour",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = app.plugins.plugins["domvec-bridge"];
           await window.__domvec.act("open", "browser");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
@@ -20773,7 +20741,7 @@ export function makeChecks(env) {
           const f1 = app.vault.getAbstractFileByPath(path); if (f1) await app.vault.trash(f1, true);
           return out;
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && !clean.session_has_hash && clean.code_refused >= 1 && clean.code_views >= 1 && clean.link_to_cell >= 1 && /Radix_tree/.test(clean.cell_url)
                        && clean.actions_false && clean.exit && clean.closed && !clean.offline_after_first_read
                        && !planted.error && planted.session_has_hash && !planted.actions_false && !planted.exit,
@@ -20798,7 +20766,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, reranks, stats: { ...v.rerankStats } };
           } finally { sf.update = ou; sf.query = kq; v.followQuery = keep; v.plantRerankEveryAbsorb = false; }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.reranks <= 2 && !planted.error && planted.reranks >= 8, evidence: { clean, planted } };
       },
     },
@@ -20824,7 +20792,7 @@ export function makeChecks(env) {
           v.closeBillboard(n.id); v.billboardLayer && v.billboardLayer.remove(); v.billboardLayer = null; v.plantLayerInPane = false;
           return res;
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.past_edge && clean.on_top && !planted.error && !planted.on_top, evidence: { clean, planted } };
       },
     },
@@ -20833,7 +20801,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (9): in a slate (a browser cell's control note), plain text at the margin is markdown, not a variable -- fields (indented, or name<TAB>value) are marked, a heading and two sentences are not; planted (__domvecPlantProseAsFields) the sentences are marked",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantProseAsFields = ${planted};
           const T = String.fromCharCode(9), NL = String.fromCharCode(10);
           const path = "domvec-checks/prose plain " + (${planted} ? "p" : "c") + ".md";
@@ -20846,7 +20814,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, keys, prose_marked: keys.filter((k) => /regular|plain|Hello/.test(k)).length, fields_marked: keys.filter((k) => k === "url" || k === "live").length };
           } finally { window.__domvecPlantProseAsFields = false; leaf.detach(); await app.vault.trash(f, true); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.fields_marked === 2 && clean.prose_marked === 0 && !planted.error && planted.prose_marked >= 2, evidence: { clean, planted } };
       },
     },
@@ -20855,7 +20823,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (10): the []() retrieval gesture fires as the reader typed it -- '[ love messages ] ()' with the cursor in the parentheses opens the results, in a slate (a browser cell's control note); planted (__domvecPlantTightGesture) only the touching form fires",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantTightGesture = ${planted};
           const NL = String.fromCharCode(10), T = String.fromCharCode(9);
           const p = "domvec-checks/gesture spaced " + (${planted} ? "p" : "c") + ".md";
@@ -20871,7 +20839,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, opened: !!overlay, rows: overlay ? overlay.querySelectorAll("li, [class*=row], [class*=hit]").length : 0 };
           } finally { window.__domvecPlantTightGesture = false; leaf.detach(); await app.vault.trash(f, true); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.opened && !planted.error && !planted.opened, evidence: { clean, planted } };
       },
     },
@@ -20897,7 +20865,7 @@ export function makeChecks(env) {
             return res;
           } finally { v.plantDropOnRedraw = false; }
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.unit_kept && clean.panel_open && clean.panel_bound && !planted.error && !planted.unit_kept, evidence: { clean, planted } };
       },
     },
@@ -20906,7 +20874,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (8): a browser cell's back/forward/scan read 'false' and turn 'true' under the pointer -- each value is marked as an action whose drawn text is 'false' (and 'true' on hover, by CSS); planted (__domvecPlantNoActionHover) plain text",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoActionHover = ${planted};
           const T = String.fromCharCode(9), NL = String.fromCharCode(10);
           const path = "domvec-checks/action hover " + (${planted} ? "p" : "c") + ".md";
@@ -20921,7 +20889,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, actions: els.length, drawn, hover_rule: sheet };
           } finally { window.__domvecPlantNoActionHover = false; leaf.detach(); await app.vault.trash(f, true); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.actions === 3 && clean.drawn.every((d) => /false/.test(d)) && clean.hover_rule && !planted.error && planted.actions === 0, evidence: { clean, planted } };
       },
     },
@@ -20930,7 +20898,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (23): the ego's search controls and the 3D search bar are one set -- k and n set in the bar appear in the ego note, matching is written from the bar, and k typed in the note moves the bar; no slider on them; planted (plantSearchUnlinked) the note's n stays as it was",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.getPlugin("domvec-bridge"), c = p.cockpit;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!c || !g || !g.searchField) return { error: "no cockpit or graph" };
@@ -20953,7 +20921,7 @@ export function makeChecks(env) {
             c.plantSearchUnlinked = false; ed.setValue(saved); f.input.value = q0; f.setTotal(n0); f.setK(k0); await f.run();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.fromBar.k === "13" && clean.fromBar.n === "77" && !!clean.fromBar.matching && clean.bar_k_after_note === 9
                        && !planted.error && planted.fromBar.n !== "77", evidence: { clean, planted } };
       },
@@ -20963,7 +20931,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137 (24): moving the 3D view's tab into another split and the browser's tab beside it (as drags do; the browser's webview re-attaches) leaves the app working -- no errors from the browser cells while their moved webviews re-attach, and the graph still draws its nodes; planted (tick-unguarded) the capture tick throws every interval",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const bs = app.workspace.getLeavesOfType("domvec-browser-view").map((l) => l.view);
           for (const b of bs) ${planted} ? b.plant.add("tick-unguarded") : b.plant.delete("tick-unguarded");
           let errs = 0; const oe = () => { errs++; };
@@ -20994,7 +20962,7 @@ export function makeChecks(env) {
             for (const b of bs) b.plant.delete("tick-unguarded");
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.errors === 0 && clean.attached && clean.nodes_after >= clean.nodes_before * 0.9 && clean.canvas && clean.canvas[0] > 50
                        && !planted.error && planted.errors > 0, evidence: { clean, planted } };
       },
@@ -21018,7 +20986,7 @@ export function makeChecks(env) {
           v.plantLongLinks = false; v.linkCapAt = 0;
           return { planted: ${planted}, links: n, radius: Math.round(sh.r), max_drawn: Math.round(max), over_cap: over, stats: { ...b.linkStats } };
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.links > 0 && clean.over_cap === 0 && !planted.error && planted.over_cap > 0, evidence: { clean, planted } };
       },
     },
@@ -21037,7 +21005,7 @@ export function makeChecks(env) {
           window.__domvecPlantSyncUncapped = false;
           return { planted: ${planted}, frames, frames_with_long: bad, cap: b.linkStats.cap };
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.frames > 10 && clean.frames_with_long === 0 && !planted.error && planted.frames_with_long > 0, evidence: { clean, planted } };
       },
     },
@@ -21046,7 +21014,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 139 (a) / 234: richardmille.com is SEEN in the browser cell -- the window's own pixels over the cell show the page (its hero <video> once blanked the whole guest surface: the guest painted, the window showed nothing); planted (video-overlay) the cell is blank on screen",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
           app.workspace.revealLeaf(b.leaf);
           if (${planted}) b.plant.add("video-overlay"); else b.plant.delete("video-overlay");
@@ -21072,7 +21040,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, answered, videos: filters.length, composited: filters.filter((x) => /opacity/.test(x)).length, sheets: b.videoSheets, late, fallbacks: b.widthStats.fallbacks || 0, probes: b.scaleProbes };
           } finally { b.plant.delete("video-overlay"); }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.answered && clean.videos > 0 && clean.composited === clean.videos && clean.late && !planted.error && planted.videos > 0 && planted.composited === 0, evidence: { clean, planted } };
       },
     },
@@ -21083,7 +21051,7 @@ export function makeChecks(env) {
         const fixtures = await serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
             if (${planted}) b.plant.add("video-sheet-always"); else b.plant.delete("video-sheet-always");
             try {
@@ -21093,7 +21061,7 @@ export function makeChecks(env) {
               return { planted: ${planted}, applied: b.videoFallback.applied - a0, sheets: b.videoSheets - s0, skipped: b.videoFallback.skipped - k0, reach: { ...b.videoFallback } };
             } finally { b.plant.delete("video-sheet-always"); }
           })()`, { timeout: 30000 });
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           return { pass: clean.applied === 0 && clean.sheets === 0 && clean.skipped === 1 && planted.applied > 0, evidence: { clean, planted } };
         } finally { await fixtures.close?.(); }
       },
@@ -21116,7 +21084,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, left_drains: q.filter((j) => j.url === left && !j.settle).length, left_settle: q.filter((j) => j.url === left && j.settle).length, shown_position: q.findIndex((j) => j.url !== left) };
           } finally { b.captureQueue = keep; b.plant.delete("refused-one-at-a-time"); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.left_drains === 0 && clean.left_settle === 1 && clean.shown_position <= 1 && !planted.error && planted.left_drains === 20, evidence: { clean, planted } };
       },
     },
@@ -21155,7 +21123,7 @@ export function makeChecks(env) {
           delete l.memory; v.batchDirty = true; v.plantNoLinkToggle = false;
           return { planted: ${planted}, picked, on, off };
         `);
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.picked && clean.on.memory === true && clean.on.alpha === 0.95 && clean.off.memory === false && clean.off.alpha === 0.05
                        && !planted.error && planted.on.memory === undefined, evidence: { clean, planted } };
       },
@@ -21165,7 +21133,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 135(c): a chat reply's code blocks become their own pickable, magnetic code cells -- two fenced blocks in a reply make two cells holding that code, snapped in order under the reply and part of the prompt cell's magnet context; planted (plantNoCodeCells) none",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1000);
           const desk = window.__domvecPlane; desk.plantNoCodeCells = ${planted};
           const NL = String.fromCharCode(10), BT = String.fromCharCode(96).repeat(3), tag = (${planted} ? "p" : "c") + Date.now();
@@ -21188,7 +21156,7 @@ export function makeChecks(env) {
             for (const p of [Q, R, ...made]) { const q = desk.panelOf(p); if (q) q.leaf.detach(); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.cells === 2 && clean.has_add && clean.has_sub && clean.in_context === 2 && !planted.error && planted.cells === 0, evidence: { clean, planted } };
       },
     },
@@ -21197,7 +21165,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 135(a): the []() gesture retrieves by the plain triple score with PageRank, no level heuristic -- it asks the store with coarse off, so merge-group members rank on their own (not only their leads); planted (__domvecPlantGestureCoarse) leads only",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantGestureCoarse = ${planted};
           const P = app.plugins.plugins["domvec-bridge"];
           for (let w = 0; w < 60; w++) { try { if (await P.sidecar.search("warm", { k: 1 })) break; } catch (e) {} await sleep(500); }
@@ -21224,7 +21192,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 135(b): a 2D browser cell's markdown and browser halves, one unit, pull apart into two panels joined by a solid undirected link; the live page is kept (not reloaded); right-click toggles the link; again rejoins. Planted (plantPairNoLink): pulled apart with no link",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const B = window.__domvecBrowserPanel;
           await B.open(); await sleep(1500);
           B.plantPairNoLink = ${planted};
@@ -21262,7 +21230,7 @@ export function makeChecks(env) {
           B.plantPairNoLink = false;
           return { planted: ${planted}, inside_plane: inside, one_unit_before: before, gap_px: Math.round(gap), link: !!line, ends, opacity: [op0, op1], same_url: url0 === url1, reloads: loads, rejoined };
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !clean.error && clean.inside_plane && clean.one_unit_before && clean.gap_px > 20 && clean.link && clean.ends && clean.ends.touches_slate && clean.ends.touches_browser
           && clean.opacity[0] === "0.95" && clean.opacity[1] === "0.25" && clean.same_url && clean.reloads === 0 && clean.rejoined
           && !planted.error && !planted.link;
@@ -21274,7 +21242,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 135(b): one gesture (a double-click on the plane's empty ground) flips the panels around that spot from panel form to graph form -- each folded to its node, linked ones joined by drawn undirected edges -- and the same gesture flips them back. Planted (plantFlipNoLinks): nodes with no edges",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
           if (desk.flipped) desk.flip(0, 0);
@@ -21313,7 +21281,7 @@ export function makeChecks(env) {
             for (const p of [a, b]) { desk.closePath(p); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !clean.error && clean.ground_found && clean.open_before === 2 && clean.nodes_after_flip === 2 && clean.edges_between === 1 && clean.open_after_flip_back === 2 && !clean.svg_left
           && !planted.error && planted.nodes_after_flip === 2 && planted.edges_between === 0;
         return { pass, evidence: { clean, planted } };
@@ -21324,7 +21292,7 @@ export function makeChecks(env) {
       asks: "a 2D browser cell opened (or restored) with no url asked shows its slate's url, not about:blank (2026-11-07 screenshot: about:blank under a slate reading frutigeraeroarchive.org/music). Planted (plantNoRestoreUrl): stays blank",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const B = window.__domvecBrowserPanel, desk = window.__domvecPlane;
           await B.open(); await sleep(1500);
           const sv = B.slateView(); const m = /^\turl\t(.*)$/m.exec(sv.editor.getValue()); const want = m ? m[1].trim() : "";
@@ -21346,7 +21314,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 137(4): a chunk view is a browser cell -- the live page framed on the chunk (clipped in our element, nothing written into the page), still the live interactive page, with its markdown counterpart beneath. Planted (plantChunkMarkdownOnly): the markdown in the browser's place",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const B = window.__domvecBrowserPanel; const P = app.plugins.plugins["domvec-bridge"];
           window.__domvecPlane.closePath(B.path); await sleep(600); await B.open(); await sleep(2000);
           const got = await P.sidecar.search("B-tree insertion split node", { k: 10 });
@@ -21386,7 +21354,7 @@ export function makeChecks(env) {
             await sleep(300); B.sync();
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !clean.error && clean.browser_shown && clean.clipped && clean.centre_in_chunk === true && clean.clip_matches_element === true && clean.markdown_beneath
           && !planted.error && !planted.browser_shown;
         return { pass, evidence: { clean, planted } };
@@ -21397,7 +21365,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 140: (a) the chunk's markdown beneath a chunk-rung browser cell is the ONE markdown panel (an editor leaf on domvec/chunks/<cid>.md), not the deprecated fenced domvec block; (b) a panel's graph form is not contained by its panel -- no box, no clip, no browser half -- and converts back to the panel. Planted: plantChunkFencedBlock (a) and body.domvec-plant-graph-boxed (b)",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const B = window.__domvecBrowserPanel, P = app.plugins.plugins["domvec-bridge"];
           window.__domvecPlane.closePath(B.path); await sleep(600); await B.open(); await sleep(2000);
           const ed = () => B.slateView().editor;
@@ -21431,7 +21399,7 @@ export function makeChecks(env) {
           } finally { B.plantChunkFencedBlock = false; document.body.classList.remove("domvec-plant-graph-boxed"); }
           return out;
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !clean.error && clean.chunk_editor && !clean.chunk_fenced && clean.graph_form && clean.unboxed && clean.back_to_panel
           && !planted.error && !planted.chunk_editor && !planted.unboxed;
         return { pass, evidence: { clean, planted } };
@@ -21442,7 +21410,7 @@ export function makeChecks(env) {
       asks: "137(5): with the search text empty, Up/Down in the search bar's k or n box change the number but render nothing (no onScroll, no run, no clear). Planted (__domvecPlantArrowsEmptyRender): renders, as before",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           let g = null; app.workspace.iterateAllLeaves((l) => { if (l.view && l.view.getViewType && l.view.getViewType() === "domvec-graph-view") g = l.view; });
           if (!g) { await window.__domvec.act("open", "graph"); await sleep(2000); app.workspace.iterateAllLeaves((l) => { if (l.view && l.view.getViewType && l.view.getViewType() === "domvec-graph-view") g = l.view; }); }
           const sf = g.searchField; const c = { scroll: 0, clear: 0, run: 0 };
@@ -21457,7 +21425,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, renders: { ...c }, k: [k0, sf.kInput.value], n: [n0, sf.nInput.value] };
           } finally { sf.onScroll = os; sf.onClear = oc; sf.run = orun; window.__domvecPlantArrowsEmptyRender = false; sf.kInput.blur(); sf.nInput.blur(); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const quiet = (r) => r.scroll + r.clear + r.run === 0;
         return { pass: !clean.error && quiet(clean.renders) && clean.k[0] !== clean.k[1] && !planted.error && !quiet(planted.renders), evidence: { clean, planted } };
       },
@@ -21469,7 +21437,7 @@ export function makeChecks(env) {
         const fixtures = await serveFixtures();
         try {
           const arm = (planted) => evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             window.__domvecPlantNoPopups = ${planted};
             const P = app.plugins.plugins["domvec-bridge"];
             const path = "domvec-checks/nw " + (${planted} ? "p" : "c") + Date.now() + ".md";
@@ -21492,7 +21460,7 @@ export function makeChecks(env) {
               if (bp) { window.__domvecPlane.closePath(path); const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true); }
             }
           })()`, { timeout: 60000 });
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const pass = !clean.error && /Shipwreck/.test(clean.cell_now) && clean.handled >= 1 && clean.others_moved === 0
             && !planted.error && !/Shipwreck/.test(planted.cell_now);
           return { pass, evidence: { clean, planted } };
@@ -21504,7 +21472,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 135(c)(d)/136: links between plane panels come ONLY from the computation graph (a code output's `from:` its reply; a run's input note) -- never from magnet snapping; a right-click on a link toggles it solid/translucent, and that state is kept across the panels closing and reopening. Planted (plantNoMemoryLinks): no links",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const desk = window.__domvecPlane;
           desk.plantNoMemoryLinks = ${planted};
@@ -21536,7 +21504,7 @@ export function makeChecks(env) {
             for (const p of [A, B, C]) { desk.closePath(p); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const pass = !clean.error && clean.ab === 1 && clean.snapped_ac === 0 && clean.opacity[0] === "0.95" && clean.opacity[1] === "0.25" && clean.after_reopen === "0.25"
           && !planted.error && planted.ab === 0;
         return { pass, evidence: { clean, planted } };
@@ -21547,7 +21515,7 @@ export function makeChecks(env) {
       asks: "PLUGIN_GOAL 136: a RUN is a computation-graph link -- a cell whose fence names another plane panel's note by {ref}, run with its Run button, is joined to that panel on the plane by a solid line (from the store's recorded run, /signal). Planted (plantNoMemoryLinks): no line",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           await window.__domvec.act("open", "graph"); await sleep(1500);
           const plugin = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
@@ -21575,7 +21543,7 @@ export function makeChecks(env) {
             for (const p of [srcPath, cellPath]) { desk.closePath(p); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
           }
         })()`, { timeout: 120000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.ran && clean.before === 0 && clean.after === 1 && clean.stats.from_signal >= 1 && !planted.error && planted.after === 0, evidence: { clean, planted } };
       },
     },
@@ -21683,7 +21651,7 @@ export function makeChecks(env) {
         }
         const got = await evaluate(`(async () => {
           const SIDECAR_URL = ${JSON.stringify(SIDECAR)};
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await app.commands.executeCommandById("domvec-open-browser");
           await app.commands.executeCommandById("domvec-open-graph");
           await sleep(2500);
@@ -21916,7 +21884,7 @@ export function makeChecks(env) {
       asks: "the cell is a REAL browser -- arbitrary navigation, links follow",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await app.commands.executeCommandById("domvec-open-browser");
           await sleep(1800);
           // A leaf in a background tab hands back a DEFERRED stub with none of
@@ -22114,7 +22082,7 @@ export function makeChecks(env) {
           .match(/[A-Za-z][A-Za-z-]{4,}/g) || [])].slice(0, 3).join(" ") || "books";
         try {
           const got = await evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             await window.__domvec.act("open", "browser");
             const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
             const wv = b.webview, root = b.containerEl;
@@ -22750,7 +22718,7 @@ export function makeChecks(env) {
       asks: "a cell is a function node: the {ref} on its fence line names a vault note, which is resolved through the store and bound into the kernel as a variable before the cell runs -- the cell reads the note's text; the run is recorded with that note as its input (GET /runs); planted (__domvecPlantNoRefs) the cell meets an unbound name",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -22844,7 +22812,7 @@ export function makeChecks(env) {
       asks: "a hover starts a slow, STATEFUL flight: its speed is the throttle's whatever the distance (two starts 2x apart cruise within 15% of each other), it stops at the hard floor and never nearer, and a new hover BENDS the trajectory in flight -- the speed carries over (over half kept); planted (agent.plantRestart) a new hover starts from rest",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.agent) return { error: "no graph or agent" };
           const g = v.graph, cam = g.camera(), ctl = g.controls(), a = v.agent;
@@ -22912,7 +22880,7 @@ export function makeChecks(env) {
       asks: "ego motion is SELECTIVE and in step with the hover (2026-10-30, items 38-39, 46-48): (a) a flight stops at the reader's own zoom distance, not the floor -- planted (agent.plantIgnoreZoom) it closes to the floor; (b) the flight ENDS: arrived, the target is released and a look point moved off the node stays moved -- planted (agent.plantHoldTarget) the aim pulls it back; (c) a drag on the canvas stops the craft dead -- planted (plantHoldFlight) it flies on; (d) a hovered browser element, a fresh object on every poll, still gets its flight within the dwell -- planted (plantIdentityDwell) none; (e) the node flown to last is flown to again after its flight ended; (f) the wheel all the way in keeps the node in view -- planted (plantNoZoomFloor) the camera goes inside it",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.agent) return { error: "no graph or agent" };
           const g = v.graph, cam = g.camera(), ctl = g.controls(), a = v.agent;
@@ -23029,7 +22997,7 @@ export function makeChecks(env) {
       asks: "the full chunk view runs in real time while its layout moves (2026-10-30, item 44): over 12 s of a reheated chunk-view layout no frame pays a full sync of every node -- a tick writes positions only, a picture landing patches its own nodes, and the safety net rolls a slice a frame -- and a positions write costs under half a full sync; planted (plantFullSyncOnTick + plantNetFullSync + plantSyncPerPicture, the old paths) full syncs come back",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.batch) return { error: "no graph" };
           const wasChunk = v.level === "chunk";
@@ -23077,7 +23045,7 @@ export function makeChecks(env) {
       asks: "with no result hovered, the camera goes to the top-most ranked result in view of the scroll (2026-10-29, item 31): scrolling the bar so a result (3, or the next whose node is not result 1's) stands at the front asks a flight to its node; with a strip item hovered the scroll asks none (the hover wins); planted (plantNoScrollFlight) the scroll asks none",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.searchField) return { error: "no graph or search field" };
           const f = v.searchField, g = v.graph, cam = g.camera(), ctl = g.controls();
@@ -23137,7 +23105,7 @@ export function makeChecks(env) {
       asks: "search is a function in every cell's kernel (item 32): a cell running search('radix tree', db=True, duckduckgo=True, k=3) gets the database's ranked hits and a pending web row, and the run's reply carries ONE web ask that the plugin hands to the browser cell's own searchWeb (stubbed here, so the reader's page is not navigated); planted (/plant no-asks) the ask is dropped and the browser cell is asked nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -23223,7 +23191,7 @@ export function makeChecks(env) {
       asks: "the cockpit is a node (items 10, 24, 30-33, 36-37): the ego slate opens as a vault note in the slate class (black fill, serif white); its throttle text sets the agent and Shift writes the new throttle and the lit key back into the text; its search query runs the search with the slate's k; a right-click on {results} internalizes the rank-1 rows and a hover on a row asks a flight to its node; a click on db's value toggles it and off clears the store's ranking; the cockpit's title collapses it to its circle and the circle opens it; {keys} referenced from ANOTHER slate reveals the key samples (planted plantKeysCockpitOnly: no key samples -- the name goes to the store instead); planted (cockpit.plantUnbound) the text binds nothing either way",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.getPlugin("domvec-bridge"), c = p.cockpit;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!c || !g || !g.searchField) return { error: "no cockpit or graph" };
@@ -23333,7 +23301,7 @@ export function makeChecks(env) {
       asks: "the full chunk view does not churn memory while the reader is away (item 44: 'memory degradation/latency lag'): over 12 s in chunk view with the hover ranking driven ten times a second (as a turning camera drives it), a heap sampling profile that keeps collected objects counts the MB allocated per rendered frame -- under a third of the old paths' (planted: plantDetailFromNodes + __domvecPlantPhotons + plantNetFullSync -- the hover ranking over node objects, the particle walk over every link, the 2 s net); the hover ranking and the particle walk each drop out of the top allocators",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
           const wasChunk = v.level === "chunk";
@@ -23390,7 +23358,7 @@ export function makeChecks(env) {
       asks: "UMAP places the ego reservoir (item 43): a slate note and a note with a python cell that has RUN (a stored readout), created in the vault, are indexed on their own and arrive in the 3D graph as vault:// pages with a UMAP place (finite fit); a plain note and a never-run python block (a design doc's illustration) are not indexed; planted (__domvecPlantNoReservoirIndex) neither computation-graph note arrives; a deleted reservoir note leaves the store even with an index pending (planted __domvecPlantKeepDeleted: it stays)",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -23464,7 +23432,7 @@ export function makeChecks(env) {
       asks: "the signal flow renders live (item 44): a cell whose fence names a vault note by {ref} is run with the real Run button; its run's input -> cell edge is drawn in 3D as a line from the source note's node to the cell note's node (placed by UMAP, G-291), PULSING when it first draws (alpha above its rest) and back at rest after the pulse; the store answers /signal with the edge; planted (plantNoSignal) no signal line is drawn",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -23535,7 +23503,7 @@ export function makeChecks(env) {
       asks: "a flight plan (items 8-9): in the cockpit, plan {results} and play true fly the craft through the search's results one leg at a time at the throttle, each leg ending on arrival -- at least two legs taken, the craft's look point on its last leg's node, and play written back false when the plan ends; a drag on the canvas stops the play and writes play false back into the slate; plan {Radix tree} -- an anchored target through the store -- flies too; planted (agent.plantNoAdvance) the play stops after its first leg",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const p = app.plugins.getPlugin("domvec-bridge"), c = p.cockpit;
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!c || !g || !g.searchField) return { error: "no cockpit or graph" };
@@ -23630,7 +23598,7 @@ export function makeChecks(env) {
       asks: "a note made while the ego is building joins it (found 2026-11-15 by G-320's third arm: a dirty() during a build was dropped -- its timer saw the build and skipped, and the build's end cleared `stale` -- so the note never became a craft node): a build is started, a note is created on the plane and the craft marked dirty WHILE it runs; within a few seconds the note is a craft node; planted (plantDropMidBuildDirty) it is not",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const c = window.__domvecCraft;
           if (!c) return { error: "no craft" };
           const NL = String.fromCharCode(10);
@@ -23669,8 +23637,7 @@ export function makeChecks(env) {
             c.dirty();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return {
           pass: !!clean && !clean.error && clean.staged && clean.joined && clean.mid_build_dirty >= 1
                 && !!planted && !planted.error && planted.staged && !planted.joined,
@@ -23683,7 +23650,7 @@ export function makeChecks(env) {
       asks: "cell hierarchies and black boxes unfold for markdown and notebook cells too, and the ego keeps what it holds open (PLUGIN_GOAL 159): a right-click on a {ref} naming a NOTEBOOK note reveals its outline -- its headings and its cells, each a {Note#Heading} / {Note#cell N} box -- not its first lines; a right-click on a cell box reveals the cell's inputs and definitions, and on a definition its signature (four ranks from the note, nested in place); which boxes are open is written into the cockpit note's `unfolded` field (the game state), and with this browser's record cleared a reopened note gets them back from the ego's; the note's text never changes; planted (cockpit.plantFlatOutline) the notebook reveals its first lines and no box; planted (cockpit.plantUnfoldsLocalOnly) nothing reaches the ego and a cleared record restores nothing; a fold stays folded though the ego's row still named the box; a note deleted takes its row with it (planted plantKeepGoneRows: the row stays)",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 200) await sleep(200); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
           const NL = String.fromCharCode(10), TB = String.fromCharCode(9), BT = String.fromCharCode(96).repeat(3);
@@ -23813,7 +23780,7 @@ export function makeChecks(env) {
       asks: "slate notes in the native editor (RESERVOIR_DESIGN §3.1-3.3): in a slate note, a right-click on a {ref} naming another slate note internalizes it -- the target's rank-1 lines shown under the line, the braces dropped -- and a second folds it back; the reveal is kept when the note is closed and reopened; a right-click on the title collapses the slate to its circle and one on the circle opens it; nothing is written into the note; planted (cockpit.plantNoFolds) the right-clicks do nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 200) await sleep(200); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -23900,7 +23867,7 @@ export function makeChecks(env) {
       asks: "graph form (UR M.7, O.16; item 37): a double left-click on a slate flips it to its graph form -- one circular node per field (node-count parity with the slate), one undirected line per non-root field to its parent, a {ref} field's node hollow -- and a second flips it back; the form is kept across a reopen; the note's text never changes by a flip; a left-drag from one node onto another WIRES them -- {target} written into the field, a solid link drawn (UR N.4; planted __domvecPlantNoWire: nothing written); planted (cockpit.plantNoGraphForm) the double-click flips nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
           const NL = String.fromCharCode(10), TB = String.fromCharCode(9);
           const folder = "domvec-checks";
@@ -23979,7 +23946,7 @@ export function makeChecks(env) {
       asks: "readouts on the perimeter and the bisector (RESERVOIR_DESIGN §5, DM §6.6.4): a cell run with the real Run button puts its note -- the readout -- on the cloud's outer shell (1.05 x the 98th-percentile radius) along its own UMAP bearing, and ONE bisector node midway between its input and its readout, the signal drawn input -> bisector -> readout; a click on the bisector opens the cell on the 2D plane AS ITS PANEL -- never graph form, retired by PLUGIN_GOAL 183 (G-399) -- a second closes it; a right-click on it folds what it dominates (its lines) and another unfolds (planted plantNoDominance: no fold); planted (plantNoPerimeter + plantNoBisector) the readout stays at its fit and no bisector is drawn",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -24094,7 +24061,7 @@ export function makeChecks(env) {
       asks: "the rollout (RESERVOIR_DESIGN §4): the ▶▶ play on a cell whose fence names a multi-chunk note by {ref} runs it once per sample -- one recorded run per chunk, each with that ONE chunk as its input, all chunks covered -- and the note keeps ONE readout block; ▶▶ again pauses it part-way; planted (__domvecPlantNoRollout) one run, no samples",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -24175,7 +24142,7 @@ export function makeChecks(env) {
       asks: "the halo's cone transport (UR O.18, O.3): the cursor on a stuck slate's literal-text field fires a halo -- its retrieved nodes transported onto the camera's cone (every node at the cone's half-angle from the axis, the more similar nearer the apex); orbiting the camera 25 deg, they slide and stay on the new cone; each node's similarity is the three-part score pagerank x max(minmax(nomic), minmax(tfidf)) (O.22; planted plantHaloSearchOrder: the retrieval's ranks instead); a double right-click on a halo node sends it home and transports in the next from the queue (O.14; planted plantNoHaloQueue: the halo shrinks); a stream delta mid-halo moves a transported node's home, not the node (planted plantHaloOverwritten: dragged off the cone); the cursor on a pure {ref} field ends it and every node is home again; planted (plantNoHaloTransport) nothing moves",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
@@ -24324,7 +24291,7 @@ export function makeChecks(env) {
       asks: "full structural preservation along content links in nested shadow DOM: on archive.org's search page (results inside shadow roots nested 3+ deep), every link the composed tree holds at shadow depth >= 2 is in the trie (by its href), and at its EXACT depth -- its address crosses as many #shadow-root boundaries as the link does; read from the page in the browser cell (read-only) and from the store the running sidecar wrote; planted: a trie view with one shadow step stripped fails the depth arm, one with the deep links dropped fails recall",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view;
@@ -24407,7 +24374,7 @@ export function makeChecks(env) {
       asks: "the user agent's views and keys: in MAP view a hover moves nothing and in EGO view it moves the camera; paused, no motion; Shift +5%, Ctrl -5%; Z, X and M do nothing (deprecated); arrows turn the camera about the focus (distance kept) and Q/R roll it about the view normal (view kept) -- 3-DOF rotation; each key held lit in the agent's state while pressed (its readout awaits the dialect card, G-274); planted (pointer away) the keys do nothing",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.agent) return { error: "no graph or agent" };
           const g = v.graph, cam = g.camera(), ctl = g.controls(), a = v.agent;
@@ -24541,7 +24508,7 @@ export function makeChecks(env) {
       asks: "one content, one drawn chunk, store-wide: the store reports no content drawn twice, and the same text indexed under two pages adds COPIES, not drawn duplicates; the projector holds nothing the store calls a copy (read until it settles); a purged note's projected chunks leave the projector at once (planted /plant purge-keeps-projected: still held); planted (/plant page-scoped-dedup) the second page's text is drawn again",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const NL = String.fromCharCode(10);
@@ -24576,8 +24543,7 @@ export function makeChecks(env) {
               for (const u of urls) await purge(u);
             }
           };
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           // A purged note's projected chunks leave the projector AT ONCE --
           // its 3D node goes with the note -- not at the idle reconcile.
           // Planted (/plant purge-keeps-projected): still held after the purge.
@@ -24620,7 +24586,7 @@ export function makeChecks(env) {
       asks: "a code block opens a terminal or the kernel, or both at once: each runnable fence carries '▶ run' and '⌨ terminal' in live preview and reading view; '⌨ terminal' on a PowerShell cell opens a NEW terminal pane where the cell's command ran and printed; '▶ run' on a Python cell stores its output in place WHILE that terminal pane is open (both at once: two panes); planted (__domvecPlantNoTermFence) no terminal button",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
@@ -24689,7 +24655,7 @@ export function makeChecks(env) {
       asks: "the buttons that add new structural cells sit at the very bottom of the NATIVE markdown (P-M1: the view is still Obsidian's own 'markdown'), in live preview and reading view: '+ code' appends a python cell with the cursor inside, and that cell typed and run at once stores its output in the note while the reader keeps typing (written into the open editor, not under it); '+ terminal' opens a terminal in its own pane; '+ browser cell' shows the browser cell; planted: __domvecPlantNoCellBar draws no strip, __domvecPlantFileOutput (written to the file, not the editor) races the autosave",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const NL = String.fromCharCode(10);
@@ -24791,7 +24757,7 @@ export function makeChecks(env) {
       asks: "a chunk note's markdown half is the NATIVE, editable editor: in live preview the card half hides the note's body and draws the card; the switch's 'markdown' segment, clicked, folds the card to its bar (no read-only render in the fence) and shows the body as editable lines, and an edit typed there is saved to the note; reading view hides and shows the body the same way; planted (__domvecPlantNoHalves) the fence draws the read-only markdown and the body is never hidden",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const NL = String.fromCharCode(10);
           const FENCE = String.fromCharCode(96).repeat(3);
@@ -24884,7 +24850,7 @@ export function makeChecks(env) {
       asks: "a retrieval link written into a vault note is drawn in 3D: the note, indexed as the gesture's infill indexes it, becomes a page whose link to a stored page is a drawn edge; planted (__domvecPlantNoNoteIndex) no page and no edge",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!plugin || !v || !v.graph) return { error: "no plugin or graph" };
@@ -24926,8 +24892,7 @@ export function makeChecks(env) {
                      links: answered && answered.links ? answered.links.length : 0, in_layout: inLayout, drawn, s: Math.round((Date.now() - t0) / 1000) };
           };
           try {
-            const clean = await arm(false);
-            const planted = await arm(true);
+            const [clean, planted] = await arms(arm);
             return { clean, planted };
           } finally {
             // The folder too, once the vault has seen its notes go (an empty
@@ -24955,7 +24920,7 @@ export function makeChecks(env) {
         // median link length." The verbatim (VII): "max link lengths need to
         // be much longer" -- 3x the page gap here, not merely >= it.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
           if (v.level === "chunk") return { error: "in chunk view" };
@@ -25113,8 +25078,7 @@ export function makeChecks(env) {
                 return { planted, hovers: rows.length, opened: rows.filter((x) => x.panel).length,
                          right: rows.filter((x) => x.right).length, skipped: v.hoverStats.empty_skipped - before, rows: rows.slice(0, 4) };
               };
-              const clean = await arm(false);
-              const planted = await arm(true);
+              const [clean, planted] = await arms(arm);
               return { cells: app.workspace.getLeavesOfType("domvec-browser-view").length, clean, planted };
             } finally {
               try { leaf2.detach(); } catch (e) {}
@@ -25169,7 +25133,7 @@ export function makeChecks(env) {
       asks: "nodes a little larger and brighter by default, links a little fainter but still visible: drawn 1.25x, the glow x1.4, links at 0.14 -- and in the rendered pixels, more lit area and brighter nodes than the old values give, links still drawn; planted (the old 1 / 1 / 0.25) the pixels fall back",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const gl = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           if (gl && gl.loadIfDeferred) await gl.loadIfDeferred();
           const v = gl && gl.view;
@@ -25305,8 +25269,7 @@ export function makeChecks(env) {
           } finally { b.onPushedDrain = orig; b.plant.delete("mergedlines"); }
         })()`, { timeout: 120000 });
         try {
-          const clean = await arm(false);
-          const planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           const same = !!clean.sent && !!planted.sent && clean.sent.length > 0 && clean.sent.join("|") === planted.sent.join("|");
           const strip = (x) => { const { sent, ...rest } = x || {}; return rest; };
           return {
@@ -25383,7 +25346,7 @@ export function makeChecks(env) {
       asks: "scan statistics are the browser's corner box, not a pane -- and a tool can open it",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           await d.act("open", "browser");
           const closed = (await d.act("pipebox", "close")).result;
@@ -25414,7 +25377,7 @@ export function makeChecks(env) {
       asks: "a pin: outline on its box, markdown card beside the page, billboard in the graph; the billboard's x and minimize act on it alone, the card brings it back",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           await d.act("open", "graph");
           await d.act("open", "browser");
@@ -25619,7 +25582,7 @@ export function makeChecks(env) {
       asks: "a pin is a stuck panel on the plane, not a side card (PLUGIN_GOAL 133(b), \"instead of showing in the clipboard\"): the page always shown and no side panel at any step -- pinned, away, back; one stuck panel per pin; outlines leave with the page and return with it; the stuck panel's x lets go of its own pin only; planted (side-card): the old clipboard, the side shown",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           await d.act("open", "graph");
           await d.act("open", "browser");
@@ -25727,8 +25690,7 @@ export function makeChecks(env) {
                    reanchor: { reresolved: view.diffsApplied.pins_reresolved, lost: view.diffsApplied.pins_lost } };
           } finally { view.plant.delete("side-card"); await d.act("unpin", "all"); }
         })()`, { timeout: 180000 });
-        const clean = await arm(false);
-        const planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (got) => {
           if (!got || got.error) return false;
           const [a, b] = got.pinned;
@@ -25763,7 +25725,7 @@ export function makeChecks(env) {
         // overlay's code: the chunk's elements per the sidecar's own
         // /page_map, their boxes read in the page.
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const d = window.__domvec;
           const base = String(app.plugins.getPlugin("domvec-bridge").settings.sidecar || "").replace(/\\/+$/, "");
           await d.act("open", "browser");
@@ -26038,7 +26000,7 @@ export function makeChecks(env) {
       asks: "cell-wise cursor-gated ```chunk web-chunk & editor unification on BOTH the 2D plane card and a tab (PLUGIN_GOAL 207 a, 212): cursor outside renders the distilled page/HTML view (.domvec-chunk-cell-page shadow DOM, redundant .domvec-switch hidden) and auto-hydrates markdown + {\"chunk\": ...} affordances; cursor inside unfolds raw markdown + inline .domvec-chunk-inline-tool widgets; planted (__domvecPlantNoChunkCell) renders neither",
       async run() {
         const arm = (planted, surface = "plane") => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           window.__domvecPlantNoChunkCell = ${planted};
@@ -26164,7 +26126,7 @@ export function makeChecks(env) {
           await setPlant(planted);
           try {
             return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
               const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
               await window.__domvec.act("open", "graph"); await sleep(500);
@@ -26306,7 +26268,7 @@ export function makeChecks(env) {
       asks: "workspace notebooks & modules as dual Python API + ```tool surfaces with strictly ephemeral library UI on BOTH the 2D plane and tabs (PLUGIN_GOAL 207 d, 212): documented notebook functions cross notebooks as Python callables AND register as notebook.<stem> ```tool schemas while stdlib/third-party imports stay ephemeral (ephemeral: true, excluded from tool schemas); planted (lib-tools) leaks stdlib into tool schemas",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           await window.__domvec.act("open", "graph"); await sleep(500);
@@ -26402,7 +26364,7 @@ export function makeChecks(env) {
       asks: "embedding-model-scoped docstring + artifact-link multi-graph RAG & cross-notebook F2 code-editing tools on BOTH the 2D plane and tabs (PLUGIN_GOAL 207 e, 212; closes G-238): graph_rag and /search enforce embedding_model scope, traverse code_graph + [title](encodeURI(path)) artifact_links + web_kg, and token-safe F2 rename updates across notebooks without touching comments or .attr; planted (unscoped) accepts mismatched embedding models",
       async run() {
         const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), Q = String.fromCharCode(34).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           await window.__domvec.act("open", "graph"); await sleep(500);
@@ -26529,7 +26491,7 @@ export function makeChecks(env) {
       asks: "brace-free code fences & unnest panels on BOTH the 2D plane and tabs (PLUGIN_GOAL 213, 212; extends G-465, G-448): fence-line {ref} tokens do not bind hidden globals (direct cross-notebook variables replace them), and unnest writes plain # Heading markdown with standard [module](code://...) links, zero {code://...} braces, zero domvec: slate frontmatter, and zero \\_ mangling; planted (__domvecPlantBraceLinks) emits legacy braces and binds {ref}",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), L = String.fromCharCode(123), R = String.fromCharCode(125);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           await window.__domvec.act("open", "graph"); await sleep(400);
@@ -26577,7 +26539,7 @@ export function makeChecks(env) {
             }
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.ref_bound && !clean.has_slate_fm && !clean.has_brace_code
           && clean.has_md_code_link && !clean.has_escaped_dunder && clean.tab_matches_plane;
         const caught = !!planted && planted.ref_bound && planted.has_brace_code && planted.has_escaped_dunder;
@@ -26589,7 +26551,7 @@ export function makeChecks(env) {
       asks: "responsive code-cell fence bar with ⋯ overflow and tooltips on BOTH 2D plane cards and wide tabs (AGENT_HANDOFF 161, G-447, G-469, G-473, Item 212): in a narrow 2D card (<= 520px), ▶ run, ⌨ terminal, ⧉ open and ⋯ sit on one row with zero horizontal clipping and clicking ⋯ reveals ⊞ unnest and ⇱ pull out; in a wide tab (> 520px), all controls sit inline; every button has a title tooltip; planted (__domvecPlantClippedFenceBar) omits ⋯",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           await window.__domvec.act("open", "graph"); await sleep(400);
@@ -26644,7 +26606,7 @@ export function makeChecks(env) {
             const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && clean.card_more_shown && !clean.card_clipped && clean.card_menu_opened
           && clean.untitled_buttons === 0 && clean.tab_inline_ok;
         const caught = !!planted && !planted.card_more_shown;
@@ -26657,7 +26619,7 @@ export function makeChecks(env) {
       run: async () => {
         await wakeProjector();
         const arm = (plant) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const leaf = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           const root = leaf?.view?.containerEl?.querySelector(".domvec-graph-root");
           const bar = root?.querySelector(".domvec-graph-bar");
@@ -26691,7 +26653,7 @@ export function makeChecks(env) {
             await sleep(60);
           }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.visible_buttons >= 9 && clean.clipped_buttons === 0
           && clean.scroll_w <= clean.client_w + 2 && clean.status_w >= 60 && clean.bottom_gap <= 1;
         const caught = !!planted && !planted.error && (planted.clipped_buttons >= 2 || planted.scroll_w > planted.client_w + 10);
@@ -26704,7 +26666,7 @@ export function makeChecks(env) {
       run: async () => {
         await wakeProjector();
         const arm = (plant, surface) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           const sideUrl = String(pl?.settings?.sidecar || "http://127.0.0.1:8795").replace(/\\/+$/, "");
@@ -26833,7 +26795,7 @@ export function makeChecks(env) {
       run: async () => {
         await wakeProjector();
         const arm = (plant) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const desk = window.__domvecPlane;
           const s3d = document.querySelector(".domvec-search3d");
           const sInput = s3d?.querySelector(".domvec-search3d-input");
@@ -26878,7 +26840,7 @@ export function makeChecks(env) {
             const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.card_wins_overlap && !clean.search_bleeds_over_card && clean.uncovered_search_interactive;
         const caught = !!planted && !planted.error && planted.search_bleeds_over_card;
         return { pass: ok && caught, evidence: { clean, planted } };
@@ -26894,17 +26856,86 @@ export function makeChecks(env) {
   // "Cannot read properties of null" and "no plane" while the plane was fine a
   // moment later).
   const shared = new Map();
-  /** A recording made once per run and read by every check that names its key. */
+  const readsBy = new Map();
+  /**
+   * A recording made once per run and read by every check that names its key.
+   * Its MAKER is the check running when it was first asked for; any other check
+   * that reads it is a READER, and the runner charges the maker's motion audit
+   * to every reader (verify.ts runChecks) -- so a recording cannot launder its
+   * motion through the second id, which never watched it being made.
+   */
   const share = (key, fn) => {
-    if (!shared.has(key)) shared.set(key, Promise.resolve().then(fn).catch((e) => ({ error: String((e && e.message) || e).slice(0, 300) })));
-    return shared.get(key);
+    const who = (env.currentCheck && env.currentCheck()) || "";
+    if (!shared.has(key)) shared.set(key, { maker: who, p: Promise.resolve().then(fn).catch((e) => ({ error: String((e && e.message) || e).slice(0, 300) })) });
+    const rec = shared.get(key);
+    if (who && rec.maker !== who) { if (!readsBy.has(who)) readsBy.set(who, new Set()); readsBy.get(who).add(key); }
+    return rec.p;
   };
+  /** The recordings check `id` read but did not make, with their makers. */
+  const recordingsReadBy = (id) => [...(readsBy.get(id) || [])].map((key) => ({ key, maker: shared.get(key).maker }));
+
+  // A clean arm that failed its own precondition measured nothing, so its
+  // planted twin has nothing to discriminate against: it is not run, and the
+  // evidence says why. Run 1 (2026-12-06): 8 checks spent 515 s, about half of
+  // it on planted arms after the clean arm had already failed ("not placeable
+  // in 60 s", "no chat interface mounted"). Planted `plantArmsAlways` (env or
+  // window.__domvecPlantArmsAlways): both arms run, as before.
+  const armStats = { pairs: 0, skipped: 0, by: [] };
+  const arms = async (arm) => {
+    armStats.pairs++;
+    const clean = await arm(false);
+    const always = env.plantArmsAlways || globalThis.__domvecPlantArmsAlways;
+    if (clean && clean.error && !always) {
+      armStats.skipped++;
+      armStats.by.push((env.currentCheck && env.currentCheck()) || "?");
+      return [clean, { skipped: "the clean arm failed its precondition, so the planted arm was not run", error: "clean: " + String(clean.error).slice(0, 160) }];
+    }
+    return [clean, await arm(true)];
+  };
+  // FAMILIES (PLUGIN_GOAL 250: "a handful of carefully designed in-plugin
+  // tests"). Every check belongs to one: the page or surface it loads. A family
+  // runs as one unit -- its checks consecutive, so its page, gates and shared
+  // recordings stay warm -- and can be run alone (`family:<name>`, verify.ts
+  // selectChecks). First matching rule wins; an explicit `family` wins over all.
+  // ORDER is the run order: app-only first, the long web recordings last, so a
+  // run stopped early still has the most verdicts per minute.
+  const FAMILIES = [
+    ["web:duckduckgo", /duckduckgo[.]com|searchWeb[(]|webSearchStats|ddgSearch[(]/],
+    ["stream:julia", /discourse[.]julialang|streamLife[(]/],
+    ["page:wikipedia", /wikipedia[.]org[/]wiki[/]/],
+    ["fixture:busy_feed", /busy_feed[.]html/],
+    ["fixture:practice_rows", /practice_rows[.]html|shadow_catalogue[.]html|dedup_/],
+    ["fixtures", /serveFixtures[(]|fx[.]origin/],
+    ["web:other", /https:[/][/](?!en[.]wikipedia)[a-z0-9.-]+[.](org|com|net|io)[/]/],
+    ["plane", /__domvecPlane|[.]plane[(][)]|domvec-plane-card|notebook|chatcell|chat cell|slate/i],
+    ["graph", /domvec-graph-view|inPane[(]/],
+    ["app", /(?:)/],
+  ];
+  const FAMILY_ORDER = ["app", "graph", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
+  const familyOf = (c) => {
+    if (c.family) return c.family;
+    const src = (c.src || String(c.run)) + " " + (c.asks || "");
+    for (const [name, re] of FAMILIES) if (re.test(src)) return name;
+    return "app";
+  };
+  for (const c of CHECKS) { c.src = String(c.run); c.family = familyOf(c); }
+  // Passing with the planted arm skipped would be a check that cannot fail.
+  for (const c of CHECKS) {
+    const orig = c.run.bind(c);
+    c.run = async () => {
+      const r = await orig();
+      if (r && r.pass && r.evidence && r.evidence.planted && r.evidence.planted.skipped)
+        return { ...r, pass: false, evidence: { ...r.evidence, why: "passed with its clean arm failed and its planted arm skipped" } };
+      return r;
+    };
+  }
+
   const gateStats = { probes: 0, refused: 0, by: {} };
   const GATES = {
     // The graph pane loaded (not a deferred stub) and fitted. Not revealed: a
     // check that wants it in front says so itself.
     graph: () => evaluate(`(async () => {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
       if (window.__domvecPlantGateDown === "graph") return { ok: false, why: "planted" };
       const TYPE = "domvec-graph-view";
       if (!app.workspace.getLeavesOfType(TYPE).length) await app.commands.executeCommandById("domvec-open-graph");
@@ -26923,7 +26954,7 @@ export function makeChecks(env) {
       const g = await GATES.graph();
       if (!g.ok) return { ok: false, why: "graph: " + g.why };
       return evaluate(`(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
         if (window.__domvecPlantGateDown === "plane") return { ok: false, why: "planted" };
         const t0 = performance.now();
         for (let i = 0; i < 40; i++) {
@@ -26993,7 +27024,7 @@ export function makeChecks(env) {
   // graph. An explicit `needs` wins. `env.noGates`: every check ungated, as before.
   const inferNeeds = (c) => {
     if (Array.isArray(c.needs)) return c.needs;
-    const src = String(c.run);
+    const src = c.src || String(c.run);
     const needs = [];
     if (/__domvecPlane|\.plane\(\)|domvec-plane-card/.test(src)) needs.push("plane");
     else if (/domvec-graph-view|inPane\(/.test(src)) needs.push("graph");
@@ -27008,7 +27039,7 @@ export function makeChecks(env) {
     asks: "a markdown note opens, whatever a past reload did (2026-12-06: every plane panel, tab and chat cell was an EMPTY leaf -- a cleanup that threw during a plugin reload stranded the earlier ones, our editor extensions stayed registered twice, and two autocompletion overrides made CodeMirror throw building every markdown view). Live: this instance's tagged editor extensions are exactly the ones it registered and a note opens in a free leaf; planted (a second autocompletion override pushed in) the note does NOT open. Guard: on a scratch Component a throwing cleanup no longer strands the one registered before it; planted (unguarded) it does",
     async run() {
       return evaluate(`(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
         const ws = app.workspace, pl = app.plugins.getPlugin("domvec-bridge");
         const Leaf = ws.getMostRecentLeaf().constructor;
         const host = document.body.createDiv(); host.style.cssText = "position:fixed;left:-3000px;top:0;width:400px;height:300px";
@@ -27191,7 +27222,7 @@ export function makeChecks(env) {
 
   // BATCH 2026-11-29 (PLUGIN_GOAL 230 c): one check per built item, each with
   // its planted arm. Read through the app's own objects.
-  const GV = `const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));`;
+  const GV = `const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));`;
   CHECKS.push(
     {
       id: "B-222",
@@ -27329,7 +27360,7 @@ export function makeChecks(env) {
             await v.openBillboard(n, false, true); await sleep(200);
             const open = v.billboards.has(n.id); v.closeBillboard(n.id); window.__domvecPlantHoverReopen = false; return open;
           };
-          const clean = await arm(false), planted = await arm(true);
+          const [clean, planted] = await arms(arm);
           v.expiredAt.delete(String(n.id));
           return { clean_reopened: clean, planted_reopened: planted };
         })()`, { timeout: 30000 });
@@ -27397,7 +27428,7 @@ export function makeChecks(env) {
       asks: "a page that reloads itself when its viewport resizes (richardmille.com under our desktop-width zoom) settles: after the guard trips, no self-reloads in the next 4 s (235 a: 'reloading is still happening'); planted no-reload-guard it keeps reloading",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view, wv = b.webview;
           if (${planted}) b.plant.add("no-reload-guard"); else b.plant.delete("no-reload-guard");
           b.nativeHosts.delete("www.richardmille.com"); const t0 = b.reloadGuard.trips;
@@ -27409,7 +27440,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, self_reloads_4s: n, trips: b.reloadGuard.trips - t0 };
           } finally { b.plant.delete("no-reload-guard"); b.go("about:blank"); await sleep(800); }
         })()`, { timeout: 40000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.self_reloads_4s === 0 && clean.trips >= 1 && !planted.error && planted.self_reloads_4s > 3, evidence: { clean, planted } };
       },
     },
@@ -27448,7 +27479,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, frames, ends, worst_end_off: Math.round(worst * 1000) / 1000, local: v.egoWorldStats.links_local };
           } finally { window.__domvecPlantEgoLinksPolled = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.frames >= 10 && clean.ends > 0 && clean.worst_end_off < 0.05 && planted.worst_end_off > 0.5, evidence: { clean, planted } };
       },
     },
@@ -27480,7 +27511,7 @@ export function makeChecks(env) {
             if (hit && c.host.isOpen(hit.n.path)) c.host.closePanel(hit.n.path);
           }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.open_at_end && !planted.error && !planted.open_at_end, evidence: { clean, planted } };
       },
     },
@@ -27564,7 +27595,7 @@ export function makeChecks(env) {
             for (const p of window.__b236aOpened || []) { try { window.__domvecPlane.closePath(p); } catch (e) {} }
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.others >= 3 && clean.others_moved <= Math.max(1, Math.floor(clean.others * 0.2))
                        && !planted.error && planted.others_moved > clean.others_moved, evidence: { clean, planted } };
       },
@@ -27578,7 +27609,7 @@ export function makeChecks(env) {
           const P = ["__domvecPlantNoWorldWheel", "__domvecPlantNodeDragMovesNode", "__domvecPlantCraftFlat", "__domvecPlantCraftBoxShown", "__domvecPlantWorldMouseOff"];
           for (const k of P) window[k] = (k === ${JSON.stringify(planted || "")});
           window.__domvecReaderAt = Date.now();
-          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const c = v.craft;
           const was = v.agent.mode;
           try {
@@ -27658,7 +27689,7 @@ export function makeChecks(env) {
         const arm = (plant) => evaluate(`(async () => {
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]; app.workspace.revealLeaf(g);
           const v = g.view, c = v.craft, cam = v.graph.camera();
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const P = ["__domvecPlantCraftTwice", "__domvecPlantCraftWorldFrame"];
           for (const k of P) window[k] = (k === ${JSON.stringify(plant || "")});
           const was = v.agent.mode;
@@ -27695,7 +27726,7 @@ export function makeChecks(env) {
       asks: "a chat is a ```chat FENCE in a standard note, drawn in the standard plane card (2026-11-30: 'chat panels also follow a standard fence way of existing ... each of our different types of cells still exist on the same unified space and panel type'): '+ chat cell' makes a note with a ```chat fence, it opens as a plain note card (no is-chat, no .domvec-chatui) with the ```chat cell drawn inside; planted __domvecPlantChatPanel the separate chat panel",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantChatPanel = ${planted};
           const d = window.__domvecPlane, before = new Set(app.vault.getMarkdownFiles().map((f) => f.path));
           let path = "";
@@ -27727,7 +27758,7 @@ export function makeChecks(env) {
             if (path) { try { d.closePath(path); } catch {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, false); }
           }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !x.error && !x.browsed && x.fence && !x.frontmatter_chat && x.card && !x.is_chat_panel && x.chat_cell;
         return { pass: ok(clean) && !ok(planted) && planted.is_chat_panel, evidence: { clean, planted } };
       },
@@ -27737,7 +27768,7 @@ export function makeChecks(env) {
       asks: "retrieval results are an interactive FENCE with tools, not a card of their own (2026-11-30: 'whatever this is is just wrong. this shouldn't exist' ... 'perhaps retrieval results are their own kind of interactive fences as well. everything an interactive fence with tools'): a query typed in the plane's cell bar offers a 'search' row; picking it makes a standard note holding a ```tool {search} cell, drawn as a tool cell in a plain card; no browse card opens; planted __domvecPlantBrowseCard the browse row and its card come back",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await sleep(400);   // a previous arm's blur empties the list 150 ms after it
           window.__domvecPlantBrowseCard = ${planted};
           const input = document.querySelector(".domvec-plane-retrieve");
@@ -27770,7 +27801,7 @@ export function makeChecks(env) {
             if (path) { try { window.__domvecPlane.closePath(path); } catch {} const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, false); }
           }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !x.error && x.note && x.search_fence && x.tool_cell && x.browse_cards === 0;
         return { pass: ok(clean) && !ok(planted) && planted.browse_cards > 0, evidence: { clean, planted } };
       },
@@ -27780,7 +27811,7 @@ export function makeChecks(env) {
       asks: "a card holds still while its note is scrolled (2026-11-30: 'more flickering', the bottom 'x : type = 1' row jumping): scrolling a notebook card up and down for 6 s moves neither the card's height nor its bottom strip by more than 4 px after the first second; planted __domvecPlantFitShrinks the card refits to the editor's moving estimate",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantFitShrinks = ${planted};
           const d = window.__domvecPlane;
           const f = app.vault.getAbstractFileByPath("domvec/graph/notebook 1.md");
@@ -27806,7 +27837,7 @@ export function makeChecks(env) {
             if (!wasOpen) { try { d.closePath(f.path); } catch {} }
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => !x.error && x.frames > 30 && x.height_span <= 4 && x.strip_span <= 4;
         return { pass: ok(clean) && !ok(planted) && planted.height_span > 40, evidence: { clean, planted } };
       },
@@ -27816,7 +27847,7 @@ export function makeChecks(env) {
       asks: "a BROWSER tab dragged onto the 2D editor plane becomes a browser cell there (2026-12-01: 'I should be able to drag a browser tab into the 2D editor. I think I've said this before'): the plane's drop handler accepts the browser tab, a standard note holding a ```browser fence on the tab's url opens near the drop point, drawn as a TOOL cell, never the slate browser card (235 b), and the tab closes (it MOVED); planted __domvecPlantNoBrowserTabDrag leaves the tab and opens nothing",
       async run() {
         const arm = (plant) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const U = (w) => { try { return w?.getURL?.() || ""; } catch { return ""; } };
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const plane = plugin.desk.host.plane();
@@ -27863,7 +27894,7 @@ export function makeChecks(env) {
             try { leaf.detach(); } catch {}
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = (x) => x.handler && !!x.opened && x.tabGone && x.near_px != null && x.near_px < 80 && /example\.com/.test(x.cardUrl) && x.toolCell && !x.slate;
         return { pass: ok(clean) && !ok(planted), evidence: { clean, planted } };
       },
@@ -27873,7 +27904,7 @@ export function makeChecks(env) {
       asks: "the erratic-motion audit that wraps EVERY check can fail (2026-12-01: 'watch out for any and all erratic motion throughout a test of all objects and interfaces, 3D, 2D, panels, features, boundaries'): with a card open on the plane and the world camera and craft drawn, 2 s of rest reads 0 erratic objects; planted plantMotionJitter (the first card shakes 9 px every other frame) is caught as a flicker on that card; a one-way 300 px move of the card is NOT a flicker; planted __domvecPlantCraftFlicker (the craft jumps every other DRAW) is caught on the craft box, sampled as drawn; planted plantMotionLag (80 ms blocked per frame) is caught as LAG, and rest is not",
       async run() {
         const arm = (mode) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const V = window.__domvecVerifier, plugin = app.plugins.getPlugin("domvec-bridge");
           app.workspace.revealLeaf(app.workspace.getLeavesOfType("domvec-graph-view")[0]); await sleep(400);
           const path = "domvec-checks/b248 motion.md";
@@ -27916,7 +27947,7 @@ export function makeChecks(env) {
         // when they come, and planted arms on it measured nothing (vacuous).
         const U = "https://discourse.julialang.org/latest";
         const arm = (plant, live) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view; app.workspace.revealLeaf(v.leaf);
           let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
@@ -27973,7 +28004,7 @@ export function makeChecks(env) {
       asks: "one authority per node (2026-12-05, verbatim 251: 'fix the camera and returning nodes'): a fresh page captured and scrolled, every node write that moves a node back to where it just was is counted with the two writers that did it -- traced live, all 25 returns were holeRoom (fitChunkSizes) and pullDelta's raw-fit glide taking turns. Clean: no such pair. Planted __domvecPlantHoleTwoAuthorities (the raw-fit glide restored) is caught as returns; planted __domvecPlantRegisterAnyScale is reported for the camera's registered pose",
       async run() {
         const arm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           app.workspace.revealLeaf(v.leaf);
@@ -28011,7 +28042,7 @@ export function makeChecks(env) {
             window.__domvecPlantHoleTwoAuthorities = false; if (made) leaf.detach();
           }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.traced > 20 && clean.returns === 0 && !!planted && planted.returns > 0,
                  evidence: { clean, planted } };
       },
@@ -28022,7 +28053,7 @@ export function makeChecks(env) {
       async run() {
         const U = "https://discourse.julialang.org/latest";
         const arm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           app.workspace.revealLeaf(v.leaf);
@@ -28051,7 +28082,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, links: links.length, hidden, ends, off_centre, cap: b.maxLinkLen, media: !!pl.settings.loadRemoteMedia && v.media(), media_toggle: toggle };
           } finally { window.__domvecPlantLinkCap = false; if (made) leaf.detach(); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.links > 10 && clean.hidden === 0 && clean.off_centre === 0 && clean.media && !clean.media_toggle
                    && !!planted && planted.hidden > 0,
                  evidence: { clean, planted } };
@@ -28071,7 +28102,7 @@ export function makeChecks(env) {
             const r = await fetch(SIDECAR + "/page_map?url=" + encodeURIComponent(U), { headers: { "X-Domvec-Client": "obsidian-plugin" } });
             const pm = await r.json();
             const drawn = await env.evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
               await window.__domvec.act("open", "graph");
               const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
               let leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0], made = false;
@@ -28106,7 +28137,7 @@ export function makeChecks(env) {
             return { planted, served_nodes: (pm.nodes || []).length, served_edges: (pm.edges || []).length, ...drawn };
           } finally { await plant(false); }
         };
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const tree = (a) => a.served_nodes > 10 && a.served_edges >= 0.8 * (a.served_nodes - 1);
         return { pass: tree(clean) && clean.chunks > 10 && clean.links_into_chunks >= 0.8 * clean.chunks
                    && planted.served_edges === 0 && planted.links_into_chunks < 0.2 * Math.max(planted.chunks, 1),
@@ -28122,7 +28153,7 @@ export function makeChecks(env) {
         // is the guard: a camera thrown outside the world is back framing it
         // within a second, and the rescue is counted with the state around it.
         const arm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           app.workspace.revealLeaf(v.leaf);
@@ -28142,7 +28173,7 @@ export function makeChecks(env) {
             v.reframe(); await sleep(800);
           }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.rescues >= 1 && clean.radii_away <= 100 && clean.last.includes("craftR")
                    && !!planted && planted.rescues === 0 && planted.radii_away > 1000,
                  evidence: { clean, planted } };
@@ -28166,7 +28197,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, links, p50: Math.round(t[15] * 100) / 100, p95: Math.round(t[28] * 100) / 100 };
           } finally { window.__domvecPlantPxPerCallLayout = false; }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         const ok = clean.links >= 30 && clean.p95 < 2 && clean.p95 < planted.p95 / 3;
         return { pass: ok, evidence: { clean, planted, bar: ">= 30 links; clean p95 < 2 ms and < planted / 3" } };
       },
@@ -28178,7 +28209,7 @@ export function makeChecks(env) {
         const arm = (planted) => evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
           window.__domvecPlantCraftWorldColour = ${planted};
-          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           try {
             c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(3000);
             const orbs = c.body ? c.body.children.filter((s) => s.__orbOf) : [];
@@ -28186,7 +28217,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, orbs: orbs.length, own: c.colourStats.own, world: c.colourStats.world, distinct: cols.size };
           } finally { window.__domvecPlantCraftWorldColour = false; c.key = ""; if (c.dirty) c.dirty(); }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.orbs > 2 && clean.own >= clean.orbs / 2 && clean.distinct >= clean.own / 2 && planted.own === 0, evidence: { clean, planted } };
       },
     },
@@ -28195,7 +28226,7 @@ export function makeChecks(env) {
       asks: "a ```browser fence renders exactly as a tool cell (239.2: 'we render the browser cell the exact same as a tool cell, but it gets a dedicated fence'): the browser tool's card (back/forward, chunks, search + call, prev/next chunk) over its live page, with the same classes a ```tool {browser} cell draws; planted __domvecPlantBrowserFenceBare the page alone",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantBrowserFenceBare = ${planted};
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
@@ -28216,7 +28247,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, browser_card: s1, tool_card: s2, same: !!s1 && s1 === s2, page: !!(bw && bw.querySelector(".domvec-nb-browser")), path: file.path };
           } finally { window.__domvecPlantBrowserFenceBare = false; try { window.__domvecPlane.closePath(file.path); } catch (e) {} }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.same && clean.page && clean.browser_card.includes("domvec-tool-bar") && !planted.same && planted.page, evidence: { clean, planted } };
       },
     },
@@ -28225,7 +28256,7 @@ export function makeChecks(env) {
       asks: "the ego panel folds into the craft and opens on the 2D plane by selecting its node (240: 'the ego panel can now be collapsible into the craft's 3D graph and openable in the 2D plane by selecting its corresponding node. there are no special marks for the ego'): its card's close control removes it, it stays closed past the 2 s re-dock, the craft keeps its ego node, and opening that node brings the card back; planted __domvecPlantEgoNoFold the card has no close control",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantEgoNoFold = ${planted};
           const cp = app.plugins.getPlugin("domvec-bridge").cockpit, v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           try {
@@ -28241,7 +28272,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, shown0, control: !!x, closed, egoNode, reopened };
           } finally { window.__domvecPlantEgoNoFold = false; cp.undock(); await cp.open(); }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.shown0 && clean.control && clean.closed && clean.egoNode && clean.reopened && !planted.closed, evidence: { clean, planted } };
       },
     },
@@ -28250,7 +28281,7 @@ export function makeChecks(env) {
       asks: "the main search bar has three independent scopes, ego / world / web (240: 'we'd have three toggles, each independent; ego, web, and world' -- world the db without the ego, both the full db): ego-only and world-only answer disjoint sets, neither answers nothing, and with web off the browser cell is not asked; planted __domvecPlantNoScopes every search asks everything (the toggles do nothing)",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantNoScopes = ${planted};
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const sf = v.searchField;
@@ -28268,7 +28299,7 @@ export function makeChecks(env) {
             return { planted: false, chips: !!chip("ego"), both: both.length, ego: ego.length, world: world.length, none: none.length, overlap, web_off_asked };
           } finally { window.__domvecPlantNoScopes = false; for (const k of ["ego", "world", "web"]) { if (!sf.scopes[k]) { const c = sf.el.querySelector('.domvec-search3d-scope[data-scope="' + k + '"]'); if (c) c.click(); } } sf.input.value = ""; await sf.run(); }
         })()`, { timeout: 60000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.chips && clean.both > 0 && clean.ego > 0 && clean.world > 0 && clean.overlap === 0 && clean.none === 0 && clean.web_off_asked === 0 && !(planted.overlap === 0 && planted.none === 0 && planted.web_off_asked === 0), evidence: { clean, planted } };
       },
     },
@@ -28277,7 +28308,7 @@ export function makeChecks(env) {
       asks: "a chunk fence's page form is readable (2026-11-30 'buggy chunk fence rendering': a duckduckgo chunk drew rgb(34,34,34) ink on rgb(24,24,24) -- an empty-looking box): the drawn ground and ink have contrast ratio >= 3 for the chunks of a dark-ink page; planted __domvecPlantSnapshotLowContrast the ground is the captured one and the ratio falls under 3",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantSnapshotLowContrast = ${planted};
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const lum = (c) => { const m = /rgba?[(]\s*([0-9.]+)[ ,]+([0-9.]+)[ ,]+([0-9.]+)/.exec(String(c || "")); if (!m) return null;
@@ -28299,7 +28330,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, ratios, min: ratios.length ? Math.min(...ratios) : null, fixed: (window.__domvecSnapshotStats || {}).contrast_fixed };
           } finally { window.__domvecPlantSnapshotLowContrast = false; }
         })()`, { timeout: 30000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.min !== null && clean.min >= 3 && planted.min !== null && planted.min < 3, evidence: { clean, planted } };
       },
     },
@@ -28308,7 +28339,7 @@ export function makeChecks(env) {
       asks: "the craft's links end on orbs the reader can see (2026-11-30, 'I bet you can spot what's wrong with this image (it's the links)': ego links ended on near-black glows): every craft orb's lightness >= 0.5, and each ego link's end is coloured as the orb it ends on; planted __domvecPlantCraftDarkColour + __domvecPlantEgoLinkWorldColour the darkest orb is under 0.5 or the ends differ from their orbs",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantCraftDarkColour = ${planted}; window.__domvecPlantEgoLinkWorldColour = ${planted};
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
           try {
@@ -28329,7 +28360,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, orbs: orbs.length, min_l: ls.length ? Math.round(Math.min(...ls) * 1000) / 1000 : null, link_ends: ends, ends_off_colour: off };
           } finally { window.__domvecPlantCraftDarkColour = false; window.__domvecPlantEgoLinkWorldColour = false; c.key = ""; if (c.dirty) c.dirty(); }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.orbs > 2 && clean.min_l >= 0.5 && clean.link_ends > 0 && clean.ends_off_colour === 0 && (planted.min_l < 0.5 || planted.ends_off_colour > 0), evidence: { clean, planted } };
       },
     },
@@ -28338,7 +28369,7 @@ export function makeChecks(env) {
       asks: "no world link ends on a node that is not drawn (2026-11-30: 'not sure why the links are broken ... they seem like links on empty web nodes'): after a batch sync every drawn link's two ends hold a drawn instance; planted __domvecPlantLinksToUndrawn links run to nodes the look skipped",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantLinksToUndrawn = ${planted};
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, b = v.batch;
           try {
@@ -28348,7 +28379,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, links: b.drawnLinks.length, ends_undrawn: bad, skipped: b.undrawnLinkSkips };
           } finally { window.__domvecPlantLinksToUndrawn = false; v.batchDirty = true; }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.links > 0 && clean.ends_undrawn === 0 && planted.ends_undrawn > 0, evidence: { clean, planted } };
       },
     },
@@ -28357,7 +28388,7 @@ export function makeChecks(env) {
       asks: "a link does not run to a node too small to see (2026-11-30: 'not sure why the links are broken ... they seem like links on empty web nodes' -- chunk orbs 1.7 units wide at 1,230 units drew ~1 px): a link with an end drawn under ~2.6 px is faded under alpha 0.03, ends over 5 px keep their alpha, and flying closer brings the link back; planted __domvecPlantLinksToSpecks every link keeps the sync's alpha",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           window.__domvecPlantLinksToSpecks = ${planted};
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, b = v.batch;
           app.workspace.revealLeaf(v.leaf);
@@ -28373,7 +28404,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, links: b.drawnLinks.length, tiny, tiny_max_alpha: Math.round(tinyAlpha * 1000) / 1000, big, big_max_alpha: Math.round(bigAlpha * 1000) / 1000, faded: b.linkFadeStats.faded };
           } finally { window.__domvecPlantLinksToSpecks = false; v.lodCamKey = ""; }
         })()`, { timeout: 20000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: clean.tiny > 0 && clean.tiny_max_alpha < 0.03 && (clean.big === 0 || clean.big_max_alpha > 0.05) && planted.tiny_max_alpha > 0.1, evidence: { clean, planted } };
       },
     },
@@ -28382,7 +28413,7 @@ export function makeChecks(env) {
       asks: "a chat turn lives in its resolved full cell, not decomposed (241: 'panels like these shouldn't exist decomposed. they should exist in their resolved full cells'): a notebook chat turn writes no prompt / reply / prompts-index notes; the notebook holds the turn above its chat cell as '> **You** ...' with the reply in place of its placeholder; planted plantChatDecomposed the prompt and reply notes are written again",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const plugin = app.plugins.getPlugin("domvec-bridge"); const chats = window.__domvecNbChats;
           plugin.plantChatDecomposed = ${planted};
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
@@ -28404,7 +28435,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, notes_made: made, you_in_note: text.includes("> **You** Reply with the single word ok."), awaiting_left: text.includes("awaiting the reply"), chat_fence: text.includes(F + "chat") };
           } finally { plugin.plantChatDecomposed = false; }
         })()`, { timeout: 90000 });
-        const clean = await arm(false), planted = await arm(true);
+        const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.notes_made === 0 && clean.you_in_note && !clean.awaiting_left && clean.chat_fence && planted.notes_made > 0, evidence: { clean, planted } };
       },
     },
@@ -28413,7 +28444,7 @@ export function makeChecks(env) {
       asks: "with nothing changing, the plane cards' leaves and the pipeline badge are not rewritten (235: 'the bottoms of the panels are still flickering' -- class lists rewritten 8x/s, the badge rebuilt every tick); planted __domvecPlantDecorateChurn + __domvecPlantMiniRebuild they are",
       async run() {
         const r = await env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const arm = async (plant) => {
             window.__domvecPlantDecorateChurn = plant; window.__domvecPlantMiniRebuild = plant;
             try {
@@ -28439,7 +28470,7 @@ export function makeChecks(env) {
       asks: "a plane card given a tall height (restored or resized) keeps it while its text is long, and its height does not flip back and forth (2026-11-29: 'all panel sizes are now flickering down and compacted'); planted __domvecPlantFitFlicker it is cut to the default ceiling",
       async run() {
         const r = await env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const desk = window.__domvecPlane, NL = String.fromCharCode(10);
           const arm = async (plant) => {
             const p = "domvec-checks/bfit " + Date.now().toString(36) + (plant ? "p" : "c") + ".md";
@@ -28472,7 +28503,7 @@ export function makeChecks(env) {
       asks: "a note opened on the plane while a card it links to is open lands in the free slot nearest that card, covering no card (219, batch 55); planted __domvecPlantFarFromLink the first free slot wherever it is",
       async run() {
         const r = await env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           const desk = window.__domvecPlane, NL = String.fromCharCode(10), T = Date.now().toString(36);
           const plane = document.querySelector(".domvec-plane"); if (!desk || !plane) return { error: "no plane" };
           const arm = async (plant) => {
@@ -28618,7 +28649,7 @@ export function makeChecks(env) {
           await plantSide(planted);
           return await env.evaluate(`(async () => {
             const base = (app.plugins.plugins["domvec-bridge"]?.settings?.sidecar || "").replace(/\\/+$/, "");
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             window.__domvecPlantNoLagProbe = ${planted ? "true" : "false"};
             try {
               window.__domvecLag?.reset?.();
@@ -28712,7 +28743,7 @@ export function makeChecks(env) {
       asks: "purple radial PlaneHalo SVG (.domvec-halo2d) is retired (PLUGIN_GOAL 245/247): clicking a plane card header never opens .domvec-halo2d, and clicking similar on a card routes similarity to the 3D SearchField without drawing .domvec-halo2d; planted __domvecPlantLegacyHalo spawns .domvec-halo2d",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const pl = app.plugins.getPlugin("domvec-bridge");
@@ -28766,7 +28797,7 @@ export function makeChecks(env) {
       asks: "3D search bar input stays wide (>= 180px) when active with scopes and k/n results and coalesces tiered apply() updates (PLUGIN_GOAL 247 Image 3): planted __domvecPlantSqueezedSearch + __domvecPlantUnbatchedTiered wedges input (< 60px) and runs unbatched applies",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -28807,7 +28838,7 @@ export function makeChecks(env) {
       asks: "clicked ego craft node selection ring (0xffe08a) stays steady across cached exact frames without flickering (PLUGIN_GOAL 247 Image 1): planted __domvecPlantSelRingFlicker hides selRing on cached frames",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -28848,7 +28879,7 @@ export function makeChecks(env) {
       asks: "no full-scene nodeColor digest or per-frame full SceneBatch.sync flicker on hover, plane changes, or glides (PLUGIN_GOAL 247): planted __domvecPlantDigestFlicker calls nodeColor setter and forces full syncs during glides",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
@@ -28901,7 +28932,7 @@ export function makeChecks(env) {
       asks: "billboard [markdown]/[page] flip-switch (.domvec-bb-form) is deleted and chunk panels use slate-style outline header + cursor-gated chunk fence (page outside, markdown inside, even on unhydrated fences; PLUGIN_GOAL 247 Image 2): planted plantLegacyFlipButton + __domvecPlantEmptyChunkInside restores flip button and empty unhydrated inside",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const pl = app.plugins.getPlugin("domvec-bridge");
@@ -28981,7 +29012,7 @@ export function makeChecks(env) {
         const runArm = async (planted) => {
           await plantSide(planted);
           return env.evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
             await window.__domvec.act("open", "graph");
             await sleep(400);
             const pl = app.plugins.getPlugin("domvec-bridge");
@@ -29045,7 +29076,7 @@ export function makeChecks(env) {
       asks: "hover previews never write chunk notes or mount WorkspaceLeaf editors, and hover3d fast-paths repeated pointermoves over overlays during fly-to (PLUGIN_GOAL 247): planted plantHoverMountsCell + plantUnthrottledHover3d mounts editor on hover and skips fast-path",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : setTimeout(r, ms)));
           await window.__domvec.act("open", "graph");
           await sleep(400);
           const pl = app.plugins.getPlugin("domvec-bridge");
@@ -29187,5 +29218,14 @@ export function makeChecks(env) {
     else if (FRESH_ONLY.has(c.id)) c.tier = c.tier || "fresh";
   }
 
-  return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats };
+  // The run order: by family, stable within one (`env.keepOrder`: as written).
+  // Checks pushed after the family pass (B-254, B-255) take theirs here.
+  for (const c of CHECKS) if (!c.family) { c.src = c.src || String(c.run); c.family = familyOf(c); }
+  if (!env.keepOrder) {
+    const rank = (c) => { const i = FAMILY_ORDER.indexOf(c.family); return i < 0 ? FAMILY_ORDER.length : i; };
+    const at = new Map(CHECKS.map((c, i) => [c, i]));
+    CHECKS.sort((x, y) => rank(x) - rank(y) || at.get(x) - at.get(y));
+  }
+
+  return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats, arms, armStats, recordingsReadBy, FAMILY_ORDER };
 }
