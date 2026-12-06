@@ -705,7 +705,7 @@ export function makeChecks(env) {
       b.offlineFor = "";
       await land("about:blank", 8000);
       b.go(url);
-      const ms = await opened(url, 90000);
+      const ms = await opened(url, 15000);   // 15 s, not 90: an offline open lands in ~1 s (run 4 null arm 1,008 ms); 90 s was what a failure cost, three arms over (G-59, G-61, G-62)
       return { url, opened_ms: ms, form: b.offlineStats.last && b.offlineStats.last.form, open_ms: b.offlineStats.last && b.offlineStats.last.ms,
                ...(ms != null ? await look() : {}) };
     };
