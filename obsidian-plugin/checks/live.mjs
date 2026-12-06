@@ -20264,6 +20264,76 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "GRAPH-QUERY",
+      replaces: ["G-210", "PG-137-rerank-debounce", "PG-137-panels-over"],
+      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 137 (2)(19)): the 3D pane entered once, three requirements read clean then planted -- (G-210) tiered retrieval: a query typed into the search field repaints the readout as pages land, its first ranked answer before the last; planted plantSingleTier one answer, painted once; (PG-137-rerank-debounce) a standing query is re-ranked once after arrivals rest, not per arrival -- 10 placements in 2 s cause at most 2 rankings; planted plantRerankEveryAbsorb 10; (PG-137-panels-over) a chunk panel near the 3D view's edge is drawn OVER the pane beside it -- the element on top past the canvas edge is the panel; planted plantLayerInPane the pane clips it",
+      async run() {
+        const got = await T.inPane(`
+          const sf = v.searchField, out = {};
+          // (G-210)
+          const tiers = async (planted) => {
+            sf.plantSingleTier = planted;
+            let paints = 0; const orig = sf.paint.bind(sf); sf.paint = (...a) => { paints++; return orig(...a); };
+            try {
+              sf.input.value = ""; await sf.run(); paints = 0;
+              sf.input.value = planted ? "patricia radix trie" : "patricia radix tries";
+              const t0 = performance.now(); await sf.run(); const ms = Math.round(performance.now() - t0);
+              await sleep(500);
+              const res = { paints, total_ms: ms, tier: { ...sf.tierStats }, hits: sf.hits.length };
+              sf.input.value = ""; await sf.run();
+              return res;
+            } finally { sf.paint = orig; sf.plantSingleTier = false; }
+          };
+          out.tier = await tiers(false); out.tier_planted = await tiers(true);
+          // (PG-137-rerank-debounce)
+          const rerank = async (planted) => {
+            v.plantRerankEveryAbsorb = planted;
+            let reranks = 0; const ou = sf.update.bind(sf); sf.update = async () => { reranks++; return null; }; const kq = sf.query; sf.query = "radix trie";
+            const keep = v.followQuery; v.followQuery = "radix trie"; v.followStore("radix trie");
+            try {
+              let some = [];
+              for (let w = 0; w < 30 && !some.length; w++) { some = v.graph.graphData().nodes.filter((n) => !n.force && Number.isFinite(n.x)).slice(0, 3)
+                .map((n) => ({ cid: String(n.id), url: n.url, level: n.level || "page", pos: [n.fitX ?? n.x, n.fitY ?? n.y, n.fitZ ?? n.z], placed: true })); if (!some.length) await sleep(500); }
+              if (!some.length) return { error: "no drawn chunks" };
+              for (let i = 0; i < 10; i++) { v.absorb(some, []); await sleep(200); }
+              // The rest: clean's one ranking lands after it; planted's ten are already in.
+              for (let i = 0; i < 16; i++) { await sleep(250); if (planted && reranks >= 8) break; }
+              return { reranks };
+            } finally { sf.update = ou; sf.query = kq; v.followQuery = keep; v.plantRerankEveryAbsorb = false; }
+          };
+          out.rerank = await rerank(false); out.rerank_planted = await rerank(true);
+          // (PG-137-panels-over)
+          const over = async (planted) => {
+            v.plantLayerInPane = planted;
+            if (v.billboardLayer) { for (const id of [...v.billboards.keys()]) v.closeBillboard(id); v.billboardLayer.remove(); v.billboardLayer = null; }
+            const n = v.graph.graphData().nodes.find((x) => !x.force && Number.isFinite(x.x));
+            if (!n) return { error: "no node" };
+            try {
+              await v.openBillboard(n, false, false);
+              let e = null; for (let i = 0; i < 15 && !e; i++) { await sleep(100); e = v.billboards.get(n.id); }
+              if (!e) return { error: "no billboard" };
+              const cr = (v.canvasEl || v.contentEl).getBoundingClientRect();
+              e.el.style.left = (cr.width - 60) + "px"; e.el.style.top = "40px"; e.pinned = true;
+              await sleep(300);
+              const br = e.el.getBoundingClientRect();
+              const px = Math.min(br.right - 5, cr.right + 40), py = br.top + 20, top = document.elementFromPoint(px, py);
+              return { past_edge: br.right > cr.right + 10, on_top: !!top && e.el.contains(top) };
+            } finally { v.closeBillboard(n.id); v.billboardLayer && v.billboardLayer.remove(); v.billboardLayer = null; v.plantLayerInPane = false; }
+          };
+          out.over = await over(false); out.over_planted = await over(true);
+          return out;
+        `);
+        if (!got || got.error) return { pass: false, evidence: got };
+        const t = got.tier || {}, tp = got.tier_planted || {}, r = got.rerank || {}, rp = got.rerank_planted || {}, o = got.over || {}, op = got.over_planted || {};
+        const verdicts = {
+          "G-210": t.hits > 0 && t.paints >= 3 && (t.tier || {}).pages_done >= 2 && (t.tier || {}).first_ms < t.total_ms && tp.paints <= 2,
+          "PG-137-rerank-debounce": !r.error && r.reranks <= 2 && !rp.error && rp.reranks >= 8,
+          "PG-137-panels-over": !o.error && o.past_edge && o.on_top && !op.error && !op.on_top,
+        };
+        return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
+      },
+    },
+    {
       id: "G-210",
       asks: "tiered retrieval (PLUGIN_GOAL 137): url nodes ranked first, then each page's chunks re-ranked into the readout page by page -- a query typed into the 3D search field: the readout repaints as pages land, its first ranked answer well before the last; planted (plantSingleTier) one answer, painted once",
       async run() {
