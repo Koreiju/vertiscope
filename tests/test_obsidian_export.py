@@ -486,3 +486,10 @@ def test_a_relative_target_in_a_bracketed_row_is_absolutised():
     assert misses == 2
     assert "https://arxiv.org/pdf/2608.13200" in body, body
     assert "](/pdf/" not in body, body
+
+
+def test_the_panel_is_the_first_thing_in_the_note():
+    """`R-A5`: the panel takes the place properties vacated -- the body opens
+    on the `domvec` fence, with nothing drawn above it."""
+    body = _chunk_note("a line of prose\n")
+    assert body.lstrip("\n").startswith("```domvec\n"), body[:80]
