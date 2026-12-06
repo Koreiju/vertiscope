@@ -21080,7 +21080,8 @@ export function makeChecks(env) {
             const f = await b.webview.executeJavaScript("JSON.stringify([...document.querySelectorAll('video')].map(v => getComputedStyle(v).filter))").catch(() => "[]");
             const filters = JSON.parse(f || "[]");
             // Still answering well after load (it once hung on its loader past 10 s).
-            await sleep(25000);
+            // Planted's verdict does not read late: its 25 s is not paid.
+            if (!${planted}) await sleep(25000);
             const late = await Promise.race([b.webview.executeJavaScript("1").then(() => true).catch(() => false), new Promise((r) => setTimeout(() => r(false), 6000))]);
             return { planted: ${planted}, answered, videos: filters.length, composited: filters.filter((x) => /opacity/.test(x)).length, sheets: b.videoSheets, late, fallbacks: b.widthStats.fallbacks || 0, probes: b.scaleProbes };
           } finally { b.plant.delete("video-overlay"); }
@@ -24357,7 +24358,11 @@ export function makeChecks(env) {
           let landed = url;
           try {
             b.go(url);
-            await sleep(45000);
+            // Compacted (was a fixed 45 s): landed and loaded, then the address
+            // count below must hold still for 3 reads 5 s apart anyway -- that
+            // loop is the settle, not this wait.
+            for (let i = 0; i < 90; i++) { await sleep(500); try { if (/archive[.]org[/]search/.test(b.webview.getURL()) && !b.webview.isLoading()) break; } catch (e) {} }
+            await sleep(3000);
             landed = String(b.webview.getURL());
             // The page's own composed tree, read only: every <a href> and how
             // many shadow roots stand between it and the document.
@@ -28120,9 +28125,12 @@ export function makeChecks(env) {
           const iv = setInterval(() => { try { for (const n of v.graph.graphData().nodes) wrap(n); } catch {} }, 250);
           try {
             bv.go("https://discourse.julialang.org/latest?b253=" + (${planted} ? "p" : "c") + Date.now());
-            await sleep(20000);
+            // Planted: its verdict is "a return was seen" -- returned at the first
+            // one rather than after the clean arm's full 35 s window.
+            const waitOr = async (ms) => { for (let t = 0; t < ms; t += 250) { if (${planted} && T.n > 0) return; await sleep(250); } };
+            await waitOr(20000);
             try { bv.webview.executeJavaScript("window.scrollBy(0, 4000)"); } catch {}
-            await sleep(15000);
+            await waitOr(15000);
             const top = Object.entries(T.pairs).sort((a, b) => b[1] - a[1]).slice(0, 4);
             return { planted: ${planted}, returns: T.n, traced: traced.size, top, rescues: (v.cameraRescues || {}).n || 0, rejected: v.refitStats?.rejected || 0 };
           } finally {
