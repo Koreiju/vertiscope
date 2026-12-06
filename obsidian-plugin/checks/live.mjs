@@ -30039,6 +30039,55 @@ export function makeChecks(env) {
     for (const c of CHECKS) if (c.tier && !c.unit) c.unit = "tier:" + c.tier;
   }
 
+  // PER-FAMILY COARSENESS (the user, 2026-12-06: "per-family coarsity, with each
+  // finitude of the coarseness contained in the test evaluations as well"). Each
+  // unit becomes ONE check in the default run. Its members run back to back
+  // inside it, and its evaluation keeps every member's own verdict, evidence,
+  // time and gate refusal BY ID -- the coarseness is in the run, never in the
+  // verdict. Members leave the default run (tier "unit-member") and stay
+  // runnable by id; `unit:<name>` still selects them for a finer run.
+  const window_stopped = () => typeof window !== "undefined" && !!window.__domvecRunStopped;
+  if (!env.noCompounds) {
+    const byUnit = new Map();
+    for (const c of CHECKS) if (!c.tier) { const u = byUnit.get(c.unit) || []; u.push(c); byUnit.set(c.unit, u); }
+    const compounds = [];
+    for (const [unit, members] of byUnit) {
+      for (const m of members) { m.tier = "unit-member"; m.compactedInto = "UNIT " + unit; }
+      const needSet = [...new Set(members.flatMap((m) => m.needs || []))];
+      compounds.push({
+        id: "UNIT " + unit, unit, family: members[0].family, compound: true,
+        members: members.map((m) => m.id),
+        ceilingMs: members.reduce((t, m) => t + (m.ceilingMs || 300000), 0),
+        asks: "COMPACTED per family (" + unit + "): " + members.length + " requirements in one session -- " + members.map((m) => m.id).join(", ") +
+              ". The verdict is every member's own verdict; each is reported by id with its evidence, time and any gate refusal.",
+        src: members.map((m) => m.src || "").join("\n"),
+        async run() {
+          const verdicts = {}, by_id = {};
+          for (const m of members) {
+            const t0 = Date.now();
+            // A member's own gates refuse it by name, here, without stopping its siblings.
+            let refused = null;
+            for (const n of m.needs || []) { const g = await gate(n).catch((e) => ({ ok: false, why: String(e) })); if (!g.ok) { refused = { gate: n, why: g.why }; break; } }
+            let r;
+            if (refused) r = { pass: false, evidence: { refused } };
+            else { try { r = await m.run(); } catch (e) { r = { pass: false, evidence: { threw: String((e && e.message) || e) } }; } }
+            verdicts[m.id] = !!(r && r.pass);
+            by_id[m.id] = { pass: verdicts[m.id], ms: Date.now() - t0, evidence: (r && r.evidence) || null };
+            if (window_stopped()) { by_id[m.id].stopped = true; break; }
+          }
+          const failed = Object.keys(verdicts).filter((k) => !verdicts[k]);
+          return { pass: members.every((m) => verdicts[m.id] === true), evidence: { verdicts, failed, members: by_id } };
+        },
+      });
+      void needSet;
+    }
+    // Each compound takes its first member's place, so run order is unchanged.
+    const firstAt = new Map(); CHECKS.forEach((c, i) => { if (c.tier === "unit-member" && !firstAt.has(c.unit)) firstAt.set(c.unit, i); });
+    const out = [];
+    CHECKS.forEach((c, i) => { for (const k of compounds) if (firstAt.get(k.unit) === i) out.push(k); out.push(c); });
+    CHECKS.length = 0; CHECKS.push(...out);
+  }
+
   Object.assign(T, { streamLife, ddgSearch, inPane, serveFixtures });
 
   return { CHECKS, wakeProjector, tidyFixtures, ask, inPane, share, gate, gateStats, arms, armStats, recordingsReadBy, FAMILY_ORDER };
