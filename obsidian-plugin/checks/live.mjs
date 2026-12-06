@@ -23661,6 +23661,9 @@ export function makeChecks(env) {
           if (!v) return { error: "cockpit did not open" };
           const ed = v.editor, saved = ed.getValue(), thr0 = g.agent.throttle, over0 = g.pointerOver, fold0 = c.resultsOpen;
           const line = (k) => ed.getValue().split(String.fromCharCode(10)).findIndex((l) => l.trim().split(String.fromCharCode(9))[0] === k);
+          // The cockpit's fields as slate lines in ego.md; a vault whose ego.md has none (a plain
+          // reference notebook, G-458) is a missing precondition, not a crash (run 3: "Invalid line number 0").
+          for (const k of ["throttle", "query"]) if (line(k) < 0) return { error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
           const valOf = (k) => { const l = ed.getLine(line(k)); const i = l.lastIndexOf(String.fromCharCode(9)); return l.slice(i + 1); };
           const setVal = (k, val) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
           const fieldOf = (k) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; return { line: i, valueFrom: at, value: l.slice(at), key: k }; };
@@ -23977,6 +23980,9 @@ export function makeChecks(env) {
           const cam = g.graph.camera(), ctl = g.graph.controls();
           const savedCam = { p: cam.position.clone(), t: ctl.target.clone() };
           const line = (k) => ed.getValue().split(String.fromCharCode(10)).findIndex((l) => l.trim().split(String.fromCharCode(9))[0] === k);
+          // The cockpit's fields as slate lines in ego.md; a vault whose ego.md has none (a plain
+          // reference notebook, G-458) is a missing precondition, not a crash (run 3: "Invalid line number 0").
+          for (const k of ["throttle", "view", "query"]) if (line(k) < 0) return { error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
           const valOf = (k) => { const l = ed.getLine(line(k)); return l.slice(l.lastIndexOf(String.fromCharCode(9)) + 1); };
           const setVal = (k, val) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
           const arm = async (planted) => {
