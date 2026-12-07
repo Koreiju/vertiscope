@@ -12288,7 +12288,8 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         // Non-vacuous only where the world node is not already beside the ego node.
-        const apart = p.world_to_node_px == null || p.world_to_node_px > 60;
+        // or the planted panel visibly landed elsewhere (off the node AND outside the pane).
+        const apart = p.world_to_node_px == null || p.world_to_node_px > 60 || (p.off_px > 40 && p.inside === false);
         return {
           pass: !c.error && c.opened !== 0 && c.same_panel && c.off_px <= 40 && c.inside
                 && !p.error && p.opened !== 0 && apart && (p.off_px > 60 || !p.inside),
@@ -13100,9 +13101,10 @@ export function makeChecks(env) {
           const c = window.__domvecCraft;
           if (!g || !c || !g.graph) return { error: "no graph or craft" };
           const planted = ${JSON.stringify(planted)};
-          const mode0 = g.agent.mode, flat0 = c.flatView, sel0 = c.select, selected0 = c.selected;
+          const mode0 = g.agent.mode, flat0 = c.flatView, sel0 = c.select, selected0 = c.selected, spatial0 = c.spatial;
           try {
-            c.flatView = planted !== "3d"; c.key = "";
+            // 238: flat only when the reader asks for "ego 2D" (spatial off).
+            c.flatView = planted !== "3d"; c.spatial = planted === "3d"; c.key = "";
             if (planted === "noselect") c.select = () => {};
             c.selected = null;
             g.agent.setMode("map"); await sleep(1500); await frame(); await frame();
@@ -13128,6 +13130,7 @@ export function makeChecks(env) {
             }
             return { planted, view: c.stats.view, depth_spread_r, selected, ring, from_plane: c.relaxStats.from_plane, nodes: c.nodes.length };
           } finally {
+            c.spatial = spatial0;
             c.select = sel0; c.flatView = flat0; c.selected = selected0; c.key = "";
             g.agent.setMode(mode0);
           }
@@ -13705,7 +13708,7 @@ export function makeChecks(env) {
             // The node graph is its children OTHER than the 227 body (the ego's
             // glowing note orbs, which travel with the vehicle).
             const gr = g.craft.group, body = g.craft.body;
-            const graphShown = !!gr?.visible && (gr.children || []).some((c) => c !== body && c.visible);
+            const graphShown = !!gr?.visible && (gr.children || []).some((c) => c !== body && c !== g.craft.selRing && c.visible);
             return { planted: ${planted}, graph_visible: graphShown, body_orbs: g.craft.bodyStats?.orbs || 0, body_shown: !!g.craft.bodyStats?.shown,
                      tethers: g.tetherStats.drawn,
                      tether_lines: document.querySelectorAll(".domvec-tethers line, .domvec-tethers path").length };
