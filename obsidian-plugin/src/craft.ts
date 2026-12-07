@@ -1208,7 +1208,12 @@ export class Craft {
         const own = ownColour(n); if (own) this.colourStats.own++; else this.colourStats.world++;
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: own || new THREE.Color(w?.color || (webOrb ? IO_COLOUR : CRAFT_COLOUR)),
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        s.scale.setScalar(R * (webOrb ? 0.19 : 0.22)); (s as any).__base = R * (webOrb ? 0.19 : 0.22);
+        // 175 b in 3D (2026-12-07: the fold "landed in only the deprecated purple graph"): an orb
+        // holding k folded nodes is drawn sqrt(1 + k) larger -- the fold seen without a label.
+        // Planted `__domvecPlantFoldUnseen`: drawn at its own size.
+        const folded = (window as any).__domvecPlantFoldUnseen ? 0 : Number((/\(\+(\d+)\)$/.exec(n.label || "") || [])[1] || 0);
+        const base = R * (webOrb ? 0.19 : 0.22) * Math.sqrt(1 + folded);
+        s.scale.setScalar(base); (s as any).__base = base; (s as any).__folded = folded;
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
         // The orb IS the node's drawn body now that the circles are gone: zoom-into, the panel

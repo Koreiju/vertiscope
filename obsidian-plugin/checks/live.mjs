@@ -8638,6 +8638,9 @@ export function makeChecks(env) {
               r.dominated_still_drawn = dom.filter((d) => ids.has(d)).length;
               const r1 = c.nodes.find((n) => n.id === id);
               r.labelled = !!r1 && r1.label.endsWith("(+" + dom.length + ")");
+              // 175 b in 3D: the fold is SEEN -- the root's orb grows, and shrinks back on unfold.
+              const baseOf = (x) => x && x.mesh ? x.mesh.scale.x / Math.sqrt(1 + (x.mesh.__folded || 0)) : 0;
+              r.grown = !!(r1 && r1.mesh && r1.mesh.__folded === dom.length && r1.mesh.scale.x > baseOf(r1) * 1.2);
               await c.fresh(); for (let i = 0; i < 3; i++) await frame();
               ids = now();
               r.after_rebuild_drawn = dom.filter((d) => ids.has(d)).length;
@@ -8645,8 +8648,10 @@ export function makeChecks(env) {
               if (r2 && r2.mesh) { right(r2); for (let i = 0; i < 3; i++) await frame(); }
               r.nodes_unfolded = c.nodes.length;
               r.restored = dom.every((d) => now().has(d)) && !c.folds.size;
+              const r3 = c.nodes.find((n) => n.id === id);
+              r.shrunk = !!(r3 && r3.mesh && !r3.mesh.__folded);
               r.ok = r.dominated_still_drawn === 0 && r.nodes_folded === r.nodes_before - r.dominates && r.labelled
-                && r.after_rebuild_drawn === 0 && r.restored && r.nodes_unfolded === r.nodes_before;
+                && r.after_rebuild_drawn === 0 && r.restored && r.nodes_unfolded === r.nodes_before && r.grown && r.shrunk;
               if (!r.ok) c.folds.clear();
               return r;
             };
