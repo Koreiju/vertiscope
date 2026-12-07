@@ -16,6 +16,8 @@
  * text is lost either way. Planted `plantNoPull`: neither gesture acts.
  */
 import { TFile, type App } from "obsidian";
+import { EditorView } from "@codemirror/view";
+import type { Extension } from "@codemirror/state";
 import { findFences } from "./fences";
 import { PLANE_FOLDER, type PlaneDesk } from "./planepanels";
 
@@ -134,4 +136,70 @@ export class PullApart {
     this.stats.in++; this.stats.last = cellPath + " -> " + to;
     return true;
   }
+}
+
+/**
+ * 253: "Right click drag on markdown chunks ... is what pulls them apart like a
+ * diff on the markdown notebook with its cells." A right-button press on a
+ * cell's block in a note's editor, dragged past 24 px, marks the block as a
+ * removal (red, diff-style) and carries a ghost of it as an addition (green)
+ * under the pointer; released outside the note's own card or tab, the cell is
+ * pulled out (`PullApart.out`) into its own card at the drop point. Released
+ * inside, nothing changes. The right-click menu is suppressed only after a
+ * drag. Planted `__domvecPlantNoPullDrag`: the gesture does nothing.
+ */
+export const pullDragStats = { started: 0, dropped: 0, cancelled: 0 };
+export function pullDragExtension(pull: PullApart, pathOf: (dom: HTMLElement) => string | null, place: (path: string, x: number, y: number) => void): Extension {
+  return EditorView.domEventHandlers({
+    mousedown(e, view) {
+      if (e.button !== 2 || (window as any).__domvecPlantNoPullDrag) return false;
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos == null) return false;
+      const line = view.state.doc.lineAt(pos).number - 1;
+      const text = view.state.doc.toString();
+      const fence = findFences(text).find((f) => f.openLine <= line && line <= f.closeLine);
+      if (!fence) return false;
+      const [a, b] = PullApart.blockOf(text.split(NL), fence.openLine, fence.closeLine);
+      const host = (view.dom.closest(".domvec-plane-card") || view.dom.closest(".workspace-leaf-content") || view.dom) as HTMLElement;
+      const path = pathOf(view.dom);
+      if (!path) return false;
+      const x0 = e.clientX, y0 = e.clientY;
+      let ghost: HTMLElement | null = null;
+      const marked: HTMLElement[] = [];
+      const mark = () => {
+        for (let ln = a; ln <= b && ln < view.state.doc.lines; ln++) {
+          const el = (view.domAtPos(view.state.doc.line(ln + 1).from).node as any);
+          const lineEl = (el.nodeType === 1 ? el : el.parentElement)?.closest?.(".cm-line") as HTMLElement | null;
+          if (lineEl && !marked.includes(lineEl)) { lineEl.classList.add("domvec-pull-removed"); marked.push(lineEl); }
+        }
+      };
+      const move = (m: MouseEvent) => {
+        if (!ghost && Math.hypot(m.clientX - x0, m.clientY - y0) < 24) return;
+        if (!ghost) {
+          pullDragStats.started++;
+          mark();
+          ghost = document.body.createDiv({ cls: "domvec-pull-ghost" });
+          for (const l of text.split(NL).slice(a, Math.min(b + 1, a + 12))) ghost.createDiv({ text: "+ " + l });
+        }
+        ghost.style.left = m.clientX + 12 + "px"; ghost.style.top = m.clientY + 12 + "px";
+      };
+      const up = async (u: MouseEvent) => {
+        window.removeEventListener("mousemove", move, true);
+        window.removeEventListener("mouseup", up, true);
+        if (!ghost) return;
+        ghost.remove();
+        for (const el of marked) el.classList.remove("domvec-pull-removed");
+        const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation(); };
+        window.addEventListener("contextmenu", swallow, { capture: true, once: true });
+        window.setTimeout(() => window.removeEventListener("contextmenu", swallow, true), 300);
+        const r = host.getBoundingClientRect();
+        if (u.clientX >= r.left && u.clientX <= r.right && u.clientY >= r.top && u.clientY <= r.bottom) { pullDragStats.cancelled++; return; }
+        const np = await pull.out(path, fence.openLine);
+        if (np) { pullDragStats.dropped++; place(np, u.clientX, u.clientY); }
+      };
+      window.addEventListener("mousemove", move, true);
+      window.addEventListener("mouseup", up, true);
+      return false;
+    },
+  });
 }

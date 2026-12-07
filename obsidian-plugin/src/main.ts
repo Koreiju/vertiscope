@@ -67,7 +67,7 @@ import { BrowseCard } from "./browsecard";
 import { EditorCalls } from "./editorcalls";
 import { DataflowRun, noteTextOf } from "./dataflowrun";
 import { AutoRun, CrossRun, ToolRun } from "./autorun";
-import { PullApart } from "./pullapart";
+import { PullApart, pullDragExtension } from "./pullapart";
 import { agentBlock } from "./agentblock";
 import { Slots, registerDecorator, registerCellControl } from "./slots";
 import { pullButton, completeButton } from "./runbutton";
@@ -505,6 +505,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // The `[]()` gesture (`R-1`..`R-4`): results in a block under the line,
     // a click infills the link between the parentheses.
     this.registerEditorExtension(linkGesture(this.gesture));
+    // 253: right-drag a cell out of a note, like a diff (pullapart.ts).
+    this.registerEditorExtension(pullDragExtension(this.pull,
+      (dom) => (this.desk as any)?.panels?.find((p: any) => p.card.contains(dom))?.path
+        || (this.app.workspace.getLeavesOfType("markdown").find((l: any) => l.view.containerEl.contains(dom))?.view as any)?.file?.path || null,
+      (np, x, y) => {
+        const card = (this.desk as any)?.panelOf?.(np)?.card as HTMLElement | undefined, plane = card?.parentElement?.getBoundingClientRect();
+        if (card && plane) { card.style.left = Math.round(x - plane.left) + "px"; card.style.top = Math.round(y - plane.top) + "px"; }
+      }));
     this.registerEditorExtension(chunkCellExtension((addr, act, val) => this.enact(addr, act, val)));
     this.registerEditorExtension(chunkMarkdownInsideField(this.app));
     // 236 (f), 2026-11-29 + 2026-12-01 "Why the fuck are there numbers again":

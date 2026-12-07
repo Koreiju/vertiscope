@@ -1860,3 +1860,6 @@ body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
 /* One cursor, in one window (PLUGIN_GOAL 251: "the cursor should only be in one active window at
    a time"): an editor without focus draws no caret. Planted body.domvec-plant-many-cursors. */
 body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer { visibility: hidden; }
+/* 253: pull-apart as a diff -- the block leaving (red), its ghost arriving (green). */
+.cm-line.domvec-pull-removed { background: rgba(220, 60, 60, 0.18); text-decoration: line-through; text-decoration-color: rgba(220, 60, 60, 0.5); }
+.domvec-pull-ghost { position: fixed; z-index: 60; pointer-events: none; max-width: 360px; padding: 4px 8px; font-family: var(--font-monospace); font-size: 11px; background: rgba(40, 140, 70, 0.22); border-left: 2px solid rgba(60, 180, 90, 0.8); color: var(--text-normal); white-space: pre; overflow: hidden; }

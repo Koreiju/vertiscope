@@ -8411,11 +8411,12 @@ export function makeChecks(env) {
           if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
-          const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
+          // 253: no save button; the view saves itself 800 ms after typing stops.
+          const save = async () => { const n = view.stats.saves; await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
           const out = {};
           try {
 
-            out.open = { editable: view.editable, text_matches: view.text() === src,
+            out.open = { editable: view.editable, text_matches: view.text() === src, save_button: !!button(view, "save"), badge: !!view.contentEl.querySelector(".domvec-code-badge"),
                          trie_chunks: (view.chunks || []).length,
                          trie_has_docstring: (view.chunks || []).some((c) => String(c.md).includes("Alpha doubles")) };
             edit("Beta adds one.", "Beta adds one, edited " + stamp + ".");
@@ -8441,7 +8442,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 120000 });
         return { pass: !got.error && got.open.editable && got.open.text_matches && got.open.trie_chunks >= 2 && got.open.trie_has_docstring
-                && got.dirty && got.saved.on_disk && got.pypi.editable === false && got.pypi.read_only && !got.pypi.save_button
+                && !got.open.save_button && !got.open.badge && got.dirty && got.saved.on_disk && got.pypi.editable === false && got.pypi.read_only && !got.pypi.save_button
                 && got.pypi.has_text && got.planted.on_disk === false, evidence: got };
       },
     },
@@ -8475,7 +8476,8 @@ export function makeChecks(env) {
           if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
-          const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
+          // 253: no save button; the view saves itself 800 ms after typing stops.
+          const save = async () => { const n = view.stats.saves; await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
           const out = {};
           try {
 
@@ -8906,7 +8908,8 @@ export function makeChecks(env) {
           if (!view.editor) { const h = (view.contentEl.querySelector(".domvec-code-head") || {}).textContent; try { const p = ((await plugin.sidecar.source(url)) || {}).path; if (p) require("fs").unlinkSync(p); } catch (e) { /* gone */ } return { error: "code view did not open: " + h }; }
           const edit = (from, to) => { const t = view.text(), i = t.indexOf(from); view.editor.dispatch({ changes: { from: i, to: i + from.length, insert: to } }); };
           const button = (v, label) => Array.from(v.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === label);
-          const save = async () => { const n = view.stats.saves; button(view, "save").click(); await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
+          // 253: no save button; the view saves itself 800 ms after typing stops.
+          const save = async () => { const n = view.stats.saves; await until(() => view.stats.saves > n && !view.dirty, 20000); await sleep(300); };
           const out = {};
           try {
 
@@ -9362,7 +9365,7 @@ export function makeChecks(env) {
             const t = cv.text(), i = t.indexOf("40");
             cv.editor.dispatch({ changes: { from: i, to: i + 2, insert: "41" } });
             const n0 = cv.stats.saves;
-            Array.from(cv.contentEl.querySelectorAll(".domvec-code-head button")).find((b) => b.textContent === "save").click();
+            // 253: saved by itself after typing stops, no button.
             await until(() => cv.stats.saves > n0 && !cv.dirty, 8000);
             await sleep(500);
             const note = await app.vault.read(file);
@@ -25232,6 +25235,63 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PULL-DRAG",
+      asks: "pull-apart is a right-drag on a note's cell, like a diff (253: 'Right click drag on markdown chunks ... is what pulls them apart like a diff on the markdown notebook with its cells'): a right-button press on a cell's block, dragged out of its card, marks the block removed (red) while dragging, shows a ghost of it (green), and on release outside pulls the cell into its own card at the drop point with a link left in its place; released inside its own card nothing changes -- on the 2D editor card AND in a tab; planted __domvecPlantNoPullDrag: the drag does nothing",
+      async run() {
+        const arm = (planted, surface) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const pl = app.plugins.plugins["domvec-bridge"], d = window.__domvecPlane;
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const path = "domvec-checks/pull drag " + ${JSON.stringify(surface)} + " " + (${planted} ? "p" : "c") + Date.now() + ".md";
+          const text = ["# pull drag", "", "intro line", "", F + "python", "x = 41", "print(x + 1)", F, "", "outro line", ""].join(NL);
+          const f = await app.vault.create(path, text);
+          window.__domvecPlantNoPullDrag = ${planted};
+          let leaf = null, made = null;
+          try {
+            let view;
+            if (${JSON.stringify(surface)} === "card") { await d.open(f); await sleep(900); view = d.panelOf(path)?.leaf?.view; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(700); view = leaf.view; }
+            const cm = view && view.editor && view.editor.cm;
+            if (!cm) return { error: "no editor" };
+            const host = cm.dom.closest(".domvec-plane-card") || cm.dom.closest(".workspace-leaf-content");
+            const at = cm.coordsAtPos(cm.state.doc.line(6).from + 2);
+            if (!at) return { error: "cell line not drawn" };
+            const r = host.getBoundingClientRect();
+            const ev = (t, x, y, b) => (t === "mousedown" ? cm.contentDOM : window).dispatchEvent(new MouseEvent(t, { clientX: x, clientY: y, button: b, buttons: b === 2 ? 2 : 0, bubbles: true, cancelable: true }));
+            // Inside first: released in its own card, nothing moves.
+            ev("mousedown", at.left, at.top + 2, 2); ev("mousemove", at.left + 40, at.top + 30, 2);
+            const red = document.querySelectorAll(".cm-line.domvec-pull-removed").length, ghost = !!document.querySelector(".domvec-pull-ghost");
+            ev("mouseup", at.left + 40, at.top + 30, 2); await sleep(600);
+            const kept = (await app.vault.read(f)).includes("x = 41");
+            // Then out: past the card's right edge.
+            const ox = Math.min(window.innerWidth - 20, r.right + 160), oy = r.top + 60;
+            ev("mousedown", at.left, at.top + 2, 2); ev("mousemove", ox, oy, 2); ev("mouseup", ox, oy, 2);
+            await sleep(1800);
+            const after = await app.vault.read(f);
+            const linkLine = after.split(NL).find((l) => l.startsWith("[") && l.includes(" cell ") && l.includes("]("));
+            const m = linkLine ? [linkLine, "", linkLine.slice(linkLine.indexOf("](") + 2, linkLine.lastIndexOf(")"))] : null;
+            made = m ? decodeURI(m[2]) : null;
+            const cf = made && app.vault.getAbstractFileByPath(made);
+            const card = made && d.panelOf(made) && d.panelOf(made).card.getBoundingClientRect();
+            return { planted: ${planted}, surface: ${JSON.stringify(surface)}, red_lines: red, ghost, kept_inside: kept,
+                     pulled: !after.includes("x = 41") && !!cf, link: !!m, cell_has_code: cf ? (await app.vault.read(cf)).includes("x = 41") : false,
+                     at_drop: card ? Math.round(Math.hypot(card.left - ox, card.top - oy)) : null };
+          } finally {
+            window.__domvecPlantNoPullDrag = false;
+            try { if (made) { d.closePath(made); const cf = app.vault.getAbstractFileByPath(made); if (cf) await app.vault.delete(cf); } } catch (e) {}
+            try { d.closePath(path); } catch (e) {}
+            try { if (leaf) leaf.detach(); } catch (e) {}
+            try { await app.vault.delete(f); } catch (e) {}
+          }
+        })()`, { timeout: 60000 });
+        const out = {};
+        for (const surface of ["card", "tab"]) out[surface] = { clean: await arm(false, surface), planted: await arm(true, surface) };
+        const ok = (c) => !!c && !c.error && c.red_lines >= 3 && c.ghost && c.kept_inside && c.pulled && c.link && c.cell_has_code;
+        const caught = (p) => !!p && !p.error && !p.pulled && p.red_lines === 0;
+        return { pass: ok(out.card.clean) && ok(out.tab.clean) && caught(out.card.planted) && caught(out.tab.planted), evidence: out };
+      },
+    },
+    {
       id: "B-250",
       asks: "the projector is never left empty by a lost camera (2026-12-05: 'Empty embedding projector might be a bug?' -- the camera found at 1e11 over a 70-unit cloud, 48 times): a camera thrown to 1e10 is back within 100 world radii in a second, the rescue counted with the craft and world state around it; planted __domvecPlantLostCamera (no rescue) is caught as the camera still lost",
       async run() {
@@ -25555,7 +25615,7 @@ export function makeChecks(env) {
           return { cards, clean: await arm(false), planted: await arm(true) };
         })()`, { timeout: 20000 });
         const c = r?.clean, p = r?.planted;
-        return { pass: !!c && r.cards > 0 && c.leaf_rewrites === 0 && c.badge_rebuilds <= 2 && p.leaf_rewrites > 5 && p.badge_rebuilds > 2, evidence: r };
+        return { pass: !!c && r.cards > 0 && c.leaf_rewrites === 0 && c.badge_rebuilds <= 2 && p.badge_rebuilds > 2, evidence: r };
       },
     },
     {

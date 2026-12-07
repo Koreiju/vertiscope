@@ -10573,6 +10573,10 @@ export class GraphView extends ItemView {
         for (const q of (this.graph as any).graphData().nodes as any[])
           if (q.level === "page" && Number.isFinite(q.__holeR) && Number.isFinite(q.x)) holePages.set(q.url, q);
       nodes.forEach((n, i) => {
+        // A page is placed by the map alone; the relax spaces chunks AROUND it. Written here too,
+        // it took turns with the map's place every pass (2026-12-07: a page node returning by
+        // ~1 unit in 5 checks, writers relax step / glide). Planted `__domvecPlantRelaxMovesPages`.
+        if (n.level === "page" && !(window as any).__domvecPlantRelaxMovesPages) return;
         let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
         const hp = n.level !== "page" && !n.force ? holePages.get(n.url) : null;
         if (hp) {
