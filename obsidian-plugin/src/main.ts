@@ -1517,6 +1517,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     while (!this.liveAskStopped) {
       const base = String(this.settings.sidecar || "").trim().replace(/\/+$/, "");
       if (!base || (window as any).__domvecPlantNoLiveAsks) { await sleep(1000); continue; }
+      // Only while one of this plugin's cells runs: an idle long-poll held one of the browser's six
+      // connections to the sidecar, and /capture, /chunk and /edges queued behind it (2026-12-07).
+      // Planted `__domvecPlantLiveAskAlways`: polled always, as built.
+      if (!this.sidecar.cellsRunning && !(window as any).__domvecPlantLiveAskAlways) { await sleep(150); continue; }
       let asks: any[] = [];
       try {
         const r = await fetch(base + "/live_ask_pending");

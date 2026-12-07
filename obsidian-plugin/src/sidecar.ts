@@ -922,6 +922,8 @@ export class Sidecar {
                 lang = "python", refs: string[] = [], line = -1, sample?: number, markdown = "", maps = "", upstream?: any[]): Promise<KernelReply | null> {
     const base = this.base().trim().replace(/\/+$/, "");
     if (!base) return null;
+    // 253: while a cell runs, its asks are carried out live (main.ts liveAskLoop polls only then).
+    this.cellsRunning++;
     try {
       const res = await fetch(`${base}/kernel`, {
         method: "POST",
@@ -934,8 +936,12 @@ export class Sidecar {
       return (await res.json()) as KernelReply;
     } catch {
       return null;
+    } finally {
+      this.cellsRunning--;
     }
   }
+  /** Cells of this plugin's running right now (253: the live-ask poll runs only while > 0). */
+  cellsRunning = 0;
 
   /** G-409 (spec 13d'): every function and class the note's cells define, with ports. */
   async nodeDefs(note: string): Promise<any> {
