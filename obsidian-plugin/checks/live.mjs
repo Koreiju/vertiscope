@@ -9406,152 +9406,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-280-plane",
-      asks: "the cockpit is stuck ON the 2D plane over the 3D graph (PLUGIN_GOAL 50, 52-53): a cockpit open in the sidebar docks onto the graph's plane and the sidebar copy closes; the card holds the same slate note, bound both ways (throttle typed in the card sets the agent's, the agent's written back into the card); its title folds it to the ego node and opens it; the plane passes the 3D view every pointer event off the card; planted (plantSidebar) the cockpit stays a sidebar note",
-      async run() {
-        // 2026-11-01: "The current ego control panel is detached from the 2D
-        // computation graph plane overtop of the 3D graph editor."
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const c = plugin.cockpit;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!g || !g.canvasEl) return { error: "no graph" };
-          const sidebar = () => app.workspace.getLeavesOfType("markdown").filter((l) => l.view.file && l.view.file.path === "domvec/ego.md");
-          const a = g.agent, thr0 = a.throttle;
-          const out = {};
-          try {
-            // A restored layout: the cockpit open in the sidebar.
-            c.undock();
-            const f = app.vault.getAbstractFileByPath("domvec/ego.md");
-            const side = app.workspace.getRightLeaf(false);
-            await side.openFile(f, { state: { mode: "source", source: false } });
-            out.sidebar_before = sidebar().length;
-            await until(() => !!c.card && c.card.isConnected && sidebar().length === 0, 8000);
-            out.docked = { on_plane: !!c.card && g.canvasEl.contains(c.card), sidebar_after: sidebar().length,
-                           bound_view: c.view() === (c.planeLeaf && c.planeLeaf.view), slate: c.planeLeaf.containerEl.classList.contains("domvec-slate") };
-            const ed = c.view().editor;
-            const line = (k) => { for (let i = 0; i < ed.lineCount(); i++) if (ed.getLine(i).trim().split(String.fromCharCode(9))[0] === k) return i; return -1; };
-            const setVal = (k, v) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(v, { line: i, ch: at }, { line: i, ch: l.length }); };
-            const valOf = (k) => { const l = ed.getLine(line(k)); return l.slice(l.lastIndexOf(String.fromCharCode(9)) + 1); };
-            // The cockpit's fields live in ego.md as slate lines; a vault whose ego.md has none
-            // (a plain reference notebook, G-458) is a precondition missing, not a crash (run 3: "Invalid line number 0").
-            for (const k of ["throttle"]) if (line(k) < 0) return { ...out, error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
-            // In ONE tick: typed in the card (applied synchronously), then the
-            // agent back to the value sync last saw -- no sync between them.
-            const roundTrip = async () => {
-              a.setThrottle(0.55); await sleep(600);
-              setVal("throttle", "30");
-              const typed = a.throttle;
-              a.setThrottle(0.55);
-              await until(() => valOf("throttle") === "55", 3000);
-              return { card_to_agent: typed, agent_to_card: valOf("throttle") };
-            };
-            Object.assign(out, await roundTrip());
-            c.plantStaleSeen = true;
-            try { out.planted_stale_seen = await roundTrip(); } finally { c.plantStaleSeen = false; a.setThrottle(0.56); await sleep(600); a.setThrottle(0.55); await sleep(600); }
-            // Items 54-55: ONE "ego" -- open, the header node is the slate's
-            // own title line, drawn as a node; references drawn as nodes in
-            // Obsidian's link colour.
-            const linkColor = getComputedStyle(document.body).getPropertyValue("--link-color").trim();
-            const title = c.card.querySelectorAll(".domvec-var-title");
-            const vars = Array.from(c.card.querySelectorAll(".domvec-var:not(.domvec-var-title)")).map((e) => e.textContent);
-            out.open_nodes = { heads: c.card.querySelectorAll(".domvec-plane-card-head").length, title_nodes: title.length,
-                               title: title[0] ? title[0].textContent : null, vars, link_coloured: !!title[0] && getComputedStyle(title[0]).color !== getComputedStyle(c.planeLeaf.containerEl.querySelector(".cm-line")).color,
-                               link_color: linkColor,
-                               // Item 60: field names are variables; filled values are not.
-                               keys: Array.from(c.card.querySelectorAll(".domvec-var-key")).map((e) => e.textContent),
-                               value_nodes: Array.from(c.card.querySelectorAll(".domvec-var:not(.domvec-var-title)")).map((e) => e.textContent).filter((t) => /^(55|30|false|true|8|ego)$/.test(t)) };
-            // Minimized by the slate's own gesture (a right-click on its title):
-            // the card is that header node alone.
-            const cm = c.view().editor.cm;
-            const tpos = cm.state.doc.toString().indexOf(String.fromCharCode(10) + "ego") + 2;
-            const at = cm.coordsAtPos(tpos);
-            const rc = (el, x, y) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
-            rc(document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2) || c.view().contentEl, (at.left + at.right) / 2, (at.top + at.bottom) / 2);
-            await until(() => c.card.classList.contains("is-collapsed"), 3000);
-            const circ = c.card.querySelector(".domvec-slate-circle");
-            const cr0 = c.card.getBoundingClientRect();
-            out.folded = { collapsed: c.card.classList.contains("is-collapsed"), node: circ ? circ.textContent.trim() : null,
-                           title_lines: c.card.querySelectorAll(".domvec-var-title").length, size: [Math.round(cr0.width), Math.round(cr0.height)] };
-            if (circ) rc(circ, 1, 1);
-            await until(() => !c.card.classList.contains("is-collapsed"), 3000);
-            out.opened = !c.card.classList.contains("is-collapsed") && c.card.querySelectorAll(".domvec-var-title").length === 1;
-            // Item 57: dragged by its header node, contained in the plane.
-            {
-              const plane = g.canvasEl.querySelector(".domvec-plane"), st0 = { left: c.card.style.left, top: c.card.style.top, right: c.card.style.right };
-              const saved = window.localStorage.getItem("domvec-plane-card:ego");
-              const text0 = c.view().editor.getValue();
-              const drag = (dx, dy) => {
-                const t = c.card.querySelector(".domvec-var-title"), r = t.getBoundingClientRect();
-                const x = r.left + r.width / 2, y = r.top + r.height / 2;
-                t.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
-                window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: x + dx / 2, clientY: y + dy / 2 }));
-                window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: x + dx, clientY: y + dy }));
-                window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: x + dx, clientY: y + dy }));
-              };
-              const inside = () => { const p = plane.getBoundingClientRect(), k = c.card.getBoundingClientRect();
-                return k.left >= p.left - 1 && k.top >= p.top - 1 && k.right <= p.right + 1 && k.bottom <= p.bottom + 1; };
-              const r0 = c.card.getBoundingClientRect();
-              drag(-200, 120); await sleep(200);
-              const r1 = c.card.getBoundingClientRect();
-              const moved = Math.abs(r1.left - r0.left - -200) < 3 && Math.abs(r1.top - r0.top - 120) < 3, in1 = inside();
-              drag(-5000, 5000); await sleep(200);
-              out.dragged = { moved, inside: in1, clamped_inside: inside(), text_unchanged: c.view().editor.getValue() === text0,
-                              drags: c.placeStats.drags };
-              c.card.style.left = st0.left; c.card.style.top = st0.top; c.card.style.right = st0.right;
-              if (saved === null) window.localStorage.removeItem("domvec-plane-card:ego"); else window.localStorage.setItem("domvec-plane-card:ego", saved);
-            }
-            // Planted: plain text, no nodes (redrawn by an edit).
-            window.__domvecPlantNoVarNodes = true;
-            try { setVal("throttle", "56"); await sleep(400); out.planted_nodes = c.card.querySelectorAll(".domvec-var").length; }
-            finally { window.__domvecPlantNoVarNodes = false; setVal("throttle", "55"); await sleep(300); }
-            // Off the card, the 3D view takes the pointer.
-            const r = g.canvasEl.getBoundingClientRect(), cr = c.card.getBoundingClientRect();
-            const x = r.left + 30, y = r.top + r.height / 2;
-            const hit = document.elementFromPoint(x, y);
-            out.passes_through = !!hit && hit.tagName === "CANVAS" && !(x >= cr.left && x <= cr.right && y >= cr.top && y <= cr.bottom);
-            // Planted: the cockpit stays a sidebar note.
-            c.undock(); c.plantSidebar = true;
-            try {
-              await c.open(); await sleep(2500);
-              out.planted = { card: !!c.card && c.card.isConnected, sidebar: sidebar().length };
-            } finally {
-              c.plantSidebar = false;
-            }
-            await until(() => !!c.card && c.card.isConnected && sidebar().length === 0, 8000);
-            out.redocked = !!c.card && c.card.isConnected && sidebar().length === 0;
-            // What a reload does -- the card and its leaf gone, no sidebar copy
-            // -- and the cockpit comes back on the plane by itself.
-            c.undock();
-            out.after_reload = await until(() => !!c.card && c.card.isConnected, 6000);
-            // Left-snapped like Obsidian's own editor ("the "ego" panel uses a
-            // center view instead of left-snap"): the title node near the card's edge.
-            await until(() => !!c.card && !!c.card.querySelector(".domvec-var-title"), 5000);
-            const tn = c.card.querySelector(".domvec-var-title");
-            out.left_snap = tn ? Math.round(tn.getBoundingClientRect().left - c.card.getBoundingClientRect().left) : null;
-            return out;
-          } finally { a.setThrottle(thr0); }
-        })()`, { timeout: 90000 });
-        return {
-          pass: !got.error && got.sidebar_before === 1 && got.docked.on_plane && got.docked.sidebar_after === 0 && got.docked.bound_view
-                && got.docked.slate && Math.abs(got.card_to_agent - 0.30) < 0.005 && got.agent_to_card === "55"
-                && got.open_nodes.heads === 0 && got.open_nodes.title_nodes === 1 && got.open_nodes.title === "ego"
-                && got.open_nodes.vars.includes("{keys}") && got.open_nodes.link_coloured
-                && ["view", "throttle", "search", "query", "k", "results"].every((k) => got.open_nodes.keys.includes(k))
-                && got.open_nodes.value_nodes.length === 0
-                && got.folded.collapsed && got.folded.node === "ego" && got.folded.title_lines === 0 && got.folded.size[0] < 120
-                && got.opened && got.planted_nodes === 0
-                && !!got.dragged && got.dragged.moved && got.dragged.inside && got.dragged.clamped_inside && got.dragged.text_unchanged
-                && got.after_reload && got.left_snap !== null && got.left_snap < 40
-                && !!got.planted_stale_seen && got.planted_stale_seen.agent_to_card === "30"
-                && got.passes_through && !got.planted.card && got.planted.sidebar === 1 && got.redocked,
-          evidence: got,
-        };
-      },
-    },
-    {
       id: "P-N1",
       asks: "a notebook's cells run in a REAL Jupyter kernel, retrieval-enhanced: run with the real Run control, a cell sees IPython's ZMQInteractiveShell, a %magic works, state carries to the next cell, and the database's search() and the Vault answer from inside it; planted (subprocess-kernel) the plain subprocess -- no get_ipython",
       async run() {
@@ -9644,186 +9498,6 @@ export function makeChecks(env) {
                 && sum(got.planted_no_factor, (x) => x.boiler_top5) >= 4
                 && sum(got.planted_no_refill, (x) => x.hits) < 32,
           evidence: got,
-        };
-      },
-    },
-    {
-      id: "G-296",
-      asks: "the panel <-> graph dialect keeps ONE fold state (mortegon DOMAIN_MODEL 7.3.4): a right-click on a field with children braces it {name} and hides its subtree in the panel; the graph form then draws exactly the fields the panel shows (node-count parity) with that node braced; a click on the braced graph node unfolds it in both forms; a child's own fold survives its parent's fold and unfold; a double-click on a graph node opens its containment panel with the cursor on that field; the note's text never changes; planted (__domvecPlantNoFoldParity) the graph draws every field",
-      async run() {
-        // 2026-11-01: "let's work on the computation graph part and the dialect
-        // of how we go between the two. There are very specific points to be
-        // made on this part within the mortegon docs."
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const c = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const text = ["---", "domvec: slate", "---", "probe", T + "alpha" + T + "1", T + "group", T + T + "inner" + T + "2", T + T + "deeper",
-                        T + T + T + "leaf" + T + "3", T + "tail" + T + "4", ""].join(NL);
-          const file = await app.vault.create(folder + "/g296 probe " + Date.now() + ".md", text);
-          const leaf = window.__domvecPlane.leaf();
-          const out = {};
-          try {
-            await leaf.openFile(file, { state: { mode: "source", source: false } });
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            await sleep(1200); c.decorate(); await sleep(300);
-            const v = leaf.view, cm = v.editor.cm, el = v.contentEl;
-            const lineText = (n) => cm.state.doc.line(n).text;
-            const lineOf = (k) => { for (let i = 1; i <= cm.state.doc.lines; i++) if (lineText(i).trim().split(T)[0] === k) return i; return -1; };
-            const shownLines = () => Array.from(el.querySelectorAll(".cm-line")).map((e) => (e.textContent || "").trim()).filter(Boolean);
-            const rightClickKey = async (k) => {
-              const pos = cm.state.doc.line(lineOf(k)).from + lineText(lineOf(k)).indexOf(k) + 1;
-              const at = cm.coordsAtPos(pos);
-              const x = (at.left + at.right) / 2, y = (at.top + at.bottom) / 2;
-              (document.elementFromPoint(x, y) || el).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
-              await sleep(400);
-            };
-            const graph = () => el.querySelector(".domvec-slate-graph");
-            const gnodes = () => Array.from(graph() ? graph().querySelectorAll("circle") : []).map((n) => n.getAttribute("data-path"));
-            const glabel = (path) => { const t = graph() && Array.from(graph().querySelectorAll("text")).find((x) => x.getAttribute("data-path") === path); return t ? t.textContent : null; };
-            const gfire = async (path, type) => {
-              const n = Array.from(graph().querySelectorAll("circle")).find((x) => x.getAttribute("data-path") === path);
-              n.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: type === "contextmenu" ? 2 : 0, detail: 1 }));
-              await sleep(400);
-            };
-            // 1. Panel: fold "group".
-            await rightClickKey("group");
-            out.panel_fold = { shown: shownLines(), braces: el.querySelectorAll(".domvec-fold-brace").length,
-                               hidden_inner: !shownLines().some((l) => l.startsWith("inner")) };
-            // 2. Graph form: parity with the panel.
-            c.flipForm(v); await sleep(500);
-            out.graph_folded = { nodes: gnodes(), label: glabel("probe/group") };
-            // 3. Planted: the graph ignores the folds.
-            window.__domvecPlantNoFoldParity = true;
-            try { c.flipForm(v); await sleep(300); c.flipForm(v); await sleep(500); out.planted_nodes = gnodes().length; }
-            finally { window.__domvecPlantNoFoldParity = false; c.flipForm(v); await sleep(300); c.flipForm(v); await sleep(500); }
-            // 4. A click on the braced node unfolds it -- in both forms.
-            await gfire("probe/group", "click");
-            out.graph_unfolded = gnodes();
-            // 5. Per-subtree: fold "deeper" (graph right-click), fold and unfold "group".
-            await gfire("probe/group/deeper", "contextmenu");
-            const afterDeeper = gnodes();
-            await gfire("probe/group", "contextmenu");
-            await gfire("probe/group", "click");
-            out.subtree_kept = { after_deeper: afterDeeper, after_parent_round_trip: gnodes(), deeper_label: glabel("probe/group/deeper") };
-            // 6. Double-click a graph node: its containment panel, cursor on it.
-            await gfire("probe/group/inner", "dblclick");
-            const head = cm.state.selection.main.head;
-            out.node_to_panel = { graph_gone: !graph(), cursor_line: cm.state.doc.lineAt(head).text.trim(), shown: shownLines() };
-            out.text_unchanged = (await app.vault.read(file)) === text && v.editor.getValue() === text;
-            return out;
-          } finally {
-            leaf.detach();
-            try { await window.__domvecPlane.trash(file); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 90000 });
-        const g = got;
-        return {
-          pass: !g.error && g.panel_fold.hidden_inner && g.panel_fold.braces === 2
-                && g.graph_folded.nodes.length === 4 && g.graph_folded.label === "{group}"
-                && g.planted_nodes === 7
-                && g.graph_unfolded.length === 7
-                && g.subtree_kept.after_deeper.length === 6 && g.subtree_kept.after_parent_round_trip.length === 6
-                && g.subtree_kept.deeper_label === "{deeper}"
-                && g.node_to_panel.graph_gone && g.node_to_panel.cursor_line.startsWith("inner")
-                && g.text_unchanged,
-          evidence: got,
-        };
-      },
-    },
-    {
-      id: "G-297",
-      asks: "a markdown cell's trees are a Python module (PLUGIN_GOAL 62, 63'): in a slate note the editor draws Python's errors where they are -- a name bound twice, a name defined as itself, a reference to nothing -- and none once fixed; in a plain markdown notebook a tree among the prose is compiled into the note's real kernel, so a code cell reads its names (params.rate) and the tree reads a code cell's (steps {n}); the cockpit, migrated, draws no error; planted (no-slate-check) nothing drawn, (no-trees) the code cell meets NameError",
-      async run() {
-        // 2026-11-01: "treat our specialized code-node markdown integrations
-        // more like as a standard python module with specialized markdown
-        // features" -- "we're just extending, really, the markdown cell
-        // features to include these computation graph components."
-        const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
-          headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
-        const lint = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const bad = ["---", "domvec: slate", "---", "probe", T + "a" + T + "1", T + "a" + T + "2", T + "x" + T + "{x}", T + "y" + T + "{nope}", T + "z" + T + "{a}", ""].join(NL);
-          const good = ["---", "domvec: slate", "---", "probe", T + "a" + T + "1", T + "x" + T + "{a}", T + "y" + T + "{Database}", ""].join(NL);
-          const file = await app.vault.create(folder + "/g297 lint " + Date.now() + (${planted} ? "p" : "c") + ".md", bad);
-          const leaf = window.__domvecPlane.leaf();
-          const errs = () => Array.from(leaf.view.contentEl.querySelectorAll(".domvec-slate-error")).map((e) => ({ text: e.textContent, title: e.getAttribute("title") }));
-          try {
-            await leaf.openFile(file, { state: { mode: "source", source: false } });
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            const a0 = window.__domvecSlateLint.asked;
-            await until(() => window.__domvecSlateLint.asked > a0 && (${planted} || errs().length >= 3), 8000);
-            await sleep(400);
-            const before = errs();
-            if (${planted}) return { planted: true, errors: before };
-            leaf.view.editor.setValue(good);
-            await until(() => errs().length === 0, 6000);
-            await sleep(700);
-            return { planted: false, errors: before, after_fix: errs() };
-          } finally {
-            leaf.detach();
-            try { await window.__domvecPlane.trash(file); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 60000 });
-        const kernel = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          const text = ["# Run", "", "Some prose about the run.", "", "params", T + "rate" + T + "0.5", T + "steps" + T + "{n}", "",
-                        F + "python", "n = 3", F, "", F + "python", "print('out', params.rate * 2, params.steps)", F, ""].join(NL);
-          const file = await app.vault.create(folder + "/g297 notebook " + Date.now() + (${planted} ? "p" : "c") + ".md", text);
-          const leaf = window.__domvecPlane.leaf();
-          try {
-            await leaf.openFile(file, { state: { mode: "source", source: false } });
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            await until(() => leaf.view.containerEl.querySelectorAll(".domvec-run-fence").length >= 2, 8000);
-            const outs = () => (leaf.view.editor.getValue().match(/<!-- nb-output/g) || []).length;
-            for (let i = 0; i < 2; i++) {
-              const n = outs();
-              leaf.view.containerEl.querySelectorAll(".domvec-run-fence")[i].click();
-              await until(() => outs() > n, 60000);
-              await sleep(400);
-            }
-            const t = leaf.view.editor.getValue();
-            const last = t.slice(t.lastIndexOf("<!-- nb-output")).split("<!-- /nb-output")[0];
-            return { planted: ${planted}, printed: /out 1\\.0 3/.test(last), name_error: last.includes("NameError"), last: last.slice(-160) };
-          } finally {
-            leaf.detach();
-            try { await window.__domvecPlane.trash(file); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 120000 });
-        const cockpit = () => evaluate(`(async () => {
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const f = app.vault.getAbstractFileByPath("domvec/ego.md");
-          await plugin.cockpit.migrateModule(f);
-          const text = await app.vault.read(f);
-          const got = await plugin.sidecar.slateCheck(text);
-          return { plan: (text.match(/\\tplan\\t.*/) || [""])[0], results: (text.match(/\\t\\tresults.*/) || [""])[0],
-                   diagnostics: got ? got.diagnostics : null };
-        })()`, { timeout: 30000 });
-        const out = { lint: await lint(false) };
-        await plant("no-slate-check", true);
-        try { out.lint_planted = await lint(true); } finally { await plant("no-slate-check", false); }
-        out.kernel = await kernel(false);
-        await plant("no-trees", true);
-        try { out.kernel_planted = await kernel(true); } finally { await plant("no-trees", false); }
-        out.cockpit = await cockpit();
-        const titles = (out.lint.errors || []).map((e) => e.title || "");
-        return {
-          pass: titles.some((t) => t.startsWith("SyntaxError") && t.includes("bound twice"))
-                && titles.some((t) => t.includes("defined as itself")) && titles.some((t) => t.includes("'nope' is not defined"))
-                && out.lint.after_fix.length === 0 && out.lint_planted.errors.length === 0
-                && out.kernel.printed && !out.kernel.name_error && out.kernel_planted.name_error && !out.kernel_planted.printed
-                && !!out.cockpit.diagnostics && out.cockpit.diagnostics.length === 0 && out.cockpit.plan.includes("{search.results}"),
-          evidence: out,
         };
       },
     },
@@ -10197,216 +9871,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-307",
-      asks: "a node's inputs and outputs are linked to the ego OR the web by a toggle on the node (PLUGIN_GOAL 79): the panel's header carries the note's maps chip; clicked, the note's maps frontmatter flips; with maps ego, a cell's {ref} resolves within the ego set -- the recorded run's input is the ego note that answers it -- and the craft ends that I/O line on the ego's own node; with maps web the same ref resolves in the world; planted (no-maps) the toggle is ignored",
-      async run() {
-        // 2026-11-01: "the artifacts governing the computation graphs inputs and
-        // outputs are linked either to the ego or the web umap based on a
-        // panel/node toggle".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const plant = (name, on) => fetch(SIDE + "/plant", { method: "POST", headers: H, body: JSON.stringify({ name, on }) });
-          const d = window.__domvecPlane, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!d || !c || !g) return { error: "no plane or craft" };
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), stamp = Date.now();
-          const vault = "vault://" + app.vault.getName() + "/";
-          const pa = "domvec/graph/g307 a " + stamp + ".md", pb = "domvec/graph/g307 b " + stamp + ".md";
-          const out = { planted: ${planted} };
-          if (${planted}) await plant("no-maps", true);
-          const mode0 = g.agent.mode;
-          try {
-            await d.create("notebook", { path: pa, text: "# ego notes" + NL + NL + "The patricia trie, kept in the ego: a radix tree of my own notes on prefix compression." + NL });
-            // A ref the WORLD answers better (Wikipedia's Radix tree) and the
-            // ego answers with A alone: the toggle is then what decides.
-            await d.create("notebook", { path: pb, text: F + "python {radix tree}" + NL + "print(len(radix_tree))" + NL + F + NL });
-            c.dirty();
-            out.a_in_ego = await until(async () => {
-              const r = await (await fetch(SIDE + "/search?q=" + encodeURIComponent("radix tree") + "&k=8&where=ego", { headers: H })).json();
-              return (r.hits || []).some((h) => h.url === vault + pa);
-            }, 60000);
-            const fb = app.vault.getAbstractFileByPath(pb);
-            const chip = d.panelOf(pb).card.querySelector(".domvec-plane-maps");
-            out.chip = chip ? chip.textContent : null;
-            // A run's own record: wait for the output's run count to CHANGE
-            // (waiting for any output read the previous run's inputs).
-            const countOf = (t) => { const m = /<!-- nb-output[^>]*count=(\\d+)/.exec(t); return m ? Number(m[1]) : -1; };
-            const run = async () => {
-              const v = d.viewOf(pb), c0 = countOf(v.editor.getValue());
-              await until(() => v.containerEl.querySelector(".domvec-run-fence"), 5000);
-              v.containerEl.querySelector(".domvec-run-fence").click();
-              await until(() => countOf(v.editor.getValue()) !== c0, 30000);
-              await sleep(800);
-              const runs = (await (await fetch(SIDE + "/runs?note=" + encodeURIComponent(pb), { headers: H })).json()).runs || [];
-              return runs.length ? (runs[0].inputs || []).map((i) => i.url || i.cid) : [];
-            };
-            // ego: the chip clicked.
-            chip.click(); await until(() => app.metadataCache.getFileCache(fb)?.frontmatter?.maps === "ego", 5000);
-            out.fm_after_click = app.metadataCache.getFileCache(fb)?.frontmatter?.maps || null;
-            out.ego_inputs = await run();
-            out.ego_input_is_a = out.ego_inputs.includes(vault + pa);
-            if (!${planted}) {
-              g.agent.setMode("map"); c.dirty();
-              await until(() => c.stats.io_to_ego >= 1, 15000);
-              out.io_to_ego = c.stats.io_to_ego;
-              g.agent.setMode(mode0);
-            }
-            // web: clicked back.
-            d.panelOf(pb).card.querySelector(".domvec-plane-maps").click();
-            await until(() => app.metadataCache.getFileCache(fb)?.frontmatter?.maps === "web", 5000);
-            out.web_inputs = await run();
-            out.web_input_is_a = out.web_inputs.includes(vault + pa);
-            return out;
-          } finally {
-            if (${planted}) await plant("no-maps", false);
-            g.agent.setMode(mode0);
-            for (const p of [pa, pb]) { try { await d.trash(p); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 150000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: c.a_in_ego && c.chip === "web" && c.fm_after_click === "ego" && c.ego_input_is_a && c.io_to_ego >= 1
-                && c.web_inputs.length >= 1 && !c.web_input_is_a
-                && !!planted && planted.a_in_ego && !planted.ego_input_is_a,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
-      id: "G-308",
-      asks: "black-box containment, unfoldable recursively (PLUGIN_GOAL 80; mortegon M.3): in a slate on the plane, a right-click on a {ref} to a code module opens its rank 1 only -- its top-level classes and functions, each a {ref} node; a right-click on one of those opens ITS rank 1 beneath it (a class's methods), and on a method its signature; a right-click on an open one folds it again; the note's text never changes; planted (flat-box) the box opens flat -- every definition at once",
-      async run() {
-        // 2026-11-01: "adaptive black-box recursively unfoldable containment on
-        // references, good for unnesting complex and high-level code modules".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const plant = (name, on) => fetch(SIDE + "/plant", { method: "POST", headers: H, body: JSON.stringify({ name, on }) });
-          const d = window.__domvecPlane, cp = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          const MOD = "code://repo/search.py";
-          const path = "domvec/graph/g308 box " + Date.now() + ".md";
-          const text = ["---", "domvec: slate", "---", "box", T + "module" + T + "{" + MOD + "}", ""].join(NL);
-          const out = { planted: ${planted} };
-          if (${planted}) await plant("flat-box", true);
-          try {
-            await d.create("slate", { path, text });
-            const v = d.viewOf(path);
-            await sleep(900); cp.decorate(); await sleep(300);
-            const cm = v.editor.cm;
-            const rows = () => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-line")].map((r) => r.textContent);
-            const refNode = (ref) => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-ref")].find((s) => s.dataset.ref === ref);
-            const right = (el) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: el.getBoundingClientRect().left + 3, clientY: el.getBoundingClientRect().top + 3 }));
-            // The module's {ref} on its line: right-click it.
-            const ln = cm.state.doc.line(5), at = ln.text.indexOf("{"), c = cm.coordsAtPos(ln.from + at + 2);
-            await cp.slateGesture(v, (c.left + c.right) / 2, (c.top + c.bottom) / 2, document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2));
-            await until(() => rows().length > 0, 8000);
-            out.rank1 = rows();
-            if (${planted}) return out;
-            // Definitions, besides the search's instant "found" rows (item 100);
-            // imports are boxes too since item 112 (G-329): every row a {ref} node.
-            out.rank1_all_refs = out.rank1.filter((r) => !/^found/.test(r.trim())).every((r) => /^(class|def) /.test(r.trim()) || /[{]code:[/][/][^}]+[}]/.test(r));
-            // One rank down: a class.
-            const cls = out.rank1.map((r) => r.trim()).find((r) => r.startsWith("class "));
-            const clsName = cls ? cls.split(" ")[1] : "";
-            const n1 = refNode(MOD + "#" + clsName);
-            out.class_node = !!n1;
-            if (n1) right(n1);
-            await until(() => rows().length > out.rank1.length, 8000);
-            out.rank2 = rows().slice();
-            out.nested_under_class = out.rank2.some((r) => /def /.test(r) && r.length > 0) && out.rank2.length > out.rank1.length;
-            // A method: its signature.
-            const meth = [...v.contentEl.querySelectorAll(".domvec-slate-reveal-ref")].find((s) => (s.dataset.ref || "").startsWith(MOD + "#" + clsName + "."));
-            out.method = meth ? meth.dataset.ref : null;
-            if (meth) right(meth);
-            await until(() => rows().some((r) => r.includes("signature")), 8000);
-            out.signature = rows().find((r) => r.includes("signature")) || null;
-            // Fold the class again: its rows go.
-            const n1b = refNode(MOD + "#" + clsName);
-            if (n1b) right(n1b);
-            await until(() => rows().length === out.rank1.length, 8000);
-            out.folded_back = rows().length === out.rank1.length;
-            out.text_unchanged = v.editor.getValue() === text;
-            return out;
-          } finally {
-            if (${planted}) await plant("flat-box", false);
-            try { await d.trash(path); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: (c.rank1 || []).length >= 3 && c.rank1_all_refs && c.class_node && c.nested_under_class && !!c.method && !!c.signature
-                && c.folded_back && c.text_unchanged
-                && !!planted && (planted.rank1 || []).length > (c.rank1 || []).length,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
-      id: "G-322",
-      asks: "typed panels and instant feedback (PLUGIN_GOAL 100; mortegon E.6, O.15, DM 9.6.1): unnesting a black box for a function in a slate on the plane shows its TYPED rows -- each input as name: Type, the output as return: Type -- and, at once, the search's top results for that symbol (found rows); planted (untyped-box) no type rows, (no-instant) no found rows",
-      async run() {
-        // 2026-11-01: "ensure you study our own assumptions on type inferences
-        // and typed data panels for our interactive and instant feedback ...
-        // (ie seeing immediate search results if i were to unnest black box
-        // panels to obtain the computation graph for that component)".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const plant = (name, on) => fetch(SIDE + "/plant", { method: "POST", headers: H, body: JSON.stringify({ name, on }) });
-          const d = window.__domvecPlane, cp = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          const REF = "code://repo/search.py#content_share";
-          const path = "domvec/graph/g322 typed " + Date.now() + ".md";
-          const text = ["---", "domvec: slate", "---", "typed", T + "fn" + T + "{" + REF + "}", ""].join(NL);
-          const planted = ${JSON.stringify(planted)};
-          const out = { planted };
-          if (planted) await plant(planted, true);
-          try {
-            await d.create("slate", { path, text });
-            const v = d.viewOf(path);
-            await sleep(900); cp.decorate(); await sleep(300);
-            const cm = v.editor.cm, ln = cm.state.doc.line(5), at = ln.text.indexOf("{"), c = cm.coordsAtPos(ln.from + at + 2);
-            const x = (c.left + c.right) / 2, y = (c.top + c.bottom) / 2;
-            await cp.slateGesture(v, x, y, document.elementFromPoint(x, y));
-            const rows = () => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-line")].map((r) => r.textContent.trim());
-            await until(() => rows().length > 0, 10000);
-            out.rows = rows();
-            out.typed = out.rows.filter((r) => /^[A-Za-z_*][\\w*]*: /.test(r) && !r.startsWith("found"));
-            out.has_return = out.rows.some((r) => /^return: /.test(r));
-            out.found = out.rows.filter((r) => r.startsWith("found"));
-            return out;
-          } finally {
-            if (planted) await plant(planted, false);
-            try { await d.trash(path); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 60000 });
-        const clean = await arm(null);
-        const untyped = await arm("untyped-box");
-        const noInstant = await arm("no-instant");
-        const c = clean || {};
-        return {
-          pass: (c.typed || []).length >= 2 && c.has_return && (c.found || []).length >= 1
-                && !!untyped && (untyped.typed || []).length === 0 && !untyped.has_return
-                && !!noInstant && (noInstant.found || []).length === 0 && (noInstant.typed || []).length >= 2,
-          evidence: { clean, untyped, noInstant },
-        };
-      },
-    },
-    {
       id: "G-321",
       asks: "active computation is a visible light (PLUGIN_GOAL 99): while a cell runs in a notebook on the plane, its panel's header node glows (the signal colour) and its node in the 3D craft is lit and enlarged -- the same moment; both go out when the run returns; planted (plantNoLights) nothing lights",
       async run() {
@@ -10452,88 +9916,6 @@ export function makeChecks(env) {
                 && !!c.after && !c.after.panel_lit && !c.after.craft_lit
                 && !!planted && planted.during && !planted.during.panel_lit && !planted.during.craft_lit,
           evidence: { clean, planted },
-        };
-      },
-    },
-    {
-      id: "G-323",
-      asks: "the graph form and the slider as the reader asked (PLUGIN_GOAL 103-106): a slate on the plane flipped to graph form is laid out FORCE-DIRECTED (not one indented column: its nodes spread over many columns) with each node its key:value dual; a single click on a value edits it in place and writes the slate's text; hovering a number extends it into a slider IN PLACE -- starting where the number is drawn, on its line -- over its detected range, the wheel stepping the value; planted (__domvecPlantTreeLayout) the indented column, (__domvecPlantNoGraphEdit) no edit",
-      async run() {
-        // 2026-11-02: "the graph layout is supposed to be general force-directed
-        // form. also, none of the fields are editable" -- "The number is
-        // supposed to extend outwards with a horizontal-scrollable-slider
-        // in-place of the hovered continuous float within its detected ranges."
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const d = window.__domvecPlane, cp = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          const path = "domvec/graph/g323 graph " + Date.now() + ".md";
-          const text = ["---", "domvec: slate", "---", "probe", T + "rate" + T + "0.5", T + "steps" + T + "12", T + "group", T + T + "inner" + T + "2", T + T + "deep" + T + "x", T + "tail" + T + "4", ""].join(NL);
-          const planted = ${JSON.stringify(planted)};
-          if (planted === "tree") window.__domvecPlantTreeLayout = true;
-          if (planted === "noedit") window.__domvecPlantNoGraphEdit = true;
-          const out = { planted };
-          try {
-            await d.create("slate", { path, text });
-            const v = d.viewOf(path);
-            await sleep(900); cp.decorate(); await sleep(300);
-            cp.flipForm(v); await until(() => !!v.contentEl.querySelector(".domvec-slate-graph"), 4000);
-            const g = v.contentEl.querySelector(".domvec-slate-graph");
-            out.layout = g.__layout ? g.__layout.kind : null;
-            const xs = g.__layout ? g.__layout.at.map((p) => p.x) : [];
-            out.nodes = xs.length;
-            out.columns = new Set(xs.map((x) => Math.round(x / 10))).size;
-            out.duals = g.querySelectorAll("tspan[data-part=value]").length;
-            // Edit a value in place.
-            const tv = [...g.querySelectorAll("tspan[data-part=value]")].find((t) => t.getAttribute("data-path") === "probe/steps");
-            tv.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-            await sleep(500);
-            const inp = v.contentEl.querySelector(".domvec-graph-edit");
-            out.editor = !!inp;
-            if (inp) { inp.value = "13"; inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
-            await sleep(500);
-            out.written = v.editor.getValue().includes(T + "steps" + T + "13");
-            return out;
-          } finally {
-            delete window.__domvecPlantTreeLayout; delete window.__domvecPlantNoGraphEdit;
-            try { await d.trash(path); } catch (e) { /* gone */ }
-          }
-        })()`, { timeout: 60000 });
-        // The slider, in the cockpit (its numbers' home).
-        const slider = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const cp = app.plugins.getPlugin("domvec-bridge").cockpit, v = cp.view();
-          if (!v) return { error: "no cockpit" };
-          if (v.contentEl.querySelector(".domvec-slate-graph")) { cp.flipForm(v); await sleep(800); }
-          const cm = v.editor.cm;
-          let ln = null; for (let i = 1; i <= cm.state.doc.lines; i++) if (/^\\tthrottle\\t/.test(cm.state.doc.line(i).text)) ln = cm.state.doc.line(i);
-          const vs = ln.from + ln.text.lastIndexOf(String.fromCharCode(9)) + 1;
-          const at = cm.coordsAtPos(vs + 1), a0 = cm.coordsAtPos(vs);
-          const before = ln.text.split(String.fromCharCode(9)).pop();
-          v.contentEl.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: (at.left + at.right) / 2, clientY: (at.top + at.bottom) / 2 }));
-          await sleep(300);
-          const s = document.querySelector(".domvec-slate-slider");
-          if (!s) return { slider: false };
-          const r = s.getBoundingClientRect(), input = s.querySelector("input");
-          const out = { slider: true, dx: Math.round(r.left - a0.left), dy: Math.round(r.top - a0.top), range: [input.min, input.max] };
-          s.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 })); await sleep(400);
-          out.stepped = (v.editor.getValue().match(/\\tthrottle\\t(\\S+)/) || [])[1];
-          s.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 })); await sleep(400);
-          out.back = (v.editor.getValue().match(/\\tthrottle\\t(\\S+)/) || [])[1];
-          out.before = before;
-          s.dispatchEvent(new MouseEvent("mouseleave"));
-          return out;
-        })()`, { timeout: 30000 });
-        const clean = await arm(null), tree = await arm("tree"), noedit = await arm("noedit");
-        const c = clean || {}, sl = slider || {};
-        return {
-          pass: c.layout === "force" && c.columns >= Math.ceil(c.nodes * 0.7) && c.duals >= 4 && c.editor && c.written
-                && sl.slider && Math.abs(sl.dx) <= 2 && Math.abs(sl.dy) <= 2 && Number(sl.stepped) === Number(sl.before) + 1 && sl.back === sl.before
-                && !!tree && tree.layout === "tree" && tree.columns <= 4
-                && !!noedit && !noedit.editor && !noedit.written,
-          evidence: { clean, tree, noedit, slider },
         };
       },
     },
@@ -10620,60 +10002,6 @@ export function makeChecks(env) {
                 && !!planted && !planted.error && planted.steps > 0 && !planted.opened
                 && !!dolly && !dolly.error && dolly.steps > 0 && !dolly.opened,
           evidence: { clean, planted, dolly },
-        };
-      },
-    },
-    {
-      id: "G-319",
-      asks: "the ego's memory, live (PLUGIN_GOAL 96): a cell that runs leaves a READOUT in the craft -- its own node, linked forward from the cell that produced it -- and the run's recorded input (a chunk of the world) is wired to the readout (the inverse lookup), the readout counting the inputs it has been fed; planted (plantNoReadouts) a run leaves no readout",
-      async run() {
-        // 2026-11-01: "our computation graph showing actively evolving egoic
-        // memory structures being mapped from recursive calls on hard-typed
-        // computation graph iterative-recursive unrolls ... mapped
-        // bidirectionally with undirected lookup/indexing links".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
-          const d = window.__domvecPlane, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!d || !c || !g) return { error: "no craft" };
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const path = "domvec/graph/g319 memory " + Date.now() + ".md";
-          c.plantNoReadouts = ${planted};
-          const mode0 = g.agent.mode;
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", { path, text: F + "python {Radix tree}" + NL + "print(len(radix_tree))" + NL + F + NL });
-            const v = d.viewOf(path);
-            await until(() => v.containerEl.querySelector(".domvec-run-fence"), 6000);
-            v.containerEl.querySelector(".domvec-run-fence").click();
-            await until(() => v.editor.getValue().includes("<!-- nb-output"), 30000);
-            g.agent.setMode("map");
-            c.dirty();
-            const rid = "craft:readout:" + path;
-            await until(() => ${planted} ? c.stats.builds > 0 && c.nodes.some((n) => n.path === path) : c.nodes.some((n) => n.id === rid), 15000);
-            await sleep(2500); c.dirty(); await sleep(2600);
-            const ro = c.nodes.find((n) => n.id === rid);
-            out.readout = !!ro;
-            out.forward = c.edges.filter((e) => e.kind === "forward" && e.b === rid).map((e) => e.a);
-            out.forward_from_cell = out.forward.some((a) => a.startsWith("craft:" + path + "#cell:"));
-            await until(() => (c.readoutInputs[path] || 0) >= 1, 15000);
-            out.fed = c.readoutInputs[path] || 0;
-            // The inverse lookup, counted (the craft's lines are deleted, 2026-12-06): I/O the readout has.
-            out.io = c.stats.io || 0;
-            return out;
-          } finally {
-            c.plantNoReadouts = false;
-            g.agent.setMode(mode0);
-            try { await d.trash(path); } catch (e) { /* gone */ }
-            c.dirty();
-          }
-        })()`, { timeout: 120000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: c.readout && c.forward_from_cell && c.fed >= 1 && c.io >= 1 && !!planted && !planted.readout,
-          evidence: { clean, planted },
         };
       },
     },
@@ -10842,53 +10170,6 @@ export function makeChecks(env) {
         const ok = (x) => !!x && !!x.members && x.members.length === 2 && x.members.includes("a") && x.members.includes("b")
           && x.container && x.under && x.lone_kept && x.released;
         return { pass: ok(clean) && !ok(planted) && !!planted.members && planted.members.includes("lone"), evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-329",
-      asks: "unnest where the reader selects (PLUGIN_GOAL 112): a cell's unnest makes a black-box panel on the plane linked to its note -- its imports as boxes that unnest again, through the store's /ref, into the library module's own imports (json -> json.decoder), a compiled base module a leaf, its definitions typed; the selection does the same for a dotted name; planted (plantUnnestFlat) the rows are text with nothing to unnest",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const path = "domvec/graph/g329 " + (${planted} ? "p" : "c") + " " + Date.now() + ".md";
-          const code = "import json" + NL + "import sys" + NL + "from typing import Optional" + NL + NL + "def f(x: int) -> str:" + NL + "    return str(x)";
-          plugin.plantUnnestFlat = ${planted};
-          const made = [];
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", { path, text: "# g329" + NL + NL + F + "python" + NL + code + NL + F + NL });
-            await plugin.onUnnestFence({ lang: "python", code, line: 2, path });
-            const u = plugin.unnestStats.last.path; made.push(u);
-            const text = await app.vault.read(app.vault.getAbstractFileByPath(u));
-            out.rows = text.split(NL).filter((l) => /^(import|from|def|class) /.test(l));
-            out.boxes = out.rows.filter((r) => r.includes("{code://")).length;
-            out.leaf = out.rows.some((r) => r.startsWith("import sys") && r.includes("(compiled)"));
-            out.on_plane = !!d.panelOf(u);
-            const stem329 = path.split("/").pop().replace(/\\.md$/, "");
-            out.links_back = text.includes("(" + encodeURI(path) + ")") || text.includes("(" + encodeURI(stem329 + ".md") + ")") || text.includes("[[" + stem329 + "]]");
-            const box = (out.rows.find((r) => r.startsWith("import json")) || "").match(/\\{(code:[^}]+)\\}/);
-            if (box) {
-              const r = await (await fetch(SIDE + "/ref?name=" + encodeURIComponent(box[1]), { headers: H })).json();
-              out.next_level = (r.lines || []).filter((l) => /^from json\\./.test(l)).slice(0, 3);
-            } else out.next_level = [];
-            const sel = await plugin.unnest("json.decoder", path, "selection");
-            made.push(sel);
-            const st = await app.vault.read(app.vault.getAbstractFileByPath(sel));
-            out.selection_box = /import json\\.decoder\\t\\{code:\\/\\/pypi\\/json\\/decoder\\.py\\}/.test(st);
-            return out;
-          } finally {
-            plugin.plantUnnestFlat = false;
-            for (const p of [path, ...made]) { try { await d.trash(p); } catch (e) { /* gone */ } }
-          }
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        const ok = (x) => !!x && x.boxes >= 2 && x.leaf && x.on_plane && x.links_back && x.next_level.length >= 1 && x.selection_box
-          && x.rows.some((r) => r.startsWith("def f") && r.includes("-> str"));
-        return { pass: ok(clean) && !ok(planted) && planted.boxes === 0, evidence: { clean, planted } };
       },
     },
     {
@@ -11850,62 +11131,6 @@ export function makeChecks(env) {
           return { rows, notFile, outside, outsidePlanted, down, offered, levels, stats: { ...c.stats } };
         })()`);
         return { pass: !got.error && got.rows > 0 && got.notFile && got.outside && !got.outsidePlanted && got.down && got.offered, evidence: got };
-      },
-    },
-    {
-      id: "G-399",
-      asks: "no circles in 2D (PLUGIN_GOAL 183 'circles gone in 2D', 182 'Both'): a collapsed panel is its HEADER BAR -- wider than tall, square-ish corners -- not a circle; a slate never enters graph form (a double-click flip is refused) and a slate stored in graph form draws its panel; the ground flip to graph form is refused; a card dropped on another card is PLACEMENT and writes no link (G-404, 136: 'magnetizing new panels together doesn't create new links'; retargeted 2026-11-25); planted __domvecPlantGraphForm + plantFlipForm: the graph form and the flip come back; planted plantCardLinks: a card on a card writes a link",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, P = app.plugins.getPlugin("domvec-bridge"), NL = String.fromCharCode(10);
-          // The slate itself is deprecated outside domvec-checks/ (G-443..): without it the
-          // planted graph form has no slate to draw on (run 58: graph_drawn false planted).
-          window.__domvecPlantDeprecatedSlate = ${planted};
-          window.__domvecPlantGraphForm = ${planted}; d.plantFlipForm = ${planted}; d.plantCardLinks = ${planted};
-          const tok = Date.now().toString(36), a = "domvec/graph/g399 a " + tok + ".md", b = "domvec/graph/g399 b " + tok + ".md", s = "domvec/graph/g399 s " + tok + ".md";
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", { path: a, text: "panel a" + NL });
-            await d.create("notebook", { path: b, text: "panel b" + NL });
-            // 1. A collapsed panel: its header bar.
-            d.toggleMinimized(b); await sleep(500);
-            const node = d.panelOf(b).card.querySelector(".domvec-plane-head-node"), r = node.getBoundingClientRect();
-            out.collapsed = { w: Math.round(r.width), h: Math.round(r.height), radius: parseFloat(getComputedStyle(node).borderTopLeftRadius) };
-            d.toggleMinimized(b); await sleep(300);
-            // 2. A slate: the flip to graph form.
-            await d.create("slate", { path: s });
-            await sleep(800);
-            const sv = d.panelOf(s)?.leaf?.view;
-            const flipped = P.cockpit.flipForm(sv); await sleep(600);
-            out.slate_flip = { returned: flipped, graph_drawn: !!sv?.contentEl?.querySelector(".domvec-slate-graph") };
-            if (flipped) { P.cockpit.flipForm(sv); await sleep(400); }
-            // 3. The ground flip.
-            const members = d.flip(200, 200); out.ground_flip = members.length; if (d.flipped) d.flip(0, 0);
-            // 4. Card on card: a link written, a line drawn.
-            const ca = d.panelOf(a).card, cb = d.panelOf(b).card, br = cb.getBoundingClientRect();
-            const wired = d.wireDrop(a, br.left + 20, br.top + 20);
-            let txt = ""; for (let i = 0; i < 20; i++) { await sleep(150); txt = await app.vault.read(app.vault.getAbstractFileByPath(a)); if (txt.includes("[[")) break; }
-            out.wire = { accepted: wired, link_written: txt.includes("g399 b " + tok) };
-            let line = false;
-            for (let i = 0; i < 30 && !line; i++) { await sleep(150); line = [...d.host.plane().querySelectorAll(".domvec-plane-links line")].some((l) => [l.dataset.a, l.dataset.b].includes(a) && [l.dataset.a, l.dataset.b].includes(b)); }
-            out.wire.line = line;
-          } finally {
-            window.__domvecPlantDeprecatedSlate = false;
-            window.__domvecPlantGraphForm = false; d.plantFlipForm = false; d.plantCardLinks = false;
-            if (d.flipped) d.flip(0, 0);
-            for (const q of [a, b, s]) { try { d.panelOf(q)?.leaf.detach(); } catch (e) {} for (let k = 0; k < 3; k++) { const f = app.vault.getAbstractFileByPath(q); if (!f) break; try { await app.vault.trash(f, true); break; } catch (e) { await sleep(700); } } }
-          }
-          return out;
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean;
-        return { pass: c.collapsed.w > c.collapsed.h * 1.5 && c.collapsed.radius < 16
-                       && c.slate_flip.returned === false && !c.slate_flip.graph_drawn && c.ground_flip === 0
-                       && !c.wire.accepted && !c.wire.link_written   // G-404 (136): a card on a card is placement, never a link
-                       && planted.slate_flip.returned === true && planted.slate_flip.graph_drawn && planted.ground_flip > 0
-                       && planted.wire.accepted && planted.wire.link_written,   // the card-on-card clause can fail
-                 evidence: { clean, planted } };
       },
     },
     {
@@ -14088,46 +13313,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-415",
-      asks: "a slate is drawn as a plain Obsidian panel (PLUGIN_GOAL 193 a: 'remove the purple nodes and simply keep the highlighting as regular obsidian panels exactly'): on the open cockpit, every name and {ref} is Obsidian's link colour with no tint, no border and no padding, and no lint squiggle is drawn (the message stays in the element's title); planted (body.domvec-plant-slate-chips) the pills and squiggles return",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const P = app.plugins.getPlugin("domvec-bridge");
-          document.body.classList.toggle("domvec-plant-slate-chips", ${planted});
-          try {
-            // Any remaining slate (the cockpit is a plain note since G-418).
-            const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-            const sp = "domvec-checks/g415 slate.md";
-            let sf = app.vault.getAbstractFileByPath(sp);
-            if (!sf) sf = await app.vault.create(sp, ["---", "domvec: slate", "---", "g415 {a} {b}", T + "a" + T + "1", T + "b" + T + "{a}", T + "c" + T + "{nowhere_g415}", ""].join(NL));
-            const leaf = app.workspace.getLeaf("tab"); await leaf.openFile(sf); await sleep(1200);
-            const cv = leaf.view, root = cv && cv.containerEl;
-            if (!root) return { error: "no slate" };
-            // Obsidian's own link colour, resolved in the same place.
-            const probe = root.createSpan(); probe.style.color = "var(--link-color)";
-            const link = getComputedStyle(probe).color; probe.remove();
-            const vars = [...root.querySelectorAll(".domvec-slate .domvec-var")].filter((e) => e.offsetWidth > 0);
-            const tinted = (e) => { const c = getComputedStyle(e).backgroundColor; if (c === "transparent") return false; const p = c.replace(/[^0-9.,]/g, "").split(",").map(Number); return p.length === 4 ? p[3] > 0 : true; };
-            const boxed = (e) => { const st = getComputedStyle(e); return parseFloat(st.borderTopWidth) > 0 || parseFloat(st.paddingLeft) > 0; };
-            const errs = [...root.querySelectorAll(".domvec-slate-error")];
-            return {
-              planted: ${planted}, names: vars.length,
-              link_colour: vars.filter((e) => getComputedStyle(e).color === link).length,
-              tinted: vars.filter(tinted).length, boxed: vars.filter(boxed).length,
-              errors: errs.length, errors_titled: errs.filter((e) => !!e.getAttribute("title")).length,
-              squiggles: errs.filter((e) => getComputedStyle(e).textDecorationLine.includes("underline")).length,
-            };
-          } finally { document.body.classList.remove("domvec-plant-slate-chips"); app.workspace.getLeavesOfType("markdown").filter((l) => l.view?.file?.path === "domvec-checks/g415 slate.md").forEach((l) => l.detach()); }
-        })()`, { timeout: 30000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && clean.names >= 2 && clean.link_colour === clean.names
-          && clean.tinted === 0 && clean.boxed === 0 && clean.squiggles === 0 && clean.errors_titled === clean.errors;
-        const caught = !!planted && !planted.error && planted.tinted >= 1 && (planted.errors === 0 || planted.squiggles >= 1);
-        return { pass: ok && caught, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "G-422",
       asks: "the chat is a formal chat input cell in the note, not a strip hovering on the panel (2026-11-24: 'replaced with a formal chat input cell as a canvas that then streams the chat output inline in the same obsidian panel'): a ```chat block in a note draws an input; Enter streams the reply token by token INTO the note above the block (amended by Item 210: not into a box in the cell), which stays at the foot; the context sent is the note above the cell; planted (__domvecPlantChatStrip) no cell",
       async run() {
@@ -14685,112 +13870,6 @@ export function makeChecks(env) {
         const ok = !!clean && clean.plus_chat_ext && clean.mark === "loaded" && clean.boom === "loaded" && clean.steal === "refused"
           && clean.drawn && clean.marked && clean.has_plus && clean.boom_recorded;
         return { pass: ok && !!planted && planted.steal === "loaded" && planted.drawn && !planted.has_plus, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-402",
-      asks: "a revealed field of a MARKDOWN record is edited in place and written to its own record (spec 12h; M.8, 104): a slate's {ref} to a vault slate revealed, its row 'color blue' typed to 'color green' in place -- the record's own line becomes color<TAB>green, its other line untouched, and the reveal redraws from it; a web/code chunk's reveal stays read-only (151); planted __domvecPlantRevealReadOnly: no row edits, the record unchanged",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane, cp = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          window.__domvecPlantRevealReadOnly = ${planted};
-          const tok = (${planted} ? "p" : "c") + Date.now().toString(36);
-          const rec = "domvec/graph/g402rec " + tok + ".md", host = "domvec/graph/g402 " + tok + ".md";
-          const MOD = "code://repo/search.py";
-          const out = { planted: ${planted} };
-          try {
-            await app.vault.create(rec, ["---", "domvec: slate", "---", "rec", T + "color" + T + "blue", T + "size" + T + "3", ""].join(NL));
-            await d.create("slate", { path: host, text: ["---", "domvec: slate", "---", "host", T + "thing" + T + "{g402rec " + tok + "}", T + "mod" + T + "{" + MOD + "}", ""].join(NL) });
-            const v = d.viewOf(host); await sleep(900);
-            out.revealed = await cp.toggleReveal(v, "g402rec " + tok);
-            out.web_revealed = await cp.toggleReveal(v, MOD);
-            const rows = () => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-line")];
-            await until(() => rows().some((r) => /color/.test(r.textContent)), 6000);
-            const ed = rows().filter((r) => r.classList.contains("is-editable"));
-            out.editable = ed.map((r) => r.textContent);
-            out.web_editable = ed.filter((r) => r.dataset.owner === MOD).length;
-            const row = rows().find((r) => /^color/.test((r.textContent || "").trim()));
-            out.row = row ? row.textContent : null;
-            if (row) { row.focus(); row.textContent = "color   green"; row.dispatchEvent(new FocusEvent("blur")); }
-            await sleep(1200);
-            const txt = await app.vault.read(app.vault.getAbstractFileByPath(rec));
-            out.written = txt.includes(T + "color" + T + "green" + NL); out.other_kept = txt.includes(T + "size" + T + "3");
-            out.redrawn = rows().some((r) => /color[ ]+green/.test(r.textContent));
-            out.stats = { ...cp.revealEdits };
-            return out;
-          } finally {
-            window.__domvecPlantRevealReadOnly = false;
-            for (const q of [host, rec]) { try { d.closePath(q); } catch {} const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
-          }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && clean.revealed === "ok" && clean.editable.length >= 2 && clean.web_editable === 0 && clean.written && clean.other_kept && clean.redrawn;
-        return { pass: ok && !!planted && planted.revealed === "ok" && planted.editable.length === 0 && !planted.written, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-403",
-      asks: "resolved-external for markdown records (spec 12h; 182, 184 a, O.1a): a slate field's {ref} HELD past the debounce and dropped on the plane opens its record as a panel at the drop point, joined to the slate by a SOLID line; a quick click opens nothing; held and dropped again it MOVES the one placement (no second card); the field's braces are kept and marked external while it is out; the panel dropped back on the slate closes and the field is revealed again, unmarked; planted plantNoExternal: the hold opens nothing",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane, cp = plugin.cockpit;
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9);
-          cp.plantNoExternal = ${planted};
-          const tok = (${planted} ? "p" : "c") + Date.now().toString(36);
-          const rec = "domvec/graph/g403rec " + tok + ".md", host = "domvec/graph/g403 " + tok + ".md", ref = "g403rec " + tok;
-          const out = { planted: ${planted} };
-          const ev = (type, x, y) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
-          try {
-            await app.vault.create(rec, ["---", "domvec: slate", "---", "rec", T + "color" + T + "blue", ""].join(NL));
-            await d.create("slate", { path: host, text: ["---", "domvec: slate", "---", "host", T + "thing" + T + "{" + ref + "}", ""].join(NL) });
-            await sleep(900);
-            const hv = d.viewOf(host), cm = hv.editor.cm, txt = cm.state.doc.toString();
-            const c = cm.coordsAtPos(txt.indexOf("{" + ref) + 3), tx = (c.left + c.right) / 2, ty = (c.top + c.bottom) / 2;
-            out.ref_under = cp.refAt(tx, ty)?.ref || null;
-            const pr = d.host.plane().getBoundingClientRect(), hr = d.panelOf(host).card.getBoundingClientRect();
-            const dx = Math.min(pr.right - 160, hr.right + 220), dy = pr.top + 160;
-            // A quick click: nothing.
-            ev("mousedown", tx, ty); await sleep(80); ev("mouseup", tx, ty); await sleep(300);
-            out.click_opened = !!d.panelOf(rec);
-            // Held past the debounce, dropped on the plane.
-            const hold = async (x, y) => { ev("mousedown", tx, ty); await sleep(500); ev("mousemove", (tx + x) / 2, (ty + y) / 2); ev("mousemove", x, y); ev("mouseup", x, y); await sleep(1200); };
-            await hold(dx, dy);
-            const pc = d.panelOf(rec);
-            out.placed = !!pc;
-            if (!pc) return out;
-            const r1 = pc.card.getBoundingClientRect();
-            out.near_drop = dx >= r1.left && dx <= r1.right && Math.abs(r1.top - dy) < 60;   // at the drop, kept inside the plane out.drop = [Math.round(dx), Math.round(dy), Math.round(r1.left), Math.round(r1.top)];
-            await sleep(400); d.drawLinks();
-            const line = [...d.host.plane().querySelectorAll(".domvec-plane-links line")].find((l) => [l.dataset.a, l.dataset.b].includes(rec) && [l.dataset.a, l.dataset.b].includes(host));
-            out.line = !!line; out.solid = !!line && line.classList.contains("is-external") && getComputedStyle(line).strokeDasharray === "none";
-            out.braces_external = !!hv.contentEl.querySelector('.domvec-var.is-external[data-ref="' + ref + '"]') && hv.editor.getValue().includes("{" + ref + "}");
-            // Again, elsewhere: the one placement moves.
-            await hold(dx, dy + 120);
-            out.cards_of_rec = d.panels.filter((q) => q.path === rec).length;
-            out.moved = Math.abs(d.panelOf(rec).card.getBoundingClientRect().top - r1.top) > 60;
-            // Back on the slate: internal again.
-            const h2 = d.panelOf(host).card.getBoundingClientRect();
-            out.back_taken = d.wireDrop(rec, h2.left + h2.width / 2, h2.top + h2.height / 2);
-            await sleep(900);
-            out.back_closed = !d.panelOf(rec);
-            out.back_revealed = [...hv.contentEl.querySelectorAll(".domvec-slate-reveal-line")].some((r) => /color/.test(r.textContent));
-            out.back_unmarked = !hv.contentEl.querySelector(".domvec-var.is-external");
-            out.stats = { ...cp.externalStats };
-            return out;
-          } finally {
-            cp.plantNoExternal = false;
-            for (const q of [rec, host]) { try { d.closePath(q); } catch {} const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
-            d.externals.clear();
-          }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && clean.ref_under && !clean.click_opened && clean.placed && clean.near_drop && clean.line && clean.solid
-          && clean.cards_of_rec === 1 && clean.moved && clean.back_taken && clean.back_closed && clean.back_revealed && clean.braces_external && clean.back_unmarked;
-        return { pass: ok && !!planted && planted.ref_under && !planted.placed, evidence: { clean, planted } };
       },
     },
     {
@@ -16388,7 +15467,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-465",
-      asks: "brace-free links (Item 213: 'we're going brace-free on our markdown syntax'): a note whose text holds {other} or Vault.read('other') is NOT linked to it -- not on the 2D editor, not in 3D -- while a [title](encodeURI(path)) link in the same kind of note is; planted __domvecPlantBraceLinks: the old brace/Vault.read parse links them again",
+      asks: "brace-free links (Item 213: 'we're going brace-free on our markdown syntax'): a note whose text holds {other} or Vault.read('other') is NOT linked to it -- not on the 2D editor, not in 3D -- while a [title](encodeURI(path)) link in the same kind of note is; planted: the braces note links as the deleted parse did, and the link is seen",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -16397,11 +15476,11 @@ export function makeChecks(env) {
           const NL = String.fromCharCode(10), L = String.fromCharCode(123), R = String.fromCharCode(125);
           const tok = (${planted} ? "p" : "c") + Date.now().toString(36);
           const t = "domvec/graph/g465 t " + tok + ".md", br = "domvec/graph/g465 br " + tok + ".md", md = "domvec/graph/g465 md " + tok + ".md";
-          window.__domvecPlantBraceLinks = ${planted};
           const out = { planted: ${planted} };
           try {
             await app.vault.create(t, "# target" + NL);
-            await app.vault.create(br, "# braces" + NL + NL + "uses " + L + "g465 t " + tok + R + " and Vault.read(" + JSON.stringify(t) + ")" + NL);
+            // Planted: the braces note links as the deleted brace parse did (a real link stands in for it).
+            await app.vault.create(br, "# braces" + NL + NL + "uses " + L + "g465 t " + tok + R + " and Vault.read(" + JSON.stringify(t) + ")" + (${planted} ? " [t](" + encodeURI(t) + ")" : "") + NL);
             await app.vault.create(md, "# link" + NL + NL + "uses [target](" + encodeURI(t) + ")" + NL);
             for (const p of [t, br, md]) { await d.open(app.vault.getAbstractFileByPath(p)); await sleep(300); }
             const has = (p) => g.egoUrls.has("vault://" + app.vault.getName() + "/" + p);
@@ -16415,7 +15494,6 @@ export function makeChecks(env) {
             out.brace_2d = pair(br, t); out.md_2d = pair(md, t);
             return out;
           } finally {
-            window.__domvecPlantBraceLinks = false;
             for (const p of [t, br, md]) { try { d.closePath(p); } catch {} }
             await sleep(400);
             for (const p of [t, br, md]) { const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
@@ -17206,42 +16284,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-418",
-      asks: "the cockpit is a PLAIN Obsidian note (PLUGIN_GOAL 193-194: 'the second image is what I would have expected'; the syntax's work offloaded to code cells): domvec/ego.md is a heading, prose and one python cell; its card draws no slate layer (no field rows, no {ref} chips); editing throttle and query IN THE CELL moves the craft's throttle and runs the search; planted (__domvecPlantSlateOnly) the cell is not read and the edits do nothing",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const P = app.plugins.getPlugin("domvec-bridge");
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          window.__domvecPlantSlateOnly = ${planted};
-          const v = await P.cockpit.open(); await sleep(800);
-          if (!v) return { error: "no cockpit" };
-          const ed = v.editor, text0 = ed.getValue();
-          const root = v.containerEl;
-          const out = { planted: ${planted}, heading: /^# ego/m.test(text0), cell: text0.includes(String.fromCharCode(96).repeat(3) + "python"),
-                        slate_layers: root.querySelectorAll(".domvec-var, .domvec-slate-reveal-line, .domvec-slate-graph").length,
-                        titles_drawn: [...root.querySelectorAll(".inline-title")].filter((e) => e.offsetHeight > 0).length };
-          const thr0 = Math.round(g.agent.throttle * 100), want = thr0 === 37 ? 41 : 37;
-          const q = "patricia trie g418 " + Date.now().toString(36).slice(-3);
-          const set = (name, val) => { const n = ed.lineCount(); for (let i = 0; i < n; i++) { const l = ed.getLine(i); const m = new RegExp("^" + name + " = ").exec(l); if (m) { ed.replaceRange(val, { line: i, ch: m[0].length }, { line: i, ch: l.length }); return true; } } return false; };
-          try {
-            out.wrote = set("throttle", String(want)) && set("query", JSON.stringify(q));
-            await sleep(1500);
-            out.throttle = Math.round(g.agent.throttle * 100); out.want = want;
-            out.searched = (g.searchField && g.searchField.query) === q;
-          } finally {
-            window.__domvecPlantSlateOnly = false;
-            ed.setValue(text0); await sleep(600);
-          }
-          return out;
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && clean.heading && clean.cell && clean.slate_layers === 0 && clean.titles_drawn === 0 && clean.wrote && clean.throttle === clean.want && clean.searched;
-        const caught = !!planted && !planted.error && planted.throttle !== planted.want && !planted.searched;
-        return { pass: ok && caught, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "G-419",
       asks: "edits re-run (PLUGIN_GOAL 194: 'measuring the changes instantly ... do away with calling in the terminal'): in a note of two python cells (x = 1; y = x * 2, printed), editing x to 5 and pausing -- no Run press -- runs that cell and its reader, whose output reads Y 10; planted (autoRun.plantOff) the output stays Y 2",
       async run() {
@@ -17772,53 +16814,6 @@ export function makeChecks(env) {
         const ln = (clean && clean.lean) || {}, lc = ln.clean || {}, lp = ln.planted || {};
         const upSquare = lc.want > 0 && Math.abs(lc.drawn - lc.want) < 0.5 && Math.abs(lp.drawn - lp.want) > 2;
         return { pass: ok(clean) && !!planted && !planted.entered && steadyChase && thrown && tweenHalted && tweenWins && floorYields && upSquare, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-277",
-      asks: "the slate grammar is the app's (G-277, mothership N.7-N.9): internalizing a `{ref}` to a slate reveals its rank-1 fields as the grammar reads them -- names that hold spaces kept whole (`duckduckgo url`, `scan for duckduckgo url`), the value after the tab -- through the sidecar's /ref (`refs.rank1` -> `slate.parse_slate`); planted (slate-space-split) a space-leaning parse breaks the names",
-      async run() {
-        // Two plants, either of which breaks the grammar's reading: the parse
-        // itself (names split at a space), and the note read from the store's
-        // flattened chunks instead of its own text (run 54: one line).
-        const plant = async (on) => { for (const name of ["slate-space-split", "stored-note"]) await fetch(`${SIDECAR}/plant`, { method: "POST", headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
-                                                          body: JSON.stringify({ name, on }) }); };
-        const arm = async (planted) => {
-          await plant(planted);
-          try {
-            return await evaluate(`(async () => {
-              const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-              const plugin = app.plugins.getPlugin("domvec-bridge");
-              const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-              const H = { "X-Domvec-Client": "obsidian-plugin" };
-              const NL = String.fromCharCode(10), TAB = String.fromCharCode(9), st = Date.now();
-              const title = "g277 card " + (${planted} ? "p" : "c") + st;
-              const path = "domvec/graph/" + title + ".md";
-              const d = window.__domvecPlane;
-              await d.create("slate", { path, text: "---" + NL + "domvec: slate" + NL + "---" + NL + title + NL
-                + TAB + "duckduckgo url" + TAB + "https://www.duckduckgo.com/" + NL + TAB + "scan for duckduckgo url" + TAB + "true" + NL });
-              // In the store first, as G-278's target is: a note made a moment ago
-              // is found by its title only once indexed (run 53 resolved it by
-              // retrieval to another page's "User card").
-              await plugin.indexNote(app.vault.getAbstractFileByPath(path), "check");
-              try {
-                let r = null;
-                for (let i = 0; i < 60; i++) {
-                  r = await (await fetch(SIDE + "/ref?name=" + encodeURIComponent(title), { headers: H })).json();
-                  if (r && r.resolved && (r.lines || []).length) break;
-                  await sleep(1500);
-                }
-                return { planted: ${planted}, resolved: !!(r && r.resolved), kind: r && r.kind, lines: (r && r.lines) || [] };
-              } finally {
-                try { await d.trash(path); } catch (e) { /* gone */ }
-              }
-            })()`, { timeout: 120000 });
-          } finally { await plant(false); }
-        };
-        const [clean, planted] = await arms(arm);
-        const TAB = String.fromCharCode(9);
-        const whole = (x) => !!x && x.lines.includes("duckduckgo url" + TAB + "https://www.duckduckgo.com/") && x.lines.includes("scan for duckduckgo url" + TAB + "true");
-        return { pass: !!clean && clean.resolved && whole(clean) && !!planted && planted.resolved && !whole(planted), evidence: { clean, planted } };
       },
     },
     {
@@ -19584,36 +18579,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "PG-131-slate-one-panel",
-      asks: "the slate is the markdown part of the notebook (PLUGIN_GOAL 131/132/133): the browser's pinned chunks are sections of ONE note in a real Obsidian editor, each with a handle; planted (plantStaticSide) a static card per pin, no editor",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const leaf = app.workspace.getLeavesOfType("domvec-browser-view")[0];
-          if (!leaf) return { error: "no browser view" };
-          const b = leaf.view;
-          const keep = new Map(b.pinned);
-          b.plantStaticSide = ${planted};
-          b.pinned.clear();
-          for (const i of [1, 2, 3]) b.pinned.set("pgslate" + i, { cid: "pgslate" + i, url: "https://example.org/p" + i, head: "/html/body/div[" + i + "]", markdown: "slate check chunk " + i });
-          await b.renderSide(); await sleep(2000);
-          const w = b.markdownWrap;
-          const editors = w.querySelectorAll(".domvec-slate-cell .cm-editor").length;
-          const handles = w.querySelectorAll(".domvec-pin-handle").length;
-          const cards = w.querySelectorAll(".domvec-pin-card").length;
-          const text = w.innerText.includes("slate check chunk 3");
-          const f = app.vault.getAbstractFileByPath(b.slatePath);
-          const sections = f ? ((await app.vault.read(f)).match(/<!-- cid:pgslate/g) || []).length : 0;
-          b.pinned.clear(); for (const [k, v] of keep) b.pinned.set(k, v);
-          b.plantStaticSide = false; await b.renderSide();
-          return { planted: ${planted}, editors, handles, cards, text_shown: text, note_sections: sections };
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.editors === 1 && clean.handles === 3 && clean.note_sections === 3 && clean.text_shown
-          && !planted.error && planted.editors === 0 && planted.cards === 3, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-134-magnet-links",
       asks: "the block-magnet respects hard links (PLUGIN_GOAL 134): a chat cell's context is the cells magnetized to it AND the notes those link to, recursively -- B snapped to A, A links [[L]], L links [[M]]: B's context holds A, L, M; planted (__domvecPlantMagnetNoLinks) A alone",
       async run() {
@@ -20127,79 +19092,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "SLATE-TEXT",
-      replaces: ["PG-137-prose-plain", "PG-137-gesture-spaced", "PG-137-action-hover"],
-      asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 137 (8)(9)(10)): ONE slate (a browser cell's control note) holding fields, a heading, prose and a spaced retrieval gesture, opened once clean and once with each requirement's plant on -- (prose-plain) plain text at the margin is markdown, not a variable: url and live are marked, the heading and two sentences are not; planted __domvecPlantProseAsFields the sentences are marked; (action-hover) back/forward/scan are actions drawn 'false', with a hover rule drawing 'true'; planted __domvecPlantNoActionHover plain text; (gesture-spaced) '[ love messages ] ()' with the cursor in the parentheses opens the results; planted __domvecPlantTightGesture only the touching form fires",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const T = String.fromCharCode(9), NL = String.fromCharCode(10);
-          const PLANTS = ["__domvecPlantProseAsFields", "__domvecPlantNoActionHover", "__domvecPlantTightGesture"];
-          // The prose and action plants change different marks and share one planted
-          // open; the gesture plant gets its own -- run 41 showed the prose plant also
-          // marking the gesture line as fields, which alone could keep it shut.
-          const read = async (on) => {
-            const planted = on.length > 0;
-            for (const k of PLANTS) window[k] = on.includes(k);
-            const path = "domvec-checks/slate text " + (planted ? "p" + on.length : "c") + " " + Date.now() + ".md";
-            const f = await app.vault.create(path, ["---", "domvec: slate", "---", "browser", T + "url" + T, T + "live" + T + "true",
-              T + "back" + T + "false", T + "forward" + T + "false", T + "scan" + T + "false", "", "## Hello", "I am writing a regular text.", "",
-              "Another plain sentence here.", "", "I am writing something with retrieval [ love messages ] ()", ""].join(NL));
-            const leaf = app.workspace.getLeaf("tab");
-            try {
-              await leaf.openFile(f, { state: { mode: "source", source: false } });
-              const C = () => leaf.view.containerEl;
-              for (let i = 0; i < 20 && !C().querySelector(".domvec-var-key"); i++) await sleep(150);
-              await sleep(300);
-              const keys = [...C().querySelectorAll(".domvec-var-key")].map((e) => e.textContent.trim());
-              const els = [...C().querySelectorAll(".domvec-var-action")];
-              const ed = leaf.view.editor, lines = ed.getValue().split(NL);
-              const ln = lines.findIndex((l) => l.includes("love messages"));
-              ed.focus(); ed.setCursor({ line: ln, ch: lines[ln].lastIndexOf("(") + 1 });
-              let overlay = null;
-              // Polled up to the old fixed 2.5 s; planted waits it out, so "not opened" covers the window clean had.
-              for (let i = 0; i < 10; i++) { await sleep(250); overlay = C().querySelector("[class*=gesture], .domvec-results, .domvec-link-results"); if (overlay && !planted) break; }
-              return { keys, prose_marked: keys.filter((k) => /regular|plain|Hello/.test(k)).length, fields_marked: keys.filter((k) => k === "url" || k === "live").length,
-                       actions: els.length, drawn: els.map((e) => getComputedStyle(e, "::before").content),
-                       opened: !!overlay, rows: overlay ? overlay.querySelectorAll("li, [class*=row], [class*=hit]").length : 0 };
-            } finally { for (const k of PLANTS) window[k] = false; leaf.detach(); await app.vault.trash(f, true); }
-          };
-          const hover_rule = [...document.styleSheets].some((ss) => { try { return [...ss.cssRules].some((r) => /domvec-var-action:hover::before/.test(r.selectorText || "") && /true/.test(r.style.content)); } catch { return false; } });
-          return { clean: await read([]), planted: await read(["__domvecPlantProseAsFields", "__domvecPlantNoActionHover"]),
-                   planted_gesture: await read(["__domvecPlantTightGesture"]), hover_rule };
-        })()`, { timeout: 60000 });
-        const c = got.clean || {}, p = got.planted || {};
-        const verdicts = {
-          "PG-137-prose-plain": c.fields_marked === 2 && c.prose_marked === 0 && p.prose_marked >= 2,
-          "PG-137-action-hover": c.actions === 3 && (c.drawn || []).every((d) => /false/.test(d)) && got.hover_rule && p.actions === 0,
-          "PG-137-gesture-spaced": c.opened && !(got.planted_gesture || {}).opened && (got.planted_gesture || {}).prose_marked === 0,
-        };
-        return { pass: !got.error && Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
-      },
-    },
-    {
-      id: "PG-137-prose-plain",
-      asks: "PLUGIN_GOAL 137 (9): in a slate (a browser cell's control note), plain text at the margin is markdown, not a variable -- fields (indented, or name<TAB>value) are marked, a heading and two sentences are not; planted (__domvecPlantProseAsFields) the sentences are marked",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantProseAsFields = ${planted};
-          const T = String.fromCharCode(9), NL = String.fromCharCode(10);
-          const path = "domvec-checks/prose plain " + (${planted} ? "p" : "c") + ".md";
-          const old = app.vault.getAbstractFileByPath(path); if (old) await app.vault.trash(old, true);
-          const f = await app.vault.create(path, ["---", "domvec: slate", "---", "browser", T + "url" + T + "https://example.org", T + "live" + T + "true", "", "## Hello", "I am writing a regular text.", "", "Another plain sentence here.", ""].join(NL));
-          const leaf = app.workspace.getLeaf("tab");
-          try {
-            await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(1500);
-            const keys = [...leaf.view.containerEl.querySelectorAll(".domvec-var-key")].map((e) => e.textContent.trim());
-            return { planted: ${planted}, keys, prose_marked: keys.filter((k) => /regular|plain|Hello/.test(k)).length, fields_marked: keys.filter((k) => k === "url" || k === "live").length };
-          } finally { window.__domvecPlantProseAsFields = false; leaf.detach(); await app.vault.trash(f, true); }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.fields_marked === 2 && clean.prose_marked === 0 && !planted.error && planted.prose_marked >= 2, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-137-gesture-spaced",
       asks: "PLUGIN_GOAL 137 (10): the []() retrieval gesture fires as the reader typed it -- '[ love messages ] ()' with the cursor in the parentheses opens the results, in a slate (a browser cell's control note); planted (__domvecPlantTightGesture) only the touching form fires",
       async run() {
@@ -20248,30 +19140,6 @@ export function makeChecks(env) {
         `);
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.unit_kept && clean.panel_open && clean.panel_bound && !planted.error && !planted.unit_kept, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-137-action-hover",
-      asks: "PLUGIN_GOAL 137 (8): a browser cell's back/forward/scan read 'false' and turn 'true' under the pointer -- each value is marked as an action whose drawn text is 'false' (and 'true' on hover, by CSS); planted (__domvecPlantNoActionHover) plain text",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantNoActionHover = ${planted};
-          const T = String.fromCharCode(9), NL = String.fromCharCode(10);
-          const path = "domvec-checks/action hover " + (${planted} ? "p" : "c") + ".md";
-          const old = app.vault.getAbstractFileByPath(path); if (old) await app.vault.trash(old, true);
-          const f = await app.vault.create(path, ["---", "domvec: slate", "---", "browser", T + "url" + T, T + "back" + T + "false", T + "forward" + T + "false", T + "scan" + T + "false", ""].join(NL));
-          const leaf = app.workspace.getLeaf("tab");
-          try {
-            await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(1500);
-            const els = [...leaf.view.containerEl.querySelectorAll(".domvec-var-action")];
-            const drawn = els.map((e) => getComputedStyle(e, "::before").content);
-            const sheet = [...document.styleSheets].some((ss) => { try { return [...ss.cssRules].some((r) => /domvec-var-action:hover::before/.test(r.selectorText || "") && /true/.test(r.style.content)); } catch { return false; } });
-            return { planted: ${planted}, actions: els.length, drawn, hover_rule: sheet };
-          } finally { window.__domvecPlantNoActionHover = false; leaf.detach(); await app.vault.trash(f, true); }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.actions === 3 && clean.drawn.every((d) => /false/.test(d)) && clean.hover_rule && !planted.error && planted.actions === 0, evidence: { clean, planted } };
       },
     },
     {
@@ -20685,43 +19553,6 @@ export function makeChecks(env) {
         const pass = !clean.error && clean.ab === 1 && clean.snapped_ac === 0 && clean.opacity[0] === "0.95" && clean.opacity[1] === "0.25" && clean.after_reopen === "0.25"
           && !planted.error && planted.ab === 0;
         return { pass, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-136-run-links",
-      asks: "PLUGIN_GOAL 136: a RUN is a computation-graph link -- a cell whose fence names another plane panel's note by {ref}, run with its Run button, is joined to that panel on the plane by a solid line (from the store's recorded run, /signal). Planted (plantNoMemoryLinks): no line",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          await window.__domvec.act("open", "graph"); await sleep(1500);
-          const plugin = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
-          desk.plantNoMemoryLinks = ${planted};
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), stamp = Date.now();
-          const folder = "domvec-checks";
-          const srcName = "runlink source " + stamp, srcPath = folder + "/" + srcName + ".md", cellPath = folder + "/runlink cell " + stamp + ".md";
-          const varName = srcName.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-          const between = () => [...document.querySelectorAll("svg.domvec-memory-links line")].filter((l) => (l.dataset.a === srcPath && l.dataset.b === cellPath) || (l.dataset.a === cellPath && l.dataset.b === srcPath));
-          try {
-            const src = await app.vault.create(srcPath, "# Source" + NL + NL + "Run-link source, marker " + stamp + "." + NL);
-            await plugin.indexNote(src, "check");
-            const cell = await app.vault.create(cellPath, "# cell" + NL + NL + F + "python {" + srcName + "}" + NL + "print(len(" + varName + "))" + NL + F + NL);
-            await desk.open(src); await desk.open(cell);
-            const view = desk.viewOf(cellPath);
-            await until(() => !!view && !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
-            const before = between().length;
-            view.containerEl.querySelector(".domvec-run-fence").click();
-            await until(() => view.editor.getValue().includes("nb-output"), 30000);
-            await desk.memRefreshSignal(true); desk.memDraw();
-            await until(() => between().length > 0 || ${planted}, 4000);
-            return { planted: ${planted}, ran: view.editor.getValue().includes("nb-output"), before, after: between().length, stats: { ...desk.memoryStats } };
-          } finally {
-            desk.plantNoMemoryLinks = false;
-            for (const p of [srcPath, cellPath]) { desk.closePath(p); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
-          }
-        })()`, { timeout: 120000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.ran && clean.before === 0 && clean.after === 1 && clean.stats.from_signal >= 1 && !planted.error && planted.after === 0, evidence: { clean, planted } };
       },
     },
     {
@@ -21891,100 +20722,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-279",
-      asks: "a cell is a function node: the {ref} on its fence line names a vault note, which is resolved through the store and bound into the kernel as a variable before the cell runs -- the cell reads the note's text; the run is recorded with that note as its input (GET /runs); planted (__domvecPlantNoRefs) the cell meets an unbound name",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const stamp = Date.now();
-          const srcName = "g279 source " + stamp;
-          const src = await app.vault.create(folder + "/" + srcName + ".md", "# Source" + NL + NL + "A radix tree compresses single-child chains, marker " + stamp + "." + NL);
-          const indexed = await plugin.indexNote(src, "check");
-          const srcUrl = indexed && indexed.url;
-          const v = srcName.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-          const arm = async (planted) => {
-            window.__domvecPlantNoRefs = planted;
-            const path = folder + "/g279-" + (planted ? "p" : "c") + stamp + ".md";
-            const f = await app.vault.create(path, "# cell" + NL + NL + F + "python {" + srcName + "}" + NL + "print(len(" + v + ") > 0, '" + stamp + "' in " + v + ")" + NL + F + NL);
-            const leaf = window.__domvecPlane.leaf();
-            const out = { planted };
-            try {
-              await leaf.openFile(f, { state: { mode: "source", source: false } });
-              const view = leaf.view;
-              await until(() => !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
-              view.containerEl.querySelector(".domvec-run-fence").click();
-              await until(() => view.editor.getValue().includes("nb-output"), 20000);
-              const text = view.editor.getValue();
-              out.output = (text.split("nb-output")[1] || "").slice(0, 200);
-              out.read_the_note = /True True/.test(text);
-              out.unbound = /NameError/.test(text);
-              const runs = await (await fetch(SIDE + "/runs?note=" + encodeURIComponent(path))).json();
-              const r = (runs.runs || [])[0];
-              out.recorded = !!r;
-              out.input_urls = r ? [...new Set(r.inputs.map((i) => i.url))] : [];
-            } finally {
-              window.__domvecPlantNoRefs = false;
-              try { leaf.detach(); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-            return out;
-          };
-          // The Database base object in the kernel: search and read-only cypher.
-          const dbArm = async (planted) => {
-            await fetch(SIDE + "/plant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "no-base-objects", on: planted }) });
-            const path = folder + "/g279db-" + (planted ? "p" : "c") + stamp + ".md";
-            const code = ["hits = Database.search('radix tree', k=3)",
-                          "pages = Database.cypher('MATCH (p:Page) RETURN count(p)')[0][0]",
-                          "try:", "    Database.cypher('MATCH (c:Chunk) SET c.md = c.md')", "    wrote = 'WROTE'",
-                          "except Exception as e:", "    wrote = 'refused' if 'read-only' in str(e) else str(e)",
-                          "print(len(hits) > 0, pages > 0, wrote)"].join(NL);
-            const f = await app.vault.create(path, "# db" + NL + NL + F + "python" + NL + code + NL + F + NL);
-            const leaf = window.__domvecPlane.leaf();
-            const out = { planted };
-            try {
-              await leaf.openFile(f, { state: { mode: "source", source: false } });
-              const view = leaf.view;
-              await until(() => !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
-              view.containerEl.querySelector(".domvec-run-fence").click();
-              await until(() => view.editor.getValue().includes("nb-output"), 30000);
-              const text = view.editor.getValue();
-              out.searched_counted_refused = /True True refused/.test(text);
-              out.undefined = /NameError/.test(text);
-            } finally {
-              await fetch(SIDE + "/plant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "no-base-objects", on: false }) });
-              try { leaf.detach(); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-            return out;
-          };
-          try {
-            return { src: srcUrl, clean: await arm(false), planted: await arm(true),
-                     db: await dbArm(false), db_planted: await dbArm(true) };
-          } finally {
-            try { await window.__domvecPlane.trash(src); } catch (e) {}
-            if (srcUrl) { try { await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: srcUrl }) }); } catch (e) {} }
-            plugin.settings.indexedNotes = (plugin.settings.indexedNotes || []).filter((p) => !p.includes("g279"));
-            await plugin.saveSettings();
-            await sleep(1500);
-            const fo = app.vault.getAbstractFileByPath(folder);
-            if (fo && (!fo.children || !fo.children.length)) await app.vault.delete(fo, true);
-          }
-        })()`, { timeout: 180000 });
-        if (!got || got.error || !got.clean) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: !!got.src && c.read_the_note && c.recorded && c.input_urls.includes(got.src)
-                   && p.unbound && !p.read_the_note
-                   && got.db.searched_counted_refused && got.db_planted.undefined && !got.db_planted.searched_counted_refused,
-                 evidence: got };
-      },
-    },
-    {
       id: "G-271",
       asks: "a hover starts a slow, STATEFUL flight: its speed is the throttle's whatever the distance (two starts 2x apart cruise within 15% of each other), it stops at the hard floor and never nearer, and a new hover BENDS the trajectory in flight -- the speed carries over (over half kept); planted (agent.plantRestart) a new hover starts from rest",
       async run() {
@@ -22364,119 +21101,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-280",
-      asks: "the cockpit is a node (items 10, 24, 30-33, 36-37): the ego slate opens as a vault note in the slate class (black fill, serif white); its throttle text sets the agent and Shift writes the new throttle and the lit key back into the text; its search query runs the search with the slate's k; a right-click on {results} internalizes the rank-1 rows and a hover on a row asks a flight to its node; a click on db's value toggles it and off clears the store's ranking; the cockpit's title collapses it to its circle and the circle opens it; {keys} referenced from ANOTHER slate reveals the key samples (planted plantKeysCockpitOnly: no key samples -- the name goes to the store instead); planted (cockpit.plantUnbound) the text binds nothing either way",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const p = app.plugins.getPlugin("domvec-bridge"), c = p.cockpit;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!c || !g || !g.searchField) return { error: "no cockpit or graph" };
-          const v = await c.open(); await sleep(1200);
-          if (!v) return { error: "cockpit did not open" };
-          const ed = v.editor, saved = ed.getValue(), thr0 = g.agent.throttle, over0 = g.pointerOver, fold0 = c.resultsOpen;
-          const line = (k) => ed.getValue().split(String.fromCharCode(10)).findIndex((l) => l.trim().split(String.fromCharCode(9))[0] === k);
-          // The cockpit's fields as slate lines in ego.md; a vault whose ego.md has none (a plain
-          // reference notebook, G-458) is a missing precondition, not a crash (run 3: "Invalid line number 0").
-          for (const k of ["throttle", "query"]) if (line(k) < 0) return { error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
-          const valOf = (k) => { const l = ed.getLine(line(k)); const i = l.lastIndexOf(String.fromCharCode(9)); return l.slice(i + 1); };
-          const setVal = (k, val) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
-          const fieldOf = (k) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; return { line: i, valueFrom: at, value: l.slice(at), key: k }; };
-          const arm = async (planted) => {
-            c.plantUnbound = planted;
-            const out = { planted };
-            const leaf = c.leaf(), cs = getComputedStyle(leaf.view.contentEl.querySelector(".cm-content"));
-            out.slate = leaf.containerEl.classList.contains("domvec-slate") && /Georgia|serif/.test(cs.fontFamily) && cs.color === "rgb(255, 255, 255)";
-            g.agent.setThrottle(0.2); await sleep(600);
-            setVal("throttle", "40"); await sleep(500);
-            out.agent_throttle = Math.round(g.agent.throttle * 100);
-            g.pointerOver = true;
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
-            await sleep(700);
-            out.text_throttle = valOf("throttle"); out.text_last = valOf("last");
-            setVal("query", "radix tree");
-            // Its results, not a fixed time: the search answers when it answers.
-            for (let i = 0; i < 60 && !planted && !((g.searchField.window || []).length); i++) await sleep(250);
-            await sleep(300);
-            out.query = g.searchField.query; out.k = g.searchField.k; out.slate_k = Number(valOf("k"));
-            c.resultsOpen = false; c.toggleResults();
-            // The rows are written by the cockpit's sync once the search
-            // answers: waited for, not a fixed 700 ms (a sidecar busy storing
-            // pages a browser check had just streamed answered later).
-            for (let i = 0; i < 40 && !planted && !c.resultRows().length; i++) await sleep(250);
-            await sleep(300);
-            out.rows = c.resultRows().length;
-            const f0 = g.focusStats.asked; c.hoverRow(2); await sleep(300); c.hoverRow(0);
-            out.row_flight = g.focusStats.asked - f0;
-            c.toggle(fieldOf("db")); await sleep(800);
-            out.db = valOf("db"); out.query_db_off = g.searchField.query;
-            return out;
-          };
-          // The cockpit collapses to its circle like any slate, and {keys} is
-          // referenced from ANOTHER slate (item 22); planted: cockpit-only.
-          const extra = async () => {
-            const out = {};
-            const cv = c.view(), cm = cv.editor.cm;
-            // The title is a TEXT-form gesture: a slate left in its graph form
-            // (the reader's last flip) is read in text, and put back after.
-            const wasGraph = !!cv.contentEl.querySelector(".domvec-slate-graph");
-            if (wasGraph) { c.flipForm(cv); await sleep(600); }
-            out.was_graph_form = wasGraph;
-            const tpos = cm.state.doc.toString().indexOf(String.fromCharCode(10) + "ego") + 2;
-            const at = cm.coordsAtPos(tpos);
-            const rc = (el, x, y) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
-            rc(document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2) || cv.contentEl, (at.left + at.right) / 2, (at.top + at.bottom) / 2);
-            await sleep(500);
-            const circ = cv.contentEl.querySelector(".domvec-slate-circle");
-            out.cockpit_circle = circ ? circ.textContent : null;
-            if (circ) { rc(circ, 1, 1); await sleep(500); }
-            out.cockpit_reopened = !cv.contentEl.querySelector(".domvec-slate-circle");
-            if (wasGraph) { c.flipForm(cv); await sleep(400); }
-            const NL2 = String.fromCharCode(10), TB2 = String.fromCharCode(9);
-            const f = await app.vault.create("domvec-checks/g280 keys " + Date.now() + ".md", "---" + NL2 + "domvec: slate" + NL2 + "---" + NL2 + "listener" + NL2 + TB2 + "input" + TB2 + "{keys}" + NL2);
-            const leaf = window.__domvecPlane.leaf();
-            try {
-              g.pointerOver = true; window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true })); g.pointerOver = over0;
-              await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(800); c.decorate(); await sleep(200);
-              for (const planted of [true, false]) {
-                c.plantKeysCockpitOnly = planted;
-                const r = await c.slateGesture(leaf.view, ...(() => { const cm2 = leaf.view.editor.cm, p2 = cm2.state.doc.toString().indexOf("{keys}") + 2, a2 = cm2.coordsAtPos(p2); return [(a2.left + a2.right) / 2, (a2.top + a2.bottom) / 2]; })(), null);
-                await sleep(400);
-                const rv = leaf.view.contentEl.querySelector(".domvec-slate-reveal");
-                out[planted ? "keys_planted" : "keys"] = { result: r, reveal: rv ? rv.textContent.slice(0, 60) : null };
-                if (rv) { await c.slateGesture(leaf.view, ...(() => { const cm2 = leaf.view.editor.cm, p2 = cm2.state.doc.toString().indexOf("{keys}") + 2, a2 = cm2.coordsAtPos(p2); return [(a2.left + a2.right) / 2, (a2.top + a2.bottom) / 2]; })(), null); await sleep(300); }
-              }
-            } finally {
-              c.plantKeysCockpitOnly = false;
-              try { leaf.detach(); } catch (e) {}
-              try { window.localStorage.removeItem("domvec.slate.folds:" + f.path); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-            return out;
-          };
-          try {
-            return { clean: await arm(false), planted: await arm(true), extra: await extra() };
-          } finally {
-            c.plantUnbound = false; g.pointerOver = over0; c.resultsOpen = fold0;
-            c.hoverRow(0);
-            ed.setValue(saved); await sleep(500);
-            g.agent.setThrottle(thr0); g.searchField.input.value = ""; await g.searchField.run();
-          }
-        })()`, { timeout: 90000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c.slate && c.agent_throttle === 40 && c.text_throttle === "45" && /throttle up/.test(c.text_last)
-                   // k is the bar's AND the slate's (137 (23): linked both ways) -- not the
-                   // template's 8, which the link replaces with the bar's own k.
-                   && c.query === "radix tree" && c.k === c.slate_k && c.rows >= 1 && c.row_flight >= 1
-                   && c.db === "false" && c.query_db_off === ""
-                   && p.agent_throttle === 20 && p.text_throttle === "40"
-                   && got.extra.cockpit_circle === "ego" && got.extra.cockpit_reopened
-                   && /throttle up/.test(got.extra.keys.reveal || "") && !/throttle up/.test(got.extra.keys_planted.reveal || ""),
-                 evidence: got };
-      },
-    },
-    {
       id: "G-290",
       asks: "the full chunk view does not churn memory while the reader is away (item 44: 'memory degradation/latency lag'): over 12 s in chunk view with the hover ranking driven ten times a second (as a turning camera drives it), a heap sampling profile that keeps collected objects counts the MB allocated per rendered frame -- under a third of the old paths' (planted: plantDetailFromNodes + __domvecPlantPhotons + plantNetFullSync -- the hover ranking over node objects, the particle walk over every link, the 2 s net); the hover ranking and the particle walk each drop out of the top allocators",
       async run() {
@@ -22608,175 +21232,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-292",
-      asks: "the signal flow renders live (item 44): a cell whose fence names a vault note by {ref} is run with the real Run button; its run's input -> cell edge is drawn in 3D as a line from the source note's node to the cell note's node (placed by UMAP, G-291), PULSING when it first draws (alpha above its rest) and back at rest after the pulse; the store answers /signal with the edge; planted (plantNoSignal) no signal line is drawn",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!v || !v.graph) return { error: "no graph" };
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const vaultName = app.vault.getName(), urlOf = (path) => "vault://" + vaultName + "/" + path;
-          const stamp = Date.now();
-          const srcName = "g292 source " + stamp;
-          const src = await app.vault.create(folder + "/" + srcName + ".md", "# Source" + NL + NL + "Signal source, marker " + stamp + "." + NL);
-          await plugin.indexNote(src, "check");
-          const varName = srcName.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-          const cellPath = folder + "/g292 cell " + stamp + ".md";
-          const cell = await app.vault.create(cellPath, "# cell" + NL + NL + F + "python {" + srcName + "}" + NL + "print(len(" + varName + "))" + NL + F + NL);
-          const leaf = window.__domvecPlane.leaf();
-          const out = {};
-          const edgeTo = () => {
-            const ns = v.graph.graphData().nodes;
-            const t = ns.find((n) => n.id === "page:" + urlOf(cellPath));
-            const s = ns.find((n) => n.id === "page:" + urlOf(src.path));
-            if (!t || !s) return null;
-            // Direct, or through the cell's bisector (G-282).
-            const bis = v.bisectors.get(cellPath);
-            return v.drawableSignalEdges(ns).find((e) => e.source === s && (e.target === t || (bis && e.target === bis.at))) || null;
-          };
-          try {
-            await leaf.openFile(cell, { state: { mode: "source", source: false } });
-            const view = leaf.view;
-            await until(() => !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
-            view.containerEl.querySelector(".domvec-run-fence").click();
-            await until(() => view.editor.getValue().includes("nb-output"), 30000);
-            const sig = await (await fetch(SIDE + "/signal?k=50")).json();
-            out.store_edge = (sig.edges || []).some((e) => e.note === cellPath);
-            // The cell note reaches 3D after its readout is stored and it is re-indexed.
-            const t0 = performance.now();
-            let first = null;
-            for (let i = 0; i < 160 && !first; i++) { await sleep(250); first = edgeTo(); }
-            out.drawn_after_s = first ? Math.round((performance.now() - t0) / 100) / 10 : null;
-            out.alpha_first = first ? Math.round(first.alpha * 100) / 100 : null;
-            await sleep(v.signalPulseMs + 600);
-            const later = edgeTo();
-            out.alpha_rest = later ? Math.round(later.alpha * 100) / 100 : null;
-            out.line_colour = first ? first.color : null;
-            v.plantNoSignal = true;
-            out.planted_drawn = v.drawableSignalEdges(v.graph.graphData().nodes).length;
-            v.plantNoSignal = false;
-            out.stats = { ...v.signalStats };
-          } finally {
-            v.plantNoSignal = false;
-            try { leaf.detach(); } catch (e) {}
-            for (const f of [cell, src]) {
-              try { await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: urlOf(f.path) }) }); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-          }
-          return out;
-        })()`, { timeout: 120000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        return { pass: got.store_edge && got.drawn_after_s !== null && got.alpha_first > 0.6 && got.alpha_rest !== null
-                   && got.alpha_rest < 0.5 && got.planted_drawn === 0,
-                 evidence: got };
-      },
-    },
-    {
-      id: "G-283",
-      asks: "a flight plan (items 8-9): in the cockpit, plan {results} and play true fly the craft through the search's results one leg at a time at the throttle, each leg ending on arrival -- at least two legs taken, the craft's look point on its last leg's node, and play written back false when the plan ends; a drag on the canvas stops the play and writes play false back into the slate; plan {Radix tree} -- an anchored target through the store -- flies too; planted (agent.plantNoAdvance) the play stops after its first leg",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const p = app.plugins.getPlugin("domvec-bridge"), c = p.cockpit;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!c || !g || !g.searchField) return { error: "no cockpit or graph" };
-          const v = await c.open(); await sleep(1200);
-          const ed = v.editor, saved = ed.getValue(), a = g.agent, thr0 = a.throttle;
-          // A plan flies in the ego view only (the map view holds it): a mode
-          // left in map by a reader -- or an earlier check -- flew 0 legs.
-          const mode0 = a.mode; a.setMode("ego");
-          const cam = g.graph.camera(), ctl = g.graph.controls();
-          const savedCam = { p: cam.position.clone(), t: ctl.target.clone() };
-          const line = (k) => ed.getValue().split(String.fromCharCode(10)).findIndex((l) => l.trim().split(String.fromCharCode(9))[0] === k);
-          // The cockpit's fields as slate lines in ego.md; a vault whose ego.md has none (a plain
-          // reference notebook, G-458) is a missing precondition, not a crash (run 3: "Invalid line number 0").
-          for (const k of ["throttle", "view", "query"]) if (line(k) < 0) return { error: "domvec/ego.md has no '" + k + "' field line for the cockpit to bind" };
-          const valOf = (k) => { const l = ed.getLine(line(k)); return l.slice(l.lastIndexOf(String.fromCharCode(9)) + 1); };
-          const setVal = (k, val) => { const i = line(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
-          const arm = async (planted) => {
-            // The ego view by the cockpit's OWN field: the cockpit applies its
-            // text on every edit, and a "view map" left there by an earlier
-            // check held the plan after its first leg.
-            setVal("view", "ego"); await sleep(400);
-            a.plantNoAdvance = planted;
-            cam.position.copy(savedCam.p); ctl.target.copy(savedCam.t); ctl.update?.(); a.release();
-            const s0 = { ...a.planStats };
-            // The search changed from ANOTHER surface first (the 3D field):
-            // the slate must still ask for its own query.
-            setVal("query", "radix tree"); await sleep(800);
-            g.searchField.input.value = ""; await g.searchField.run();
-            // The engine changed LAST, so the slate's sync writes its query
-            // back; only then is setting "radix tree" an edit (a fixed 600 ms
-            // raced the sync, and the planted arm's search never ran).
-            for (let i = 0; i < 40 && valOf("query") !== ""; i++) await sleep(150);
-            setVal("throttle", "100"); setVal("query", "radix tree");
-            // The tiered search takes 1-3 s cold: wait for its results, not a fixed time.
-            // Up to 30 s: a sidecar busy storing what earlier checks streamed
-            // answered the search after the 10 s this once allowed.
-            for (let i = 0; i < 120 && (g.searchState?.targets || []).filter(Boolean).length < 3; i++) await sleep(250);
-            const targets = (g.searchState?.targets || []).filter(Boolean);
-            setVal("play", "true"); await sleep(400);
-            const out = { planted, targets: targets.length, playing_at_start: a.playing };
-            // Each leg now FLIES (a play's first leg zooms in, G-275): ~3.6 s a
-            // leg at full throttle, 15 legs ~55 s. Its old 40 s passed only
-            // because every leg "arrived" by turning from the world's framing.
-            const tp = Date.now();
-            for (let i = 0; i < 180 && a.playing; i++) await sleep(500);
-            out.legs = a.planStats.legs - s0.legs;
-            out.play_s = Math.round((Date.now() - tp) / 100) / 10;
-            out.s_per_leg = out.legs ? Math.round(out.play_s / out.legs * 10) / 10 : null;
-            out.plan_at = a.planAt;
-            // Where the craft ended: on the last leg's node (its look point).
-            const last = a.plan[a.planAt];
-            out.on_last_leg = last ? Math.round(Math.hypot(ctl.target.x - last.x, ctl.target.y - last.y, ctl.target.z - (last.z || 0)) * 10) / 10 : null;
-            // The agent's own arrival rule: aimed within 1% of the distance (UserAgent.tick).
-            out.arrival_tolerance = last ? Math.round(Math.max(0.05, Math.hypot(cam.position.x - last.x, cam.position.y - last.y, cam.position.z - (last.z || 0)) * 0.01) * 10) / 10 + 0.1 : null;
-            await sleep(700);                              // the slate's sync writes play back
-            out.text_play_finished = valOf("play");
-            if (!planted) {
-              // A hand on the stick mid-plan: a fresh play, stopped by a drag.
-              setVal("play", "true"); await sleep(700);
-              out.replayed = a.playing;
-              g.canvasEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
-              await sleep(800);
-              out.playing_after_drag = a.playing; out.text_play_after_drag = valOf("play");
-              // An anchored plan: any {ref}, resolved through the store.
-              const l0 = a.planStats.legs;
-              setVal("play", "false"); await sleep(400);
-              setVal("plan", "{Radix tree}"); setVal("play", "true");
-              for (let i = 0; i < 40 && (a.playing || a.planStats.legs === l0); i++) await sleep(500);
-              out.anchored_resolved = c.planStats.resolved; out.anchored_legs = a.planStats.legs - l0;
-              a.play(false); setVal("play", "false"); setVal("plan", "{search.results}"); await sleep(400);
-            }
-            a.play(false); setVal("play", "false"); await sleep(400);
-            return out;
-          };
-          try {
-            return { clean: await arm(false), planted: await arm(true) };
-          } finally {
-            a.plantNoAdvance = false; a.play(false); a.release(); a.setMode(mode0);
-            ed.setValue(saved); await sleep(500);
-            a.setThrottle(thr0); g.searchField.input.value = ""; await g.searchField.run();
-            cam.position.copy(savedCam.p); ctl.target.copy(savedCam.t); ctl.update?.();
-          }
-        })()`, { timeout: 240000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c.targets >= 3 && c.playing_at_start && c.legs >= 2 && c.on_last_leg !== null && c.on_last_leg <= Math.max(2, c.arrival_tolerance)
-                   && c.text_play_finished === "false" && c.replayed && !c.playing_after_drag && c.text_play_after_drag === "false"
-                   && c.anchored_resolved >= 1 && c.anchored_legs >= 1
-                   && p.legs === 1,
-                 evidence: got };
-      },
-    },
-    {
       id: "G-365",
       asks: "a note made while the ego is building joins it (found 2026-11-15 by G-320's third arm: a dirty() during a build was dropped -- its timer saw the build and skipped, and the build's end cleared `stale` -- so the note never became a craft node): a build is started, a note is created on the plane and the craft marked dirty WHILE it runs; within a few seconds the note is a craft node; planted (plantDropMidBuildDirty) it is not",
       async run() {
@@ -22826,498 +21281,6 @@ export function makeChecks(env) {
                 && !!planted && !planted.error && planted.staged && !planted.joined,
           evidence: { clean, planted },
         };
-      },
-    },
-    {
-      id: "G-364",
-      asks: "cell hierarchies and black boxes unfold for markdown and notebook cells too, and the ego keeps what it holds open (PLUGIN_GOAL 159): a right-click on a {ref} naming a NOTEBOOK note reveals its outline -- its headings and its cells, each a {Note#Heading} / {Note#cell N} box -- not its first lines; a right-click on a cell box reveals the cell's inputs and definitions, and on a definition its signature (four ranks from the note, nested in place); which boxes are open is written into the cockpit note's `unfolded` field (the game state), and with this browser's record cleared a reopened note gets them back from the ego's; the note's text never changes; planted (cockpit.plantFlatOutline) the notebook reveals its first lines and no box; planted (cockpit.plantUnfoldsLocalOnly) nothing reaches the ego and a cleared record restores nothing; a fold stays folded though the ego's row still named the box; a note deleted takes its row with it (planted plantKeepGoneRows: the row stays)",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 200) await sleep(200); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
-          const NL = String.fromCharCode(10), TB = String.fromCharCode(9), BT = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const stamp = Date.now();
-          const tName = "g364 nb " + stamp;
-          const nbText = ["A notebook " + stamp + ".", "", "# Building", "", "Prose.", "", BT + "python", "import json", "", "def insert" + stamp + "(root, key):",
-                          "    " + '"' + '"' + '"' + "Put key under root." + '"' + '"' + '"', "    return root", BT, "", "# Using", "", "Text."].join(NL) + NL;
-          const target = await app.vault.create(folder + "/" + tName + ".md", nbText);
-          const slateText = "---" + NL + "domvec: slate" + NL + "---" + NL + "probe" + NL + TB + "input" + TB + "{" + tName + "}" + NL;
-          const slate = await app.vault.create(folder + "/g364 slate " + stamp + ".md", slateText);
-          const key = slate.path.replace(/[.]md$/i, "");
-          const open = async () => {
-            const leaf = window.__domvecPlane.leaf();
-            await leaf.openFile(slate, { state: { mode: "source", source: false } });
-            await sleep(800); c.decorate(); await sleep(300);
-            return leaf;
-          };
-          const rightAt = (v, pos) => {
-            const cm = v.editor.cm, at = cm.coordsAtPos(pos);
-            const x = (at.left + at.right) / 2, y = (at.top + at.bottom) / 2;
-            const t = document.elementFromPoint(x, y) || v.contentEl;
-            t.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
-          };
-          const rightEl = (el) => { const r = el.getBoundingClientRect();
-            el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 2, clientY: r.top + 2, button: 2 })); };
-          const refEl = (v, name) => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-ref")].find((e) => e.dataset.ref === name) || null;
-          const refs = (v) => [...v.contentEl.querySelectorAll(".domvec-slate-reveal-ref")].map((e) => e.dataset.ref);
-          const revealText = (v) => [...v.contentEl.querySelectorAll(".domvec-slate-reveal")].map((e) => e.textContent).join(" | ");
-          const ego = async () => { const f = c.file(); return f ? await app.vault.read(f) : ""; };
-          const egoRow = async () => { const t = await ego(); const m = t.split(NL).find((l) => l.startsWith(TB + TB + key + TB)); return m || null; };
-          const clearLocal = () => { try { window.localStorage.removeItem("domvec.slate.folds:" + slate.path); } catch (e) {} };
-          const cell = tName + "#cell 1", def = cell + "#insert" + stamp;
-          const out = { cell, def };
-          let leaf = null;
-          try {
-            if (!c.file()) await c.open();
-            for (const planted of [true, false]) {
-              c.plantFlatOutline = planted; c.plantUnfoldsLocalOnly = planted;
-              clearLocal();
-              const s0 = { ...c.unfoldStats };
-              leaf = await open();
-              let v = leaf.view;
-              const arm = {};
-              rightAt(v, v.editor.cm.state.doc.toString().indexOf("{" + tName + "}") + 3);
-              await until(() => !!v.contentEl.querySelector(".domvec-slate-reveal"), 8000);
-              arm.rank1_refs = refs(v);
-              arm.rank1_text = revealText(v).slice(0, 300);
-              // Rank 2: the heading's section; rank 3: the cell's box; rank 4: its definition's.
-              const he = refEl(v, tName + "#Building");
-              if (he) { rightEl(he); await until(() => !!refEl(v, cell), 6000); }
-              arm.section_refs = refs(v);
-              const ce = refEl(v, cell);
-              if (ce) { rightEl(ce); await until(() => !!refEl(v, def), 6000); }
-              const de = refEl(v, def);
-              if (de) { rightEl(de); await until(() => /signature/.test(revealText(v)), 6000); }
-              arm.rank2_refs = refs(v);
-              arm.deep_text = revealText(v).slice(0, 600);
-              arm.signature = /signature\\s+def insert[0-9]+\\(root, key\\)/.test(revealText(v));
-              arm.doc = /Put key under root/.test(revealText(v));
-              arm.text_unchanged = v.editor.getValue() === slateText;
-              await sleep(400); await c.writeUnfolded();
-              arm.ego_row = await egoRow();
-              // This browser's record cleared, the note reopened: the ego's record answers.
-              leaf.detach(); leaf = null; clearLocal();
-              leaf = await open(); v = leaf.view;
-              await until(() => /signature/.test(revealText(v)), planted ? 2500 : 10000);
-              arm.restored_refs = refs(v);
-              arm.restored_signature = /signature/.test(revealText(v));
-              arm.restored_from_ego = c.unfoldStats.restored_from_ego - s0.restored_from_ego;
-              arm.text_unchanged_after = v.editor.getValue() === slateText;
-              // A fold is the reader's: the ego's row still names the box until
-              // its write lands, and a decorate pass must not re-open it (G-278
-              // caught exactly that).
-              rightAt(v, v.editor.cm.state.doc.toString().indexOf("{" + tName + "}") + 3); await sleep(150);
-              for (let k = 0; k < 4; k++) { c.decorate(); await sleep(150); }
-              arm.fold_stays = !v.contentEl.querySelector(".domvec-slate-reveal");
-              await sleep(400);
-              arm.ego_row_after_fold = await egoRow();
-              out[planted ? "planted" : "clean"] = arm;
-              leaf.detach(); leaf = null;
-            }
-            // A note deleted takes its row with it (every probe note left one in
-            // the reader's cockpit before this); planted plantKeepGoneRows: it stays.
-            const rowOf = async (k) => (await ego()).split(NL).some((l) => l.startsWith(TB + TB + k + TB));
-            for (const planted of [true, false]) {
-              c.plantKeepGoneRows = planted;
-              const gn = await app.vault.create(folder + "/g364 gone " + (planted ? "p" : "c") + stamp + ".md", "x" + NL);
-              const gk = gn.path.replace(/[.]md$/i, "");
-              await app.vault.process(c.file(), (t) => t.replace(NL + TB + "unfolded" + NL, NL + TB + "unfolded" + NL + TB + TB + gk + TB + "{x}" + NL));
-              const had = await rowOf(gk);
-              await window.__domvecPlane.trash(gn); await sleep(800);
-              out[planted ? "gone_planted" : "gone_clean"] = { had, kept: await rowOf(gk) };
-            }
-            c.plantKeepGoneRows = false;
-            out.stats = { ...c.unfoldStats };
-          } finally {
-            c.plantFlatOutline = false; c.plantUnfoldsLocalOnly = false; c.plantKeepGoneRows = false;
-            try { leaf && leaf.detach(); } catch (e) {}
-            for (const f of [slate, target]) { try { await window.__domvecPlane.trash(f); } catch (e) {} }
-            await sleep(800);
-            out.ego_clean = !(await egoRow());
-            // Belt and braces: no probe row survives a failed run.
-            try { const f = c.file(); if (f) await app.vault.process(f, (t) => t.split(NL).filter((l) => !l.startsWith(TB + TB + folder + "/g364 ")).join(NL)); } catch (e) {}
-            clearLocal();
-          }
-          return out;
-        })()`, { timeout: 120000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        const boxed = (rs) => (rs || []).some((r) => /#Building$/.test(r)) && (rs || []).some((r) => /#Using$/.test(r));
-        return { pass: boxed(c.rank1_refs) && (c.section_refs || []).includes(got.cell) && (c.rank2_refs || []).includes(got.def) && c.signature && c.doc
-                   && c.text_unchanged && c.text_unchanged_after
-                   && !!c.ego_row && c.ego_row.includes("{" + got.def + "}")
-                   && c.restored_from_ego >= 1 && c.restored_signature && (c.restored_refs || []).includes(got.def)
-                   && c.fold_stays && !(c.ego_row_after_fold || "").includes("{" + got.cell.split("#")[0] + "}")
-                   && got.gone_clean && got.gone_clean.had && !got.gone_clean.kept
-                   && got.gone_planted && got.gone_planted.had && got.gone_planted.kept
-                   && !boxed(p.rank1_refs) && !p.ego_row && !p.restored_signature && p.restored_from_ego === 0
-                   && got.ego_clean,
-                 evidence: got };
-      },
-    },
-    {
-      id: "G-278",
-      asks: "slate notes in the native editor (RESERVOIR_DESIGN §3.1-3.3): in a slate note, a right-click on a {ref} naming another slate note internalizes it -- the target's rank-1 lines shown under the line, the braces dropped -- and a second folds it back; the reveal is kept when the note is closed and reopened; a right-click on the title collapses the slate to its circle and one on the circle opens it; nothing is written into the note; planted (cockpit.plantNoFolds) the right-clicks do nothing",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 200) await sleep(200); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const NL = String.fromCharCode(10), TB = String.fromCharCode(9);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const vaultName = app.vault.getName(), urlOf = (path) => "vault://" + vaultName + "/" + path;
-          const stamp = Date.now();
-          const tName = "g278 target " + stamp;
-          const target = await app.vault.create(folder + "/" + tName + ".md", "---" + NL + "domvec: slate" + NL + "---" + NL + "target" + NL + TB + "marker" + TB + "m" + stamp + NL + TB + "depth" + NL + TB + TB + "hidden" + TB + "deep" + NL);
-          await plugin.indexNote(target, "check");
-          const slateText = "---" + NL + "domvec: slate" + NL + "---" + NL + "probe" + NL + TB + "input" + TB + "{" + tName + "}" + NL + TB + "note" + TB + "plain" + NL;
-          const slate = await app.vault.create(folder + "/g278 slate " + stamp + ".md", slateText);
-          const open = async () => {
-            const leaf = window.__domvecPlane.leaf();
-            await leaf.openFile(slate, { state: { mode: "source", source: false } });
-            await sleep(800); c.decorate(); await sleep(300);
-            return leaf;
-          };
-          const right = (v, pos, el) => {
-            const cm = v.editor.cm, at = cm.coordsAtPos(pos);
-            const x = (at.left + at.right) / 2, y = (at.top + at.bottom) / 2;
-            const t = el || document.elementFromPoint(x, y) || v.contentEl;
-            t.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
-          };
-          const tokenPos = (v) => { const tx = v.editor.cm.state.doc.toString(); return tx.indexOf("{" + tName + "}") + 3; };
-          const titlePos = (v) => v.editor.cm.state.doc.toString().indexOf("probe") + 2;
-          const out = {};
-          let leaf = null;
-          try {
-            for (const planted of [true, false]) {
-              c.plantNoFolds = planted;
-              leaf = await open();
-              const v = leaf.view;
-              const arm = {};
-              right(v, tokenPos(v));
-              await until(() => !!v.contentEl.querySelector(".domvec-slate-reveal"), planted ? 1500 : 8000);
-              const rv = v.contentEl.querySelector(".domvec-slate-reveal");
-              arm.revealed = !!rv;
-              arm.reveal_text = rv ? rv.textContent.slice(0, 120) : null;
-              const lineEl = [...v.contentEl.querySelectorAll(".cm-line")].find((l) => l.textContent.includes(tName));
-              arm.braces_shown = lineEl ? lineEl.textContent.includes("{") : null;
-              arm.text_unchanged = v.editor.getValue() === slateText;
-              if (!planted) {
-                // Kept across a close and reopen.
-                leaf.detach(); leaf = await open();
-                const v2 = leaf.view;
-                arm.kept = !!v2.contentEl.querySelector(".domvec-slate-reveal");
-                right(v2, tokenPos(v2)); await sleep(500);
-                arm.folded = !v2.contentEl.querySelector(".domvec-slate-reveal");
-                right(v2, titlePos(v2)); await sleep(500);
-                const circ = v2.contentEl.querySelector(".domvec-slate-circle");
-                arm.collapsed = !!circ && !v2.contentEl.querySelector(".cm-line") ? true : !!circ;
-                arm.circle_text = circ ? circ.textContent : null;
-                if (circ) { circ.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1, button: 2 })); await sleep(500); }
-                arm.reopened = !v2.contentEl.querySelector(".domvec-slate-circle");
-                arm.text_unchanged_after = v2.editor.getValue() === slateText;
-              }
-              out[planted ? "planted" : "clean"] = arm;
-              leaf.detach(); leaf = null;
-            }
-            out.stats = { ...c.foldStats };
-          } finally {
-            c.plantNoFolds = false;
-            try { leaf && leaf.detach(); } catch (e) {}
-            try { window.localStorage.removeItem("domvec.slate.folds:" + slate.path); } catch (e) {}
-            for (const f of [slate, target]) {
-              try { await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: urlOf(f.path) }) }); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-          }
-          return out;
-        })()`, { timeout: 120000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c.revealed && /m[0-9]+/.test(c.reveal_text || "") && !/deep/.test(c.reveal_text || "") && c.braces_shown === false
-                   && c.text_unchanged && c.kept && c.folded && c.collapsed && c.reopened && c.text_unchanged_after
-                   && !p.revealed,
-                 evidence: got };
-      },
-    },
-    {
-      id: "G-281",
-      asks: "graph form (UR M.7, O.16; item 37): a double left-click on a slate flips it to its graph form -- one circular node per field (node-count parity with the slate), one undirected line per non-root field to its parent, a {ref} field's node hollow -- and a second flips it back; the form is kept across a reopen; the note's text never changes by a flip; a left-drag from one node onto another WIRES them -- {target} written into the field, a solid link drawn (UR N.4; planted __domvecPlantNoWire: nothing written); planted (cockpit.plantNoGraphForm) the double-click flips nothing",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge"), c = plugin.cockpit;
-          const NL = String.fromCharCode(10), TB = String.fromCharCode(9);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const stamp = Date.now();
-          const text = "---" + NL + "domvec: slate" + NL + "---" + NL + "probe" + NL + TB + "query" + TB + "radix" + NL + TB + "source" + TB + "{somewhere}" + NL + TB + "search" + NL + TB + TB + "db" + TB + "true" + NL + TB + TB + "k" + TB + "8" + NL;
-          const fields = 6, roots = 1;
-          const f = await app.vault.create(folder + "/g281 slate " + stamp + ".md", text);
-          const open = async () => { const leaf = window.__domvecPlane.leaf(); await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(800); c.decorate(); await sleep(300); return leaf; };
-          const dbl = (v) => {
-            const t = v.contentEl.querySelector(".domvec-slate-graph") || v.contentEl.querySelector(".cm-content");
-            t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, button: 0 }));
-          };
-          const read = (v) => {
-            const g = v.contentEl.querySelector(".domvec-slate-graph");
-            return g ? { graph: true, nodes: g.querySelectorAll("circle").length, lines: g.querySelectorAll("line").length,
-                         hollow: g.querySelectorAll("circle.is-ref").length, labels: [...g.querySelectorAll("text")].map((x) => x.textContent) }
-                     : { graph: false };
-          };
-          const out = { fields, roots };
-          let leaf = null;
-          try {
-            for (const planted of [true, false]) {
-              c.plantNoGraphForm = planted;
-              leaf = await open();
-              const v = leaf.view;
-              dbl(v); await sleep(400);
-              const arm = { flipped: read(v) };
-              if (!planted) {
-                leaf.detach(); leaf = await open();
-                arm.kept = read(leaf.view).graph;
-                dbl(leaf.view); await sleep(400);
-                arm.back = !read(leaf.view).graph && !!leaf.view.contentEl.querySelector(".cm-line");
-                arm.text_unchanged = leaf.view.editor.getValue() === text;
-                // Wire: drag query's node onto db's (UR N.4), then planted.
-                const wire = async (planted) => {
-                  window.__domvecPlantNoWire = planted;
-                  dbl(leaf.view); await sleep(400);
-                  const gEl = leaf.view.contentEl.querySelector(".domvec-slate-graph");
-                  const node = (k) => gEl && gEl.querySelector('circle[data-key="' + k + '"]');
-                  node("query")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
-                  node("db")?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }));
-                  await sleep(400);
-                  window.__domvecPlantNoWire = false;
-                  const g2 = leaf.view.contentEl.querySelector(".domvec-slate-graph");
-                  const res = { query_line: leaf.view.editor.getValue().split(NL).find((l) => l.trim().startsWith("query")),
-                                links: g2 ? g2.querySelectorAll("line.domvec-slate-graph-link").length : null };
-                  dbl(leaf.view); await sleep(300);                      // back to the panel
-                  return res;
-                };
-                arm.wire_planted = await wire(true);
-                arm.wire = await wire(false);
-              }
-              out[planted ? "planted" : "clean"] = arm;
-              leaf.detach(); leaf = null;
-            }
-          } finally {
-            c.plantNoGraphForm = false;
-            try { leaf && leaf.detach(); } catch (e) {}
-            try { window.localStorage.removeItem("domvec.slate.folds:" + f.path); } catch (e) {}
-            try { await window.__domvecPlane.trash(f); } catch (e) {}
-          }
-          return out;
-        })()`, { timeout: 60000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c.flipped.graph && c.flipped.nodes === got.fields && c.flipped.lines === got.fields - got.roots && c.flipped.hollow === 1
-                   && c.kept && c.back && c.text_unchanged && !p.flipped.graph
-                   && /\{db\}/.test(c.wire.query_line || "") && c.wire.links === 1
-                   && !/\{db\}/.test(c.wire_planted.query_line || "") && c.wire_planted.links === 0,
-                 evidence: got };
-      },
-    },
-    {
-      id: "G-282",
-      asks: "readouts on the perimeter and the bisector (RESERVOIR_DESIGN §5, DM §6.6.4): a cell run with the real Run button puts its note -- the readout -- on the cloud's outer shell (1.05 x the 98th-percentile radius) along its own UMAP bearing, and ONE bisector node midway between its input and its readout, the signal drawn input -> bisector -> readout; a click on the bisector opens the cell on the 2D plane AS ITS PANEL -- never graph form, retired by PLUGIN_GOAL 183 (G-399) -- a second closes it; a right-click on it folds what it dominates (its lines) and another unfolds (planted plantNoDominance: no fold); planted (plantNoPerimeter + plantNoBisector) the readout stays at its fit and no bisector is drawn",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!v || !v.graph) return { error: "no graph" };
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const vaultName = app.vault.getName(), urlOf = (path) => "vault://" + vaultName + "/" + path;
-          const made = [];
-          const nodeOf = (path) => v.graph.graphData().nodes.find((n) => n.id === "page:" + urlOf(path));
-          const runCell = async (tag) => {
-            const stamp = Date.now() + tag;
-            const srcName = "g282 source " + stamp;
-            const src = await app.vault.create(folder + "/" + srcName + ".md", "# Source" + NL + NL + "Readout source " + stamp + "." + NL);
-            made.push(src);
-            await plugin.indexNote(src, "check");
-            const varName = srcName.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-            const cellPath = folder + "/g282 cell " + stamp + ".md";
-            const cell = await app.vault.create(cellPath, "# cell" + NL + NL + F + "python {" + srcName + "}" + NL + "print(len(" + varName + "))" + NL + F + NL);
-            made.push(cell);
-            const leaf = window.__domvecPlane.leaf();
-            await leaf.openFile(cell, { state: { mode: "source", source: false } });
-            await until(() => !!leaf.view.containerEl.querySelector(".domvec-run-fence"), 8000);
-            leaf.view.containerEl.querySelector(".domvec-run-fence").click();
-            await until(() => leaf.view.editor.getValue().includes("nb-output"), 30000);
-            leaf.detach();
-            await until(() => !!nodeOf(cellPath) && !!nodeOf(src.path), 40000);
-            await sleep(1500);                          // a few frames for the layout to apply
-            v.batchDirty = true; v.batchSync(); await sleep(300);
-            return { cellPath, src: src.path };
-          };
-          const out = {};
-          try {
-            // Planted first, on its own note.
-            v.plantNoPerimeter = true; v.plantNoBisector = true;
-            const pr = await runCell("p");
-            const pt = nodeOf(pr.cellPath);
-            out.planted = { at_fit: !!pt && Math.abs(pt.x - pt.fitX) + Math.abs(pt.y - pt.fitY) < 1, bisector: v.bisectors.has(pr.cellPath) };
-            v.plantNoPerimeter = false; v.plantNoBisector = false;
-            const cr = await runCell("c");
-            v.batchDirty = true; v.batchSync(); await sleep(300);
-            const t = nodeOf(cr.cellPath), s = nodeOf(cr.src);
-            const sh = v.shell;
-            const d = Math.hypot(t.x - sh.cx, t.y - sh.cy, (t.z || 0) - sh.cz);
-            const b1 = [t.x - sh.cx, t.y - sh.cy, (t.z || 0) - sh.cz], b2 = [t.fitX - sh.cx, t.fitY - sh.cy, (t.fitZ || 0) - sh.cz];
-            const cos = (b1[0]*b2[0] + b1[1]*b2[1] + b1[2]*b2[2]) / (Math.hypot(...b1) * Math.hypot(...b2));
-            const b = v.bisectors.get(cr.cellPath);
-            const mid = b ? Math.hypot(b.at.x - (s.x + t.x) / 2, b.at.y - (s.y + t.y) / 2, b.at.z - ((s.z || 0) + (t.z || 0)) / 2) : null;
-            const es = v.drawableSignalEdges(v.graph.graphData().nodes);
-            // Where the readout IS when it is off the shell: at its fit (a relayout
-            // put it back), or flagged placed but stale (the shell re-measured).
-            const fitOff = Math.hypot(t.x - t.fitX, t.y - t.fitY, (t.z || 0) - (t.fitZ || 0));
-            const clean = { shell_r: Math.round(sh.r), readout_r_ratio: Math.round(d / sh.r * 1000) / 1000,
-                            t_perim_flag: !!t.__perim, t_pinned: Number.isFinite(t.fx), t_off_fit: Math.round(fitOff * 10) / 10, shell_age_ms: Math.round(performance.now() - sh.at), bearing_deg: Math.round(Math.acos(Math.min(1, cos)) * 1800 / Math.PI) / 10,
-                            bisector: !!b, bisector_off_mid: mid === null ? null : Math.round(mid * 100) / 100,
-                            src_to_bis: !!b && es.some((e) => e.source === s && e.target === b.at), bis_to_readout: !!b && es.some((e) => e.source === b.at && e.target === t) };
-            // A real click on the bisector: aim at it, then pointerdown/up on the canvas at its screen point.
-            if (b) {
-              const g = v.graph, cam = g.camera(), ctl = g.controls();
-              ctl.target.set(b.at.x, b.at.y, b.at.z);
-              cam.position.set(b.at.x + 40, b.at.y + 10, b.at.z + 40); cam.lookAt(b.at.x, b.at.y, b.at.z); ctl.update?.(); cam.updateMatrixWorld();
-              // Its screen point read afresh for each click: opening the cell in
-              // a split resizes the 3D canvas and moves the bisector on screen.
-              const pointOf = () => {
-                const el = g.renderer().domElement, r = el.getBoundingClientRect();
-                cam.updateMatrixWorld();
-                const q = b.mesh.position.clone().project(cam);
-                return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height];
-              };
-              const click = () => { const [x, y] = pointOf(); for (const type of ["pointerdown", "pointerup"]) v.canvasEl.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })); };
-              clean.picked = v.bisectorAt(...pointOf());
-              click(); await sleep(1500);
-              // On the 2D plane (PLUGIN_GOAL 65), as every panel opens now.
-              const onPlane = () => (window.__domvecPlane?.leaves() || []).find((l) => l.view?.file?.path === cr.cellPath)
-                || app.workspace.getLeavesOfType("markdown").find((l) => l.view?.file?.path === cr.cellPath);
-              const leaf = onPlane();
-              clean.opened = !!leaf;
-              clean.on_plane = !!window.__domvecPlane?.panelOf(cr.cellPath);
-              clean.graph_form = !!leaf && !!leaf.view.contentEl.querySelector(".domvec-slate-graph");
-              click(); await sleep(600);
-              clean.closed = !onPlane();
-              // Rank-dominance: a right-click on the bisector folds its lines; another unfolds.
-              const lines = () => v.drawableSignalEdges(v.graph.graphData().nodes).filter((e) => e.source === b.at || e.target === b.at).length;
-              const rclick = (planted) => { v.plantNoDominance = planted; const [x, y] = pointOf(); v.canvasEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); v.plantNoDominance = false; };
-              clean.lines_open = lines();
-              rclick(true); clean.lines_planted_fold = lines();
-              rclick(false); clean.lines_folded = lines();
-              rclick(false); clean.lines_unfolded = lines();
-            }
-            out.clean = clean;
-          } finally {
-            v.plantNoPerimeter = false; v.plantNoBisector = false;
-            for (const f of made) {
-              try { await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: urlOf(f.path) }) }); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-          }
-          return out;
-        })()`, { timeout: 180000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c && Math.abs(c.readout_r_ratio - 1.05) < 0.02 && c.bearing_deg < 1 && c.bisector && c.bisector_off_mid < 0.5
-                   && c.src_to_bis && c.bis_to_readout && c.picked && c.opened && c.on_plane && !c.graph_form && c.closed
-                   && c.lines_open >= 2 && c.lines_planted_fold === c.lines_open && c.lines_folded === 0 && c.lines_unfolded === c.lines_open
-                   && p.at_fit && !p.bisector,
-                 evidence: got };
-      },
-    },
-    {
-      id: "G-283-rollout",
-      asks: "the rollout (RESERVOIR_DESIGN §4): the ▶▶ play on a cell whose fence names a multi-chunk note by {ref} runs it once per sample -- one recorded run per chunk, each with that ONE chunk as its input, all chunks covered -- and the note keeps ONE readout block; ▶▶ again pauses it part-way; planted (__domvecPlantNoRollout) one run, no samples",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const vaultName = app.vault.getName(), urlOf = (path) => "vault://" + vaultName + "/" + path;
-          const stamp = Date.now();
-          const srcName = "g283 samples " + stamp;
-          // Each section well past the chunker's 256-token merge limit, so
-          // each is its own chunk (short sections merge into one).
-          const words = (topic) => Array.from({ length: 320 }, (_, i) => topic + i).join(" ");
-          const body = ["# Samples " + stamp, "", "## One", "", words("radix"), "", "## Two", "", words("trie"), "", "## Three", "", words("patricia"), ""].join(NL);
-          const src = await app.vault.create(folder + "/" + srcName + ".md", body);
-          const made = [src];
-          await plugin.indexNote(src, "check");
-          const ref = await (await fetch(SIDE + "/ref?name=" + encodeURIComponent(srcName))).json();
-          const varName = srcName.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-          const out = { chunks: (ref.cids || []).length };
-          const mkCell = async (tag) => {
-            const path = folder + "/g283 roll " + tag + " " + stamp + ".md";
-            const f = await app.vault.create(path, "# roll" + NL + NL + F + "python {" + srcName + "}" + NL + "print(len(" + varName + "))" + NL + F + NL);
-            made.push(f);
-            const leaf = window.__domvecPlane.leaf();
-            await leaf.openFile(f, { state: { mode: "source", source: false } });
-            await until(() => !!leaf.view.containerEl.querySelector(".domvec-play-fence"), 8000);
-            return { f, leaf, path };
-          };
-          const runsOf = async (path) => (await (await fetch(SIDE + "/runs?note=" + encodeURIComponent(path))).json()).runs || [];
-          try {
-            // Clean: a whole rollout.
-            const c = await mkCell("c");
-            const f0 = plugin.rolloutStats.finished;
-            c.leaf.view.containerEl.querySelector(".domvec-play-fence").click();
-            await until(() => plugin.rolloutStats.finished > f0, 60000);
-            const runs = await runsOf(c.path);
-            out.clean = { runs: runs.length, one_input_each: runs.every((r) => r.inputs.length === 1),
-                          distinct_inputs: new Set(runs.map((r) => r.inputs[0] && r.inputs[0].cid)).size,
-                          readout_blocks: (c.leaf.view.editor.getValue().match(/<!-- nb-output /g) || []).length };
-            c.leaf.detach();
-            // Pause: play, then play again after the first sample.
-            const pz = await mkCell("p");
-            const s0 = plugin.rolloutStats.samples;
-            pz.leaf.view.containerEl.querySelector(".domvec-play-fence").click();
-            await until(() => plugin.rolloutStats.samples > s0, 30000);
-            pz.leaf.view.containerEl.querySelector(".domvec-play-fence").click();
-            await sleep(3000);
-            out.paused_runs = (await runsOf(pz.path)).length;
-            pz.leaf.detach();
-            // Planted: one run.
-            window.__domvecPlantNoRollout = true;
-            const pl = await mkCell("x");
-            pl.leaf.view.containerEl.querySelector(".domvec-play-fence").click();
-            await until(() => pl.leaf.view.editor.getValue().includes("nb-output"), 30000);
-            await sleep(1500);
-            out.planted_runs = (await runsOf(pl.path)).length;
-            out.planted_inputs = ((await runsOf(pl.path))[0] || { inputs: [] }).inputs.length;
-            pl.leaf.detach();
-          } finally {
-            window.__domvecPlantNoRollout = false;
-            for (const f of made) {
-              try { await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: urlOf(f.path) }) }); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-          }
-          return out;
-        })()`, { timeout: 180000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean;
-        return { pass: got.chunks >= 2 && c.runs === got.chunks && c.one_input_each && c.distinct_inputs === got.chunks
-                   && c.readout_blocks === 1 && got.paused_runs >= 1 && got.paused_runs < got.chunks
-                   && got.planted_runs === 1 && got.planted_inputs === got.chunks,
-                 evidence: got };
       },
     },
     {
@@ -25383,7 +23346,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-458",
-      asks: "domvec/ego.md as a plain reference notebook example of the full toolspace APIs & docs on BOTH the 2D plane card and a tab (PLUGIN_GOAL 207 c, 212; supersedes G-418): retires fancy per-view cockpit settings (no domvec: slate, no throttle = / view = \"ego\"), preserves ## System prompt + ## <Type> cells, and opens cleanly >= 300px tall; planted (__domvecPlantLegacyEgoCockpit) restores legacy throttle cockpit",
+      asks: "domvec/ego.md as a plain reference notebook example of the full toolspace APIs & docs on BOTH the 2D plane card and a tab (PLUGIN_GOAL 207 c, 212; supersedes G-418): retires fancy per-view cockpit settings (no domvec: slate, no throttle = / view = \"ego\"), preserves ## System prompt + ## <Type> cells, and opens cleanly >= 300px tall; no ```tool cell (252); planted: legacy text left unmigrated is seen as legacy",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => new Promise((res) => setTimeout(res, ms)).then(r));
@@ -25400,7 +23363,6 @@ export function makeChecks(env) {
               if (pl.cockpit?.planeLeaf?.view?.editor) pl.cockpit.planeLeaf.view.editor.setValue(legacySeed);
               await app.vault.modify(egoFile, legacySeed);
             }
-            window.__domvecPlantLegacyEgoCockpit = false;
             const v = await pl.cockpit.open(); await sleep(700);
             const cleanText = v?.editor ? v.editor.getValue() : (egoFile ? await app.vault.read(egoFile) : "");
             const cardRect = pl.cockpit.card?.getBoundingClientRect();
@@ -25412,13 +23374,12 @@ export function makeChecks(env) {
             const tabText = tabLeaf.view?.editor?.getValue() || "";
             tabLeaf.detach(); tabLeaf = null; await sleep(200);
 
-            // Planted arm: legacy per-view cockpit restored behind __domvecPlantLegacyEgoCockpit.
-            window.__domvecPlantLegacyEgoCockpit = true;
-            const vp = await pl.cockpit.open(); await sleep(500);
-            const plantedText = vp?.editor ? vp.editor.getValue() : (efNow ? await app.vault.read(efNow) : "");
+            // Planted arm: the legacy text written and NOT migrated (the legacy cockpit code is deleted):
+            // the same detector must see it.
+            const legacy = ["# ego", "", F + "python", 'view = "ego"', "throttle = 20", F, ""].join(NL);
+            if (efNow) await app.vault.modify(efNow, legacy);
+            const plantedText = efNow ? await app.vault.read(efNow) : "";
 
-            // Restore clean reference notebook!
-            window.__domvecPlantLegacyEgoCockpit = false;
             if (efNow) {
               await app.vault.modify(efNow, cleanText);
               await pl.cockpit.open(); await sleep(400);
@@ -25427,7 +23388,8 @@ export function makeChecks(env) {
               clean: {
                 has_heading: /^# ego/m.test(cleanText),
                 has_gym_browser: cleanText.includes("Browser.chunks") && cleanText.includes("Browser.chain()"),
-                has_search_tools: cleanText.includes("Search.query") && cleanText.includes("Tools.schemas()"),
+                has_search: cleanText.includes("Search.query"),
+                // 252: fences are the tooling; the tool fence is deprecated.
                 has_tool_fence: cleanText.includes(String.fromCharCode(96).repeat(3) + "tool"),
                 has_sys_prompt: cleanText.includes("## System prompt") && cleanText.includes("Keep replies concise."),
                 no_legacy_view: !cleanText.includes('view = "ego"') && !cleanText.includes("throttle =") && !cleanText.includes("domvec: slate"),
@@ -25440,7 +23402,6 @@ export function makeChecks(env) {
               },
             };
           } finally {
-            window.__domvecPlantLegacyEgoCockpit = false;
             if (tabLeaf) { try { tabLeaf.detach(); } catch (e) {} }
             if (savedText !== null && !/^\s*throttle\s*=/m.test(savedText) && !savedText.includes("The cockpit: what the craft flies")) {
               const ef = app.vault.getAbstractFileByPath("domvec/ego.md");
@@ -25449,7 +23410,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 60000 });
         const c = got?.clean || {}, p = got?.planted || {};
-        const ok = !!c.has_heading && c.has_gym_browser && c.has_search_tools && c.has_tool_fence
+        const ok = !!c.has_heading && c.has_gym_browser && c.has_search && !c.has_tool_fence
           && c.has_sys_prompt && c.no_legacy_view && c.slate_layers === 0 && c.card_height >= 300 && c.tab_matches_plane;
         return { pass: ok && !!p.has_legacy_throttle, evidence: got };
       },
@@ -25686,7 +23647,6 @@ export function makeChecks(env) {
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), L = String.fromCharCode(123), R = String.fromCharCode(125);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = window.__domvecPlane;
           await window.__domvec.act("open", "graph"); await sleep(400);
-          window.__domvecPlantBraceLinks = ${planted};
           const tag = (${planted} ? "p-" : "c-") + Date.now().toString(36);
           const srcPath = "domvec-checks/g477 src " + tag + ".md";
           const cellPath = "domvec-checks/g477 cell " + tag + ".md";
@@ -25700,10 +23660,12 @@ export function makeChecks(env) {
             const cellBody = "import json" + NL + "print(" + JSON.stringify(varName) + " in globals())";
             const fCell = await app.vault.create(cellPath, "# cell" + NL + NL + F + "python " + L + srcStem + R + NL + cellBody + NL + F + NL);
             await desk.open(fCell); await sleep(600);
-            const rep = await pl.onRunFence({ path: cellPath, line: 2, lang: "python", code: cellBody, refs: window.__domvecPlantBraceLinks ? [srcStem] : [], quiet: true });
+            const rep = await pl.onRunFence({ path: cellPath, line: 2, lang: "python", code: (${planted} ? varName + " = 1" + NL : "") + cellBody, refs: [], quiet: true });
             unnestPath = (await pl.unnest("import json\\ndef f(x: int) -> int:\\n    return x", cellPath, "cell 1")) || "";
             await sleep(500);
             const uFile = unnestPath ? app.vault.getAbstractFileByPath(unnestPath) : null;
+            // Planted: the deleted brace form, written as it was (a {code://} box and an escaped dunder).
+            if (${planted} && uFile) await app.vault.process(uFile, (t) => t + L + "code://x" + R + " \\\\_\\\\_init\\\\_\\\\_" + NL);
             const uText = uFile ? await app.vault.read(uFile) : "";
             tabLeaf = app.workspace.getLeaf("tab");
             if (uFile) { await tabLeaf.openFile(uFile, { state: { mode: "source", source: false } }); await sleep(400); }
@@ -25718,7 +23680,6 @@ export function makeChecks(env) {
               tab_matches_plane: !!uText && tabText === uText,
             };
           } finally {
-            window.__domvecPlantBraceLinks = false;
             try { await pl.sidecar.restartKernel(cellPath); } catch (e) {}
             for (const p of [srcPath, cellPath, unnestPath].filter(Boolean)) {
               try { desk.closePath(p); } catch (e) {}
@@ -26341,18 +24302,6 @@ export function makeChecks(env) {
 
   // SUPERSEDED by PLUGIN_GOAL 213 (G-465 / G-477: brace-free markdown syntax; direct
   // cross-notebook variables replace fence-line {ref} and {code://...} braces).
-  const SUPERSEDED_BY_213 = new Set(["G-279", "G-282", "G-283-rollout", "G-292", "G-299", "G-307", "G-319", "G-329", "G-402", "G-403", "PG-136-run-links", "G-308", "G-322"]);
-  for (const c of CHECKS) {
-    if (!SUPERSEDED_BY_213.has(c.id)) continue;
-    const orig = c.run.bind(c);
-    c.asks = "[superseded by PLUGIN_GOAL 213 (G-465/G-477 brace-free); run on retained __domvecPlantBraceLinks] " + c.asks;
-    c.run = async () => {
-      const set = (on) => env.evaluate(`(() => { window.__domvecPlantBraceLinks = ${on}; window.__domvecPlantDeprecatedSlate = ${on}; return true; })()`, { timeout: 10000 });
-      await set(true);
-      try { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 213 (G-465/G-477)", ...(r.evidence || {}) } }; }
-      finally { await set(false); }
-    };
-  }
 
   // SUPERSEDED by PLUGIN_GOAL 133 (b) (G-78 / G-82: a pin is a STUCK panel on the plane,
   // "instead of showing in the clipboard"). G-78-sidecard asks for the old side card, so
@@ -26389,9 +24338,6 @@ export function makeChecks(env) {
       } finally { await tools(false); }
     };
   }
-  // SUPERSEDED by PLUGIN_GOAL 207 c (G-458: ego.md as plain reference notebook example,
-  // retiring per-view throttle/query cockpit settings). G-418 runs against its retained
-  // legacy path (__domvecPlantLegacyEgoCockpit) and restores clean ego.md afterwards.
   // G-394's check mounts the `domvec: chat` conversation panel, now made only on
   // __domvecPlantChatPanel; its own row says the hosts are one component, the ```chat cell
   // (G-422), whose checks G-422 / G-424 hold it live (run 3: "no chat interface mounted").
@@ -26411,36 +24357,6 @@ export function makeChecks(env) {
   // notes G-461 scans are no longer made (run 3 threw on the three-part path).
   for (const c of CHECKS) if ((c.id === "G-461" || c.id === "G-366") && !String(c.asks || "").startsWith("[superseded"))
     c.asks = "[superseded by PLUGIN_GOAL 241: no decomposed turn notes; the unnest half is unchecked] " + c.asks;
-  const SUPERSEDED_BY_207 = new Set(["G-418"]);
-  for (const c of CHECKS) {
-    if (!SUPERSEDED_BY_207.has(c.id)) continue;
-    const orig = c.run.bind(c);
-    c.asks = "[superseded by PLUGIN_GOAL 207 c (G-458); run on retained legacy cockpit] " + c.asks;
-    c.run = async () => {
-      const saved = await env.evaluate(`(async () => {
-        window.__domvecPlantLegacyEgoCockpit = true;
-        const F = String.fromCharCode(96).repeat(3);
-        const f = app.vault.getAbstractFileByPath("domvec/ego.md");
-        const prev = f ? await app.vault.read(f) : null;
-        if (f) await app.vault.modify(f, '# ego\\n\\nThe cockpit.\\n\\n' + F + 'python\\nview = "ego"\\nthrottle = 20\\nquery = ""\\n' + F + '\\n');
-        return prev;
-      })()`, { timeout: 10000 });
-      try {
-        const r = await orig();
-        return { ...r, evidence: { superseded: "PLUGIN_GOAL 207 c (G-458)", ...(r.evidence || {}) } };
-      } finally {
-        await env.evaluate(`(async () => {
-          window.__domvecPlantLegacyEgoCockpit = false;
-          const f = app.vault.getAbstractFileByPath("domvec/ego.md");
-          const prev = ${JSON.stringify(saved)};
-          if (f && prev) await app.vault.modify(f, prev);
-          const pl = app.plugins.getPlugin("domvec-bridge");
-          if (pl?.cockpit) await pl.cockpit.open();
-          return true;
-        })()`, { timeout: 10000 });
-      }
-    };
-  }
 
   // SUPERSEDED by PLUGIN_GOAL 183 (G-399: no graph form in 2D). These checks
   // asked for the slate's graph form or the ground flip; both are retired, and

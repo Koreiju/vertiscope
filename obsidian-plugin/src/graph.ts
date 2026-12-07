@@ -18,7 +18,6 @@
 import { extractNotePyDefsRefs } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
-import { setFolds as setFoldsEffect } from "./slatefold";
 import { spreadFactor, adaptiveSpreadFactor } from "./spread.ts";
 import { unitOf, lineAddr, inUnit } from "./address.ts";
 import { centredTelescope, relaxCloud, zoomFor, similarityFit, similarityInverse, rotateInverse, type V3 } from "./camera";
@@ -6009,16 +6008,7 @@ export class GraphView extends ItemView {
     const f = this.app.vault.getAbstractFileByPath(note);
     if (!f) return "none";
     const leaf = desk && this.plane() ? desk.leaf() : this.app.workspace.getLeaf("split");
-    void (leaf as any).openFile(f, { state: { mode: "source", source: false } }).then(() => {
-      window.setTimeout(() => {
-        const cp: any = (this.app as any).plugins?.getPlugin?.("domvec-bridge")?.cockpit;
-        const v: any = leaf.view;
-        const cm = v?.editor?.cm;
-        // Graph form, the 2D graph (G-281) -- a cell note is not a slate, so the form is set directly.
-        if (cm) cm.dispatch({ effects: setFoldsEffect.of({ reveals: {}, collapsed: false, graph: true }) });
-        if (cp) cp.decorate();
-      }, 400);
-    });
+    void (leaf as any).openFile(f, { state: { mode: "source", source: false } });
     this.perimeterStats.opened++;
     return "opened";
   }
@@ -7876,13 +7866,7 @@ export class GraphView extends ItemView {
     const text: string = await this.app.vault.cachedRead(f);
     const byBase = new Map(egoPaths.map((p) => [p.split("/").pop()!.replace(/[.]md$/, "").toLowerCase(), p]));
     const to = new Set<string>();
-    // Brace-free (Item 213): `{name}` and `Vault.read(...)` are not links; only
-    // `[title](path)` and cross-notebook variables are. Planted
-    // `__domvecPlantBraceLinks`: the old parse.
-    if ((window as any).__domvecPlantBraceLinks) {
-      for (const m of text.matchAll(/\{([^{}\n]+)\}/g)) { const p = byBase.get(m[1].split("#")[0].trim().toLowerCase()); if (p && p !== path) to.add(p); }
-      for (const m of text.matchAll(/Vault[.]read\(\s*["']\/?([^"'\n]+)["']/g)) { const p = m[1].endsWith(".md") ? m[1] : m[1] + ".md"; if (egoPaths.includes(p) && p !== path) to.add(p); }
-    }
+    // Brace-free (Item 213): only `[title](path)` and cross-notebook variables are links.
     for (const m of text.matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g)) {
       if (/^(https?:|mailto:|code:)/i.test(m[1])) continue;
       let dec = m[1];

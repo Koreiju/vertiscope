@@ -227,14 +227,7 @@ export function readingViewRunButtons(host: RunHost) {
       if (!isRunnable(lang)) return;
 
       pre.classList.add("domvec-has-run");
-      // The fence line's `{ref}` inputs (G-279): reading view renders no info
-      // string, so they are read from the section's source line.
-      const info = ctx.getSectionInfo(pre);
-      const fenceLine = info ? (info.text.split("\n")[info.lineStart] || "") : "";
-      const refs = (globalThis as any).__domvecPlantBraceLinks
-        ? [...fenceLine.replace(/^\s*(`{3,}|~{3,})\s*\S*/, "").matchAll(/\{([^{}]+)\}/g)]
-            .map((m) => m[1].trim()).filter(Boolean)
-        : [];
+      const refs: string[] = [];
       const req = (): RunRequest => ({
         refs,
         lang,

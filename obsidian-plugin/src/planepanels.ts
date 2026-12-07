@@ -32,7 +32,7 @@ import { App, Component, MarkdownRenderer, MarkdownView, TFile } from "obsidian"
 import { compileNote } from "./compilenote";
 import { chunkNoteState, clampToPlane, fitMayResize, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
-import { isSlate, COCKPIT_PATH } from "./cockpit";
+import { COCKPIT_PATH } from "./cockpit";
 import { ChatUI, type Piece } from "./chatui";
 import { EgoCanvas } from "./egocanvas";
 import { classifyCellHeading, migrateDeprecatedSlateText, normVaultPath, parseInternalMdLinks, pruneMissingEgoCellLinks, removeEgoCellLink, titleOfNote, upsertEgoCellLink } from "./egolinks";
@@ -85,7 +85,6 @@ const OPEN_KEY = "domvec-plane-panels";
 const NOTEBOOK_TEXT = (_name: string) => "```python\n\n```\n";
 const TERMINAL_TEXT = ["---", "domvec: terminal", "---", "", "A PowerShell cell: snap it to other cells; its place sets its order.", ""].join(String.fromCharCode(10));
 const RESPONSE_HEAD = ["---", "domvec: response", "---", ""].join(String.fromCharCode(10));
-const SLATE_TEXT = (name: string) => `---\ndomvec: slate\n---\n${name}\n\tvalue\t\n`;
 
 export class PlaneDesk {
   panels: PlanePanel[] = [];
@@ -304,9 +303,8 @@ export class PlaneDesk {
     const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
     if (folder && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => undefined);
     const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
-    const useLegacySlate = !!(window as any).__domvecPlantDeprecatedSlate || path.startsWith("domvec-checks/");
     const text = opts.text ?? (kind === "slate"
-      ? (useLegacySlate ? SLATE_TEXT(name.replace(/\s+/g, "_")) : `# ${name}\n\n`)
+      ? `# ${name}\n\n`
       : `# ${name}\n\n` + NOTEBOOK_TEXT(name));
     const f = await this.app.vault.create(path, text);
     this.stats.created++;
@@ -399,9 +397,9 @@ export class PlaneDesk {
       this.placeStats[near && spot ? "near_link" : spot ? "free" : "cascade"]++;
       card.style.left = `${spot ? spot.x : 12 + 28 * (n % 8)}px`;
       card.style.top = `${spot ? spot.y : 44 + 28 * (n % 8)}px`;
-      const slate = isSlate(this.app, file) && (file.path.startsWith("domvec-checks/") || !!(window as any).__domvecPlantDeprecatedSlate);
+
       let head: HTMLElement | null = null;
-      if (!slate) {
+      {
         card.addClass("has-head");
         head = card.createDiv({ cls: "domvec-plane-head" });
         const initialText = await this.app.vault.cachedRead(file).catch(() => "");
@@ -898,7 +896,7 @@ export class PlaneDesk {
   /** note path -> the open panels its `[title](path)` links resolve to. Brace-free
    *  (Item 213): a `{name}` or a `Vault.read(...)` in the text is NOT a link --
    *  links are `[title](encodeURI(path))` and, separately, cross-notebook
-   *  variables (drawLinks). Planted `__domvecPlantBraceLinks`: the old parse. */
+   *  variables (drawLinks). */
   private refCache = new Map<string, { at: number; names: Set<string>; paths: Set<string> }>();
   refTargets(path: string): Set<string> {
     const f = this.app.vault.getAbstractFileByPath(path);
@@ -910,14 +908,6 @@ export class PlaneDesk {
       hit = { at: f.stat.mtime, names, paths };
       this.refCache.set(path, hit);
       const parseText = (t: string) => {
-        if ((window as any).__domvecPlantBraceLinks) {
-          for (const m of t.matchAll(/\{([^{}\n]+)\}/g)) names.add(m[1].split(".")[0].split("#")[0].trim());
-          for (const m of t.matchAll(/Vault\.read\(\s*["']([^"'\n]+)["']/g)) {
-            const raw = normVaultPath(m[1]);
-            paths.add(raw.endsWith(".md") ? raw : raw + ".md");
-            names.add(raw.replace(/^.*\//, "").replace(/\.md$/, "").trim());
-          }
-        }
         if (!this.plantNoEgoAttach) {
           for (const lk of parseInternalMdLinks(t)) paths.add(lk.path);
         }

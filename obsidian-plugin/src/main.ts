@@ -78,7 +78,6 @@ import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
 import { CodeRows } from "./coderows";
-import { slateFolds } from "./slatefold";
 import { markerHide } from "./markerhide";
 import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
@@ -86,7 +85,6 @@ import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusCh
 import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
 import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit, formatChunkFence } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
-import { slateLint, slateLintStats } from "./slatelint";
 import { EditorView as CmView } from "@codemirror/view";
 
 /** A cleanup that cannot stop the ones after it (see `DomvecPlugin.register`). */
@@ -498,8 +496,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.register(watchTabDrags(this.app));
     // G-403: a slate field held and dropped on the plane opens there, external.
     this.cockpit.desk = () => this.desk;
-    this.desk.revealIn = async (host, ref) => { const v = this.desk.viewOf(host); return v ? this.cockpit.toggleReveal(v, ref) : "none"; };
-    this.register(this.cockpit.installHold());
     try {
       this.registerMarkdownCodeBlockProcessor(BROWSER_FENCE, browserFence(this.app, toolBlockProcessor(this.app, {
         sidecarBase: () => this.settings.sidecar, carryAsk: (a) => this.carryAnyAsk(a), lang: BROWSER_FENCE })));
@@ -547,8 +543,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       applyNoteEdits: (edits) => this.applyWorkspaceNoteEdits(edits),
     }));
     // A note's trees checked as the Python module they are (PLUGIN_GOAL 62).
-    this.registerEditorExtension(slateLint(() => this.sidecar));
-    (window as any).__domvecSlateLint = slateLintStats;
     // The notebook chat (L-2..L-9): a panel at the selected cell's foot; the
     // cursor landing on a new cell is a new rewind, a scroll is not.
     this.nbChats = new NotebookChats(this.app, this, this.sidecar);
@@ -666,22 +660,19 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEvent(this.app.workspace.on("file-open", (f) => void noteNotebook(f)));
     // A chunk note's two halves, one at a time (`D-3`): `chunkhalves.ts`.
     this.registerEditorExtension(chunkHalves());
-    // The slate's fold state, as decorations (G-278): `slatefold.ts`.
-    this.registerEditorExtension(slateFolds());
     // nb-output marker lines hidden off the cursor (G-490): `markerhide.ts`.
     this.registerEditorExtension(markerHide);
     // B-255's planted fault: a cleanup that throws, registered AFTER the editor
     // extensions so it runs BEFORE their removal (cleanups pop last-in first).
     this.register(() => { if ((window as any).__domvecPlantThrowingCleanup) throw new Error("planted throwing cleanup (B-255)"); });
     for (const ev of ["layout-change", "file-open", "active-leaf-change"] as const) {
-      this.registerEvent((this.app.workspace as any).on(ev, () => { this.applyHalves(); this.cockpit.decorate(); }));
+      this.registerEvent((this.app.workspace as any).on(ev, () => { this.applyHalves(); }));
     }
-    this.registerEvent(this.app.metadataCache.on("changed", () => { this.applyHalves(); this.cockpit.decorate(); }));
+    this.registerEvent(this.app.metadataCache.on("changed", () => { this.applyHalves(); }));
     // The cockpit (G-280): the `ego` slate's fields bound both ways to the
     // user agent and the search -- the text read on every edit, the agent's
     // own changes written back a few times a second.
     this.registerEvent(this.app.workspace.on("editor-change", (_e: any, info: any) => {
-      this.cockpit.onEdit(info?.file || null);
       this.autoRun.onEdit(_e, info?.file || null);
       if (info?.file?.path) void this.desk.syncHeadTitle(info.file.path);
     }));
@@ -1162,7 +1153,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
       return g && typeof g.plane === "function" ? g.plane() : null;
     },
-    changed: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; g?.craft?.dirty(); this.cockpit.decorate(); },
+    changed: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; g?.craft?.dirty(); },
     moved: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; g?.craft?.replane?.(); },
     // A panel on the plane gets at once what a tab gets from the workspace's
     // layout events, which a leaf outside the tree never fires.
@@ -1182,7 +1173,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
       return (g?.craft?.nodes || []).filter((n: any) => n.kind === "note").map((n: any) => n.path);
     },
-    opened: (f) => { void this.noteNotebook(f); window.setTimeout(() => { this.applyCellBars(); this.applyHalves(); this.cockpit.decorate(); }, 0); },
+    opened: (f) => { void this.noteNotebook(f); window.setTimeout(() => { this.applyCellBars(); this.applyHalves(); }, 0); },
   });
 
   /** Planted (item 99): computation draws no light. */
@@ -1569,9 +1560,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // node on the plane, the craft's node in 3D -- the same moment.
     this.light(note, true);
     try {
-      // The cell's `{ref}` inputs (G-279), retired in brace-free mode (Item 213 / G-476)
-      // unless `__domvecPlantBraceLinks` is active; Planted `__domvecPlantNoRefs`: none sent.
-      const refs = ((window as any).__domvecPlantNoRefs || !(window as any).__domvecPlantBraceLinks) ? [] : (req.refs || []);
+      // Brace-free (213): no `{ref}` inputs. Planted `__domvecPlantNoRefs` is moot.
+      const refs: string[] = [];
       // The note's own text: its markdown TREES are compiled into the kernel
       // first (PLUGIN_GOAL 62, 63': the extended markdown cell), so a code
       // cell sees the names the markdown binds.
@@ -1924,10 +1914,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (!got || !got.lines) { new Notice("domvec: nothing to unnest (not python?)"); return null; }
     const NL = "\n";
     const base = from.split("/").pop()!.replace(/\.md$/, "");
-    const legacyBraces = !!(window as any).__domvecPlantBraceLinks;
     const rows = got.lines.map((l) => {
       if (this.plantUnnestFlat) return l.replace(/[{}]/g, "");
-      if (legacyBraces) return l.replace(/\{([^}]+)\}/g, (_m: string, r: string) => "{" + r.replace(/_/g, "\\_") + "}");
       // Item 213 / G-476: brace-free standard markdown links (`[label](code://...)`) with zero `\_` mangling.
       return l.replace(/\{([^}]+)\}/g, (_m: string, r: string) => {
         const clean = r.trim();
@@ -1942,9 +1930,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
     let path = `${folder}/unnest ${base} ${where}.md`.replace(/[\\:*?"<>|#]/g, " ");
     for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${folder}/unnest ${base} ${where} ${n}.md`.replace(/[\\:*?"<>|#]/g, " ");
-    const text = legacyBraces
-      ? "---" + NL + "domvec: slate" + NL + "---" + NL + "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL
-      : "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL;
+    const text = "# unnest " + where + " of " + mdLink(from) + NL + NL + rows.join(NL) + NL;
     const file = await this.app.vault.create(path, text);
     await this.desk.open(file);
     this.unnestStats.made++;
@@ -1953,7 +1939,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       from,
       where,
       rows: rows.length,
-      boxes: rows.filter((r) => legacyBraces ? /\{code:\/\//.test(r) : /\]\(code:\/\//.test(r)).length,
+      boxes: rows.filter((r) => /\]\(code:\/\//.test(r)).length,
     };
     return path;
   }
