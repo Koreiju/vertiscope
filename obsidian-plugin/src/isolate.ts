@@ -42,6 +42,9 @@ export interface IsolationStats {
   isolated: number;
   fallbacks: number;
   lastFallback: string;
+  /** Sync `fromId` lookups made, and calls that reused one. */
+  lookups?: number;
+  cached?: number;
 }
 
 export const isolation: IsolationStats = { isolated: 0, fallbacks: 0, lastFallback: "" };
@@ -70,7 +73,13 @@ export function isolate(wv: any, planted: () => boolean = () => false): void {
     }
     let wc: any = null;
     try {
-      wc = r.webContents.fromId(wv.getWebContentsId());
+      // Looked up once per webContents, not per call: `fromId` is a SYNCHRONOUS IPC to the
+      // main process, and while main loads a page each one blocked the renderer -- 2.3 s of
+      // `invoke` in a 62 s profile, frames frozen 0.6-9.7 s (2026-12-06). Planted
+      // `__domvecPlantRemoteEachCall`: looked up on every call, as before.
+      const id = wv.getWebContentsId();
+      if (wv.__domvecWcId === id && wv.__domvecWc && !(window as any).__domvecPlantRemoteEachCall) { wc = wv.__domvecWc; isolation.cached = (isolation.cached || 0) + 1; }
+      else { wc = r.webContents.fromId(id); wv.__domvecWc = wc; wv.__domvecWcId = id; isolation.lookups = (isolation.lookups || 0) + 1; }
     } catch (e) {
       // Not attached yet. NOT the main world: a sensor booted there and
       // another in the isolated world would be two folds of one page.
