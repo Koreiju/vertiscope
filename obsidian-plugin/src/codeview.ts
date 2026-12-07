@@ -81,6 +81,7 @@ export class CodeView extends ItemView {
 
   async onClose(): Promise<void> { this.editor?.destroy(); this.editor = null; }
 
+  autosave = 0;
   get dirty(): boolean { return !!this.editor && this.text() !== this.savedText; }
   text(): string { return this.editor ? this.editor.state.doc.toString() : ""; }
 
@@ -108,7 +109,9 @@ export class CodeView extends ItemView {
           // No soft wrap, as VS Code: the module's own line numbers stay one line each.
           ...((window as any).__domvecPlantCodeWrap ? [EditorView.lineWrapping] : []),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { void this.save(); return true; } }]),
-          EditorView.updateListener.of((u) => { if (u.docChanged) this.renderHead(); }),
+          // Saved as Obsidian saves a note: a moment after typing stops, no button (2026-12-06:
+          // 'not sure why this feature exists at all'). Planted `__domvecPlantNoAutosave`.
+          EditorView.updateListener.of((u) => { if (u.docChanged && this.editable && !(window as any).__domvecPlantNoAutosave) { window.clearTimeout(this.autosave); this.autosave = window.setTimeout(() => { if (this.dirty) void this.save(); }, 800); } }),
           // VS Code-grade (PLUGIN_GOAL 133, 200 e): see codecell.ts.
           ...codeCellExtensions({
             codeNodes: (q) => this.sidecar.codeNodes(q),
@@ -127,12 +130,6 @@ export class CodeView extends ItemView {
   private renderHead(): void {
     this.head.empty();
     this.head.createSpan({ cls: "domvec-code-url", text: this.url });
-    this.head.createSpan({ cls: "domvec-code-badge", text: this.editable ? (this.dirty ? "edited" : "saved") : "read-only" });
-    if (this.editable) {
-      const save = this.head.createEl("button", { text: "save" });
-      save.disabled = !this.dirty;
-      save.onclick = () => void this.save();
-    }
     const run = this.head.createEl("button", { text: "run" });
     run.onclick = () => {
       const sel = this.editor?.state.selection.main;

@@ -1250,7 +1250,6 @@ button.domvec-fence-more-toggle:hover {
 .domvec-code-head { display: flex; gap: 8px; align-items: center; padding: 6px 10px;
   border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-small); }
 .domvec-code-url { color: var(--text-muted); font-family: var(--font-monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.domvec-code-badge { color: var(--text-faint); }
 .domvec-code-sides { display: flex; flex: 1 1 auto; min-height: 0; }
 .domvec-code-source { flex: 1 1 55%; min-width: 0; overflow: auto; font-family: var(--font-monospace); font-size: var(--font-ui-small);
   border-right: 1px solid var(--background-modifier-border); }
