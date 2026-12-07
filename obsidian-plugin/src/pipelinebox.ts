@@ -135,6 +135,9 @@ export class PipelineBox {
   pageOnly = false;
   /** Planted: the poll keeps answering after pushes start (the fight). */
   plantPollFights = false;
+  plantHoverQuadratic = false;
+  hoverSlowUntil = 0;
+  hoverReadMs: number[] = [];
   /** Planted by D-35's check: the old store-only hover, no in-page answer. */
   plantStoreOnly = false;
 
@@ -242,7 +245,7 @@ export class PipelineBox {
 
   private async pollHover() {
     const wv = this.webview();
-    if (!wv || this.hoverBusy || !this.visible()) return;
+    if (!wv || this.hoverBusy || !this.visible() || performance.now() < this.hoverSlowUntil) return;
     this.hoverBusy = true;
     try {
       if (this.pins.length) await this.placePins();
@@ -254,15 +257,22 @@ export class PipelineBox {
       // in the seconds after a navigation, when the store's map is not in.
       const got: { chain: string[]; at: { id: number; box: number[] | null; depth: number } | null } | null =
         await within(wv.executeJavaScript(
+        // One walk up: every ancestor's xpath is a prefix of the leaf's. The
+        // old per-ancestor walk was depth^2 x siblings and ran 0.9-2.1 s on
+        // heavy pages, ending on the frozen frames (2026-12-07).
         "(function(){var hs=document.querySelectorAll(':hover');" +
-        "if(!hs.length) return null;var el=hs[hs.length-1],leaf=el;var out=[];" +
-        "while(el&&el.nodeType===1&&el.tagName){var parts=[],n=el;" +
+        "if(!hs.length) return null;var leaf=hs[hs.length-1],n=leaf,parts=[],out=[];" +
+        (this.plantHoverQuadratic ? "var q=0;for(var a=leaf;a;a=a.parentElement)for(var b=a;b;b=b.parentElement)for(var c=b.previousElementSibling;c;c=c.previousElementSibling)q++;" : "") +
         "while(n&&n.nodeType===1&&n.tagName){var t=n.tagName.toLowerCase(),k=1,s=n.previousElementSibling;" +
         "while(s){if(s.tagName===n.tagName)k++;s=s.previousElementSibling;}" +
         "parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}" +
-        "out.push('/'+parts.join('/'));el=el.parentElement;}" +
+        "for(var i=parts.length;i>0;i--)out.push('/'+parts.slice(0,i).join('/'));" +
         "var h=window[" + JSON.stringify(SENSOR_HANDLE) + "];" +
         "return {chain:out,at:(h&&h.at)?h.at(leaf):null};})()"), 400);
+      const readMs = performance.now() - t0;
+      this.hoverReadMs.push(Math.round(readMs)); this.hoverReadMs.splice(0, Math.max(0, this.hoverReadMs.length - 50));
+      // A slow read means the page is busy: stop asking for 2 s rather than queue behind it.
+      if (readMs > 400) this.hoverSlowUntil = performance.now() + 2000;
       const chain = got ? got.chain : null;
       // Once the sensor PUSHES hovers, they are the hover: the poll neither
       // clears it nor names a chunk of its own. Its empty reads cleared the
