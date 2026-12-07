@@ -1255,11 +1255,6 @@ button.domvec-fence-more-toggle:hover {
 .domvec-code-source { flex: 1 1 55%; min-width: 0; overflow: auto; font-family: var(--font-monospace); font-size: var(--font-ui-small);
   border-right: 1px solid var(--background-modifier-border); }
 .domvec-code-source .cm-editor { height: 100%; }
-.domvec-code-trie { flex: 1 1 45%; min-width: 0; overflow: auto; padding: 4px 10px; font-size: var(--font-ui-small); }
-.domvec-code-chunk { border-left: 2px solid transparent; padding: 2px 6px; margin: 4px 0; }
-.domvec-code-chunk.is-changed { border-left-color: var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
-.domvec-code-xpath { color: var(--text-faint); font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
 .domvec-code-run { flex: 0 0 auto; display: flex; flex-direction: column; border-top: 1px solid var(--background-modifier-border); }
 .domvec-code-out { margin: 0; padding: 6px 10px; max-height: 180px; min-height: 60px; overflow: auto;
   font-size: var(--font-ui-smaller); background: var(--background-secondary); white-space: pre-wrap; }
@@ -1354,13 +1349,6 @@ body.domvec-plant-slate-chips .domvec-slate-error { text-decoration: underline w
 .domvec-browser-card > .domvec-browser-panel-leaf > .workspace-leaf-content { height: 100%; }
 .domvec-browser-card.is-collapsed > .domvec-browser-panel-leaf { display: none; }
 /* Items 81-84: the halo that slides, on the plane. */
-.domvec-halo2d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.domvec-halo2d .ray { stroke: var(--link-color); stroke-opacity: 0.25; stroke-width: 1; }
-.domvec-halo2d .trace { fill: none; stroke: #ffd27a; stroke-width: 2; stroke-opacity: 0.9; }
-.domvec-halo2d .node { fill: color-mix(in srgb, var(--link-color) 35%, #000); stroke: var(--link-color); stroke-width: 1.5; }
-.domvec-halo2d .node.lit { fill: var(--link-color); stroke: #fff; stroke-width: 2; }
-.domvec-halo2d .label { fill: #ddd; font-size: 11px; }
-.domvec-halo2d .cursor { fill: #ffd27a; }
 /* Item 79: a node's I/O toggle beside its header node. */
 .domvec-plane-maps { margin-left: 6px; font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid #666; color: #aaa; cursor: pointer; user-select: none; }
 .domvec-plane-maps.is-ego { border-color: var(--link-color); color: var(--link-color); }

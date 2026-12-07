@@ -8338,14 +8338,10 @@ export class GraphView extends ItemView {
           }
         } else if ((bCard || pCard) && !over!.closest("webview")) {
           const bPath = (bCard || pCard)!.dataset.path || "";
-          const bps: any[] = ((window as any).__domvecBrowsers?.browserPanels) || [];
-          const bp = bps.find((x) => x && x.path === bPath);
           const nbs: any[] = ((window as any).__domvecNotebookBrowsers) ? Array.from((window as any).__domvecNotebookBrowsers) : [];
-          const nb = !bp && bPath ? nbs.find((x) => x && x.sourcePath === bPath) : null;
-          const bView = bp?.view?.() || nb?.view;
-          const cid = bp?.chunkShown ? String(bp.chunkShown).split("|")[0] : "";
-          const url = String(bView?.shownUrl?.() || "").split("#")[0];
-          pNode = this.fastLookupNode(cid, url);
+          const nb = bPath ? nbs.find((x) => x && x.sourcePath === bPath) : null;
+          const url = String(nb?.view?.shownUrl?.() || "").split("#")[0];
+          pNode = this.fastLookupNode("", url);
         }
         if (pNode && Number.isFinite(pNode.x) && this.hover3dPanelId !== String(pNode.id)) {
           this.hover3dPanelId = String(pNode.id);

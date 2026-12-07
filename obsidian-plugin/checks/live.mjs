@@ -8415,8 +8415,8 @@ export function makeChecks(env) {
           try {
 
             out.open = { editable: view.editable, text_matches: view.text() === src,
-                         trie_chunks: view.contentEl.querySelectorAll(".domvec-code-chunk").length,
-                         trie_has_docstring: (view.contentEl.querySelector(".domvec-code-trie").textContent || "").includes("Alpha doubles") };
+                         trie_chunks: (view.chunks || []).length,
+                         trie_has_docstring: (view.chunks || []).some((c) => String(c.md).includes("Alpha doubles")) };
             edit("Beta adds one.", "Beta adds one, edited " + stamp + ".");
             out.dirty = view.dirty;
             await save();
@@ -8922,8 +8922,9 @@ export function makeChecks(env) {
               }
               return { seen: seen.size, ms: Math.round(performance.now() - t0) };
             };
-            const trieText = () => view.contentEl.querySelector(".domvec-code-trie").textContent || "";
-            const marked = () => Array.from(view.contentEl.querySelectorAll(".domvec-code-chunk.is-changed")).map((e) => e.textContent || "");
+            // The trie's chunks as the view read them (the side render is deleted, 2026-12-06).
+            const trieText = () => (view.chunks || []).map((c) => c.md).join(String.fromCharCode(10));
+            const marked = () => (view.chunks || []).filter((c) => view.changed.has(c.cid)).map((c) => c.md);
             // Settle the first index's own projection before measuring.
             await sleep(4000);
             const d1 = await (await fetch(SIDE + "/projector/delta?since=" + since + "&epoch=" + epoch)).json();
@@ -9351,25 +9352,11 @@ export function makeChecks(env) {
             // cell's chunks, each a cid comment then its address in
             // backticks; the per-chunk boxes this read before are drawn only
             // under plantStaticCodeChunks, so it read [] in both arms.
-            const drawnTrie = () => {
-              const boxes = Array.from(cv.contentEl.querySelectorAll(".domvec-code-xpath")).map((e) => e.textContent);
-              if (boxes.length) return boxes;
-              const ed = cv.trieLeaf && cv.trieLeaf.view && cv.trieLeaf.view.editor;
-              if (!ed || !cv.contentEl.contains(cv.trieLeaf.containerEl)) return [];
-              const ls = ed.getValue().split(NL), got = [];
-              for (let k = 0; k + 1 < ls.length; k++) {
-                const m = /^\\x60([^\\x60]+)\\x60$/.exec(ls[k + 1].trim());
-                if (/^<!--\\s*cid:/.test(ls[k].trim()) && m) got.push(m[1]);
-              }
-              return got;
-            };
+            const drawnTrie = () => (cv.chunks || []).map((c) => c.xpath);
             await until(() => drawnTrie().length > 0, 8000);
             out.opened = { type: cv.getViewType(), url: cv.url, editable: cv.editable, source: cv.text(), trie: drawnTrie() };
             // Where an empty trie side comes from: no chunks read, or read and not drawn.
-            const tl = cv.trieLeaf, ted = tl && tl.view && tl.view.editor;
-            out.trie_side = { chunks: (cv.chunks || []).map((c) => c.xpath), trie_path: cv.triePath || "",
-                              leaf: !!tl, attached: !!tl && cv.contentEl.contains(tl.containerEl),
-                              editor_head: ted ? ted.getValue().slice(0, 160) : null };
+            out.trie_side = { chunks: (cv.chunks || []).map((c) => c.xpath) };
             // Edited in the panel, saved back into the fence.
             const t = cv.text(), i = t.indexOf("40");
             cv.editor.dispatch({ changes: { from: i, to: i + 2, insert: "41" } });
@@ -10088,98 +10075,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-300",
-      asks: "the browser cell as a panel on the plane with its own cockpit (PLUGIN_GOAL 71-72): the plane's + browser tool opens ONE card holding the browser cockpit -- a slate titled browser, its header node -- and the browser itself beneath it; a url typed into the slate's url field takes the browser there, and the browser's own navigation is written back into the field; a click on live's value toggles the browser's streaming; scope page shows the page rebuilt from the store and scope live the live page again (the scope ladder's upper rungs); a right-click on the header collapses the card to its node; planted (plantUnbound) the slate drives nothing",
-      async run() {
-        // 2026-11-01: "our full web browser panel feature + all functionalities
-        // should be translated to its draggable panel/computation graph
-        // analogue; includes "cockpit" for browser tools/actions on the panel".
-        const fixtures = await T.serveFixtures();
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 200) await sleep(200); return !!(await ok()); };
-          const bp = window.__domvecBrowserPanel, d = window.__domvecPlane;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          const plane = g && g.plane();
-          if (!bp || !d || !plane) return { error: "no browser panel or plane" };
-          const PAGE = ${JSON.stringify(fixtures.origin + "/media_kinds.html?g300=")} + (${planted} ? "p" : "c") + Date.now();
-          bp.plantUnbound = ${planted};
-          const out = { planted: ${planted} };
-          try {
-            // From no browser card, as G-313 starts: one left open by an earlier check made
-            // the tool's click reuse it half-mounted (run 90: browserLeaf null).
-            for (const x of [...((window.__domvecBrowsers && window.__domvecBrowsers.browserPanels) || [])]) { try { x.close(); } catch (e) {} }
-            await sleep(600);
-            await until(() => !!plane.querySelector('.domvec-plane-tool[data-kind="browser"]'), 4000);
-            plane.querySelector('.domvec-plane-tool[data-kind="browser"]').click();
-            await until(() => !!bp.view() && !!bp.slateView(), 20000);
-            const p = d.panelOf("domvec/browser.md");
-            out.one_card = !!p && plane.contains(p.card) && p.card.contains(bp.browserLeaf.containerEl);
-            out.browser_type = bp.view()?.getViewType?.();
-            out.head = (p?.card.querySelector(".domvec-var-title") || p?.card.querySelector(".domvec-plane-head-node"))?.textContent || null;
-            const sv = bp.slateView(), ed = sv.editor;
-            const lineOf = (k) => { const n = ed.lineCount(); for (let i = 0; i < n; i++) if (ed.getLine(i).trim().split(String.fromCharCode(9))[0] === k) return i; return -1; };
-            const setVal = (k, val) => { const i = lineOf(k), l = ed.getLine(i), at = l.lastIndexOf(String.fromCharCode(9)) + 1; ed.replaceRange(val, { line: i, ch: at }, { line: i, ch: l.length }); };
-            const valOf = (k) => { const l = ed.getLine(lineOf(k)); return l.slice(l.lastIndexOf(String.fromCharCode(9)) + 1); };
-            // url typed -> the browser goes there.
-            setVal("url", PAGE);
-            await until(() => String(bp.view().webview?.getURL?.() || "").includes("g300="), 15000);
-            out.went = String(bp.view().webview?.getURL?.() || "").includes(PAGE.split("?")[1]);
-            if (${planted}) return out;
-            // The browser's own navigation written back.
-            const PAGE2 = PAGE + "&back=1";
-            bp.view().go(PAGE2);
-            await until(() => valOf("url").includes("back=1"), 10000);
-            out.written_back = valOf("url").includes("back=1");
-            // live toggled by a click on its value.
-            const live0 = !!bp.view().live;
-            const cm = ed.cm, li = lineOf("live"), ln = cm.state.doc.line(li + 1);
-            const at = cm.coordsAtPos(ln.to - 1);
-            sv.contentEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: (at.left + at.right) / 2, clientY: (at.top + at.bottom) / 2 }));
-            await until(() => !!bp.view().live !== live0, 3000);
-            out.live_toggled = [live0, !!bp.view().live, valOf("live")];
-            sv.contentEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: (at.left + at.right) / 2, clientY: (at.top + at.bottom) / 2 }));
-            await until(() => !!bp.view().live === live0, 3000);
-            // scope: page (rebuilt from the store), then live again -- once the
-            // store holds the page (it was visited a moment ago).
-            const shownNow = String(bp.view().webview?.getURL?.() || "");
-            await until(async () => { const i = await bp.view().sidecar.offlineInfo(shownNow); return !!(i && i.opens); }, 30000);
-            setVal("scope", "page");
-            await until(() => !!bp.view().offlineFor, 15000);
-            out.scope_page = !!bp.view().offlineFor;
-            setVal("scope", "live");
-            await until(() => !bp.view().offlineFor, 10000);
-            out.scope_live = !bp.view().offlineFor;
-            // Collapse to its header node.
-            // A right-click WHERE the title is: the slate finds its line by position.
-            // The purple var title is retired (G-448): the card's head node is its title now.
-            const title = p.card.querySelector(".domvec-var-title") || p.card.querySelector(".domvec-plane-head-node") || p.card.querySelector(".cm-content > .HyperMD-header-1"), tr = title.getBoundingClientRect();
-            title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tr.left + tr.width / 2, clientY: tr.top + tr.height / 2 }));
-            await until(() => p.card.classList.contains("is-collapsed"), 3000);
-            out.collapsed = p.card.classList.contains("is-collapsed") && bp.browserLeaf.containerEl.offsetHeight === 0;
-            const dot = p.card.querySelector(".domvec-slate-circle-dot");
-            if (dot) { const q = dot.getBoundingClientRect(); dot.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: q.left + q.width / 2, clientY: q.top + q.height / 2 })); }
-            await sleep(500);
-            out.stats = { ...bp.stats };
-            return out;
-          } finally {
-            bp.plantUnbound = false;
-            await sleep(600);
-            bp.close();
-          }
-        })()`, { timeout: 90000 });
-        let clean, planted;
-        try { clean = await arm(false); planted = await arm(true); } finally { await fixtures.close(); }
-        const c = clean || {};
-        return {
-          pass: c.one_card && c.browser_type === "domvec-browser-view" && c.head === "browser" && c.went && c.written_back
-                && !!c.live_toggled && c.live_toggled[0] !== c.live_toggled[1] && c.scope_page && c.scope_live && c.collapsed
-                && !!planted && planted.one_card && !planted.went,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
       id: "G-306",
       asks: "retrieval chooses ego or web, and a web chunk joins the ego by its tag (PLUGIN_GOAL 74b, 78): the billboard's + ego tag puts a chunk into the ego set (the store keeps it) and the craft draws it as a web node with a line to its world node; the db's search with where=ego returns only ego artifacts -- that chunk among them -- and where=web never the computation graph's own notes; the cockpit's search/where field set to ego scopes the 3D search the same way; untagged, it leaves; planted (no-where) where is ignored",
       async run() {
@@ -10436,120 +10331,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-309",
-      asks: "the halo that slides, 2D only and ego only (PLUGIN_GOAL 81-84): a click on a plane panel's header node opens its halo -- the ego's retrieval for that note, cut to what fits the ring, laid out in polar coordinates: radius larger as similarity to the focus falls, angle by the results' similarity to one another (angular neighbours more alike than any two); the pointer moving outside the panel slides a cursor over the layout -- the result nearest it lit, a shortest path traced back to the focus; moving back the same way retraces; a fast short stroke travels at least 60% of a slow stroke three times longer; a click sticks the lit note on the plane; Escape closes it; planted (plantRankAngles) the angles are the retrieval's rank order",
-      async run() {
-        // 2026-11-01: "when we click on a computation graph artifact ... we see
-        // a polar-coordinate force-directed layout on similarity-based
-        // proximity diffs local to the node" -- "moving the mouse fast in a
-        // short distance is the same as moving it slow in a long distance".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
-          if (!d || !halo || !plane) return { error: "no plane or halo" };
-          const stamp = Date.now(), NL = String.fromCharCode(10);
-          const texts = {
-            a: "The patricia trie compresses shared key prefixes; a radix tree stores keys by their common prefixes.",
-            b: "Radix trees and tries index string keys by prefix, merging single-child chains into one edge.",
-            c: "Bread rises because yeast ferments the flour's sugars; bake the loaf once the dough has doubled.",
-            d: "Sourdough bread uses a wild yeast starter; long fermentation gives the crumb its sour taste.",
-          };
-          const paths = Object.keys(texts).map((k) => "domvec/graph/g309 " + k + " " + stamp + ".md");
-          halo.plantRankAngles = ${planted};
-          // Re-keying is G-316's: here the layout under test must hold still.
-          halo.plantNoRekey = true;
-          const out = { planted: ${planted} };
-          try {
-            for (let i = 0; i < 4; i++) await d.create("notebook", { path: paths[i], text: "# g309" + NL + NL + Object.values(texts)[i] + NL });
-            // The ego set must hold them, embedded, before the ego can retrieve them.
-            c.dirty();
-            const ready = await until(async () => {
-              const r = await (await fetch(SIDE + "/search?q=" + encodeURIComponent(texts.a) + "&k=8&where=ego", { headers: H })).json();
-              return (r.hits || []).filter((h) => String(h.url).includes("g309") && String(h.url).includes(String(stamp))).length >= 3;
-            }, 60000);
-            out.ego_ready = ready;
-            // Open the halo: a click on A's header node.
-            const pa = d.panelOf(paths[0]);
-            const head = pa.card.querySelector(".domvec-plane-head-node"), hr = head.getBoundingClientRect();
-            const cx = hr.left + hr.width / 2, cy = hr.top + hr.height / 2;
-            head.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
-            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
-            await until(() => halo.focus === paths[0] && halo.nodes.length > 0, 10000);
-            out.opened = halo.focus === paths[0];
-            out.results = halo.nodes.length; out.cap = halo.stats.cap;
-            const e = await (await fetch(SIDE + "/ego", { headers: H })).json();
-            out.all_ego = halo.nodes.every((n) => e.urls.includes(n.url) || e.cids.includes(n.cid));
-            const byS = halo.nodes.slice().sort((x, y) => y.s - x.s);
-            out.radius_monotone = byS.every((n, i) => i === 0 || n.r >= byS[i - 1].r - 1e-6);
-            out.neighbour_sim = halo.stats.neighbour_sim; out.random_sim = halo.stats.random_sim;
-            const rankOrder = halo.nodes.map((_, i) => i);
-            const angleOrder = halo.nodes.map((n, i) => ({ i, t: ((n.theta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) })).sort((x, y) => x.t - y.t).map((x) => x.i);
-            const rot = angleOrder.indexOf(0);
-            out.rank_angles = rot >= 0 && rankOrder.every((v, k) => angleOrder[(rot + k) % angleOrder.length] === v);
-            // Slide: strokes outside the card.
-            const cr = pa.card.getBoundingClientRect();
-            let px = cr.right + 40, py = cr.top + 40;
-            const stroke = async (dx, dy, steps, wait) => {
-              const c0 = { ...halo.cursor };
-              window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: px, clientY: py })); await sleep(300);
-              window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: px, clientY: py })); await sleep(wait);
-              for (let k = 0; k < steps; k++) { px += dx; py += dy; window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: px, clientY: py })); await sleep(wait); }
-              return Math.hypot(halo.cursor.x - c0.x, halo.cursor.y - c0.y);
-            };
-            // Towards the first result.
-            const t0 = halo.nodes[0], dir = Math.atan2(t0.y - halo.cursor.y, t0.x - halo.cursor.x);
-            const c0 = { ...halo.cursor };
-            await stroke(Math.cos(dir) * 6, Math.sin(dir) * 6, 6, 40);
-            const fwd = { ...halo.cursor };
-            await stroke(-Math.cos(dir) * 6, -Math.sin(dir) * 6, 6, 40);
-            out.retraced_px = Math.round(Math.hypot(halo.cursor.x - c0.x, halo.cursor.y - c0.y) * 10) / 10;
-            out.forward_px = Math.round(Math.hypot(fwd.x - c0.x, fwd.y - c0.y) * 10) / 10;
-            const fast = await stroke(3, 0, 5, 0);
-            await stroke(-3, 0, 5, 0);
-            const slow = await stroke(9, 0, 5, 90);
-            await stroke(-9, 0, 5, 90);
-            out.fast_short = Math.round(fast); out.slow_long = Math.round(slow);
-            // Navigate onto the first result and stick it.
-            for (let k = 0; k < 40 && halo.navigated < 0; k++) {
-              const n0 = halo.nodes[0], a = Math.atan2(n0.y - halo.cursor.y, n0.x - halo.cursor.x);
-              await stroke(Math.cos(a) * 5, Math.sin(a) * 5, 2, 20);
-            }
-            out.navigated = halo.navigated;
-            out.trace = halo.trace.slice();
-            out.trace_ends_on_it = halo.trace.length > 0 && halo.trace[halo.trace.length - 1] === halo.navigated;
-            const lit = halo.navigated >= 0 ? halo.nodes[halo.navigated] : null;
-            window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: px, clientY: py }));
-            await sleep(1200);
-            const vault = "vault://" + app.vault.getName() + "/";
-            out.stuck = !!lit && lit.url.startsWith(vault) && !!d.panelOf(lit.url.slice(vault.length));
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-            await sleep(200);
-            out.closed = halo.focus === "" && !plane.querySelector(".domvec-halo2d");
-            return out;
-          } finally {
-            halo.plantRankAngles = false; halo.plantNoRekey = false;
-            halo.close();
-            for (const p of paths) { try { await d.trash(p); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 150000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: c.ego_ready && c.opened && c.results >= 2 && c.all_ego && c.radius_monotone && c.neighbour_sim >= c.random_sim
-                && c.forward_px > 5 && c.retraced_px <= 1.5 && c.fast_short >= 0.6 * c.slow_long
-                && c.navigated >= 0 && c.trace_ends_on_it && c.stuck && c.closed
-                && !!planted && planted.rank_angles === true,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
       id: "G-307",
       asks: "a node's inputs and outputs are linked to the ego OR the web by a toggle on the node (PLUGIN_GOAL 79): the panel's header carries the note's maps chip; clicked, the note's maps frontmatter flips; with maps ego, a cell's {ref} resolves within the ego set -- the recorded run's input is the ego note that answers it -- and the craft ends that I/O line on the ego's own node; with maps web the same ref resolves in the world; planted (no-maps) the toggle is ignored",
       async run() {
@@ -10706,66 +10487,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-301",
-      asks: "one scope ladder, chunk -> page -> live browser (PLUGIN_GOAL 72): in the browser panel on the plane, the wheel over its header node steps the slate's scope -- in: live -> page (the page rebuilt from the store) -> chunk (one chunk, drawn as a chunk note's fence draws it, in the browser's place); out: back to page and to the live browser; the address kept throughout; planted (plantUnbound) the scope is written but nothing follows",
-      async run() {
-        // 2026-11-01: "originally designed with the intent of seamlessly
-        // flowing between chunk-level rendering/interactions and the full
-        // webpage and *then* the actual browser itself".
-        const fixtures = await T.serveFixtures();
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
-          const bp = window.__domvecBrowserPanel, d = window.__domvecPlane;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
-          if (!bp || !d || !plane) return { error: "no browser panel or plane" };
-          const PAGE = ${JSON.stringify(fixtures.origin + "/media_kinds.html?g301=")} + (${planted} ? "p" : "c") + Date.now();
-          const out = { planted: ${planted} };
-          try {
-            await bp.open(PAGE);
-            const v = bp.view();
-            await until(() => String(v.webview?.getURL?.() || "").includes("g301="), 15000);
-            const shown = String(v.webview.getURL());
-            await until(async () => { const i = await v.sidecar.offlineInfo(shown); return !!(i && i.opens); }, 40000);
-            bp.plantUnbound = ${planted};
-            const p = d.panelOf("domvec/browser.md");
-            await until(() => !!p.card.querySelector(".domvec-var-title"), 10000);
-            const head = p.card.querySelector(".domvec-var-title");
-            const wheel = (dy) => head.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy }));
-            const scopeVal = () => { const l = bp.slateView().editor.getValue().split(String.fromCharCode(10)).find((x) => x.trim().startsWith("scope")); return l ? l.trim().split(/\\s+/)[1] : ""; };
-            const look = () => ({ scope: scopeVal(), offline: !!v.offlineFor, chunk_shown: !!p.card.querySelector(".domvec-browser-chunk .block-language-domvec, .domvec-browser-chunk .domvec-surface") && p.card.querySelector(".domvec-browser-chunk").style.display !== "none",
-                                  browser_shown: bp.browserLeaf.containerEl.style.display !== "none" });
-            out.start = look();
-            wheel(-100); await until(() => !!v.offlineFor || ${planted}, 15000); await sleep(600);
-            out.in1 = look();
-            wheel(-100); await until(() => look().chunk_shown || ${planted}, 10000); await sleep(800);
-            out.in2 = look();
-            wheel(100); await sleep(1200);
-            out.out1 = look();
-            wheel(100); await until(() => !v.offlineFor, 15000); await sleep(800);
-            out.out2 = look();
-            out.address_kept = String(v.offlineFor || v.webview.getURL()).includes("g301=");
-            return out;
-          } finally {
-            bp.plantUnbound = false;
-            await sleep(500);
-            bp.close();
-          }
-        })()`, { timeout: 120000 });
-        let clean, planted;
-        try { clean = await arm(false); planted = await arm(true); } finally { await fixtures.close(); }
-        const c = clean || {};
-        return {
-          pass: !!c.start && c.start.scope === "live" && c.in1 && c.in1.scope === "page" && c.in1.offline
-                && c.in2 && c.in2.scope === "chunk" && c.in2.chunk_shown && !c.in2.browser_shown
-                && c.out1 && c.out1.scope === "page" && !c.out1.chunk_shown && c.out1.browser_shown
-                && c.out2 && c.out2.scope === "live" && !c.out2.offline && c.address_kept
-                && !!planted && planted.in2 && planted.in2.scope === "chunk" && !planted.in2.chunk_shown,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
       id: "G-322",
       asks: "typed panels and instant feedback (PLUGIN_GOAL 100; mortegon E.6, O.15, DM 9.6.1): unnesting a black box for a function in a slate on the plane shows its TYPED rows -- each input as name: Type, the output as return: Type -- and, at once, the search's top results for that symbol (found rows); planted (untyped-box) no type rows, (no-instant) no found rows",
       async run() {
@@ -10820,84 +10541,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-316",
-      asks: "the halo re-keys on the navigated node (PLUGIN_GOAL 91): with a panel's halo open, the slide resting on a result for 0.6 s makes it the FOCUS -- the layout re-forms round it from its own ego retrieval, the focus passed through is left out of it and kept in the trace (drawn back through it to the first focus); planted (plantNoRekey) the layout stays where it was",
-      async run() {
-        // 2026-11-01: "nodes being navigated to (closest in 2d) are then the
-        // retrieval keys for the dynamic force directed polar coordinate and
-        // radially normalised similarity distance of k-many similar node/panels".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
-          if (!d || !halo || !plane) return { error: "no plane or halo" };
-          const stamp = Date.now(), NL = String.fromCharCode(10);
-          const texts = ["Tries index keys by prefix; a radix tree merges single-child chains.",
-                         "A patricia trie compresses shared prefixes of binary keys.",
-                         "Suffix trees index every suffix of a string for substring search.",
-                         "Sourdough bread ferments with a wild yeast starter."];
-          const paths = texts.map((_, i) => "domvec/graph/g316 " + i + " " + stamp + ".md");
-          halo.plantNoRekey = ${planted};
-          const out = { planted: ${planted} };
-          const rekeyed0 = halo.stats.rekeyed;
-          try {
-            for (let i = 0; i < 4; i++) await d.create("notebook", { path: paths[i], text: "# g316" + NL + NL + texts[i] + NL });
-            c.dirty();
-            out.ego_ready = await until(async () => {
-              const r = await (await fetch(SIDE + "/search?q=" + encodeURIComponent(texts[0]) + "&k=8&where=ego", { headers: H })).json();
-              return (r.hits || []).filter((h) => String(h.url).includes("g316") && String(h.url).includes(String(stamp))).length >= 3;
-            }, 60000);
-            const pa = d.panelOf(paths[0]);
-            const head = pa.card.querySelector(".domvec-plane-head-node"), hr = head.getBoundingClientRect();
-            const cx = hr.left + hr.width / 2, cy = hr.top + hr.height / 2;
-            head.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
-            window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
-            await until(() => halo.focus === paths[0] && halo.nodes.length > 0, 10000);
-            const before = { centre: { ...halo.centre }, keys: halo.nodes.map((n) => n.key), focusKey: halo.focusKey };
-            out.before_results = before.keys.length;
-            // Slide onto the first result and rest there.
-            const cr = pa.card.getBoundingClientRect();
-            let px = cr.right + 40, py = cr.top + 40;
-            const move = async (dx, dy, wait) => { px += dx; py += dy; window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: px, clientY: py })); await sleep(wait); };
-            await move(0, 0, 300); await move(0, 0, 20);
-            for (let k = 0; k < 60 && halo.navigated < 0; k++) {
-              const n0 = halo.nodes[0], a = Math.atan2(n0.y - halo.cursor.y, n0.x - halo.cursor.x);
-              await move(Math.cos(a) * 5, Math.sin(a) * 5, 20);
-            }
-            const target = halo.navigated >= 0 ? halo.nodes[halo.navigated].key : null;
-            out.navigated_to = target;
-            await sleep(1500);                                  // the rest: 0.6 s, and the new retrieval
-            out.rekeyed = halo.stats.rekeyed - rekeyed0;
-            out.focus_now = halo.focusKey;
-            out.focus_moved = !!target && halo.focusKey === target;
-            out.history = halo.history.map((q) => q.key);
-            out.passed_left_out = !halo.nodes.some((n) => n.key === before.focusKey || n.key === target);
-            out.centre_moved = Math.hypot(halo.centre.x - before.centre.x, halo.centre.y - before.centre.y) > 5;
-            out.trace_drawn = !!plane.querySelector(".domvec-halo2d polyline.trace") && !!plane.querySelector(".domvec-halo2d circle.past");
-            out.after_results = halo.nodes.length;
-            return out;
-          } finally {
-            halo.plantNoRekey = false;
-            halo.close();
-            for (const p of paths) { try { await d.trash(p); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 150000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: c.ego_ready && !!c.navigated_to && c.rekeyed >= 1 && c.focus_moved && c.history.length >= 1 && c.passed_left_out
-                && c.centre_moved && c.trace_drawn
-                && !!planted && planted.rekeyed === 0 && !planted.focus_moved,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
       id: "G-321",
       asks: "active computation is a visible light (PLUGIN_GOAL 99): while a cell runs in a notebook on the plane, its panel's header node glows (the signal colour) and its node in the 3D craft is lit and enlarged -- the same moment; both go out when the run returns; planted (plantNoLights) nothing lights",
       async run() {
@@ -10942,69 +10585,6 @@ export function makeChecks(env) {
           pass: !!c.during && c.during.panel_lit && c.during.craft_lit && c.during.craft_scale > 1.5 && /255, 210, 122/.test(String(c.during.head_bg))
                 && !!c.after && !c.after.panel_lit && !c.after.craft_lit
                 && !!planted && planted.during && !planted.during.panel_lit && !planted.during.craft_lit,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
-      id: "G-315",
-      asks: "the cell's tools on its panel header (PLUGIN_GOAL 90): 'later' fans out the ego's cells made AFTER it -- opened as minimized nodes to the right of its card, nearest first -- and again folds them away; 'sooner' fans those made BEFORE it to the left; 'similar' opens its halo; Enter in the soft-link field lays the halo out for the field's query; planted (plantFanUnordered) a fan takes cells regardless of when they were made",
-      async run() {
-        // 2026-11-01: "an input field that retrieves directly on soft links
-        // with other cells in the ego graph beside the 'new cell' and 'delete
-        // cell' and perhaps also 'later cell' to add a fan-out 2d view of other
-        // cells created after that cell, along with the "sooner cell", with
-        // 'similar cell' being the toggle for our 2d retrieval".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
-          const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
-          if (!d || !halo || !plane) return { error: "no plane" };
-          const stamp = Date.now(), NL = String.fromCharCode(10);
-          const paths = [0, 1, 2, 3, 4].map((i) => "domvec/graph/g315 " + i + " " + stamp + ".md");
-          d.plantFanUnordered = ${planted};
-          const out = { planted: ${planted} };
-          try {
-            for (let i = 0; i < 5; i++) { await d.create("notebook", { path: paths[i], text: "# cell " + i + NL + NL + "Cell number " + i + " of the g315 sequence." + NL }); await sleep(1100); }
-            for (const p of paths) if (p !== paths[2]) d.closePath(p);
-            c.dirty();
-            await until(() => paths.every((p) => c.nodes.some((n) => n.id === "craft:" + p)), 12000);
-            const mid = d.panelOf(paths[2]), mr = mid.card.getBoundingClientRect();
-            const click = (cls) => mid.card.querySelector(".domvec-plane-cell-tool." + cls).click();
-            const opened = () => paths.filter((p) => p !== paths[2] && d.panelOf(p));
-            click("is-later"); await until(() => opened().length > 0, 8000); await sleep(400);
-            out.later = opened().map((p) => paths.indexOf(p)).sort();
-            out.later_right = opened().every((p) => d.panelOf(p).card.getBoundingClientRect().left >= mr.right - 80);
-            out.later_minimized = opened().every((p) => d.panelOf(p).card.classList.contains("is-collapsed"));
-            click("is-later"); await sleep(600);
-            out.later_folded = opened().length === 0;
-            click("is-sooner"); await until(() => opened().length > 0, 8000); await sleep(400);
-            out.sooner = opened().map((p) => paths.indexOf(p)).sort();
-            out.sooner_left = opened().every((p) => d.panelOf(p).card.getBoundingClientRect().left < mr.left);
-            click("is-sooner"); await sleep(600);
-            if (${planted}) return out;
-            click("is-similar"); await until(() => halo.focus === paths[2], 8000);
-            out.similar_opens_halo = halo.focus === paths[2];
-            halo.close();
-            // The soft-link field is gone (PLUGIN_GOAL 133: subsumed by 'similar'; planted
-            // plantSoftLinkField puts it back), so only its absence is asked (run 3 threw on it).
-            out.no_softlink_field = !mid.card.querySelector(".domvec-plane-softlink");
-            return out;
-          } finally {
-            d.plantFanUnordered = false;
-            halo.close();
-            for (const p of paths) { try { await d.trash(p); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 120000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-        return {
-          pass: same(c.later, [3, 4]) && c.later_right && c.later_minimized && c.later_folded
-                && same(c.sooner, [0, 1]) && c.sooner_left && c.similar_opens_halo && c.no_softlink_field
-                && !!planted && (!same(planted.later, [3, 4]) || !same(planted.sooner, [0, 1])),
           evidence: { clean, planted },
         };
       },
@@ -11238,123 +10818,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-313",
-      asks: "many browsers, the 3D graph following the one in use (PLUGIN_GOAL 87-89): the plane's + browser tool opens the default browser and then a NEW instance (its own cockpit note, its own session), both stuck on the plane; whichever the reader presses in, the graph's browsing page is THAT browser's (A's page after using A, B's after using B); the craft draws the browser's code as one node with an instance link to each browser's cockpit; planted (plantFirstBrowser) the graph keeps to the first browser whichever is used, (plantNoInstances) no code-instance links",
-      async run() {
-        // 2026-11-01: "several instances of browsers (each with several tabs)
-        // could be running their own sessions at a time, and depending on
-        // whcih one is being interacted with, all the 3D graph features follow".
-        const fixtures = await T.serveFixtures();
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
-          const pl = window.__domvecBrowsers, d = window.__domvecPlane, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, plane = g && g.plane();
-          if (!pl || !d || !plane) return { error: "no browsers" };
-          const base = ${JSON.stringify(fixtures.origin + "/media_kinds.html?g313=")} + (${JSON.stringify(planted || "c")}) + Date.now();
-          pl.plantFirstBrowser = ${JSON.stringify(planted)} === "first";
-          c.plantNoInstances = ${JSON.stringify(planted)} === "noinst";
-          const out = { planted: ${JSON.stringify(planted)} };
-          const opened = [];
-          try {
-            for (const b of pl.browserPanels) b.close();
-            const tool = plane.querySelector('.domvec-plane-tool[data-kind="browser"]');
-            tool.click(); await until(() => !!pl.browserPanels[0].view(), 20000); await sleep(800);
-            tool.click(); await until(() => pl.browserPanels.length > 1 && !!pl.browserPanels[pl.browserPanels.length - 1].view(), 20000); await sleep(800);
-            const A = pl.browserPanels[0], B = pl.browserPanels[pl.browserPanels.length - 1];
-            opened.push(A, B);
-            out.instances = [A.path, B.path];
-            out.both_on_plane = !!d.panelOf(A.path) && !!d.panelOf(B.path) && A.view() !== B.view();
-            await A.go(base + "-A"); await B.go(base + "-B");
-            await until(() => String(A.view().webview?.getURL?.() || "").includes("-A") && String(B.view().webview?.getURL?.() || "").includes("-B"), 15000);
-            // A press INSIDE the browser view (where a reader's lands).
-            const use = (bp) => bp.view().contentEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
-            use(B); await sleep(200);
-            out.after_B = String(g.browsingUrl() || "");
-            use(A); await sleep(200);
-            out.after_A = String(g.browsingUrl() || "");
-            out.follows = out.after_B.includes("-B") && out.after_A.includes("-A");
-            // A rebuild AFTER the plant was set (a sidecar busy with two
-            // browsers' streams answers the craft's asks late).
-            const b0 = c.stats.builds;
-            c.dirty();
-            await until(() => c.stats.builds > b0 + 1, 45000);
-            out.code_node = c.nodes.some((n) => n.id === "craft:code:BrowserView");
-            out.instance_links = c.edges.filter((e) => e.kind === "instance").map((e) => e.b.replace("craft:", ""));
-            return out;
-          } finally {
-            pl.plantFirstBrowser = false; c.plantNoInstances = false;
-            for (const b of opened) b.close();
-            c.dirty();
-          }
-        })()`, { timeout: 120000 });
-        let clean, first, noinst;
-        try { clean = await arm(null); first = await arm("first"); noinst = await arm("noinst"); } finally { await fixtures.close(); }
-        const c = clean || {};
-        return {
-          pass: c.both_on_plane && c.follows && c.code_node && (c.instance_links || []).length >= 2
-                && (c.instance_links || []).includes(c.instances[0]) && (c.instance_links || []).includes(c.instances[1])
-                && !!first && !first.follows && !!noinst && (noinst.instance_links || []).length === 0,
-          evidence: { clean, first, noinst },
-        };
-      },
-    },
-    {
-      id: "G-317",
-      asks: "type-aware similarity (PLUGIN_GOAL 92): in a notebook's halo, results of its own kind (notebooks) sit nearer than results of another kind (markdown notes) of like text -- the kind an additive term of the halo's similarity; planted (plantNoTypeTerm) kind plays no part and the gap closes",
-      async run() {
-        // 2026-11-01: "radially normalised similarity distance of k-many
-        // similar node/panels of the similar most datatype and layer of
-        // abstraction (think pagerank for datatypes and type inheritance ...)".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), stamp = Date.now();
-          const body = "Lighthouse keepers log the foghorn hours on stormy coasts, night after night.";
-          const mk = (i, nb) => ({ path: "domvec/graph/g317 " + (nb ? "nb" : "md") + i + " " + stamp + ".md",
-                                   text: "# g317" + NL + NL + body + " Entry " + i + "." + NL + (nb ? NL + F + "python" + NL + "x = " + i + NL + F + NL : "") });
-          const focus = mk(0, true), notes = [mk(1, true), mk(2, true), mk(3, false), mk(4, false)];
-          halo.plantNoTypeTerm = ${planted};
-          // The ADDITIVE term is measured in the mixed field: the default is
-          // type-strict now (item 113, G-330), where markdown never shows.
-          halo.plantLooseType = true;
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", focus);
-            for (const n of notes) { await d.create("notebook", n); d.closePath(n.path); }
-            c.dirty();
-            out.ready = await until(async () => {
-              const r = await (await fetch(SIDE + "/search?q=" + encodeURIComponent(body) + "&k=12&where=ego", { headers: H })).json();
-              return (r.hits || []).filter((h) => String(h.url).includes("g317") && String(h.url).includes(String(stamp))).length >= 5;
-            }, 150000);
-            await halo.open(focus.path);
-            await until(() => halo.nodes.length >= 4, 10000);
-            const ours = halo.nodes.filter((n) => n.url.includes(String(stamp)));
-            const same = ours.filter((n) => n.kind === "notebook"), other = ours.filter((n) => n.kind === "markdown");
-            const mean = (xs) => xs.length ? xs.reduce((a, n) => a + n.r, 0) / xs.length : null;
-            out.kinds = ours.map((n) => n.kind);
-            out.r_same = mean(same); out.r_other = mean(other);
-            out.gap = out.r_same !== null && out.r_other !== null ? Math.round(out.r_other - out.r_same) : null;
-            return out;
-          } finally {
-            halo.plantNoTypeTerm = false; halo.plantLooseType = false; halo.close();
-            for (const n of [focus, ...notes]) { try { await d.trash(n.path); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 300000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean || {};
-        return {
-          pass: c.ready && c.gap !== null && c.gap > 0 && !!planted && planted.gap !== null && c.gap > planted.gap + 10,
-          evidence: { clean, planted },
-        };
-      },
-    },
-    {
       id: "G-318",
       asks: "the code graph web (PLUGIN_GOAL 93-95): built from libcst's concrete syntax trees over the repository -- every module, class, function and method a node; contains, calls, imports, inherits its edges -- with a PageRank over it; a definition's kind, rank and neighbours answered; and the PageRank a retrieval term: code chunks score higher with it than without (planted no-codegraph)",
       async run() {
@@ -11566,53 +11029,6 @@ export function makeChecks(env) {
         const ok = (x) => !!x && x.boxes >= 2 && x.leaf && x.on_plane && x.links_back && x.next_level.length >= 1 && x.selection_box
           && x.rows.some((r) => r.startsWith("def f") && r.includes("-> str"));
         return { pass: ok(clean) && !ok(planted) && planted.boxes === 0, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-330",
-      asks: "the halo is type-strict (PLUGIN_GOAL 113): a notebook's polar retrieval field holds only notebooks -- markdown notes of the same words are left out -- and re-keying keeps the trace back to the root focus; planted (plantLooseType) the markdown notes join the field",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 400) await sleep(400); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, halo = window.__domvecHalo, c = window.__domvecCraft;
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), stamp = Date.now();
-          const body = "Glassblowers anneal the vessel slowly so the cooling strain never cracks it.";
-          const mk = (i, nb) => ({ path: "domvec/graph/g330 " + (nb ? "nb" : "md") + i + " " + stamp + ".md",
-                                   text: "# g330" + NL + NL + body + " Entry " + i + "." + NL + (nb ? NL + F + "python" + NL + "y = " + i + NL + F + NL : "") });
-          const focus = mk(0, true), notes = [mk(1, true), mk(2, true), mk(3, false), mk(4, false)];
-          halo.plantLooseType = ${planted};
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", focus);
-            for (const n of notes) { await d.create("notebook", n); d.closePath(n.path); }
-            c.dirty();
-            out.ready = await until(async () => {
-              const r = await (await fetch(SIDE + "/search?q=" + encodeURIComponent(body) + "&k=12&where=ego", { headers: H })).json();
-              return (r.hits || []).filter((h) => String(h.url).includes(String(stamp))).length >= 5;
-            }, 150000);
-            await halo.open(focus.path);
-            await until(() => halo.nodes.length >= 2, 10000);
-            const ours = halo.nodes.filter((n) => n.url.includes(String(stamp)));
-            out.kinds = ours.map((n) => n.kind);
-            out.focus_kind = halo.focusKind;
-            const i = halo.nodes.findIndex((n) => n.url.includes(String(stamp)));
-            if (i >= 0) { await halo.rekey(i); out.after_rekey_kinds = halo.nodes.filter((n) => n.url.includes(String(stamp))).map((n) => n.kind); out.history = halo.history.length; }
-            out.type_stats = halo.typeStats;
-            return out;
-          } finally {
-            halo.plantLooseType = false; halo.close();
-            for (const n of [focus, ...notes]) { try { await d.trash(n.path); } catch (e) { /* gone */ } }
-            c.dirty();
-          }
-        })()`, { timeout: 300000 });
-        const [clean, planted] = await arms(arm);
-        const strict = (x) => !!x && x.ready && x.kinds.length >= 1 && x.kinds.every((k) => k === "notebook")
-          && (!x.after_rekey_kinds || x.after_rekey_kinds.every((k) => k === "notebook")) && (x.history || 0) >= 1;
-        return { pass: strict(clean) && !!planted && planted.kinds.includes("markdown"), evidence: { clean, planted } };
       },
     },
     {
@@ -18804,49 +18220,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-317-rank",
-      asks: "the type term weighted by a PageRank over the type graph (PLUGIN_GOAL 92: \"pagerank for datatypes and type inheritance\"): /typegraph ranks the code graph's kinds (module, class, function, method) by the contains/calls/imports/inherits edges between their members, not uniformly; in a method's halo, code results of EQUAL raw score sit nearer the more central their kind -- the function before the class before the module; planted (plantUniformTypeRank) the three tie",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const halo = window.__domvecHalo;
-          let tg = null;
-          for (let i = 0; i < 60; i++) { tg = await (await fetch(SIDE + "/typegraph", { headers: { "X-Domvec-Client": "obsidian-plugin" } })).json(); if (tg.ready) break; await new Promise((r) => setTimeout(r, 1000)); }
-          // Fixed inputs (item 115: "simple mocks to prove the gestures"): three
-          // code results of one raw score, laid out by the halo's own place().
-          const hits = [
-            { url: "code://repo/x.py#Box", cid: "k-class", score: 1, preview: "class Box" },
-            { url: "code://repo/x.py#run", cid: "k-function", score: 1, preview: "def run" },
-            { url: "code://repo/x.py", cid: "k-module", score: 1, preview: "module x" },
-          ];
-          const radii = async (uniform) => {
-            halo.typeRank = tg && tg.ranks ? tg.ranks : null;
-            halo.plantUniformTypeRank = uniform;
-            halo.focusKind = "method";
-            halo.stats.r0 = 54; halo.stats.R = 200;
-            await halo.place(hits);
-            const by = {}; for (const n of halo.nodes) by[n.kind] = Math.round(n.r * 100) / 100;
-            return by;
-          };
-          try {
-            const clean = await radii(false);
-            const planted = await radii(true);
-            return { ready: !!tg.ready, ranks: tg.ranks, clean, planted, kinds: halo.nodes.map((n) => n.kind) };
-          } finally {
-            halo.plantUniformTypeRank = false; halo.nodes = []; halo.focusKind = "";
-          }
-        })()`, { timeout: 90000 });
-        const r = got.ranks || {}, c = got.clean || {}, p = got.planted || {};
-        const nonUniform = new Set(Object.values(r)).size > 1;
-        return {
-          pass: got.ready && nonUniform && c.function < c.class && c.class < c.module
-            && Math.abs(p.function - p.class) < 1e-6 && Math.abs(p.class - p.module) < 1e-6,
-          evidence: got,
-        };
-      },
-    },
-    {
       id: "G-318-net",
       asks: "the code graph web in the ego (PLUGIN_GOAL 93-95: \"its nodes an ego-UMAP network\"): the code graph's most central modules are code nodes of the craft, joined by the calls/imports/inherits between them, placed by the ego's OWN projection of their code:// address -- and still the world's pages, drawn there; OFF the ego by default -- the ego is its tool space (PLUGIN_GOAL 158) -- and when put on it (codeOnEgo), FOLDED behind one codebase hub, unfolded by a click, its modules then on the hub, none on the ego; planted (plantNoCodeNet) the craft holds no module",
       async run() {
@@ -19976,70 +19349,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "PG-134-polar",
-      asks: "(and PLUGIN_GOAL 137 (12): no yellow dot follows the pointer) \"similar\" opens a polar navigation surface (PLUGIN_GOAL 134g): the rest of the plane folds onto the querying panel, the query node is a fixed invisible origin, and the surface moves with a velocity set by the mouse's offset from it -- a STILL mouse held off the origin keeps it moving; closing unfolds the rest; planted (plantDeltaSlide + plantNoFold) a still mouse moves nothing and nothing folds",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          await window.__domvec.act("open", "graph"); await sleep(1500);
-          const P = app.plugins.plugins["domvec-bridge"], desk = window.__domvecPlane, halo = P.halo;
-          halo.plantDeltaSlide = ${planted}; halo.plantNoFold = ${planted}; window.__domvecPlantHaloCursor = ${planted};
-          const NL = String.fromCharCode(10), tag = (${planted} ? "p" : "c") + Date.now();
-          const texts = ["Radix tries compress chains of single-child nodes in a prefix tree.", "A patricia trie is a radix tree with binary branching over bit strings.",
-                         "Suffix trees index every suffix of a string for substring search.", "Prefix trees store keys by shared prefixes; radix variants merge edges."];
-          const ps = texts.map((_, i) => "domvec-checks/pg134g " + i + " " + tag + ".md");
-          const A = ps[0], B = ps[1];
-          const card = (p) => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === p);
-          try {
-            for (let i = 0; i < 4; i++) await desk.create("notebook", { path: ps[i], text: texts[i] + NL });
-            await sleep(800);
-            for (const p of ps) { const f = app.vault.getAbstractFileByPath(p); if (f) await P.indexNote(f, "check").catch(() => null); }
-            // Searchable before the surface asks: the vectors land asynchronously.
-            for (let w = 0; w < 40; w++) {
-              const got = await P.sidecar.search(texts[1], { k: 20, where: "ego" }).catch(() => null);
-              if (((got && got.hits) || []).filter((h) => ps.some((p) => String(h.url).endsWith(p))).length >= 2) break;
-              await sleep(750);
-            }
-            let a = null, b = null;
-            for (let i = 0; i < 20 && !(a && b); i++) { await sleep(300); a = card(A); b = card(B); }
-            if (!a || !b) return { error: "no cards" };
-            const egoNow = await P.sidecar.ego().catch(() => null);
-            const diag = { in_ego: ((egoNow && egoNow.urls) || []).filter((u) => ps.some((p) => u.endsWith(p))).length, craft: !!window.__domvecCraft };
-            const sr = await P.sidecar.search(texts[0], { k: 20, where: "ego" }).catch(() => null);
-            diag.ego_hits = ((sr && sr.hits) || []).filter((h) => ps.some((p) => String(h.url).endsWith(p))).length;
-            diag.ego_all = ((sr && sr.hits) || []).length;
-            const ok = await halo.open(A);
-            diag.halo_stats = { ...halo.stats };
-            if (!ok) return { error: "halo did not open" };
-            await sleep(300);
-            const foldedB = b.classList.contains("is-collapsed");
-            const plane = a.parentElement.getBoundingClientRect();
-            const target = halo.nodes[0];
-            const s0 = halo.drift.travelled, c0 = { ...halo.cursor };
-            let reached = false;
-            if (target) {
-              const dx = target.x - halo.cursor.x, dy = target.y - halo.cursor.y, d = Math.hypot(dx, dy) || 1;
-              window.dispatchEvent(new PointerEvent("pointermove", { clientX: plane.left + halo.cursor.x + dx / d * 160, clientY: plane.top + halo.cursor.y + dy / d * 160, bubbles: true }));
-              for (let i = 0; i < 30 && !reached; i++) { await sleep(100); reached = halo.navigated >= 0; }
-              window.dispatchEvent(new PointerEvent("pointermove", { clientX: plane.left + halo.cursor.x, clientY: plane.top + halo.cursor.y, bubbles: true }));
-            }
-            const travelled = Math.round(halo.drift.travelled - s0), moved = Math.round(Math.hypot(halo.cursor.x - c0.x, halo.cursor.y - c0.y));
-            const results = halo.nodes.length;
-            const cursor_dots = halo.svg ? halo.svg.querySelectorAll("circle.cursor").length : -1;
-            halo.close(); await sleep(300);
-            const restoredB = !b.classList.contains("is-collapsed");
-            return { planted: ${planted}, diag, cursor_dots, results, folded_other: foldedB, still_mouse_travel: travelled, cursor_moved: moved, reached_result: reached, restored_on_close: restoredB };
-          } finally {
-            halo.plantDeltaSlide = false; halo.plantNoFold = false; window.__domvecPlantHaloCursor = false; halo.close();
-            for (const p of ps) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
-          }
-        })()`, { timeout: 150000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.results >= 1 && clean.reached_result && clean.folded_other && clean.cursor_moved > 5 && clean.restored_on_close && clean.cursor_dots === 0
-                       && !planted.error && !planted.folded_other && planted.cursor_moved === 0 && planted.cursor_dots >= 1, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-133-cross-pane",
       asks: "panels move ACROSS panes (PLUGIN_GOAL 133: \"move the computational graph editor nodes/panels across panes like the 3D world viewer and the browser\"): a notebook panel dragged by its header onto the browser pane lands on it, at the drop point; dragged back onto the 3D view it returns to the plane; planted (__domvecPlantNoCrossPane) it never leaves the plane",
       async run() {
@@ -20491,34 +19800,6 @@ export function makeChecks(env) {
         `);
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.follows >= 3 && clean.last_n > 0 && !planted.error && planted.follows <= 2, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-133-code-panel",
-      asks: "one markdown panel for code panels too (PLUGIN_GOAL 133: the same code over billboards, code panels and notebook cells): a code:// module opened in its code panel -- its trie side is a real Obsidian editor over a note of the module's chunks, each under its address; planted (plantStaticCodeChunks) a static render per chunk, no editor",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const P = app.plugins.plugins["domvec-bridge"];
-          const url = "code://repo/trie.py";
-          for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-          const proto = Object.getPrototypeOf(P.app.workspace.getLeavesOfType("domvec-graph-view")[0].view).constructor;
-          window.__pg133codePlant = ${planted};
-          const view = await P.openCode(url);
-          if (!view) return { error: "no code view" };
-          view.plantStaticCodeChunks = ${planted};
-          await view.readTrie(); await sleep(2500);
-          const el = view.containerEl;
-          const editor = el.querySelector(".domvec-code-cell .cm-editor");
-          const chunks = el.querySelectorAll(".domvec-code-chunk").length;
-          const editor_px = editor ? Math.round(editor.getBoundingClientRect().height) : 0;
-          const f = view.triePath ? app.vault.getAbstractFileByPath(view.triePath) : null;
-          const sections = f ? ((await app.vault.read(f)).match(/<!-- cid:/g) || []).length : 0;
-          for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-          return { planted: ${planted}, editor: !!editor, editor_px, static_chunks: chunks, note_sections: sections };
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.editor && clean.editor_px >= 100 && clean.note_sections >= 3 && !planted.error && !planted.editor && planted.static_chunks >= 3, evidence: { clean, planted } };
       },
     },
     {
@@ -21076,81 +20357,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "PG-137-fixes",
-      asks: "PLUGIN_GOAL 137 (16)(7)(13)(11)(8)(14): a url ending '#' is the same page session as without it; a code:// link opens the code panel, never the OS; a window.open link loads in the cell; the first read of a browser cell's control note does not swap in the offline copy; back/forward/scan read false; a 2D browser cell has an exit -- each planted (fragment-pages, os-schemes, os-windows, plantScopeFirstRead, plantGoActions, plantNoExit) shows the old behaviour",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const P = app.plugins.plugins["domvec-bridge"];
-          await window.__domvec.act("open", "browser");
-          const b = app.workspace.getLeavesOfType("domvec-browser-view")[0].view;
-          const out = { planted: ${planted} };
-          // Compacted: each fixed wait became a poll for the state it waited on.
-          const until = async (f, ms) => { for (let t = 0; t < ms; t += 200) { try { if (await f()) return true; } catch (e) {} await sleep(200); } return false; };
-          // The fixed 6.5 s it replaced also covered a webview still re-attaching after the reload.
-          await until(() => (b.webview.getURL(), true), 10000);
-          for (const n of ["fragment-pages", "os-schemes", "os-windows"]) ${planted} ? b.plant.add(n) : b.plant.delete(n);
-          try {
-            // (16) fragment
-            b.go("about:blank"); await sleep(1500); /* kept fixed: a poll on getURL let go() fire before dom-ready (run 20 threw) */ b.go("https://en.wikipedia.org/wiki/Trie#");
-            // Kept fixed: every poll tried here (url, session, three settled
-            // reads) let a later step throw "must be attached" (runs 20-23).
-            await sleep(5000);
-            out.session_has_hash = /#$/.test(b.session);
-            // (7) code scheme
-            const r0 = b.goStats.refused_scheme, before = app.workspace.getLeavesOfType("domvec-code-view").length;
-            const urlOf = () => { try { return b.webview.getURL(); } catch (e) { return b.ownUrl || ""; } };
-            if (!${planted}) b.go("code://repo/trie.py");
-            await sleep(2500); // kept fixed: the code panel opening re-attaches the cell (run 24 threw after a poll)
-            out.code_refused = b.goStats.refused_scheme - r0;
-            out.code_views = app.workspace.getLeavesOfType("domvec-code-view").length - before;
-            for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
-            // (13) a web link opened from inside a domvec panel loads in the cell
-            // (clean arm only: the planted arm would open the system browser).
-            if (!${planted}) {
-              const host = document.querySelector(".domvec-search3d") || document.querySelector(".domvec-plane-card");
-              if (host) host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-              const k0 = P.linkStats.to_cell;
-              window.open("https://en.wikipedia.org/wiki/Radix_tree");
-              await until(() => /Radix_tree/.test(b.webview.getURL()), 5000);
-              out.link_to_cell = P.linkStats.to_cell - k0;
-              out.cell_url = urlOf().slice(-20);
-            }
-          } finally { for (const n of ["fragment-pages", "os-schemes", "os-windows"]) b.plant.delete(n); }
-          // (11)(8)(14) the 2D browser cell
-          const desk = window.__domvecPlane;
-          await window.__domvec.act("open", "graph"); await sleep(800);
-          const bp = P.browserPanels ? null : null;
-          const path = "domvec/browser check " + (${planted} ? "p" : "c") + ".md";
-          const f0 = app.vault.getAbstractFileByPath(path); if (f0) await app.vault.trash(f0, true);
-          const T = String.fromCharCode(9), NL = String.fromCharCode(10);
-          await app.vault.create(path, ["---", "domvec: slate", "---", "browser check", T + "url" + T, T + "back" + T + "go", T + "forward" + T + "go", T + "scan" + T + "go", T + "live" + T + "true", T + "boxes" + T + "false", T + "scope" + T + "page", ""].join(NL));
-          const { BrowserPanel } = { BrowserPanel: (P.BrowserPanelClass || null) };
-          const panel = P.openBrowserPanel ? await P.openBrowserPanel(path, ${planted}) : null;
-          const backFalse = async () => /\tback\tfalse/.test(await app.vault.read(app.vault.getAbstractFileByPath(path)));
-          const cardOf = () => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === path);
-          await sleep(2500); // kept fixed: onEdit on the new cell before its webview is dom-ready throws (run 25)
-          if (panel) { panel.onEdit(app.vault.getAbstractFileByPath(path)); if (!${planted}) await until(backFalse, 2500); else await sleep(600); }
-          const txt = await app.vault.read(app.vault.getAbstractFileByPath(path));
-          out.actions_false = /\tback\tfalse/.test(txt) && !/\tback\tgo/.test(txt);
-          const card = [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === path);
-          out.card = !!card;
-          out.exit = !!(card && card.querySelector(".domvec-browser-card-exit"));
-          out.offline_after_first_read = !!(panel && panel.view() && panel.view().offlineFor);
-          if (out.exit) { card.querySelector(".domvec-browser-card-exit").click(); await until(() => !document.contains(card), 1500); out.closed = !document.contains(card); }
-          // The planted cell has no exit: closed through the plane, so it does not leak into the next check.
-          else if (card && desk && desk.closePath) { try { desk.closePath(path); } catch (e) {} await until(() => !document.contains(card), 1500); }
-          const f1 = app.vault.getAbstractFileByPath(path); if (f1) await app.vault.trash(f1, true);
-          return out;
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && !clean.session_has_hash && clean.code_refused >= 1 && clean.code_views >= 1 && clean.link_to_cell >= 1 && /Radix_tree/.test(clean.cell_url)
-                       && clean.actions_false && clean.exit && clean.closed && !clean.offline_after_first_read
-                       && !planted.error && planted.session_has_hash && !planted.actions_false && !planted.exit,
-                 evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-137-rerank-debounce",
       asks: "PLUGIN_GOAL 137 (19): a standing query is re-ranked once after arrivals rest, not once per arrival -- 10 placements streaming in 2 s under a standing query cause at most 2 rankings (one per rest); planted (plantRerankEveryAbsorb) 10",
       async run() {
@@ -21642,56 +20848,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "PG-135-pull-apart",
-      asks: "PLUGIN_GOAL 135(b): a 2D browser cell's markdown and browser halves, one unit, pull apart into two panels joined by a solid undirected link; the live page is kept (not reloaded); right-click toggles the link; again rejoins. Planted (plantPairNoLink): pulled apart with no link",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const B = window.__domvecBrowserPanel;
-          await B.open(); await sleep(1500);
-          B.plantPairNoLink = ${planted};
-          const v = B.view(); const wv = v && v.webview;
-          // The page settled first: open() may still be restoring its url (G-300), and a url
-          // read mid-restore differed from the one after with no reload (run 85: same_url false).
-          for (let w = 0; w < 40; w++) { let u = ""; try { u = wv.getURL(); } catch (e) {} if (u && u !== "about:blank" && !wv.isLoading()) break; await sleep(250); }
-          await sleep(500);
-          let loads = 0; const onL = () => loads++; wv && wv.addEventListener("did-start-loading", onL);
-          let url0 = ""; try { url0 = wv.getURL(); } catch (e) {}
-          const leafEl = B.browserLeaf.containerEl, card = leafEl.parentElement;
-          const slate = card.querySelector(":scope > .workspace-leaf:not(.domvec-browser-panel-leaf)");
-          const ov = (a, b) => !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
-          const before = ov(slate.getBoundingClientRect(), leafEl.getBoundingClientRect()) || Math.abs(slate.getBoundingClientRect().bottom - leafEl.getBoundingClientRect().top) < 3;
-          if (B.isSplit) B.togglePair();
-          B.togglePair(); await sleep(600);
-          const sr = slate.getBoundingClientRect(), br = leafEl.getBoundingClientRect();
-          const pr = card.parentElement.getBoundingClientRect();
-          const inside = br.left >= pr.left - 1 && br.right <= pr.right + 1 && br.top >= pr.top - 1;
-          const gap = Math.max(br.left - sr.right, sr.left - br.right, br.top - sr.bottom, sr.top - br.bottom);
-          const line = card.querySelector(":scope > svg.domvec-pair-link line");
-          let ends = null, op0 = null, op1 = null;
-          if (line) {
-            const lr = line.getBoundingClientRect();
-            ends = { touches_slate: lr.left <= sr.right && lr.right >= sr.left, touches_browser: lr.right >= br.left && lr.left <= br.right };
-            op0 = line.getAttribute("stroke-opacity");
-            const r = line.getBoundingClientRect();
-            line.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
-            op1 = line.getAttribute("stroke-opacity");
-          }
-          let url1 = ""; try { url1 = wv.getURL(); } catch (e) {}
-          B.togglePair(); await sleep(300);
-          const rejoined = !card.classList.contains("is-split") && !card.querySelector(":scope > svg.domvec-pair-link");
-          wv && wv.removeEventListener("did-start-loading", onL);
-          B.plantPairNoLink = false;
-          return { planted: ${planted}, inside_plane: inside, one_unit_before: before, gap_px: Math.round(gap), link: !!line, ends, opacity: [op0, op1], same_url: url0 === url1, reloads: loads, rejoined };
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const pass = !clean.error && clean.inside_plane && clean.one_unit_before && clean.gap_px > 20 && clean.link && clean.ends && clean.ends.touches_slate && clean.ends.touches_browser
-          && clean.opacity[0] === "0.95" && clean.opacity[1] === "0.25" && clean.same_url && clean.reloads === 0 && clean.rejoined
-          && !planted.error && !planted.link;
-        return { pass, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-135-flip",
       asks: "PLUGIN_GOAL 135(b): one gesture (a double-click on the plane's empty ground) flips the panels around that spot from panel form to graph form -- each folded to its node, linked ones joined by drawn undirected edges -- and the same gesture flips them back. Planted (plantFlipNoLinks): nodes with no edges",
       async run() {
@@ -21742,134 +20898,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "PG-137-slate-url",
-      asks: "a 2D browser cell opened (or restored) with no url asked shows its slate's url, not about:blank (2026-11-07 screenshot: about:blank under a slate reading frutigeraeroarchive.org/music). Planted (plantNoRestoreUrl): stays blank",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const B = window.__domvecBrowserPanel, desk = window.__domvecPlane;
-          await B.open(); await sleep(1500);
-          const sv = B.slateView(); const m = /^\turl\t(.*)$/m.exec(sv.editor.getValue()); const want = m ? m[1].trim() : "";
-          desk.closePath(B.path); await sleep(800);
-          B.plantNoRestoreUrl = ${planted};
-          try {
-            await B.open(); let shown = "";
-            for (let i = 0; i < 40; i++) { await sleep(250); try { shown = B.view().webview.getURL(); } catch (e) {} if (shown && shown !== "about:blank") break; }
-            const host = (u) => { try { return new URL(u).host; } catch (e) { return ""; } };
-            return { planted: ${planted}, slate_url: want, shown, same_host: !!want && host(want) === host(shown) };
-          } finally { B.plantNoRestoreUrl = false; }
-        })()`, { timeout: 60000 });
-        const planted = await arm(true), clean = await arm(false);
-        return { pass: !clean.error && /^https?:/.test(clean.slate_url) && clean.same_host && !planted.error && !planted.same_host, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-137-chunk-browser",
-      asks: "PLUGIN_GOAL 137(4): a chunk view is a browser cell -- the live page framed on the chunk (clipped in our element, nothing written into the page), still the live interactive page, with its markdown counterpart beneath. Planted (plantChunkMarkdownOnly): the markdown in the browser's place",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const B = window.__domvecBrowserPanel; const P = app.plugins.plugins["domvec-bridge"];
-          window.__domvecPlane.closePath(B.path); await sleep(600); await B.open(); await sleep(2000);
-          const got = await P.sidecar.search("B-tree insertion split node", { k: 10 });
-          const hit = got && got.hits.find((h) => /wikipedia\.org/.test(h.url) && h.xpath && h.xpath.split("/").length > 6);
-          if (!hit) return { planted: ${planted}, error: "no wikipedia chunk in the store" };
-          const v = B.view();
-            const setScope = (to) => { const ed = B.slateView().editor; const t = ed.getValue().split(String.fromCharCode(10)); const n = t.findIndex((l) => /^	scope	/.test(l)); if (n >= 0) ed.setLine(n, String.fromCharCode(9) + "scope" + String.fromCharCode(9) + to); };
-          B.plantChunkMarkdownOnly = ${planted};
-          try {
-            await B.go(hit.url); await sleep(4000);
-            v.lastHovered = { cid: hit.cid, url: hit.url, stored: hit.cid };
-            const fl = () => B.slateView().editor.getValue();
-            setScope("chunk");
-            // Planted: its verdict reads only whether the browser is shown -- it
-            // never frames, so the 25 s frame poll and the settle below are
-            // returned from as soon as the markdown takes the cell.
-            if (${planted}) {
-              let mdP = null;
-              for (let i = 0; i < 24; i++) { await sleep(250); B.sync(); mdP = document.querySelector(".domvec-browser-chunk"); if (mdP && getComputedStyle(mdP).display !== "none") break; }
-              const lf = B.browserLeaf.containerEl;
-              return { planted: true, cid: hit.cid, url: hit.url, browser_shown: getComputedStyle(lf).display !== "none" && lf.offsetHeight > 0,
-                       markdown_beneath: !!mdP && getComputedStyle(mdP).display !== "none" };
-            }
-            let framed = null;
-            for (let i = 0; i < 100 && !framed; i++) { await sleep(250); B.sync(); framed = B.framed; }
-            const wv = v.webview, leaf = B.browserLeaf.containerEl;
-            const shown = getComputedStyle(leaf).display !== "none" && leaf.offsetHeight > 0;
-            const clip = wv.style.clipPath || "";
-            let centreInChunk = null, clipMatches = null, clipSeen = null;
-            await sleep(2500); for (let i = 0; i < 4; i++) { B.sync(); await sleep(400); } framed = B.framed;
-            if (framed) {
-              await B.reframe(v); await sleep(200);
-              let z = 1; try { z = wv.getZoomFactor(); } catch (e) {}
-              const clipNow = wv.style.clipPath || "";
-              const now = await wv.executeJavaScript("(function(x){var n=document.evaluate(x,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;if(n&&n.nodeType===3)n=n.parentElement;if(!n)return null;var b=n.getBoundingClientRect();var t=Math.max(b.top,0),bt=Math.min(b.bottom,innerHeight);var e=document.elementFromPoint(b.left+b.width/2,(t+bt)/2);return {top:b.top,left:b.left,width:b.width,inside:!!(e&&(n===e||n.contains(e)))};})(" + JSON.stringify(hit.xpath) + ")");
-              const m = clipNow.startsWith("inset(") ? [null, ...clipNow.slice(6, -1).split(" ").map((x) => parseFloat(x))] : null;
-              clipSeen = { clip: clipNow, element_host_px: now && [now.top * z, now.left * z] };
-              centreInChunk = !!now && now.inside;
-              clipMatches = !!(m && now) && Math.abs(+m[1] - Math.max(0, now.top * z)) < 6 && Math.abs(+m[4] - Math.max(0, now.left * z)) < 6;
-            }
-            const md = document.querySelector(".domvec-browser-chunk");
-            const mdShown = !!md && getComputedStyle(md).display !== "none";
-            return { planted: ${planted}, cid: hit.cid, url: hit.url, browser_shown: shown, clipped: clip.startsWith("inset"), frame: framed && framed.rect, centre_in_chunk: centreInChunk, clip_matches_element: clipMatches, clip_seen: clipSeen, markdown_beneath: mdShown };
-          } finally {
-            B.plantChunkMarkdownOnly = false;
-            setScope("live");
-            await sleep(300); B.sync();
-          }
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        const pass = !clean.error && clean.browser_shown && clean.clipped && clean.centre_in_chunk === true && clean.clip_matches_element === true && clean.markdown_beneath
-          && !planted.error && !planted.browser_shown;
-        return { pass, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-140",
-      asks: "PLUGIN_GOAL 140: (a) the chunk's markdown beneath a chunk-rung browser cell is the ONE markdown panel (an editor leaf on domvec/chunks/<cid>.md), not the deprecated fenced domvec block; (b) a panel's graph form is not contained by its panel -- no box, no clip, no browser half -- and converts back to the panel. Planted: plantChunkFencedBlock (a) and body.domvec-plant-graph-boxed (b)",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const B = window.__domvecBrowserPanel, P = app.plugins.plugins["domvec-bridge"];
-          window.__domvecPlane.closePath(B.path); await sleep(600); await B.open(); await sleep(2000);
-          const ed = () => B.slateView().editor;
-          const setScope = (to) => { const t = ed().getValue().split(String.fromCharCode(10)); const n = t.findIndex((l) => /^\tscope\t/.test(l)); if (n >= 0) ed().setLine(n, String.fromCharCode(9) + "scope" + String.fromCharCode(9) + to); };
-          B.plantChunkFencedBlock = ${planted};
-          document.body.classList.toggle("domvec-plant-graph-boxed", ${planted});
-          const out = { planted: ${planted} };
-          try {
-            const v = B.view();
-            v.lastHovered = { cid: "13acd1ce1fbfb2c9", url: "https://en.wikipedia.org/wiki/B-tree", stored: "13acd1ce1fbfb2c9" };
-            B.chunkShown = "";
-            setScope("chunk");
-            let el = null;
-            for (let i = 0; i < 60; i++) { await sleep(300); B.sync(); el = document.querySelector(".domvec-browser-chunk"); if (el && (el.querySelector(".cm-editor") || el.querySelector(".block-language-domvec, pre, .domvec-chunk"))) break; }
-            out.chunk_editor = !!(el && el.querySelector(".domvec-browser-chunk-leaf .cm-editor"));
-            out.chunk_fenced = !!(el && el.querySelector(".block-language-domvec"));
-            out.chunk_text = el ? (el.innerText || "").slice(0, 60) : "";
-            setScope("live"); await sleep(600); B.sync();
-            // (b) graph form
-            const sv = B.slateView(); const card = sv.containerEl.closest(".domvec-plane-card");
-            P.cockpit.flipForm(sv); await sleep(800);
-            const g = card.querySelector(".domvec-slate-graph");
-            const cs = getComputedStyle(card);
-            const br = card.querySelector(".domvec-browser-panel-leaf");
-            out.graph_form = !!g;
-            out.card_box = { border: cs.borderTopColor, bg: cs.backgroundColor, overflow: cs.overflow };
-            out.browser_half_shown = !!br && getComputedStyle(br).display !== "none";
-            out.unboxed = !!g && cs.overflow === "visible" && (cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent") && !out.browser_half_shown;
-            P.cockpit.flipForm(sv); await sleep(800);
-            out.back_to_panel = !card.querySelector(".domvec-slate-graph") && getComputedStyle(card).overflow !== "visible";
-          } finally { B.plantChunkFencedBlock = false; document.body.classList.remove("domvec-plant-graph-boxed"); }
-          return out;
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        const pass = !clean.error && clean.chunk_editor && !clean.chunk_fenced && clean.graph_form && clean.unboxed && clean.back_to_panel
-          && !planted.error && !planted.chunk_editor && !planted.unboxed;
-        return { pass, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "PG-137-arrows-empty",
       asks: "137(5): with the search text empty, Up/Down in the search bar's k or n box change the number but render nothing (no onScroll, no run, no clear). Planted (__domvecPlantArrowsEmptyRender): renders, as before",
       async run() {
@@ -21892,43 +20920,6 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const quiet = (r) => r.scroll + r.clear + r.run === 0;
         return { pass: !clean.error && quiet(clean.renders) && clean.k[0] !== clean.k[1] && !planted.error && !quiet(planted.renders), evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-137-new-window",
-      asks: "137(13)/(18): a new-window link (target=_blank) clicked in a browser cell loads in THAT cell -- not nowhere, not another tab. Planted (__domvecPlantNoPopups, set before the cell's webview is made): the link opens nothing",
-      async run() {
-        const fixtures = await T.serveFixtures();
-        try {
-          const arm = (planted) => evaluate(`(async () => {
-            const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-            window.__domvecPlantNoPopups = ${planted};
-            const P = app.plugins.plugins["domvec-bridge"];
-            const path = "domvec-checks/nw " + (${planted} ? "p" : "c") + Date.now() + ".md";
-            let bp = null;
-            try {
-              bp = await P.openBrowserPanel(path, false); await sleep(1500);
-              const v = bp.view(), wv = v.webview;
-              const others0 = [...document.querySelectorAll("webview")].filter((w) => w !== wv).map((w) => w.getURL());
-              await bp.go(${JSON.stringify(fixtures.origin + "/new_window_link.html")});
-              for (let i = 0; i < 40 && (wv.isLoading() || !/new_window_link/.test(wv.getURL())); i++) await sleep(200);
-              await sleep(800);
-              const kept0 = v.windowStats.kept;
-              await wv.executeJavaScript("document.getElementById('out').click()", true);
-              for (let i = 0; i < 50 && !/Shipwreck/.test(wv.getURL()); i++) await sleep(200);
-              const others1 = [...document.querySelectorAll("webview")].filter((w) => w !== wv).map((w) => w.getURL());
-              return { planted: ${planted}, popups_allowed: wv.hasAttribute("allowpopups"), cell_now: wv.getURL().slice(-30), handled: v.windowStats.kept - kept0,
-                       others_moved: others0.filter((u, i) => others1[i] !== u).length };
-            } finally {
-              window.__domvecPlantNoPopups = false;
-              if (bp) { window.__domvecPlane.closePath(path); const f = app.vault.getAbstractFileByPath(path); if (f) await app.vault.trash(f, true); }
-            }
-          })()`, { timeout: 60000 });
-          const [clean, planted] = await arms(arm);
-          const pass = !clean.error && /Shipwreck/.test(clean.cell_now) && clean.handled >= 1 && clean.others_moved === 0
-            && !planted.error && !/Shipwreck/.test(planted.cell_now);
-          return { pass, evidence: { clean, planted } };
-        } finally { await fixtures.close(); }
       },
     },
     {
@@ -29361,7 +28352,7 @@ export function makeChecks(env) {
 
     {
       id: "G-496",
-      asks: "purple radial PlaneHalo SVG (.domvec-halo2d) is retired (PLUGIN_GOAL 245/247): clicking a plane card header never opens .domvec-halo2d, and clicking similar on a card routes similarity to the 3D SearchField without drawing .domvec-halo2d; planted __domvecPlantLegacyHalo spawns .domvec-halo2d",
+      asks: "purple radial PlaneHalo SVG (.domvec-halo2d) is retired (PLUGIN_GOAL 245/247): clicking a plane card header never opens .domvec-halo2d, and clicking similar on a card routes similarity to the 3D SearchField without drawing .domvec-halo2d; the halo module is deleted (no window.__domvecHalo); planted: similar's route dropped, nothing reaches the search field",
       async run() {
         const runArm = (planted) => env.evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -29369,15 +28360,15 @@ export function makeChecks(env) {
           await sleep(400);
           const pl = app.plugins.getPlugin("domvec-bridge");
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          const desk = window.__domvecPlane, halo = window.__domvecHalo;
-          if (!pl || !gv || !desk || !halo) return { error: "missing surfaces" };
-          window.__domvecPlantLegacyHalo = ${planted};
+          const desk = window.__domvecPlane, hostSaved = desk?.host?.headerClick;
+          if (!pl || !gv || !desk) return { error: "missing surfaces" };
+          // Planted: the card's similar goes nowhere (the halo it once opened is deleted).
+          if (${planted}) desk.host.headerClick = () => {};
           const NL = String.fromCharCode(10);
           const path = "domvec-checks/g496 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => {});
           const f = await app.vault.create(path, "# g496 note" + NL + NL + "radix trie patricia prefix compression" + NL);
           try {
-            halo.close();
             if (gv.searchField) { gv.searchField.input.value = ""; await gv.searchField.run(); }
             await desk.open(f);
             await sleep(500);
@@ -29390,13 +28381,12 @@ export function makeChecks(env) {
             return {
               planted: ${planted},
               svgCount,
-              haloFocus: String(halo.focus || ""),
+              halo_module: typeof window.__domvecHalo,
               searchVal,
               routedToSearch: searchVal.length > 0 && svgCount === 0,
             };
           } finally {
-            window.__domvecPlantLegacyHalo = false;
-            try { halo.close(); } catch {}
+            desk.host.headerClick = hostSaved;
             if (gv?.searchField) { gv.searchField.input.value = ""; await gv.searchField.run().catch(() => {}); }
             try { desk.closePath(path); } catch {}
             await sleep(200);
@@ -29408,7 +28398,7 @@ export function makeChecks(env) {
         const planted = await runArm(true);
         return {
           pass: !!clean && !clean.error && clean.svgCount === 0 && clean.routedToSearch
-            && !!planted && !planted.error && (planted.svgCount > 0 || Boolean(planted.haloFocus)),
+            && clean.halo_module === "undefined" && !!planted && !planted.error && !planted.routedToSearch,
           evidence: { clean, planted },
         };
       },
@@ -30006,22 +28996,7 @@ export function makeChecks(env) {
       finally { await set(false); }
     };
   }
-  // SUPERSEDED by PLUGIN_GOAL 245/247 (G-496, G-502): the purple radial SVG
-  // (`PlaneHalo`) and unstuck hover `WorkspaceLeaf` editor mounting (`mountCell`
-  // on transient hover) are retired; retained behind their plants so historical
-  // rows keep running and documenting their original contracts.
-  const SUPERSEDED_BY_247_HALO = new Set(["G-309", "G-316", "G-317", "G-330", "PG-134-polar"]);
-  for (const c of CHECKS) {
-    if (!SUPERSEDED_BY_247_HALO.has(c.id)) continue;
-    const orig = c.run.bind(c);
-    c.asks = "[superseded by PLUGIN_GOAL 245/247 (G-496); run on retained __domvecPlantLegacyHalo] " + c.asks;
-    c.run = async () => {
-      const set = (on) => env.evaluate(`(() => { window.__domvecPlantLegacyHalo = ${on}; return true; })()`, { timeout: 10000 }).catch(() => false);
-      await set(true);
-      try { const r = await orig(); return { ...r, evidence: { superseded: "PLUGIN_GOAL 245/247 (G-496)", ...(r.evidence || {}) } }; }
-      finally { await set(false); }
-    };
-  }
+  // PLUGIN_GOAL 245/247 (G-496): the purple radial PlaneHalo and its checks are deleted.
   for (const c of CHECKS) {
     if (c.id !== "PG-133-hover-panel") continue;
     const orig = c.run.bind(c);

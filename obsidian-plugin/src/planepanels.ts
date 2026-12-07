@@ -374,7 +374,7 @@ export class PlaneDesk {
     }
     // The browser's cockpit slate (url/back/forward/scan/live/boxes/scope) is the deprecated form
     // (PLUGIN_GOAL 235 b, 252: fences are the tooling): never a card, restored or opened.
-    if (/^domvec\/browser( \d+)?\.md$/.test(file.path) && !(window as any).__domvecPlantBrowserSlate && !this.panelOf(file.path)) return null;
+    if (/^domvec\/browser( \d+)?\.md$/.test(file.path) && !this.panelOf(file.path)) return null;
     // ONE ego card (item 54, 4689 "the duplicative 'ego' part should actually be fused"): the cockpit's
     // own card is ego.md on the plane; no second card of it. Planted `__domvecPlantTwoEgo`.
     if (file.path === COCKPIT_PATH && !this.panelOf(file.path) && !(window as any).__domvecPlantTwoEgo && plane.querySelector(".domvec-cockpit-card")) return null;
@@ -481,10 +481,8 @@ export class PlaneDesk {
       }
       const fpath = file.path;
       // Alt+click on the node is the containment gesture (G-327), not the halo.
-      // Only a panel with an explicit header bar (`head`) triggers `headerClick`
-      // on click; a slate's `.domvec-var-title` is line 1 of its text editor.
       const undrag = makeDraggable(card, plane, "domvec-plane-card:" + file.path, this.place,
-        () => { if (!(window as any).__domvecPlantLegacyHalo || performance.now() - this.altAt < 800 || !head) return; this.host.headerClick?.(fpath); },
+        () => {},
         (x, y) => this.wireDrop(fpath, x, y),
         () => this.host.moved?.(fpath), () => this.host.moved?.(fpath));
       if (opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.y)) {

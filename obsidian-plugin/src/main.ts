@@ -78,8 +78,6 @@ import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
 import { CodeRows } from "./coderows";
-import { BrowserPanel } from "./browserpanel";
-import { PlaneHalo } from "./planehalo";
 import { slateFolds } from "./slatefold";
 import { markerHide } from "./markerhide";
 import { NotebookChats } from "./notebookchat";
@@ -761,14 +759,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       this.cockpit.onEdit(info?.file || null);
       this.autoRun.onEdit(_e, info?.file || null);
       if (info?.file?.path) void this.desk.syncHeadTitle(info.file.path);
-      for (const b of this.browserPanels) b.onEdit(info?.file || null);
     }));
-    this.registerInterval(window.setInterval(() => { this.cockpit.sync(); for (const b of this.browserPanels) b.sync(); }, 250));
-    (window as any).__domvecBrowserPanel = this.browserPanel;
-    this.browserPanels = [this.browserPanel];
+    this.registerInterval(window.setInterval(() => { this.cockpit.sync(); }, 250));
     (window as any).__domvecBrowsers = this;
     (window as any).__domvecActiveBrowser = () => this.activeBrowser();
-    (window as any).__domvecHalo = this.halo;
     this.addCommand({ id: "domvec-cockpit", name: "Open the cockpit (ego slate)", callback: () => { void this.cockpit.open(); } });
     // PLUGIN_GOAL 144: workspaces per vault -- a new project starts empty.
     this.addCommand({ id: "domvec-workspace-new", name: "New workspace (empty store, nothing inherited)",
@@ -911,7 +905,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         view.onSidecarTrigger = () => this.sidecarTrigger();
         view.onSidecarMenu = (e, b) => this.sidecarMenu(e, b);
         view.onWorkspaceMenu = (e, b) => this.workspaceMenu(e, b);
-        view.onHalo = (path) => { void this.halo.toggle(path); };
+        view.onHalo = (path) => { void this.similarInSearchField(path); };
         view.workspaceButton?.setText((this.settings.activeWorkspace || this.workspaceNameOf(this.settings.sidecarLaunch?.workspace) || "workspace") + " ▾");
         void this.sidecarTrigger(true).then((t) => view.sidecarButton?.setText(t));
         // ONE browser follows the click -- the one on screen (activeBrowser).
@@ -1248,7 +1242,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // A panel on the plane gets at once what a tab gets from the workspace's
     // layout events, which a leaf outside the tree never fires.
     openBrowser: () => { void this.openBrowserFence(); },
-    headerClick: (path) => { void this.halo.toggle(path); },
     intoCraft: (path) => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; return !!g?.flyToCraft?.(path); },
     chatStream: (prompt: string, ctx: string[], onTok: (t: string) => void, meta?: any) =>
       this.sidecar.chatStream(prompt, ctx, onTok, undefined, meta),
@@ -1258,7 +1251,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     typeNodes: (q: string) => this.minedTypes(q),
     openType: (pattern: string) => { void this.typeFromPattern(pattern, this.typeName(pattern)); },
     openBrowse: (q: string, scope?: string) => { this.openBrowseCard(q, scope || "web"); },
-    haloQuery: (path, q) => { void this.halo.open(path, q); },
+    headerClick: (path) => { void this.similarInSearchField(path); },
+    haloQuery: (path, q) => { void this.similarInSearchField(path, q); },
     egoNotes: () => {
       const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
       return (g?.craft?.nodes || []).filter((n: any) => n.kind === "note").map((n: any) => n.path);
@@ -1301,13 +1295,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (sent && own) { own.addClass("is-pulsed"); window.setTimeout(() => own.removeClass("is-pulsed"), 450); }
   }
 
-  /** The halo that slides, on the plane (items 81-84; retired by G-496 in favor of SearchField). */
-  halo: PlaneHalo = new PlaneHalo({
-    app: this.app, desk: this.desk, sidecar: () => this.sidecar,
-    plane: () => { const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view; return g && typeof g.plane === "function" ? g.plane() : null; },
-    onSimilarFallback: (path: string, query?: string) => { void this.similarInSearchField(path, query || ""); },
-  });
-
   async similarInSearchField(path: string, query = ""): Promise<void> {
     const g: any = this.app.workspace.getLeavesOfType(GRAPH_VIEW)[0]?.view;
     const sf = g?.searchField;
@@ -1333,7 +1320,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   /** Every browser instance on the plane (item 87), the first the default. */
-  browserPanels: BrowserPanel[] = [];
   /** A web link clicked inside a domvec panel (a billboard's markdown, a
    *  chunk note, the slate) loads in the BROWSER CELL. Obsidian opens links
    *  with `window.open`, which reached the system browser (2026-11-07: "the
@@ -1372,22 +1358,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }, { capture: true } as any);
   }
 
-  /** For the harness: a browser cell on the plane over `path`, its plants set. */
-  async openBrowserPanel(path: string, planted = false): Promise<BrowserPanel> {
-    const bp = new BrowserPanel(this.app, { browserViewType: BROWSER_VIEW, desk: this.desk }, path);
-    bp.plantGoActions = planted; bp.plantNoExit = planted; bp.plantScopeFirstRead = planted;
-    this.browserPanels.push(bp);
-    await bp.open();
-    return bp;
-  }
-
   /** A browser on the plane: a standard note holding a ```browser FENCE on
    *  `url`, drawn as a tool cell (235 b; 2026-12-01 "the browser slop is still
    *  there"). Every way of putting a browser on the plane comes here -- the
-   *  plane's `browser cell`, a link's new tab, a dropped browser tab. Planted
-   *  `__domvecPlantBrowserSlate`: the slate cockpit card instead. */
+   *  plane's `browser cell`, a link's new tab, a dropped browser tab. */
   async openBrowserFence(url = "", title = "browser", at?: { x: number; y: number }): Promise<string> {
-    if ((window as any).__domvecPlantBrowserSlate) { const bp = await this.openBrowserInstance(); if (url) void bp.go(url); return bp.path; }
     const name = title.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim().slice(0, 60) || "browser";
     const text = `# ${name}\n\n\`\`\`browser\n${url || "about:blank"}\n\`\`\`\n`;
     const before = new Set(this.app.vault.getMarkdownFiles().map((f) => f.path));
@@ -1396,19 +1371,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
     if (f && at) await this.desk.open(f as any, { at });
     return path;
-  }
-
-  /** `+ browser`: the default browser if it is not on the plane, else a NEW
-   *  instance -- its own cockpit note, its own session. */
-  async openBrowserInstance(): Promise<BrowserPanel> {
-    if (!this.desk.panelOf(this.browserPanel.path)) { await this.browserPanel.open(); return this.browserPanel; }
-    let n = 2;
-    while (this.browserPanels.some((b) => b.path === `domvec/browser ${n}.md`) && this.desk.panelOf(`domvec/browser ${n}.md`)) n++;
-    const path = `domvec/browser ${n}.md`;
-    let bp = this.browserPanels.find((b) => b.path === path);
-    if (!bp) { bp = new BrowserPanel(this.app, { browserViewType: BROWSER_VIEW, desk: this.desk }, path); this.browserPanels.push(bp); }
-    await bp.open();
-    return bp;
   }
 
   /** The browser the reader is USING (item 87): the one last pressed in or
@@ -1457,7 +1419,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   revealStats = { reveals: 0, browsers: 0, last: "" };
 
   /** The browser cell as a panel on the plane, with its cockpit (item 71). */
-  browserPanel: BrowserPanel = new BrowserPanel(this.app, { browserViewType: BROWSER_VIEW, desk: this.desk });
 
   /** Every markdown leaf showing a note: the workspace's, the plane's panels
    *  and the docked cockpit -- one list, so a run's output, the cell strip and
@@ -1856,13 +1817,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.nbChats?.destroy();
     this.cockpit?.unload();
     this.desk?.unload();
-    // The plane's browser cells hold leaves made OUTSIDE the workspace (a
-    // card's own leaf), which Obsidian never detaches: each reload left the
-    // old view ticking against a detached webview, throwing every interval
-    // (2026-11-07, found moving the graph tab). Ours to release.
-    if (!(window as any).__domvecPlantKeepPanelLeaves) {
-      for (const bp of [this.browserPanel, ...(this.browserPanels || [])]) { try { bp?.browserLeaf?.detach(); } catch { /* gone */ } }
-    }
     this.surfaces.clear();
     // The view's own `onClose` releases the WebGL context; detaching leaves
     // is Obsidian's job and doing it here is explicitly discouraged, because
@@ -2175,7 +2129,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   cellBarStats = { placed: 0, code_cells: 0, chat_cells: 0, tool_cells: 0 };
 
   /** Pinned web chunks for a note's chat session: any notebook browser cell in
-   *  `path`, a matching plane BrowserPanel, and the active browser (`G-444`). */
+   *  `path`, and the active browser (`G-444`). */
   pinsForNote(path: string): { cid: string; url: string; title?: string; markdown: string }[] {
     const seen = new Set<string>();
     const out: { cid: string; url: string; title?: string; markdown: string }[] = [];
@@ -2187,9 +2141,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     };
     for (const nb of notebookBrowsers) {
       if (nb.sourcePath === path) pushFrom(nb.view);
-    }
-    for (const bp of this.browserPanels || []) {
-      if (bp.path === path) pushFrom(bp.view());
     }
     pushFrom(this.activeBrowser());
     return out;

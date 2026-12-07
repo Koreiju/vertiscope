@@ -11,10 +11,10 @@
  *    repository's modules (`code://repo/`), read-only for an installed
  *    package; Ctrl/Cmd+S or `save` writes the file and re-indexes it
  *    (`POST /source`);
- *  - the TRIE side: the module's chunks as the store holds them -- names,
- *    docstrings, comments, the addresses the encoder sees (`G-52`) -- re-read
- *    after every save, the chunks that changed marked;
- *  - the RUN surface directly below both (`NOTEBOOK_PANEL_DESIGN` §4a: a
+ *  - the module's chunks as the store holds them (`G-52`), re-read after every
+ *    save with the changed ones marked -- data for the trie and the 3D view,
+ *    not drawn here (2026-12-06: the side render is deleted);
+ *  - the RUN surface directly below (`NOTEBOOK_PANEL_DESIGN` §4a: a
  *    kernel run-and-output surface, not a shell prompt): `run` executes the
  *    module's text (or the selection) in a kernel of its own, keyed by the
  *    url, with `__package__` set so a relative import resolves; the line
@@ -22,7 +22,7 @@
  * The 3D half of P-C5 is the projector's: a save queues the module's page,
  * and the graph's delta stream redraws what moved.
  */
-import { ItemView, MarkdownRenderer, TFile, type WorkspaceLeaf } from "obsidian";
+import { ItemView, TFile, type WorkspaceLeaf } from "obsidian";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { Sidecar } from "./sidecar";
@@ -48,7 +48,6 @@ export class CodeView extends ItemView {
   plantNoTrieRefresh = false;
   private head!: HTMLElement;
   private sourceEl!: HTMLElement;
-  private trieEl!: HTMLElement;
   private outEl!: HTMLElement;
   private input!: HTMLInputElement;
 
@@ -71,7 +70,6 @@ export class CodeView extends ItemView {
     this.head = root.createDiv({ cls: "domvec-code-head" });
     const sides = root.createDiv({ cls: "domvec-code-sides" });
     this.sourceEl = sides.createDiv({ cls: "domvec-code-source" });
-    this.trieEl = sides.createDiv({ cls: "domvec-code-trie markdown-rendered" });
     const run = root.createDiv({ cls: "domvec-code-run" });
     this.outEl = run.createEl("pre", { cls: "domvec-code-out" });
     this.input = run.createEl("input", { cls: "domvec-code-input", attr: { placeholder: "an expression in this module's kernel -- Enter runs" } });
@@ -81,12 +79,12 @@ export class CodeView extends ItemView {
     });
   }
 
-  async onClose(): Promise<void> { this.editor?.destroy(); this.editor = null; try { this.trieLeaf?.detach(); } catch { /* gone */ } this.trieLeaf = null; }
+  async onClose(): Promise<void> { this.editor?.destroy(); this.editor = null; }
 
   get dirty(): boolean { return !!this.editor && this.text() !== this.savedText; }
   text(): string { return this.editor ? this.editor.state.doc.toString() : ""; }
 
-  /** Open a module: its file on the source side, its chunks on the trie side. */
+  /** Open a module: its file on the source side, its chunks read for the trie. */
   async openUrl(url: string): Promise<boolean> {
     if (!this.sourceEl) await this.onOpen();
     // One class of code artifact (G-234): a vault note's code cell opens here
@@ -196,50 +194,8 @@ export class CodeView extends ItemView {
       this.changed = new Set(next.filter((c) => before.get(c.cid) !== c.md).map((c) => c.cid));
     }
     this.chunks = next;
-    this.trieEl.empty();
-    // The side render is retired (2026-12-06: "outdated side-render panel on the code artifact
-    // right-hand side"): one editor, full width; the chunks stay read for the trie. Planted
-    // `__domvecPlantCodeSide`: the side panel drawn (and its note written), as before.
-    const side = !!(window as any).__domvecPlantCodeSide;
-    this.trieEl.toggle(side); this.contentEl.toggleClass("domvec-code-one", !side);
-    if (!side) { try { this.trieLeaf?.detach(); } catch { /* gone */ } this.trieLeaf = null; return next; }
-    // ONE markdown panel (PLUGIN_GOAL 133: "the panel is the exact same code
-    // over all three"): the trie side is the notebook cell's own Obsidian
-    // editor, over a note of the module's chunks, each a section under its
-    // address -- every extension the notes have. Planted
-    // `plantStaticCodeChunks`: a static render per chunk, as before.
-    if (!this.plantStaticCodeChunks && next.length) {
-      const NL = String.fromCharCode(10);
-      const body = next.map((c) => `<!-- cid:${c.cid} -->` + NL + "`" + c.xpath + "`" + NL + NL + c.md).join(NL + NL);
-      const slug = this.url.replace(/[^\w.-]+/g, "_").slice(-120);
-      const folder = "domvec/chunks", path = `${folder}/code ${slug}.md`;
-      const vault = this.app.vault;
-      if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
-      let f: any = vault.getAbstractFileByPath(path);
-      if (f) { if ((await vault.read(f)) !== body) await vault.modify(f, body); } else f = await vault.create(path, body);
-      const Leaf: any = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;
-      if (Leaf) {
-        try { this.trieLeaf?.detach(); } catch { /* gone */ }
-        const leaf = new Leaf(this.app);
-        this.trieEl.createDiv({ cls: "domvec-code-cell" }).appendChild(leaf.containerEl);
-        await leaf.openFile(f, { state: { mode: "source", source: false } } as any);
-        this.trieLeaf = leaf; this.triePath = path;
-        return next;
-      }
-    }
-    for (const c of next) {
-      const box = this.trieEl.createDiv({ cls: "domvec-code-chunk", attr: { "data-cid": c.cid } });
-      box.toggleClass("is-changed", this.changed.has(c.cid));
-      box.createDiv({ cls: "domvec-code-xpath", text: c.xpath });
-      await MarkdownRenderer.render(this.app, c.md, box.createDiv(), "", this);
-    }
     return next;
   }
-
-  /** Planted (133): the trie side a static render per chunk, as before. */
-  plantStaticCodeChunks = false;
-  trieLeaf: any = null;
-  triePath = "";
 
   /** Write the file and re-index it; both sides and the 3D view follow. */
   async save(): Promise<any> {
