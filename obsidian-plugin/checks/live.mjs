@@ -25092,6 +25092,37 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-250-resend",
+      asks: "the chat cell does not recycle (250: 'our chat cell is completely broken and does this continuous recycling'): the same chat_send ask to the same note, carried three times in a row (as a reply re-running the cell that sent it), streams ONE turn into the note; planted __domvecPlantChatResend: three turns",
+      async run() {
+        const arm = (planted) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const pl = app.plugins.plugins["domvec-bridge"];
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const path = "domvec-checks/b250r " + (${planted} ? "p" : "c") + Date.now() + ".md";
+          const f = await app.vault.create(path, "# b250r" + NL + NL + F + "chat" + NL + F + NL);
+          window.__domvecPlantChatResend = ${planted};
+          window.__domvecChatDryText = "the same answer";
+          const s0 = { ...pl.chatSendStats };
+          try {
+            const ask = { chat_send: { note: path, prompt: "what are the humanities? " + path } };
+            const outs = [];
+            for (let i = 0; i < 3; i++) outs.push(await pl.carryAnyAsk(ask, path));
+            await sleep(500);
+            const body = await app.vault.read(f);
+            const turns = body.split(NL).filter((l) => l.startsWith("> **You** ")).length;
+            return { planted: ${planted}, turns, outs, sent: pl.chatSendStats.sent - s0.sent, refused: pl.chatSendStats.refused - s0.refused };
+          } finally {
+            window.__domvecPlantChatResend = false; delete window.__domvecChatDryText;
+            try { await app.vault.delete(f); } catch (e) {}
+          }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        const c = clean || {}, p = planted || {};
+        return { pass: !c.error && c.turns === 1 && c.refused === 2 && !p.error && p.turns === 3, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-250",
       asks: "the projector is never left empty by a lost camera (2026-12-05: 'Empty embedding projector might be a bug?' -- the camera found at 1e11 over a 70-unit cloud, 48 times): a camera thrown to 1e10 is back within 100 world radii in a second, the rescue counted with the craft and world state around it; planted __domvecPlantLostCamera (no rescue) is caught as the camera still lost",
       async run() {

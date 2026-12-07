@@ -1478,19 +1478,31 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const prompt = String(a.chat_send.prompt || "").trim();
       const sys = typeof a.chat_send.system === "string" ? a.chat_send.system : undefined;
       if (targetNote && prompt) {
-        await streamPromptIntoNote(
+        // 250 ("this continuous recycling"): a reply written into the note re-ran the cell that
+        // sent it, which sent again. The same prompt to the same note is refused while one streams
+        // and for 10 s after. Planted `__domvecPlantChatResend`: every ask sends.
+        const key = targetNote + " " + prompt, now = Date.now(), last = this.chatSendAt.get(key);
+        if (!(window as any).__domvecPlantChatResend && last !== undefined && (last === 0 || now - last < 10000)) {
+          this.chatSendStats.refused++;
+          return `chat: already sent to ${targetNote}`;
+        }
+        this.chatSendAt.set(key, 0); this.chatSendStats.sent++;
+        try { await streamPromptIntoNote(
           this.app,
           targetNote,
           prompt,
           (p, c, on, sig, meta) => this.sidecar.chatStream(p, c, on, sig, meta),
           this.chatHostCtx(),
           sys,
-        );
+        ); } finally { this.chatSendAt.set(key, Date.now()); }
         return `chat: streamed to ${targetNote}`;
       }
     }
     return this.carryToolAsk(a);
   }
+  /** 250: when each (note, prompt) was last sent; 0 while it streams. */
+  chatSendAt = new Map<string, number>();
+  chatSendStats = { sent: 0, refused: 0 };
   /** A code card's typed rows as fields on its plane card (G-378). */
   codeRows: CodeRows = new CodeRows(this as any);
   /** A cell's asks of the app, carried out (G-288). */
