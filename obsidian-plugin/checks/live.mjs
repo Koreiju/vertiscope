@@ -23769,7 +23769,7 @@ export function makeChecks(env) {
     ["graph", /domvec-graph-view|inPane[(]/],
     ["app", /(?:)/],
   ];
-  const FAMILY_ORDER = ["app", "graph", "graph:chunkview", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
+  const FAMILY_ORDER = ["scenario:edit and run code", "scenario:pull a notebook apart", "scenario:chat in a notebook", "scenario:fold and fly the ego", "scenario:agent searches the web", "app", "graph", "graph:chunkview", "plane", "fixtures", "fixture:practice_rows", "fixture:busy_feed", "page:wikipedia", "web:other", "stream:julia", "web:duckduckgo"];
   // Where the source and the minified bundle disagree -- a comment outside a
   // template names a page the code never loads, and the minifier drops it --
   // the check is named here, as the code it runs reads (tests/
@@ -23779,8 +23779,21 @@ export function makeChecks(env) {
     // only as a precondition; run back to back they pay its switch once.
     "G-170": "graph:chunkview", "G-174": "graph:chunkview", "G-286": "graph:chunkview", "G-290": "graph:chunkview",
     "G-157": "graph:chunkview", "G-360": "graph:chunkview", "G-361": "graph:chunkview" };
+  // SCENARIOS (253: "different cool things we can do with our plugin ... could each replace the
+  // way we group all our requirement checks"): a unit per thing a reader DOES, its checks run
+  // back to back as one session of that use. A check not named here keeps its code family.
+  const SCENARIOS = {
+    "scenario:agent searches the web": ["AGENT-SEARCH", "B-244", "G-205", "G-441", "G-457", "G-459"],
+    "scenario:chat in a notebook": ["CHAT-CONTINUITY", "B-250-resend", "B-241", "B-243", "G-422", "G-444"],
+    "scenario:pull a notebook apart": ["PULL-DRAG", "G-427", "G-426", "G-448", "G-420", "B-250-bar"],
+    "scenario:fold and fly the ego": ["G-389", "G-339", "G-338", "G-367", "G-355", "G-496"],
+    "scenario:edit and run code": ["P-C1", "P-C2", "P-C5", "G-234"],
+  };
+  const SCENARIO_OF_ID = {};
+  for (const [name, ids] of Object.entries(SCENARIOS)) for (const id of ids) SCENARIO_OF_ID[id] = name;
   const familyOf = (c) => {
     if (c.family) return c.family;
+    if (SCENARIO_OF_ID[c.id]) return SCENARIO_OF_ID[c.id];
     if (FAMILY_OF_ID[c.id]) return FAMILY_OF_ID[c.id];
     const src = (c.src || String(c.run)) + " " + (c.asks || "");
     for (const [name, re] of FAMILIES) if (re.test(src)) return name;
@@ -26641,7 +26654,7 @@ export function makeChecks(env) {
         id: "UNIT " + unit, unit, family: members[0].family, compound: true,
         members: members.map((m) => m.id),
         ceilingMs: members.reduce((t, m) => t + (m.ceilingMs || 300000), 0),
-        asks: "COMPACTED per family (" + unit + "): " + members.length + " requirements in one session -- " + members.map((m) => m.id).join(", ") +
+        asks: (String(unit).startsWith("scenario:") ? "SCENARIO (" : "COMPACTED per family (") + unit + "): " + members.length + " requirements in one session -- " + members.map((m) => m.id).join(", ") +
               ". The verdict is every member's own verdict; each is reported by id with its evidence, time and any gate refusal.",
         src: members.map((m) => m.src || "").join("\n"),
         async run() {

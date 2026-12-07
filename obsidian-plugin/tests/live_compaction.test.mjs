@@ -21,7 +21,8 @@ test("every check has a family, and the families are a handful", () => {
   const { CHECKS, FAMILY_ORDER } = make();
   const fams = new Set(CHECKS.map((c) => c.family));
   for (const f of fams) assert.ok(FAMILY_ORDER.includes(f), f);
-  assert.ok(fams.size <= 12 && fams.size >= 5, String(fams.size));
+  // 253: scenarios join the code families while they replace them (16 at 2026-12-07).
+  assert.ok(fams.size <= 18 && fams.size >= 5, String(fams.size));
 });
 
 test("a run takes its checks family by family, stable within one", () => {
