@@ -7618,6 +7618,13 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
                          name="domvec-stall-watchdog", daemon=True).start()
     except Exception:                               # noqa: BLE001
         pass
+    # The GPU's headroom kept from boot: torch's cached blocks handed back and an idle chat
+    # model released when free VRAM is short (chat_cuda.HEADROOM_MIB), whatever loaded it.
+    try:
+        from .. import chat_cuda as _cc
+        _cc._start_reaper()
+    except Exception:                               # noqa: BLE001
+        pass
     # The pool hangs off the server so a `block=False` caller can reach it, and
     # so nothing else has to remember it exists.
     server.kernel_pool = pool

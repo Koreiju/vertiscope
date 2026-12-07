@@ -39,6 +39,26 @@ _LAST_USE = [0.0]
 _REAPER: list = [None]
 
 
+#: Free VRAM the sidecar leaves for everything else on the GPU (Obsidian's WebGL first).
+HEADROOM_MIB = 1536
+PLANT_NO_HEADROOM = [False]
+
+
+def free_vram_mib() -> float:
+    """Free VRAM on device 0, after torch hands back its cached blocks; inf if unknown."""
+    if PLANT_NO_HEADROOM[0]:
+        return float("inf")
+    import sys
+    torch = sys.modules.get("torch")
+    try:
+        if torch is None or not torch.cuda.is_available() or not torch.cuda.is_initialized():
+            return float("inf")
+        torch.cuda.empty_cache()
+        return torch.cuda.mem_get_info()[0] / 1048576
+    except Exception:                             # noqa: BLE001
+        return float("inf")
+
+
 def release_if_idle(now: Optional[float] = None) -> bool:
     """Close the resident model when no turn is in flight and it has sat
     idle `IDLE_S`; True if it was released."""
@@ -48,7 +68,10 @@ def release_if_idle(now: Optional[float] = None) -> bool:
         return False
     with _LOCK:
         m = _MODEL[0]
-        if m is None or _IN_USE[0] > 0 or now - _LAST_USE[0] < IDLE_S:
+        # Released at once, idle or not, when the GPU is short: the renderer shares it
+        # (2026-12-06: the sidecar held 7,662 of 8,188 MiB and the app froze 0.6-4 s a frame).
+        short = free_vram_mib() < HEADROOM_MIB
+        if m is None or _IN_USE[0] > 0 or (now - _LAST_USE[0] < IDLE_S and not short):
             return False
         try:
             llm = getattr(m, "_llm", None)
