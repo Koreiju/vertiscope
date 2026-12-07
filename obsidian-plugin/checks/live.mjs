@@ -11058,7 +11058,14 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const p = app.plugins.plugins["domvec-bridge"], base = p.settings.sidecar.replace(/\\/+$/, "");
           const post = async (path, body) => (await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
-          const OF = "https://aesthetics.fandom.com/wiki/Hipster", Q = "90s aesthetic fashion";
+          // The host is one the STORE holds, with at least two pages: a fixed fandom page measured the
+          // corpus, not the tool (run 49: host 0 pages, so only 'similar' could answer).
+          const urls = (((await (await fetch(base + "/pages")).json()).urls) || []).filter((u) => /^https?:/.test(u));
+          const byHost = {};
+          for (const u of urls) { const h = new URL(u).hostname; (byHost[h] = byHost[h] || []).push(u); }
+          const host = Object.keys(byHost).filter((h) => byHost[h].length >= 2 && !/^(127[.]|localhost)/.test(h)).sort((a, b) => byHost[b].length - byHost[a].length)[0];
+          if (!host) return { error: "the store holds no host with two pages" };
+          const OF = byHost[host][0], Q = decodeURIComponent(new URL(byHost[host][1]).pathname).split(/[^A-Za-z]+/).filter((w) => w.length > 3).slice(-2).join(" ") || host;
           const levelsOf = (a) => [...new Set(((a && a.results) || []).map((h) => h.level))].sort();
           const clean = await post("/browse", { query: Q, scope: "domain", of: OF, k: 30 });
           await post("/plant", { name: "browse-host-only", on: true });
@@ -12301,7 +12308,10 @@ export function makeChecks(env) {
         const apart = p.world_to_node_px == null || p.world_to_node_px > 60 || (p.off_px > 40 && p.inside === false);
         return {
           pass: !c.error && c.opened !== 0 && c.same_panel && c.off_px <= 40 && c.inside
-                && !p.error && p.opened !== 0 && apart && (p.off_px > 60 || !p.inside),
+                // Clamped into the pane, the planted (world-node) panel can still cover the ego node
+                // (run 49: off_px 0 in both arms), so the arms are also told apart by where the panel went.
+                && !p.error && p.opened !== 0 && apart && (p.off_px > 60 || !p.inside
+                  || (!!c.panel && !!p.panel && Math.hypot(p.panel[0] - c.panel[0], p.panel[1] - c.panel[1]) > 60)),
           evidence: { clean, planted, planted_apart: apart },
         };
       },
@@ -13164,8 +13174,10 @@ export function makeChecks(env) {
           const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           const c = window.__domvecCraft;
           if (!g || !c || !g.graph) return { error: "no graph or craft" };
-          const mode0 = g.agent.mode;
+          const mode0 = g.agent.mode, spatial0 = c.spatial;
           try {
+            // 158 is the 2D layout ("clumping in the 2D graph layout"); the reader's "ego 3D" choice is restored after.
+            c.spatial = false;
             c.plantNoRelax = ${planted}; c.layout(); c.key = "";
             g.agent.setMode("ego"); await sleep(1200); await frame(); await frame();
             const cam = g.graph.camera(), el = g.graph.renderer().domElement, r = el.getBoundingClientRect();
@@ -13201,7 +13213,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, nodes: discs.length, labels: labels.length, disc_overlaps: discOverlap, label_overlaps: labelOverlap,
                      label_pairs: pairs, outside, node_px: discs.length ? Math.round(discs[0].r * 2) : 0, relax: { ...c.relaxStats } };
           } finally {
-            c.plantNoRelax = false; c.layout(); c.key = "";
+            c.spatial = spatial0; c.plantNoRelax = false; c.layout(); c.key = "";
             g.agent.setMode(mode0);
           }
         })()`, { timeout: 60000 });
