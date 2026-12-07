@@ -959,27 +959,15 @@ if "Chat" not in globals():
                     pins.append({"cid": f"ctx:{i}", "text": c})
                 elif isinstance(c, dict):
                     pins.append({"cid": str(c.get("cid") or f"ctx:{i}"), "url": str(c.get("url") or ""), "text": str(c.get("text") or c.get("markdown") or "")})
-            body = {"session_id": sid, "prompt": str(prompt), "pinned": pins}
+            # 253: the sidecar reads `session` / `pins` and streams PLAIN text (it never sent
+            # SSE `data:` lines), so this returned "" for every prompt until 2026-12-07.
+            body = {"session": sid, "prompt": str(prompt), "pins": pins}
             if system is not None:
                 body["system"] = str(system)
             req = _ur.Request(Database._base + "/chat_stream", data=_json.dumps(body).encode(),
                               headers={"content-type": "application/json"})
-            chunks_out = []
             with _ur.urlopen(req, timeout=300) as r:
-                for raw_ln in r:
-                    ln = raw_ln.decode("utf-8", "replace").strip()
-                    if not ln.startswith("data:"):
-                        continue
-                    payload_s = ln[5:].strip()
-                    if payload_s == "[DONE]":
-                        break
-                    try:
-                        ev = _json.loads(payload_s)
-                        if ev.get("token"):
-                            chunks_out.append(str(ev["token"]))
-                    except Exception:
-                        pass
-            return "".join(chunks_out).strip()
+                return r.read().decode("utf-8", "replace").strip()
         def __repr__(self):
             return "Chat(messages, send, ask)"
     Chat = _Chat()

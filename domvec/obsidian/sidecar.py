@@ -6606,7 +6606,7 @@ class _Handler(BaseHTTPRequestHandler):
             # renderer froze): torch's share, the chat model, and what is left.
             from .. import chat_cuda as _cc
             self._send(200, {"torch": _vram(), "chat_model": _cc._MODEL[0] is not None,
-                             "chat_stats": dict(_cc.STATS), "free_mib": round(_cc.free_vram_mib(), 1),
+                             "chat_stats": dict(_cc.STATS), "gpu_events": list(_cc.EVENTS), "free_mib": round(_cc.free_vram_mib(), 1),
                              "headroom_mib": _cc.HEADROOM_MIB})
             return
         if segments[0] == "page_map":

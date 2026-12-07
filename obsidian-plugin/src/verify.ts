@@ -494,7 +494,7 @@ export class Verifier {
     let frames = 0, raf = 0, alive = true, brk = false, sawOwnPlant = false;
     const breaks = new Set<number>();   // a frame after a pause the audit took itself: no gap measured
     const own = this.plantMotionJitter || this.plantMotionLag || !!(window as any).__domvecPlantCraftFlicker || !!(window as any).__domvecPlantRawFitFirst || !!(window as any).__domvecPlantGlideRawFit || !!(window as any).__domvecPlantHoleFromFit;
-    const t0 = performance.now();
+    const t0 = performance.now(); (this as any).motionT0 = t0;
     const put = (k: string, v: number[], f: number) => {
       if (holey) { let s = series.get(k); if (!s) { s = []; series.set(k, s); } s[f] = v; return; }
       let L = live.get(k);
@@ -695,7 +695,8 @@ export class Verifier {
       const lagging = !throttled && gaps.length > 10 && (lag.hitch_frac > 0.05 || lag.max > 500);
       // When each freeze ended, ms into the audit: a stall at 0 is the check's setup, not its gesture.
       const freezeAt = times.slice(1).map((t, i) => (!breaks.has(i + 1) && t - times[i] > 500 ? t : -1)).filter((t) => t >= 0).slice(0, 5);
-      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: freezeAt });
+      // at_epoch: wall-clock ms, to line a freeze up against the sidecar's GPU events (/vram gpu_events).
+      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: freezeAt, at_epoch: freezeAt.map((t: number) => Math.round(performance.timeOrigin + ((this as any).motionT0 || 0) + t)) } as any);
       return { frames, objects: series.size + live.size, erratic, lag };
     };
   }
