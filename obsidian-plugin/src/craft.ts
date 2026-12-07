@@ -1498,7 +1498,12 @@ export class Craft {
     (rc as any).camera = this.host.camera();
     const drawn = (o: any) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     const orbs = this.body ? this.body.children.filter((o: any) => o.__craft && drawn(o)) : [];
-    const hits = rc.intersectObjects(orbs, false);
+    // Only the orb's visible core (about a third of the glow sprite): the transparent halo took
+    // right-clicks meant for the links under it (PG-135: a link's toggle never ran).
+    // Planted `__domvecPlantOrbHalo`: the whole sprite, as before.
+    const wp = new THREE.Vector3();
+    const hits = rc.intersectObjects(orbs, false).filter((h: any) => (window as any).__domvecPlantOrbHalo
+      || h.point.distanceTo(h.object.getWorldPosition(wp)) <= h.object.scale.x / 6);
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;
   }

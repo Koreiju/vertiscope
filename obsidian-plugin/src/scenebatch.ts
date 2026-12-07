@@ -901,7 +901,8 @@ export class SceneBatch {
       (l as any).__a = a;
       // Row 69: each end lit by its node's hover glow (also on a sync: a hover
       // marks the batch dirty, which syncs rather than running the frame pass).
-      const gf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
+      // A memory link's state is absolute (135 d): a hover glow does not lift it.
+      const gf = (globalThis as any).__domvecPlantLinkAlphaFixed || typeof (l as any).memory === "boolean" ? null : this.glowOf;
       const aS = gf ? a + (1 - a) * Math.min(1, gf(s)) : a, aT = gf ? a + (1 - a) * Math.min(1, gf(t)) : a;
       // A typed edge (G-241: a code CALLS / INHERITS) carries its own colour.
       if (l.color) {
