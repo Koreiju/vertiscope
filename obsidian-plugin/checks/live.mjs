@@ -25123,6 +25123,42 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "B-250-bar",
+      asks: "the cell search stays when the cursor is in a card (250: 'The cell search completely disappears when the cursor is in the window'): with a card dragged under the plane's retrieval bar and its editor focused, the point at the bar's centre is the bar's own field; planted domvec-plant-bar-under: the card covers it",
+      async run() {
+        const arm = (planted) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const d = window.__domvecPlane; if (!d) return { error: "no plane" };
+          d.ensureTools && d.ensureTools();
+          const input = document.querySelector(".domvec-plane-retrieve"); if (!input) return { error: "no retrieval bar" };
+          const path = "domvec-checks/b250b " + (${planted} ? "p" : "c") + Date.now() + ".md";
+          document.body.toggleClass("domvec-plant-bar-under", ${planted});
+          try {
+            await d.create("notebook", { path, text: "# b250b" + String.fromCharCode(10) + "text under the bar" });
+            await sleep(600);
+            const p = d.panelOf(path); if (!p) return { error: "no card" };
+            const plane = p.card.parentElement.getBoundingClientRect(), ir = input.getBoundingClientRect();
+            p.card.style.left = Math.max(0, ir.left - plane.left - 20) + "px"; p.card.style.top = Math.max(0, ir.top - plane.top - 10) + "px";
+            await sleep(200);
+            const ed = p.leaf && p.leaf.view && p.leaf.view.editor; if (ed) ed.focus();
+            await sleep(300);
+            const r = input.getBoundingClientRect(), cr = p.card.getBoundingClientRect();
+            const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const covers = cx > cr.left && cx < cr.right && cy > cr.top && cy < cr.bottom;
+            const top = document.elementFromPoint(cx, cy);
+            return { planted: ${planted}, covers, focused: !!(document.activeElement && p.card.contains(document.activeElement)), bar_on_top: top === input || input.contains(top) };
+          } finally {
+            document.body.removeClass("domvec-plant-bar-under");
+            try { d.closePath(path); } catch (e) {}
+            const f = app.vault.getAbstractFileByPath(path); if (f) { try { await app.vault.delete(f); } catch (e) {} }
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        const c = clean || {}, p = planted || {};
+        return { pass: !c.error && c.covers && c.focused && c.bar_on_top && !p.error && p.covers && !p.bar_on_top, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-250",
       asks: "the projector is never left empty by a lost camera (2026-12-05: 'Empty embedding projector might be a bug?' -- the camera found at 1e11 over a 70-unit cloud, 48 times): a camera thrown to 1e10 is back within 100 world radii in a second, the rescue counted with the craft and world state around it; planted __domvecPlantLostCamera (no rescue) is caught as the camera still lost",
       async run() {

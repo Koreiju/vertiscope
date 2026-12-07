@@ -1335,6 +1335,7 @@ body.domvec-plant-slate-chips .domvec-slate-error { text-decoration: underline w
   display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
 /* Above every card (251: "the cell search completely disappears when the cursor is in the window"). */
 .domvec-plane-tools { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; z-index: 40; }
+body.domvec-plant-bar-under .domvec-plane-tools { z-index: auto; }
 .domvec-plane-tool { font-size: 11px; padding: 2px 8px; height: auto; opacity: 0.75; }
 .domvec-plane-tool:hover { opacity: 1; }
 /* Left-snapped like the cockpit (item 58): Obsidian's readable line width
