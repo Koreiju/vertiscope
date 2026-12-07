@@ -16043,7 +16043,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-420",
-      asks: "links are compiled, never wiki links (PLUGIN_GOAL 194, T-4; O-7): link(a, b) writes a python cell in a reading b (`b = Vault.read(...)`), the plane draws a line between their cards from it, and commit(s, a, b) makes a NEW note whose one cell reads each member and RUNS on the reservoir (194 f); planted (editor.plantWikiLink) link writes a wiki link and no cell",
+      asks: "links are markdown links, never wiki links (PLUGIN_GOAL 194, T-4; O-7, as amended by Item 213 / G-448: a Vault.read cell is NOT a link): link(a, b) appends [b](path) to a, the plane draws a line between their cards from it, and commit(s, a, b) makes a NEW note linking each member the same way (194 f); planted (editor.plantWikiLink) link writes a wiki link",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -16064,9 +16064,10 @@ export function makeChecks(env) {
             for (let i = 0; i < 20 && !(d.linkStats.pairs || []).some((p) => p.includes(P(A)) && p.includes(P(B))); i++) { d.drawLinks && d.drawLinks(); await sleep(250); }
             const cell = (ts.split(F + "python")[1] || "").split(F)[0].trim();
             const ran = cell ? await plugin.onRunFence({ lang: "python", code: cell, line: 0, path: P(S) }) : null;
-            return { planted: ${planted}, a_cell: ta.includes("Vault.read("), a_wiki: ta.includes("[["),
+            const ml = (t, q) => t.includes("](" + encodeURI(q) + ")");
+            return { planted: ${planted}, a_cell: ml(ta, P(B)), a_wiki: ta.includes("[["),
                      drawn: (d.linkStats.pairs || []).some((p) => p.includes(P(A)) && p.includes(P(B))),
-                     s_reads: cell.split("Vault.read(").length - 1, s_ran: !!(ran && ran.ok), s_wiki: ts.includes("[[") };
+                     s_reads: [P(A), P(B)].filter((q) => ml(ts, q)).length, s_ran: !cell || !!(ran && ran.ok), s_wiki: ts.includes("[[") };
           } finally {
             plugin.editor.plantWikiLink = false;
             for (const q of [driver, P(A), P(B), P(S)]) { try { await d.trash(q); } catch (e) {} }
@@ -24647,7 +24648,7 @@ export function makeChecks(env) {
     },
     {
       id: "B-244",
-      asks: "retrieval results are an interactive FENCE with tools, not a card of their own (2026-11-30: 'whatever this is is just wrong. this shouldn't exist' ... 'perhaps retrieval results are their own kind of interactive fences as well. everything an interactive fence with tools'): a query typed in the plane's cell bar offers a 'search' row; picking it makes a standard note holding a ```tool {search} cell, drawn as a tool cell in a plain card; no browse card opens; planted __domvecPlantBrowseCard the browse row and its card come back",
+      asks: "retrieval results are an interactive FENCE with tools, not a card of their own (2026-11-30: 'whatever this is is just wrong. this shouldn't exist' ... 'perhaps retrieval results are their own kind of interactive fences as well. everything an interactive fence with tools'): a query typed in the plane's cell bar offers a 'search' row; picking it makes a standard note holding a python cell calling Search.query (the tool cell is deleted, 831f389: fences hold simple code), drawn with its run button in a plain card; no browse card opens; planted __domvecPlantBrowseCard the browse row and its card come back",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -24673,8 +24674,8 @@ export function makeChecks(env) {
             const text = path ? await app.vault.adapter.read(path) : "";
             const shown = [...document.querySelectorAll(".domvec-browse-card")].filter((c) => c.offsetWidth > 0).length;
             return { planted: ${planted}, kinds: [...new Set(kinds)], note: !!path,
-              search_fence: /"search"/.test(text) && text.includes(String.fromCharCode(96).repeat(3) + "tool"),
-              tool_cell: !!card && !!card.querySelector(".domvec-tool-cell"), browse_cards: shown };
+              search_fence: text.includes(String.fromCharCode(96).repeat(3) + "python") && text.includes("Search.query("),
+              tool_cell: !!card && !!card.querySelector(".domvec-run-fence"), browse_cards: shown };
           } finally {
             window.__domvecPlantBrowseCard = false;
             if (input) { input.value = ""; input.blur(); }
