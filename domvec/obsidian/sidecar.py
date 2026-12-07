@@ -6572,6 +6572,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, {"seq": last, "diffs": rows[-500:], "retire": RETIRE})
             return
 
+        if segments[0] == "vram":
+            # Who holds the GPU (2026-12-06: this process held 7,662 of 8,188 MiB and the
+            # renderer froze): torch's share, the chat model, and what is left.
+            from .. import chat_cuda as _cc
+            self._send(200, {"torch": _vram(), "chat_model": _cc._MODEL[0] is not None,
+                             "chat_stats": dict(_cc.STATS), "free_mib": round(_cc.free_vram_mib(), 1),
+                             "headroom_mib": _cc.HEADROOM_MIB})
+            return
         if segments[0] == "page_map":
             url = (parse_qs(parts.query).get("url") or [""])[0]
             if not url:
