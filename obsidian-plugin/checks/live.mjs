@@ -19043,7 +19043,9 @@ export function makeChecks(env) {
           const cands = () => g.graphData().links.filter((l) => l.source && l.target && typeof l.source === "object" && !l.__long && Number.isFinite(l.source.x)).map((l) => {
             const a = g.graph2ScreenCoords(l.source.x, l.source.y, l.source.z || 0), c = g.graph2ScreenCoords(l.target.x, l.target.y, l.target.z || 0);
             return { l, x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, len: Math.hypot(c.x - a.x, c.y - a.y) };
-          }).filter((o) => o.len > 30 && o.x > 20 && o.y > 20 && o.x < cv.width - 20 && o.y < cv.height - 20);
+          }).filter((o) => o.len > 30 && o.x > 20 && o.y > 20 && o.x < cv.width - 20 && o.y < cv.height - 20
+            // a reader right-clicks a link they can SEE: not under a card or panel
+            && !(document.elementFromPoint(cv.left + o.x, cv.top + o.y)?.closest('.domvec-plane *, .domvec-bb, .domvec-search3d, .domvec-graph-bar')));
           let cand = cands();
           // Zoomed out, every link is under 30 px (run 92): the camera brought to one, as a reader zooms in.
           if (!cand.length) {
@@ -19058,7 +19060,9 @@ export function makeChecks(env) {
           }
           if (!cand.length) return { error: "no clickable link on screen" };
           const o = cand[0], l = o.l; delete l.memory;
-          const click = () => v.canvasEl.dispatchEvent(new MouseEvent("contextmenu", { clientX: cv.left + o.x, clientY: cv.top + o.y, bubbles: true, cancelable: true, button: 2 }));
+          // re-located at each click: the idle drift turns the scene between gestures
+          const at = () => { const a = g.graph2ScreenCoords(l.source.x, l.source.y, l.source.z || 0), c = g.graph2ScreenCoords(l.target.x, l.target.y, l.target.z || 0); return { x: cv.left + (a.x + c.x) / 2, y: cv.top + (a.y + c.y) / 2 }; };
+          const click = () => { const p = at(); v.canvasEl.dispatchEvent(new MouseEvent("contextmenu", { clientX: p.x, clientY: p.y, bubbles: true, cancelable: true, button: 2 })); };
           const alphaOf = () => { const i = b.drawnLinks.indexOf(l); return i < 0 ? null : +b.lineCol.array[i * 8 + 3].toFixed(2); };
           const picked = v.linkAt(cv.left + o.x, cv.top + o.y) === l;
           click(); await sleep(700); const on = { memory: l.memory, alpha: alphaOf() };
