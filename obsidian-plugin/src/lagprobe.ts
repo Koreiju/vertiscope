@@ -379,6 +379,30 @@ export class LagProbe {
       obs.observe({ entryTypes: ["longtask"] });
       this.disposers.push(() => obs.disconnect());
     } catch { /* longtask unsupported */ }
+    // Long animation frames name the SCRIPT behind a freeze (source, invoker,
+    // its own time vs. style/layout); longtask only says one happened. Kept
+    // in a global ring the lag audit reads by epoch (glitch forensics).
+    try {
+      const W = window as any;
+      W.__domvecLoaf = W.__domvecLoaf || [];
+      const loaf = new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as any[]) {
+          if ((e.duration || 0) < 300) continue;
+          const ring = W.__domvecLoaf;
+          ring.push({
+            at: Math.round(performance.timeOrigin + e.startTime), ms: Math.round(e.duration),
+            blocking: Math.round(e.blockingDuration || 0), render_ms: Math.round((e.startTime + e.duration) - (e.renderStart || e.startTime + e.duration)),
+            scripts: (e.scripts || []).filter((s: any) => s.duration >= 20).slice(0, 4).map((s: any) => ({
+              ms: Math.round(s.duration), inv: String(s.invoker || "").slice(0, 80), type: s.invokerType,
+              src: String(s.sourceURL || "").split("/").pop() + ":" + (s.sourceFunctionName || "") + "@" + (s.sourceCharPosition ?? ""),
+              layout_ms: Math.round(s.forcedStyleAndLayoutDuration || 0) })),
+          });
+          ring.splice(0, Math.max(0, ring.length - 40));
+        }
+      });
+      loaf.observe({ type: "long-animation-frame", buffered: false } as any);
+      this.disposers.push(() => loaf.disconnect());
+    } catch { /* long-animation-frame unsupported */ }
   }
 
   private installFrameLoop() {

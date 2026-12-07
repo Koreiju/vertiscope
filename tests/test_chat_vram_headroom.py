@@ -24,9 +24,24 @@ def _arm(monkeypatch, free_mib, plant=False):
     return m, cc.release_if_idle()
 
 
-def test_short_vram_releases_a_recently_used_model(monkeypatch):
+def test_short_vram_keeps_a_model_used_moments_ago(monkeypatch):
+    # Mid-conversation: released, every turn would reload it (2026-12-07).
     m, released = _arm(monkeypatch, free_mib=500)
-    assert released and m.closed and cc._MODEL[0] is None
+    assert not released and not m.closed
+
+
+def test_short_vram_releases_after_the_grace(monkeypatch):
+    m = _Fake()
+    monkeypatch.setattr(cc, "_MODEL", [m]); monkeypatch.setattr(cc, "_IN_USE", [0])
+    monkeypatch.setattr(cc, "_LAST_USE", [time.time() - cc.SHORT_GRACE_S - 1])
+    monkeypatch.setattr(cc, "free_vram_mib", lambda: 500.0)
+    assert cc.release_if_idle() and m.closed
+
+
+def test_planted_no_grace_releases_mid_conversation(monkeypatch):
+    monkeypatch.setattr(cc, "PLANT_NO_GRACE", [True])
+    m, released = _arm(monkeypatch, free_mib=500)
+    assert released and m.closed
 
 
 def test_enough_vram_keeps_a_recently_used_model(monkeypatch):

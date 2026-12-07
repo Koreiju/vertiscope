@@ -8885,7 +8885,7 @@ export function makeChecks(env) {
     },
     {
       id: "P-C5",
-      asks: "a saved edit to a module is a live delta in both halves and the 3D view: the trie side re-reads the store and marks exactly the chunk that changed (not its neighbour), and that chunk reaches the projector's delta stream; planted (plantNoTrieRefresh) the trie side keeps the old text, planted (source-not-projected) the chunk never reaches the stream",
+      asks: "a saved edit to a module is a live delta in both halves and the 3D view: the trie side re-reads the store and marks exactly the chunk that changed (not its neighbour); the 3D half is 166 a ('The codebase itself is removed entirely from our 3D layout', G-375): the repository module's changed chunk must NOT reach the projector's delta stream; planted (plantNoTrieRefresh) the trie side keeps the old text, planted (project-repo-code) the codebase is projected again and the chunk reaches the stream",
       async run() {
         // Addendum I: "Full code artifacts should be viewable and editable as
         // standalone as well. A terminal only below the artifact panel should
@@ -8944,7 +8944,7 @@ export function makeChecks(env) {
             out.clean = { reply: view.stats.last, changed: changed.length,
                           marked_has_revision: marked().some((t) => t.includes("revised " + stamp)),
                           beta_marked: marked().some((t) => t.includes("Beta adds one")),
-                          delta: await watch(changed, 40000) };
+                          delta: await watch(changed, 15000) };
             view.plantNoTrieRefresh = true;
             try {
               edit("revised " + stamp, "revised again " + stamp);
@@ -8955,12 +8955,12 @@ export function makeChecks(env) {
             await sleep(3000);
             const d2 = await (await fetch(SIDE + "/projector/delta?since=" + since + "&epoch=" + epoch)).json();
             if (!d2.reload) since = d2.seq; else { epoch = d2.epoch; since = d2.seq; }
-            await plant("source-not-projected", true);
+            await plant("project-repo-code", true);
             try {
               edit("revised again " + stamp, "revised thrice " + stamp);
               await save();
               out.planted_not_projected = { changed: view.changed.size, delta: await watch([...view.changed], 20000) };
-            } finally { await plant("source-not-projected", false); }
+            } finally { await plant("project-repo-code", false); }
             return out;
 
           } finally {
@@ -8970,8 +8970,8 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 240000 });
         return { pass: !got.error && got.clean.changed >= 1 && got.clean.marked_has_revision && !got.clean.beta_marked
-                && got.clean.delta.seen >= 1 && got.planted_no_refresh.trie_has_new === false
-                && got.planted_not_projected.changed >= 1 && got.planted_not_projected.delta.seen === 0, evidence: got };
+                && got.clean.delta.seen === 0 && got.planted_no_refresh.trie_has_new === false
+                && got.planted_not_projected.changed >= 1 && got.planted_not_projected.delta.seen >= 1, evidence: got };
       },
     },
     {

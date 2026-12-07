@@ -696,7 +696,12 @@ export class Verifier {
       // When each freeze ended, ms into the audit: a stall at 0 is the check's setup, not its gesture.
       const freezeAt = times.slice(1).map((t, i) => (!breaks.has(i + 1) && t - times[i] > 500 ? t : -1)).filter((t) => t >= 0).slice(0, 5);
       // at_epoch: wall-clock ms, to line a freeze up against the sidecar's GPU events (/vram gpu_events).
-      if (lagging) erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: freezeAt, at_epoch: freezeAt.map((t: number) => Math.round(performance.timeOrigin + ((this as any).motionT0 || 0) + t)) } as any);
+      if (lagging) {
+        const at_epoch = freezeAt.map((t: number) => Math.round(performance.timeOrigin + ((this as any).motionT0 || 0) + t));
+        // The long animation frames overlapping each freeze: which script held it (lagprobe's LoAF ring).
+        const loaf = ((window as any).__domvecLoaf || []).filter((f: any) => at_epoch.some((e: number) => e >= f.at - 200 && e <= f.at + f.ms + 200));
+        erratic.push({ what: "frames (lag)", flickers: hitches, amp: lag.max, at_ms: freezeAt, at_epoch, loaf } as any);
+      }
       return { frames, objects: series.size + live.size, erratic, lag };
     };
   }

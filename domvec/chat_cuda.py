@@ -35,6 +35,8 @@ STATS = {"loads": 0, "freed_gpt4all": 0, "released": 0}
 #: headroom, so the reaper released the model after EVERY turn and the next reloaded it
 #: (2026-12-07: load, release, load, release within 33 s, 1.6-1.8 s per load). Env DOMVEC_CHAT_CTX.
 import os as _os
+SHORT_GRACE_S = 30.0
+PLANT_NO_GRACE = [False]
 CHAT_CTX = int(_os.environ.get("DOMVEC_CHAT_CTX") or 4096)
 #: When the GPU memory moved (epoch ms, last 20 each): lined up against the app's frozen frames.
 EVENTS: list = []
@@ -77,7 +79,10 @@ def release_if_idle(now: Optional[float] = None) -> bool:
         m = _MODEL[0]
         # Released at once, idle or not, when the GPU is short: the renderer shares it
         # (2026-12-06: the sidecar held 7,662 of 8,188 MiB and the app froze 0.6-4 s a frame).
-        short = free_vram_mib() < HEADROOM_MIB
+        # ...but not mid-conversation: released while a reader was still chatting, every turn
+        # reloaded it (2026-12-07: 6 load/release pairs in 4 min, 1.7-2.7 s each, the embedder
+        # holding 1.3 GB). A model used in the last SHORT_GRACE_S stays. Planted `PLANT_NO_GRACE`.
+        short = free_vram_mib() < HEADROOM_MIB and (PLANT_NO_GRACE[0] or now - _LAST_USE[0] >= SHORT_GRACE_S)
         if m is None or _IN_USE[0] > 0 or (now - _LAST_USE[0] < IDLE_S and not short):
             return False
         try:
