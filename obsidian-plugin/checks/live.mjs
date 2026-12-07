@@ -9941,140 +9941,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-299",
-      asks: "the ego computation graph is ONE unit in 3D, its own graph apart from the fit's world (PLUGIN_GOAL 67-69): the craft holds exactly the vault's computation-graph artifacts -- the cockpit as ego, each slate, each notebook whose cell has run, each note on the plane -- with their cells and markdown trees, every node linked to ego (containment, the kernel's order, a {ref} from one note's tree to another's); none of its nodes is a node of the fit's graph; a run's recorded input, a chunk of the world, is wired to its cell's note (I/O); the map view (third person) frames the craft beside the world, both on screen (the 3D layout; the 2D plane is on the camera, PLUGIN_GOAL 159, so the world is framed under it, both centred); the ego view (first person) draws it as an INSET -- every node on screen, its footprint under half the lens (2026-11-14, PLUGIN_GOAL 157: 'I cannot find our ego anywhere'); planted (plantNoLinks) the craft falls apart, (plantHiddenInEgo) it is not drawn in the ego view, (plantNoInset) it is drawn around the camera and fills the lens",
-      async run() {
-        // 2026-11-01: "the full ego computation graph as one unit, its own
-        // graph separate from the red of the UMAPped components, all
-        // interconnected in 3D ... this being where our "cockpit" view
-        // really comes in".
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 250) await sleep(250); return !!(await ok()); };
-          const NL = String.fromCharCode(10), T = String.fromCharCode(9), F = String.fromCharCode(96).repeat(3);
-          const d = window.__domvecPlane, c = window.__domvecCraft;
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
-          if (!d || !c || !g) return { error: "no plane or craft" };
-          const planted = ${JSON.stringify(planted)};
-          const mode0 = g.agent.mode;
-          const stamp = Date.now();
-          const pa = "domvec/graph/g299 a " + stamp + ".md", pb = "domvec/graph/g299 b " + stamp + ".md";
-          const out = { planted };
-          try {
-            // (lens) the 2D plane off the camera too (159): with it on, plantNoInset alone draws nothing around the camera.
-            c.plantNoLinks = planted === "links"; c.plantHiddenInEgo = planted === "hidden"; c.plantNoInset = planted === "lens"; c.plantPlaneOnWorld = planted === "lens";
-            // Two notes through the create tool: A binds a tree; B reads A's
-            // tree by {ref} and runs a cell whose input is a chunk of the world.
-            // A name no other note binds: a ref resolves by name, and a second
-            // module binding "params" took the edge.
-            const tname = "params_" + stamp;
-            await d.create("notebook", { path: pa, text: [tname, T + "rate" + T + "0.5", "", F + "python", "print(" + tname + ".rate)", F, ""].join(NL) });
-            await d.create("notebook", { path: pb, text: ["uses", T + "p" + T + "{" + tname + "}", "", F + "python {Radix tree}", "print('g299 io')", F, ""].join(NL) });
-            const vb = d.viewOf(pb);
-            await until(() => vb.containerEl.querySelectorAll(".domvec-run-fence").length >= 1, 6000);
-            vb.containerEl.querySelector(".domvec-run-fence").click();
-            await until(() => vb.editor.getValue().includes("<!-- nb-output"), 30000);
-            c.dirty();
-            await until(() => c.nodes.some((n) => n.path === pb) && c.nodes.some((n) => n.path === pa), 9000);
-            await sleep(2500); c.dirty(); await sleep(2600);
-            const s = c.summary();
-            out.summary = { nodes: s.nodes, reached_from_ego: s.reached_from_ego, kinds: s.kinds, edge_kinds: s.edge_kinds };
-            out.ref_ab = c.edges.some((e) => e.kind === "ref" && ((e.a.includes(pb) && e.b.includes(pa)) || (e.a.includes(pa) && e.b.includes(pb))));
-            // Membership read independently from the vault.
-            const want = new Set(["domvec/ego.md"]);
-            for (const f of app.vault.getMarkdownFiles()) {
-              if (f.path.includes("node_modules/") || f.path.startsWith(".")) continue;
-              const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-              if (fm && String(fm.domvec) === "chunk") continue;
-              if (fm && String(fm.domvec) === "slate") { want.add(f.path); continue; }
-              const t = await app.vault.cachedRead(f);
-              const py = new RegExp("^\\\\s*(" + F + "|~~~)\\\\s*(python|py|python3)\\\\b", "m").test(t);
-              // The reader's own panels (item 74c): on the plane or made by its tools, cell or not.
-              if (f.path.startsWith("domvec/graph/") || d.panelOf(f.path) || (py && /^\\s*<!--\\s*nb-output\\s/m.test(t))) want.add(f.path);
-            }
-            const have = new Set(c.nodes.filter((n) => n.kind === "note" || n.kind === "ego").map((n) => n.path));
-            out.membership = { want: want.size, have: have.size, missing: [...want].filter((p) => !have.has(p)).slice(0, 5), extra: [...have].filter((p) => !want.has(p)).slice(0, 5) };
-            // Apart from the fit's world.
-            const world = g.graph.graphData().nodes;
-            out.in_world = world.filter((n) => String(n.id).startsWith("craft:")).length;
-            // Third person: both on screen, apart.
-            g.agent.setMode("ego"); await sleep(400);
-            g.agent.setMode("map"); await sleep(1300);
-            // I/O: the run's chunk wired to B -- counted where the craft is
-            // drawn (the map view; in the ego view it is not drawn at all).
-            await until(() => c.stats.io >= 1, 15000);
-            out.io = c.stats.io;
-            const cam = g.graph.camera();
-            const ndc = (p) => { const v = new (c.nodes[0].mesh.position.constructor)(p.x, p.y, p.z).project(cam); return [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, v.z]; };
-            const sh = g.shellOf(world);
-            const e = c.where();
-            out.third = { drawn: c.stats.visible, on_camera: c.onCamera(), craft: ndc(e), world: ndc({ x: sh.cx, y: sh.cy, z: sh.cz }) };
-            // First person: drawn, and where -- every node's NDC, the footprint.
-            // Read once the render hook has PLACED the inset: it is placed only
-            // there, and read before a frame had run (a background pane draws
-            // a few a second) every node still sat where the rebuild put it,
-            // one point, and a 0 x 0 footprint passed "under half the lens".
-            const rp0 = c.insetStats.render_places;
-            g.agent.setMode("ego");
-            await until(() => c.insetStats.render_places >= rp0 + 2, 6000);
-            // ...and SPREAD: a rebuild (the check's own dirty()) makes fresh
-            // meshes, unplaced until the next frame -- one point in a
-            // background pane drawing a few frames a second. Collapsed after
-            // 8 s is the defect; the wait is recorded.
-            const spread = () => new Set(c.nodes.filter((n) => n.mesh).map((n) => [n.mesh.position.x, n.mesh.position.y, n.mesh.position.z].map((v) => Math.round(v * 10)).join(","))).size > 1;
-            const tw = Date.now();
-            await until(() => !c.stats.visible || spread(), 8000);
-            out.spread_after_ms = Date.now() - tw;
-            out.renders_before_read = c.insetStats.render_places - rp0;
-            {
-              const P = c.nodes.filter((n) => n.mesh).map((n) => n.mesh.position);
-              out.inset_state = { planeScale: c.planeScale, radius: c.stats.radius, flat_extent: c.flatExtent, building: c.building, stale: c.stale,
-                                  distinct: new Set(P.map((p) => [p.x, p.y, p.z].map((v) => Math.round(v * 10)).join(","))).size,
-                                  flat_distinct: new Set(c.nodes.map((n) => n.flat ? Math.round(n.flat.x * 10) + "," + Math.round(n.flat.y * 10) : "-")).size,
-                                  anchor: c.stats.anchor, view: c.stats.view };
-            }
-            out.drawn_in_ego = c.stats.visible;
-            const cam1 = g.graph.camera();
-            cam1.updateMatrixWorld();
-            const pts = c.nodes.filter((n) => n.mesh).map((n) => { const v = n.mesh.position.clone().project(cam1); return [v.x, v.y, v.z]; });
-            const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-            out.ego_inset = { nodes: pts.length, all_on_screen: pts.length > 0 && pts.every((p) => Math.abs(p[0]) <= 1 && Math.abs(p[1]) <= 1 && p[2] < 1),
-              w: pts.length ? Math.round((Math.max(...xs) - Math.min(...xs)) * 100) / 100 : null,
-              h: pts.length ? Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100 : null, stats: c.stats.inset || null };
-            return out;
-          } finally {
-            c.plantNoLinks = false; c.plantHiddenInEgo = false; c.plantPlaneOnWorld = false; c.plantNoInset = false; c.dirty();
-            g.agent.setMode(mode0);
-            for (const p of [pa, pb]) { try { await d.trash(p); } catch (e) { /* gone */ } }
-          }
-        })()`, { timeout: 120000 });
-        const clean = await arm(null);
-        const links = await arm("links");
-        const hidden = await arm("hidden");
-        const lens = await arm("lens");
-        const c = clean || {};
-        // Visible AND inset: a footprint of some size (a collapsed one is no
-        // ego to see), under half the lens.
-        const insetOk = (x) => !!x && x.drawn_in_ego === true && !!x.ego_inset && x.ego_inset.all_on_screen
-          && x.ego_inset.w > 0.05 && x.ego_inset.h > 0.05 && x.ego_inset.w < 1 && x.ego_inset.h < 1;
-        const onScreen = (v) => !!v && Math.abs(v[0]) <= 1 && Math.abs(v[1]) <= 1 && v[2] < 1;
-        const third = c.third || {};
-        return {
-          pass: !!c.summary && c.summary.reached_from_ego === c.summary.nodes && c.summary.nodes > 3
-                && !!c.membership && c.membership.missing.length === 0 && c.membership.extra.length === 0
-                && c.ref_ab && c.in_world === 0 && c.io >= 1
-                && third.drawn && onScreen(third.craft) && onScreen(third.world)
-                // Beside the world in the 3D layout; on the camera (159) both centred is right.
-                && (third.on_camera || Math.hypot(third.craft[0] - third.world[0], third.craft[1] - third.world[1]) > 0.2)
-                && insetOk(c)
-                && !!links && !!links.summary && links.summary.reached_from_ego < links.summary.nodes
-                && !!hidden && hidden.drawn_in_ego === false
-                && !!lens && !insetOk(lens),
-          evidence: { clean, links, hidden, lens },
-        };
-      },
-    },
-    {
       id: "G-306",
       asks: "retrieval chooses ego or web, and a web chunk joins the ego by its tag (PLUGIN_GOAL 74b, 78): the billboard's + ego tag puts a chunk into the ego set (the store keeps it) and the craft draws it as a web node with a line to its world node; the db's search with where=ego returns only ego artifacts -- that chunk among them -- and where=web never the computation graph's own notes; the cockpit's search/where field set to ego scopes the 3D search the same way; untagged, it leaves; planted (no-where) where is ignored",
       async run() {
@@ -10793,14 +10659,8 @@ export function makeChecks(env) {
             out.forward_from_cell = out.forward.some((a) => a.startsWith("craft:" + path + "#cell:"));
             await until(() => (c.readoutInputs[path] || 0) >= 1, 15000);
             out.fed = c.readoutInputs[path] || 0;
-            // The inverse lookup drawn: an I/O segment ending on the readout.
-            if (ro && ro.mesh) {
-              const pos = c.ioLines ? c.ioLines.geometry.getAttribute("position") : null;
-              const q = ro.mesh.position;
-              let ends = 0;
-              if (pos) for (let i = 0; i < pos.count; i++) if (Math.hypot(pos.getX(i) - q.x, pos.getY(i) - q.y, pos.getZ(i) - q.z) < 0.01) ends++;
-              out.io_ends_on_readout = ends;
-            }
+            // The inverse lookup, counted (the craft's lines are deleted, 2026-12-06): I/O the readout has.
+            out.io = c.stats.io || 0;
             return out;
           } finally {
             c.plantNoReadouts = false;
@@ -10812,7 +10672,7 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const c = clean || {};
         return {
-          pass: c.readout && c.forward_from_cell && c.fed >= 1 && c.io_ends_on_readout >= 1 && !!planted && !planted.readout,
+          pass: c.readout && c.forward_from_cell && c.fed >= 1 && c.io >= 1 && !!planted && !planted.readout,
           evidence: { clean, planted },
         };
       },
@@ -14643,16 +14503,19 @@ export function makeChecks(env) {
     },
     {
       id: "G-405",
-      asks: "the craft's circles and dashed edges are gone in 2D and 3D (PLUGIN_GOAL 182-186: 'completely do away with the graph view', 'circles gone', 'leftover edge and the deprecated node-based graph view artifacts'; 192 d: the dotted lines): with the graph open the craft group is not drawn and no tether line is on the plane; planted (__domvecPlantCraft) the group is drawn again",
+      asks: "the craft's circles and dashed edges are gone in 2D and 3D (PLUGIN_GOAL 182-186: 'completely do away with the graph view', 'circles gone', 'leftover edge and the deprecated node-based graph view artifacts'; 192 d: the dotted lines): with the graph open the craft group is not drawn and no tether line is on the plane; planted: a stray drawn child in the craft group is caught",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const l = app.workspace.getLeavesOfType("domvec-graph-view")[0];
           if (l && l.loadIfDeferred) await l.loadIfDeferred();
           const g = l && l.view; if (!g || !g.craft) return { error: "no graph view / craft" };
-          window.__domvecPlantCraft = ${planted};
+          // Planted: a stray drawn child, as the deleted circles were (they are gone from the code).
+          const stray = ${planted} && g.craft.group && g.craft.body ? g.craft.body.clone(false) : null;
+          if (stray) { stray.visible = true; g.craft.group.add(stray); }
           try {
             await sleep(1500);
+            if (stray) stray.visible = true;
             // The node graph is its children OTHER than the 227 body (the ego's
             // glowing note orbs, which travel with the vehicle).
             const gr = g.craft.group, body = g.craft.body;
@@ -14660,7 +14523,7 @@ export function makeChecks(env) {
             return { planted: ${planted}, graph_visible: graphShown, body_orbs: g.craft.bodyStats?.orbs || 0, body_shown: !!g.craft.bodyStats?.shown,
                      tethers: g.tetherStats.drawn,
                      tether_lines: document.querySelectorAll(".domvec-tethers line, .domvec-tethers path").length };
-          } finally { window.__domvecPlantCraft = false; }
+          } finally { if (stray) stray.removeFromParent(); }
         })()`, { timeout: 30000 });
         const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && !clean.graph_visible && clean.tethers === 0 && clean.body_shown && clean.body_orbs > 0;

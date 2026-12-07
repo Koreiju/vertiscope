@@ -105,7 +105,6 @@ export interface CraftHost {
 const CRAFT_COLOUR = 0xa882ff;       // Obsidian's link purple: the variables' colour on the panels (item 55)
 const CELL_COLOUR = 0xe8e8e8;
 const IO_COLOUR = 0xffd27a;          // the signal's colour (G-292)
-const LIT_MAT = new THREE.MeshBasicMaterial({ color: IO_COLOUR });
 /** A signal in flight (G-331): bright, drawn over what it passes. */
 const PULSE_MAT = new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.95, depthTest: false });
 
@@ -305,17 +304,9 @@ export class Craft {
   plantNoInstances = false;
   /** Planted (item 96): runs leave no readout in the craft. */
   plantNoReadouts = false;
-  /** Planted (item 68): the craft drawn in the ego view too (around the camera). */
-  plantAlwaysDrawn = false;
   plantLargeCraft = false;
   plantCraftDepthTested = false;
   plantLightCellOnly = false;
-  private hotLines: any = null;
-  /** Planted: hidden in the first-person view -- shipped TRUE from 2026-11-08
-   *  (drawn around the camera it filled the lens) until 2026-11-14, when the
-   *  reader could not find the ego at all: "I cannot find our ego anywhere. I
-   *  can't even find the node" (PLUGIN_GOAL 157). */
-  plantHiddenInEgo = false;
   /** Planted: first person draws the craft AT the camera (the 11-08 lens). */
   plantNoInset = false;
   /** First person: the craft's angular radius on screen, degrees. */
@@ -325,8 +316,6 @@ export class Craft {
    *  illegible"). */
   insetNodeScale = 1.6;
   insetLabelScale = 1.4;   // 2.6 overlapped into a wall of text (2026-11-14 screenshot)
-  /** Planted: a shape per kind, as before 2026-11-14. */
-  plantKindShapes = false;
   /** Planted: world matrices left to the scene's own pass -- which runs
    *  BEFORE the render hook places the inset, so the inset was drawn and
    *  picked where it was a frame (or more) ago. */
@@ -365,10 +354,6 @@ export class Craft {
   plantFixedFrame = false;
   private q = new THREE.Quaternion();
   private group: any = null;
-  private lines: any = null;
-  ioLines: any = null;
-  private rings: any = null;
-  private labels: any[] = [];
   private stale = true;
   /** Knowledge key -> place, from the ego's own projection (item 76). */
   private places: Record<string, number[]> = {};
@@ -899,8 +884,6 @@ export class Craft {
   plantCidLabel = false;
   /** Planted: on the 2D plane, the 3D layout's ellipse instead of the label's box. */
   plantFlatEllipse = false;
-  /** Planted: labels offset along the world's x and y, not the craft's frame. */
-  plantLabelWorldOffset = false;
   plantNoRelax = false;
   /** The craft's radius, held between layouts (236 a). */
   heldR = 0;
@@ -1111,20 +1094,12 @@ export class Craft {
       const e = Math.min(1, (now - p.t0) / p.ms);
       if (a && b) {
         // Along the drawn edge: the meshes are already turned with the heading.
-        const A = a.mesh?.position, B = b.mesh?.position;
-        if (A && B) p.dot.position.set(A.x + (B.x - A.x) * e, A.y + (B.y - A.y) * e, A.z + (B.z - A.z) * e);
-        else p.dot.position.set(at.x + a.local.x + (b.local.x - a.local.x) * e, at.y + a.local.y + (b.local.y - a.local.y) * e,
+        p.dot.position.set(at.x + a.local.x + (b.local.x - a.local.x) * e, at.y + a.local.y + (b.local.y - a.local.y) * e,
                                 at.z + a.local.z + (b.local.z - a.local.z) * e);
       }
       if (e < 1) { still.push(p); continue; }
       p.dot.removeFromParent(); p.dot.geometry.dispose();
       this.pulseStats.hops++;
-      if (b?.mesh) {
-        const m = b.mesh;
-        if (!m.userData.flashBase) m.userData.flashBase = m.material;
-        m.material = PULSE_MAT;
-        window.setTimeout(() => { if (m.userData.flashBase) { m.material = m.userData.flashBase; delete m.userData.flashBase; } }, 260);
-      }
       if (b && b.kind === "note" && b.path) { this.pulseStats.reached.push(b.path); try { this.onPulse?.(b.path); } catch { /* the plane is optional */ } }
       this.sendFrom(p.b, p.depth + 1);
     }
@@ -1136,22 +1111,6 @@ export class Craft {
   setLit(path: string, on: boolean): void {
     if (on) this.lit.add(path); else this.lit.delete(path);
     const n = this.nodes.find((x) => x.id === "craft:" + path);
-    if (n?.mesh) {
-      if (on && !n.mesh.userData.base) n.mesh.userData.base = n.mesh.material;
-      n.mesh.material = on ? LIT_MAT : (n.mesh.userData.base || n.mesh.material);
-      n.mesh.scale.setScalar(on ? 1.8 : 1);
-    }
-    // The whole TRIPLE lit while it computes (PG 4909: "these computations
-    // must be clearly visible lights from the active triples being computed"):
-    // the cell's readout node, and -- in `frame` -- its input lines drawn
-    // bright. Planted `plantLightCellOnly`: the note alone, as before.
-    const ro = this.nodes.find((x) => x.id === "craft:readout:" + path);
-    if (ro?.mesh && !this.plantLightCellOnly) {
-      if (on && !ro.mesh.userData.base) ro.mesh.userData.base = ro.mesh.material;
-      ro.mesh.material = on ? LIT_MAT : (ro.mesh.userData.base || ro.mesh.material);
-      ro.mesh.scale.setScalar(on ? 1.8 : 1);
-    }
-    if (this.ioLines) this.ioLines.material.opacity = this.lit.size ? 0.95 : 0.4;
     this.stats.lit = this.lit.size;
     this.key = "";
   }
@@ -1205,43 +1164,8 @@ export class Craft {
     // Everything below is removed, so the next frame must place it again: a kept redraw key
     // skipped it for up to a second (247: the selection ring flickering on a click).
     if (!(window as any).__domvecPlantKeepKeyOnRebuild) { this.key = ""; this.exactKey = ""; }
-    this.hotLines = null;
-    this.memRings = null;
     for (const c of [...this.group.children]) { c.removeFromParent(); c.geometry?.dispose?.(); if (c.material?.map) c.material.map.dispose(); }
-    this.labels = [];
     const R = this.stats.radius || 10;
-    // ONE shape for every node (2026-11-14: "we should only have one uniform
-    // display of node and links. No fancy shapes."): a sphere, one size; the
-    // kind is its colour alone. Planted `plantKindShapes`: the old cubes,
-    // octahedra, tetrahedra and icosahedra.
-    const ball = new THREE.SphereGeometry(R * 0.05, 16, 12);
-    const geo: Record<CraftKind, any> = this.plantKindShapes ? {
-      ego: new THREE.SphereGeometry(R * 0.07, 20, 14),
-      note: new THREE.SphereGeometry(R * 0.045, 16, 12),
-      tree: new THREE.OctahedronGeometry(R * 0.032),
-      cell: new THREE.BoxGeometry(R * 0.045, R * 0.045, R * 0.045),
-      web: new THREE.TetrahedronGeometry(R * 0.04),
-      readout: new THREE.IcosahedronGeometry(R * 0.04),
-      code: new THREE.BoxGeometry(R * 0.07, R * 0.07, R * 0.07),
-    } : { ego: ball, note: ball, tree: ball, cell: ball, web: ball, readout: ball, code: ball };
-    const mat: Record<CraftKind, any> = {
-      ego: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      note: new THREE.MeshBasicMaterial({ color: CRAFT_COLOUR }),
-      tree: new THREE.MeshBasicMaterial({ color: CRAFT_COLOUR }),
-      cell: new THREE.MeshBasicMaterial({ color: CELL_COLOUR }),
-      web: new THREE.MeshBasicMaterial({ color: IO_COLOUR }),
-      readout: new THREE.MeshBasicMaterial({ color: 0x8fd3ff }),
-      code: new THREE.MeshBasicMaterial({ color: 0x9ae6b4 }),
-    };
-    for (const n of this.nodes) {
-      const m = new THREE.Mesh(geo[n.kind], mat[n.kind]);
-      (m as any).__craft = n.id;
-      n.mesh = m;
-      // A computation still in flight stays lit through a rebuild.
-      if (n.kind === "note" && this.lit.has(n.path)) { m.userData.base = m.material; m.material = LIT_MAT; m.scale.setScalar(1.8); }
-      this.group.add(m);
-      if (n.kind !== "cell" && n.kind !== "tree") this.labels.push(this.label(n, R));
-    }
     // THE BODY (PLUGIN_GOAL 227, 2026-11-29: "Glowing world nodes"): each ego
     // note one glowing orb in the world's style and its OWN colour (its world
     // node's, else the craft's), at its place in the craft -- so the orbs
@@ -1291,10 +1215,6 @@ export class Craft {
       }
     }
     this.group.add(this.body);
-    this.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: CRAFT_COLOUR, transparent: true, opacity: 0.75 }));
-    this.ioLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: IO_COLOUR, transparent: true, opacity: 0.4 }));
-    this.rings = new THREE.Group();
-    this.group.add(this.lines, this.ioLines, this.rings);
     // Drawn OVER the world (PLUGIN_GOAL 149 follow-up): centred on the focus,
     // the craft sat inside the world cloud, buried under its billboards
     // (screenshot 2026-11-08). Its meshes, labels and lines skip the depth
@@ -1339,20 +1259,6 @@ export class Craft {
     this.bodyStats.capped = capped;
   }
 
-  private label(n: CraftNode, R: number): any {
-    const c = document.createElement("canvas");
-    c.width = 256; c.height = 64;
-    const x = c.getContext("2d")!;
-    x.font = "28px sans-serif"; x.fillStyle = n.kind === "ego" ? "#ffffff" : "#c8b4ff"; x.textBaseline = "middle";
-    x.fillText(n.label.slice(0, 18), 4, 32);
-    const tex = new THREE.CanvasTexture(c);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-    s.scale.set(R * 0.4, R * 0.1, 1);
-    (s as any).__for = n.id;
-    this.group.add(s);
-    return s;
-  }
-
   /** Each frame: drawn in the map view only, placed at its anchor; its I/O
    *  lines follow the world's nodes. Cheap when nothing moved. */
   frame(fromRender = false): void {
@@ -1388,17 +1294,10 @@ export class Craft {
     // camera view, always at the 'center' of view"): third person, the chase
     // camera keeps it at the centre of the screen; first person, the camera is
     // at the ego node, inside its own map ("zoom ... into the microscope of
-    // the ego", PG 4909). Planted `plantHiddenInEgo`: hidden in the ego view.
+    // the ego", PG 4909).
     const egoView = this.host.mode() === "ego";
-    // RETIRED from view (G-405; 182 "completely do away with the graph view",
-    // 183 "circles gone", 186 "leftover edge and the deprecated node-based
-    // graph view artifacts"): the craft's circles and dashed edges are not
-    // drawn; its records stay (I/O, pulses, the vehicle) until G-400 draws the
-    // ego as world nodes. Planted `__domvecPlantCraft`: drawn, as before.
-    const retired = !(window as any).__domvecPlantCraft;
-    const show = !retired && (this.plantAlwaysDrawn || !this.plantHiddenInEgo || !egoView);
-    // Retired, the group still carries the BODY (227): visible, with every
-    // other child hidden, so the orbs move with the vehicle.
+    // The craft's circles, labels and edges are DELETED (182-186, 2026-12-06: "delete the craft
+    // circles"); what is drawn is its BODY (227), the glowing orbs, and the selection ring.
     // The craft is drawn in BOTH views, as a 3D projection in the world
     // (2026-12-01: "our ego craft as a 3D projection (like we used to have)
     // completely disappeared" -- 714ff27 hid it in the ego view on a misread
@@ -1406,14 +1305,14 @@ export class Craft {
     // not the craft). Planted `__domvecPlantCraftTwice` now means the OLD
     // fault: hidden in the ego view.
     const twice = !egoView || !(window as any).__domvecPlantCraftTwice;
-    const bodyOn = retired && twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    const bodyOn = twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
     if (!twice) this.bodyStats.twiceSkips++;
-    this.group.visible = show || bodyOn;
-    const keepSel = !(window as any).__domvecPlantSelRingFlicker && Boolean(this.selected) && (bodyOn || show);
-    for (const c of this.group.children) c.visible = c === this.body ? (bodyOn || show) : (c === this.selRing ? keepSel : show);
+    this.group.visible = bodyOn;
+    const keepSel = !(window as any).__domvecPlantSelRingFlicker && Boolean(this.selected) && bodyOn;
+    for (const c of this.group.children) c.visible = c === this.body ? bodyOn : (c === this.selRing ? keepSel : false);
     if (keepSel && this.selRing) this.selRing.quaternion.copy(this.host.camera().quaternion);
     this.bodyStats.shown = bodyOn;
-    this.stats.visible = show;
+    this.stats.visible = false;
     // Placed and counted drawn or not: hidden in the ego view, its I/O still
     // counts (a count taken only when drawn read 0 in the ego view, G-306).
     // First person (2026-11-14): an INSET -- ahead of the camera and below the
@@ -1486,9 +1385,8 @@ export class Craft {
     // The inset draws the FLAT layout (the plane facing the lens); the map view the 3D one.
     const zs = this.planeScale;
     const pos = (n: CraftNode) => { const L = (inset || this.flatView) && n.flat && (!this.spatial || (window as any).__domvecPlantCraftFlat) ? n.flat : n.local; tmp.set(L.x * zs, L.y * zs, L.z * zs).applyQuaternion(this.userQ).applyQuaternion(this.q); const g = this.nudge.get(n.id); return { x: at.x + tmp.x + (g ? g.x : 0), y: at.y + tmp.y + (g ? g.y : 0), z: at.z + tmp.z + (g ? g.z : 0) }; };
-    const kN = (inset ? this.insetNodeScale : 1) * this.planeScale, kL = (inset ? this.insetLabelScale : 1) * this.planeScale;
+    const kN = (inset ? this.insetNodeScale : 1) * this.planeScale;
     (this.stats as any).view = insetMode ? "inset" : this.flatView ? "2d" : "3d";
-    for (const n of this.nodes) { const p = pos(n); n.mesh?.position.set(p.x, p.y, p.z); n.mesh?.scale.setScalar(kN); }
     // The body's orbs (227) at their notes' places, as the meshes are.
     if (this.body) for (const s of this.body.children) { const n = (s as any).__orbOf; if (n) { const p = pos(n); s.position.set(p.x, p.y, p.z); } }
     // The links between them, from these same positions, this same frame
@@ -1497,7 +1395,7 @@ export class Craft {
     if (this.body && !(window as any).__domvecPlantEgoLinksPolled) { try { this.host.afterOrbs?.(); } catch { /* the graph's to say */ } }
     {
       const sel = this.selected ? byId.get(this.selected) : null;
-      if (sel && (sel.mesh || this.body)) {
+      if (sel && this.body) {
         if (!this.selRing || this.selRing.parent !== this.group) {
           this.selRing = new THREE.Mesh(new THREE.RingGeometry((this.stats.radius || 10) * 0.075, (this.stats.radius || 10) * 0.1, 40), new THREE.MeshBasicMaterial({ color: 0xffe08a, side: THREE.DoubleSide, transparent: true, depthTest: false }));
           this.selRing.renderOrder = 1002;
@@ -1511,22 +1409,6 @@ export class Craft {
       } else if (this.selRing) this.selRing.visible = false;
     }
     const R = this.stats.radius || 10;
-    // The label's offset from its node along the CRAFT's own right and up --
-    // on the camera's plane, the screen's -- not the world's x and y: on a
-    // plane facing the camera the world axes put a label anywhere around its
-    // node, in depth too (2026-11-14). Planted `plantLabelWorldOffset`.
-    const lo = this.plantLabelWorldOffset ? new THREE.Vector3(R * 0.2 * kL, R * 0.07 * kL, 0) : new THREE.Vector3(R * 0.2 * kL, R * 0.07 * kL, 0).applyQuaternion(this.q);
-    for (const s of this.labels) { const n = byId.get(s.__for); if (n) { const p = pos(n); s.position.set(p.x + lo.x, p.y + lo.y, p.z + lo.z); s.scale.set(R * 0.4 * kL, R * 0.1 * kL, 1); } }
-    const pts: number[] = [];
-    for (const e of this.edges) {
-      const a = byId.get(e.a), b = byId.get(e.b);
-      if (!a || !b) continue;
-      const p = pos(a), q = pos(b);
-      pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
-    }
-    this.lines.geometry.dispose();
-    this.lines.geometry = new THREE.BufferGeometry();
-    this.lines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     // I/O: what a run read, a chunk of the world, wired to its cell's note.
     const io: number[] = [];
     const seen = new Set<string>();
@@ -1570,9 +1452,6 @@ export class Craft {
       const p = pos(n);
       io.push(w.x, w.y, w.z || 0, p.x, p.y, p.z);
     }
-    this.ioLines.geometry.dispose();
-    this.ioLines.geometry = new THREE.BufferGeometry();
-    this.ioLines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(io, 3));
     // A computing note's inputs: their lines again, bright, over the rest.
     const hot: number[] = [];
     if (!this.plantLightCellOnly && this.lit.size) {
@@ -1585,52 +1464,17 @@ export class Craft {
         hot.push(w.x, w.y, w.z || 0, p.x, p.y, p.z);
       }
     }
-    if (!this.hotLines) {
-      this.hotLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 1, depthTest: false }));
-      this.hotLines.renderOrder = 1001;
-      this.group.add(this.hotLines);
-    }
-    this.hotLines.geometry.dispose();
-    this.hotLines.geometry = new THREE.BufferGeometry();
-    this.hotLines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(hot, 3));
     (this.stats as any).lit_inputs = hot.length / 6;
     this.stats.io = io.length / 6;
-    // A node whose panel is stuck on the plane is ringed.
-    for (const r of [...this.rings.children]) { r.removeFromParent(); r.geometry?.dispose?.(); }
-    for (const id of open) {
-      const n = byId.get(id);
-      if (!n) continue;
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(R * 0.09, R * 0.008, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      const p = pos(n);
-      ring.position.set(p.x, p.y, p.z);
-      ring.lookAt(this.host.camera().position);
-      (ring as any).__ringOf = id;
-      this.rings.add(ring);
-    }
   }
 
   plantNoMemory = false;
   memoryStats = { rings: 0, max_inputs: 0 };
-  private memRings: any = null;
-  private drawMemory(byId: Map<string, CraftNode>, pos: (n: CraftNode) => V3): void {
-    if (!this.group) return;
-    if (!this.memRings || this.memRings.parent !== this.group) { this.memRings = new THREE.Group(); this.group.add(this.memRings); }
-    for (const r of [...this.memRings.children]) { r.removeFromParent(); r.geometry?.dispose?.(); }
+  private drawMemory(byId: Map<string, CraftNode>, _pos: (n: CraftNode) => V3): void {
     this.memoryStats.rings = 0; this.memoryStats.max_inputs = 0;
     if (this.plantNoMemory) return;
-    const R = this.stats.radius || 10;
     for (const [note, k] of Object.entries(this.readoutInputs)) {
-      const n = byId.get("craft:readout:" + note) || byId.get("craft:" + note);
-      if (!n || !k) continue;
-      const p = pos(n);
-      const rr = R * 0.06 * (1 + Math.log2(1 + k));
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, R * 0.006, 6, 40),
-        new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.85, depthTest: false }));
-      ring.position.set(p.x, p.y, p.z);
-      ring.lookAt(this.host.camera().position);
-      ring.renderOrder = 1002;
-      (ring as any).__memory = note; (ring as any).__inputs = k;
-      this.memRings.add(ring);
+      if (!k || !(byId.get("craft:readout:" + note) || byId.get("craft:" + note))) continue;
       this.memoryStats.rings++;
       this.memoryStats.max_inputs = Math.max(this.memoryStats.max_inputs, k);
     }
@@ -1647,9 +1491,10 @@ export class Craft {
     rc.setFromCamera(ndc, this.host.camera());
     // Only what is DRAWN can be hit (245: a right-click on a collapsed notebook node raised the retired
     // purple craft graph): three's raycaster ignores `visible`, so hidden craft nodes took the gesture.
+    (rc as any).camera = this.host.camera();
     const drawn = (o: any) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
-    const meshes = this.nodes.map((n) => n.mesh).filter((m) => m && ((window as any).__domvecPlantHitHidden || drawn(m)));
-    const hits = rc.intersectObjects(meshes, false);
+    const orbs = this.body ? this.body.children.filter((o: any) => o.__craft && drawn(o)) : [];
+    const hits = rc.intersectObjects(orbs, false);
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;
   }
