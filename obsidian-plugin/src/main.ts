@@ -1518,8 +1518,12 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const base = String(this.settings.sidecar || "").trim().replace(/\/+$/, "");
       if (!base || (window as any).__domvecPlantNoLiveAsks) { await sleep(1000); continue; }
       let asks: any[] = [];
-      try { asks = (await (await fetch(base + "/live_ask_pending")).json())?.asks || []; }
-      catch { await sleep(2000); continue; }
+      try {
+        const r = await fetch(base + "/live_ask_pending");
+        // A sidecar without the route (404) or a failing one: back off, never spin.
+        if (!r.ok) { await sleep(r.status === 404 ? 180000 : 5000); continue; }
+        asks = (await r.json())?.asks || [];
+      } catch { await sleep(2000); continue; }
       for (const it of asks) {
         this.liveAskStats.taken++;
         let result: any;

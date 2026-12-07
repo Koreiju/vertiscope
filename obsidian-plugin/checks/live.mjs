@@ -25190,6 +25190,45 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CHAT-CONTINUITY",
+      asks: "repeated prompting streams in continuous context (253: 'chat streaming and repeated prompting correctly processes in continuous context without duplicate outputs or errors in the markdown streaming'): three prompts to one note's chat with the real quantized model -- the first states a secret word, the second asks for it -- leave each turn exactly once, no stream marker left behind, no error text, and the second reply names the word; planted __domvecPlantStreamAppend: the reply lands twice",
+      async run() {
+        const arm = (planted) => env.evaluate(`(async () => {
+          const pl = app.plugins.plugins["domvec-bridge"];
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const path = "domvec-checks/chat cont " + (${planted} ? "p" : "c") + Date.now() + ".md";
+          const f = await app.vault.create(path, "# chat continuity" + NL + NL + F + "chat" + NL + F + NL);
+          window.__domvecPlantStreamAppend = ${planted};
+          const prompts = ["Remember this: the secret word is tangerine. Reply with just OK.",
+                           "What is the secret word I told you? Reply with the word only.",
+                           "Thanks. Reply with just DONE."];
+          const ms = [];
+          try {
+            for (const p of prompts) {
+              const t0 = performance.now();
+              await pl.carryAnyAsk({ chat_send: { note: path, prompt: p } }, path);
+              ms.push(Math.round(performance.now() - t0));
+            }
+            const body = await app.vault.read(f);
+            const lines = body.split(NL);
+            const youLines = lines.filter((l) => l.startsWith("> **You** "));
+            const each = prompts.map((p) => youLines.filter((l) => l.includes(p.slice(0, 30))).length);
+            const second = body.slice(body.indexOf(prompts[1].slice(0, 30)), body.indexOf(prompts[2].slice(0, 30)));
+            return { planted: ${planted}, ms, each, turns: youLines.length, markers: (body.match(/ …/g) || []).length,
+                     errors: /did not answer|Traceback|error:/i.test(body), remembered: /tangerine/i.test(second.split(NL).slice(1).join(NL)),
+                     tail: body.slice(-400) };
+          } finally {
+            window.__domvecPlantStreamAppend = false;
+            try { await app.vault.delete(f); } catch (e) {}
+          }
+        })()`, { timeout: 600000 });
+        const [clean, planted] = await arms(arm);
+        const c = clean || {}, p = planted || {};
+        return { pass: !c.error && c.turns === 3 && c.each.every((n) => n === 1) && c.markers === 0 && !c.errors && c.remembered
+                       && !p.error && (p.turns > 3 || p.each.some((n) => n > 1)), evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-250",
       asks: "the projector is never left empty by a lost camera (2026-12-05: 'Empty embedding projector might be a bug?' -- the camera found at 1e11 over a 70-unit cloud, 48 times): a camera thrown to 1e10 is back within 100 world radii in a second, the rescue counted with the craft and world state around it; planted __domvecPlantLostCamera (no rescue) is caught as the camera still lost",
       async run() {

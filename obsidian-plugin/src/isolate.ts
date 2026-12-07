@@ -45,6 +45,10 @@ export interface IsolationStats {
   /** Sync `fromId` lookups made, and calls that reused one. */
   lookups?: number;
   cached?: number;
+  /** Renderer time blocked inside the synchronous remote call: total, worst, and calls over 100 ms. */
+  blockedMs?: number;
+  blockedMax?: number;
+  blocked100?: number;
 }
 
 export const isolation: IsolationStats = { isolated: 0, fallbacks: 0, lastFallback: "" };
@@ -92,7 +96,15 @@ export function isolate(wv: any, planted: () => boolean = () => false): void {
       return main(code, gesture);
     }
     isolation.isolated++;
-    return wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], !!gesture);
+    // How long the renderer is BLOCKED by this call: the remote call is a synchronous IPC to
+    // main, and returns only once main has taken it (a page loading in main makes it wait).
+    const t0 = performance.now();
+    const p = wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], !!gesture);
+    const blocked = performance.now() - t0;
+    isolation.blockedMs = (isolation.blockedMs || 0) + blocked;
+    if (blocked > (isolation.blockedMax || 0)) isolation.blockedMax = Math.round(blocked);
+    if (blocked > 100) isolation.blocked100 = (isolation.blocked100 || 0) + 1;
+    return p;
   };
   wv.__domvecIsolated = true;
 }
