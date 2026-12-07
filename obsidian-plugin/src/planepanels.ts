@@ -260,7 +260,8 @@ export class PlaneDesk {
           hits.unshift({ label: raw, kind: "browse", act: () => { this.host.openBrowse!(raw, "web"); } });
         else hits.unshift({ label: raw, kind: "search", act: () => {
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          void this.create("notebook", { text: ["# search " + raw, "", F + "tool", JSON.stringify({ search: { query: raw } }), F, ""].join(NL) });
+          // 252: fences are the tooling; the ```tool cell is gone. A search is a python routine on the gym API.
+          void this.create("notebook", { text: ["# search " + raw, "", F + "python", "Search.query(" + JSON.stringify(raw) + ")", F, ""].join(NL) });
         } });
       }
       // What needs no lookup is shown AT ONCE: the code nodes and the mined

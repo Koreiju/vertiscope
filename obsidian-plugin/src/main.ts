@@ -18,7 +18,6 @@
  * the native graph work for free.
  */
 
-import { toolCellFor } from "./toolbind";
 import { mdLink } from "./egolinks";
 import { UBLOCK_SHIM } from "./ublockshim";
 import { profiler } from "./profile";
@@ -81,8 +80,8 @@ import { CodeRows } from "./coderows";
 import { markerHide } from "./markerhide";
 import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
-import { ChatCellHost, chatCell, ensureChatFence, extractReplyToolBodies, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
-import { executeToolFenceOnExit, toolBlockProcessor, toolHistoryExtension, writeToolStepToNote } from "./toolcell";
+import { ChatCellHost, chatCell, ensureChatFence, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
+import { toolBlockProcessor } from "./toolcell";
 import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit, formatChunkFence } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
 import { EditorView as CmView } from "@codemirror/view";
@@ -338,16 +337,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }
     this.sidecar = new Sidecar(() => this.settings.sidecar);
     this.autoRun = new AutoRun(this.app, (req) => this.onRunFence(req), (p) => p === "domvec/ego.md" || p.startsWith("domvec-checks/g418"));
-    this.autoRun.onToolFenceExit = (file, fence) =>
-      executeToolFenceOnExit(
-        this.app,
-        {
-          sidecarBase: () => this.settings.sidecar,
-          carryAsk: (a) => this.carryAnyAsk(a, file.path),
-        },
-        file,
-        fence,
-      );
     this.autoRun.onChunkFenceExit = (file, fence) =>
       executeChunkFenceOnExit(this.app, (addr, act, val) => this.enact(addr, act, val), file, fence);
     // Edges between notes: a change to a note re-runs the cells that read it (G-426, G-451).
@@ -479,11 +468,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       agentBlock(this.app, () => this.settings.sidecar, (f) => this.desk.open(f), (ask) => this.editor.carry(ask))) });
     this.slots.add({ id: "chat", slot: "codeblock:chat", register: () => this.registerMarkdownCodeBlockProcessor("chat",
       chatCell(this.app, (p, c, on, sig, meta) => this.sidecar.chatStream(p, c, on, sig, meta), this.chatHostCtx())) });
-    this.slots.add({ id: "tool", slot: "codeblock:tool", register: () => this.registerMarkdownCodeBlockProcessor("tool",
-      toolBlockProcessor(this.app, {
-        sidecarBase: () => this.settings.sidecar,
-        carryAsk: (a) => this.carryAnyAsk(a),
-      })) });
     this.slots.add({ id: "chunk", slot: "codeblock:chunk", register: () => this.registerMarkdownCodeBlockProcessor("chunk",
       chunkBlockProcessor(this.app, this)) });
     // The +chat cell is a decoration in a `card:` slot (G-240's second kind).
@@ -519,7 +503,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // The `[]()` gesture (`R-1`..`R-4`): results in a block under the line,
     // a click infills the link between the parentheses.
     this.registerEditorExtension(linkGesture(this.gesture));
-    this.registerEditorExtension(toolHistoryExtension());
     this.registerEditorExtension(chunkCellExtension((addr, act, val) => this.enact(addr, act, val)));
     this.registerEditorExtension(chunkMarkdownInsideField(this.app));
     // 236 (f), 2026-11-29 + 2026-12-01 "Why the fuck are there numbers again":
@@ -1450,31 +1433,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       extra: (path) => this.desk.chatContext(path),
       systemPrompt: () => this.cockpit.egoSystemPrompt(),
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
-      onToolReply: (path, reply) => this.execReplyTools(path, reply),
     };
-  }
-
-  /** Execute ```tool blocks emitted in a chat reply in-place (`G-453`). */
-  async execReplyTools(path: string, reply: string): Promise<void> {
-    const bodies = extractReplyToolBodies(reply);
-    if (!bodies.length) return;
-    const base = String(this.settings.sidecar || "").trim().replace(/\/+$/, "");
-    if (!base) return;
-    const f = this.app.vault.getAbstractFileByPath(path);
-    for (const src of bodies) {
-      try {
-        const res = await fetch(`${base}/tool_cell`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session: `${path}#tool`, source: src }),
-        });
-        const state = await res.json();
-        for (const a of state?.asks || []) await this.carryAnyAsk(a, path);
-        if (f instanceof TFile && state?.history_line) {
-          await writeToolStepToNote(this.app, f, -1, null, state.history_line);
-        }
-      } catch { /* sidecar unreachable */ }
-    }
   }
 
   /** Unified ask dispatcher across editor calls, browser, chat, terminal, and toolspaces (`G-452`, `G-453`). */
@@ -2125,19 +2084,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   /** `+ chat` (`G-443`): standardized chat cell button in `cellbar.ts` across all cells. */
-  /** `+ tool` (Item 201): a ```tool cell bound to the note's own browser cell's
-   *  page (chunks on), else the open browser pane's, else search (`toolbind.ts`). */
-  async addToolCell(view: MarkdownView): Promise<void> {
-    const file = view.file;
-    if (!file) return;
-    let pane = "";
-    try { const u = (this.activeBrowser() as any)?.webview?.getURL?.(); if (u) pane = String(u); } catch { /* no pane */ }
-    const text = view.editor ? view.editor.getValue() : await this.app.vault.read(file);
-    const cell = toolCellFor(text, pane);
-    await this.app.vault.process(file, (t) => t.replace(/\s*$/, "") + "\n\n" + cell);
-    this.cellBarStats.tool_cells++;
-  }
-
   async addChatCell(view: MarkdownView): Promise<void> {
     const file = view.file;
     if (!file) return;

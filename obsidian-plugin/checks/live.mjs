@@ -15106,84 +15106,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-453",
-      asks: "interactive recursively-chunked ```tool cells, slim smolagents dict schemas, cursor-exit calls, back/forward stack, and vanishing upward history (PLUGIN_GOAL 201 f; extends G-421): a ```tool block with {\"search\": {\"search\": \"trie\", \"chunks\": true}} renders markdown instructions, back/forward stack buttons, and recursive child chunks; cursor-exit executes in-place, back/forward navigates the stack, and compact history lines above ```tool collapse into a vanishing strip that expands on hover; planted (no-tool-cell + __domvecPlantNoToolHistory) disables execution and history",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const P = app.plugins.getPlugin("domvec-bridge");
-          const base = P.settings.sidecar.replace(/[/]+$/, "");
-          await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "no-tool-cell", on: ${planted} }) });
-          window.__domvecPlantNoToolHistory = ${planted};
-          const path = "domvec-checks/g453 tool " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
-          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-          const initCall = JSON.stringify({ search: { search: "trie", back: false, forward: false, chunks: true } });
-          const f = await app.vault.create(path, ["# Tool Cell", "", F + "tool", initCall, F, ""].join(NL));
-          const leaf = app.workspace.getLeaf("tab");
-          try {
-            await leaf.openFile(f, { state: { mode: "preview" } }); await sleep(1000);
-            const cell = leaf.view.containerEl.querySelector(".domvec-tool-cell");
-            const hasInstructions = !!cell?.querySelector(".domvec-tool-instructions")?.textContent?.trim();
-            const navBtns = cell ? cell.querySelectorAll(".domvec-tool-nav").length : 0;
-            const childBtns = cell ? cell.querySelectorAll(".domvec-tool-child").length : 0;
-            // Switch to source mode and run two cursor-exit tool calls to build history + stack:
-            await leaf.setViewState({ type: "markdown", state: { file: path, mode: "source", source: false } });
-            await sleep(600);
-            const ed = leaf.view.editor;
-            for (const q of ["patricia", "graph"]) {
-              const curText = await app.vault.read(f);
-              ed.setValue(curText);
-              const lines = ed.getValue().split(NL);
-              const tLn = lines.findIndex((l) => l.trim() === F + "tool");
-              let cLn = tLn + 1;
-              while (cLn < lines.length && lines[cLn].trim() !== F) cLn++;
-              const callStr = JSON.stringify({ search: { search: q, chunks: true } });
-              ed.setCursor({ line: tLn + 1, ch: 0 });
-              ed.replaceRange(callStr, { line: tLn + 1, ch: 0 }, { line: cLn - 1, ch: lines[cLn - 1].length });
-              P.autoRun.onEdit(ed, f);
-              ed.setCursor({ line: 0, ch: 0 });
-              await P.autoRun.flushOutside(ed, f, false);
-              await sleep(300);
-            }
-            // Navigate stack back via /tool_cell:
-            const backRes = await (await fetch(base + "/tool_cell", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ session: path + "#tool", source: JSON.stringify({ search: { back: true } }) }),
-            })).json();
-            const finalText = await app.vault.read(f);
-            const histCount = finalText.split(NL).filter((l) => l.trim().startsWith("> ")).length;
-            // Re-sync editor value to check vanishing history line decorations:
-            ed.setValue(finalText);
-            await sleep(350);
-            const vanishedLines = leaf.view.containerEl.querySelectorAll(".domvec-tool-history-line.is-vanished").length;
-            return {
-              planted: ${planted},
-              drawn: !!cell,
-              has_instructions: hasInstructions,
-              nav_btns: navBtns,
-              child_btns: childBtns,
-              back_ok: !!(backRes && backRes.ok && backRes.navigated === "back" && backRes.stack && backRes.stack.total >= 2),
-              hist_count: histCount,
-              vanished_lines: vanishedLines,
-            };
-          } finally {
-            await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "no-tool-cell", on: false }) });
-            window.__domvecPlantNoToolHistory = false;
-            leaf.detach();
-            await sleep(300);
-            const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
-          }
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && clean.drawn && clean.has_instructions && clean.nav_btns >= 2
-          && clean.child_btns >= 1 && clean.back_ok && clean.hist_count >= 2 && clean.vanished_lines >= 1;
-        const caught = !!planted && !planted.error && !planted.back_ok && planted.hist_count === 0;
-        return { pass: ok && caught, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "G-454",
       asks: "unified vertical []() retrieval UI matching 3D SearchField (PLUGIN_GOAL 201 g): typing [query]() renders the vertical twin of SearchField with showing k / n results · retrieved of matching, web search button, rank badges, ≈ similar pivot, soft scroll brightness, and live 3D hover fly-to; planted (__domvecPlantUnunifiedRetrieval) falls back to legacy header without k/n controls, rank badges, or ≈ pivot",
       async run() {
@@ -15505,130 +15427,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-466",
-      asks: "the chat -> tool loop in place (Item 201: 'linked calls on the tool-chain are rendered in-place from chat model outputs ... tool call histories ... just above the main tool cell'): a chat reply holding a ```tool block renders it as a tool cell, the call runs, and its compact history line is written just above that tool cell; the hits read as text (never '<bound method'); on the 2D editor card AND in a tab; planted __domvecPlantNoReplyTools: the block renders but never runs (no history line)",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
-          const path = "domvec-checks/g466 " + tag + ".md";
-          window.__domvecPlantNoReplyTools = ${planted};
-          window.__domvecChatDryText = "I will search." + NL + NL + F + "tool" + NL + JSON.stringify({ search: { search: "patricia trie" } }) + NL + F + NL;
-          window.__domvecChatDryMs = 600;
-          const out = { planted: ${planted}, surface: "${surface}" };
-          let leaf = null, root = null;
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const f = await app.vault.create(path, "# g466" + NL + NL + F + "chat" + NL + F + NL);
-            if ("${surface}" === "plane") { await d.open(f); await sleep(1200); root = d.panelOf(path)?.card; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); await sleep(900); root = leaf.view.containerEl; }
-            const ta = root && [...root.querySelectorAll(".domvec-chat-cell textarea")].find((t) => t.offsetParent !== null);
-            if (!ta) return { ...out, error: "no chat cell" };
-            const t0 = window.__domvecChatCell.turns;
-            ta.value = "find tries"; ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-            for (let k = 0; k < 80 && window.__domvecChatCell.turns === t0; k++) await sleep(100);
-            let body = "";
-            for (let k = 0; k < 40; k++) { body = await app.vault.read(f); if (/[0-9]+ hits/.test(body) || ${planted} && k > 12) break; await sleep(250); }
-            await sleep(800);
-            const iTool = body.indexOf(F + "tool"), iHist = body.search(/search. [^]*?-> [0-9]+ hits/);
-            out.history_above = iHist >= 0 && iTool > iHist;
-            out.tool_cell = !!root.querySelector(".domvec-tool-cell, [class*=domvec-tool]");
-            out.bound_method = (root.innerText || "").includes("<bound method");
-            return out;
-          } finally {
-            window.__domvecPlantNoReplyTools = false; window.__domvecChatDryText = ""; window.__domvecChatDryMs = 0;
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(500);
-            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
-          }
-        })()`, { timeout: 60000 });
-        const good = (c) => !!c && !c.error && c.history_above && c.tool_cell && !c.bound_method;
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        return { pass: good(plane) && good(tab) && !!planted && !planted.error && !planted.history_above && planted.tool_cell, evidence: { plane, tab, planted } };
-      },
-    },
-    {
-      id: "G-467",
-      asks: "+ tool in the cell bar (Item 201: 'instantiate the tool cell, which effectively exposes all actions that can be taken on a given cell's interactive components'): pressed in a note holding a ```browser cell, it appends a ```tool cell bound to THAT cell's page with chunks on, which draws as a tool cell -- on the 2D editor card AND in a tab; planted __domvecPlantNoCellBarTool: no + tool",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
-          const path = "domvec-checks/g467 " + tag + ".md", url = "https://example.org/g467";
-          window.__domvecPlantNoCellBarTool = ${planted};
-          const out = { planted: ${planted}, surface: "${surface}" };
-          let leaf = null, root = null;
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const f = await app.vault.create(path, "# g467" + NL + NL + F + "browser" + NL + url + NL + F + NL);
-            if ("${surface}" === "plane") { await d.open(f); await sleep(1500); root = d.panelOf(path)?.card; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1500); root = leaf.view.containerEl; }
-            const btn = root && [...root.querySelectorAll(".domvec-cellbar-add")].find((b) => b.textContent.trim() === "+ tool" && b.offsetParent !== null);
-            out.button = !!btn;
-            if (!btn) return out;
-            btn.click(); await sleep(1500);
-            const body = await app.vault.read(f);
-            const m = body.match(new RegExp(F + "tool" + NL + "(.*)" + NL + F));
-            let call = null; try { call = m ? JSON.parse(m[1]) : null; } catch {}
-            out.bound = !!(call && call.browser && call.browser.url === url && call.browser.chunks === true);
-            out.drawn = !!root.querySelector("[class*=domvec-tool]");
-            return out;
-          } finally {
-            window.__domvecPlantNoCellBarTool = false;
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(500);
-            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
-          }
-        })()`, { timeout: 60000 });
-        const good = (c) => !!c && c.button && c.bound && c.drawn;
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        return { pass: good(plane) && good(tab) && !!planted && !planted.button, evidence: { plane, tab, planted } };
-      },
-    },
-    {
-      id: "G-468",
-      asks: "a browser tool cell with chunks: true opens onto its page's stored chunks (Item 201: 'chunks:bool is meant to indicate the navigation to linked tools'; B2): for a page the store holds, the drawn tool cell lists that page's chunks -- not 'navigate or scan a page' -- on the 2D editor card AND in a tab; planted: a page the store does not hold shows exactly that message (the detector can tell the two apart)",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          const pl = app.plugins.getPlugin("domvec-bridge");
-          let url = ""; try { url = pl.activeBrowser().webview.getURL(); } catch {}
-          if (${planted}) url = "https://example.invalid/never-stored-" + Date.now();
-          if (!/^https?:/.test(url)) return { error: "no browsed page" };
-          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
-          const path = "domvec-checks/g468 " + tag + ".md";
-          const call = { browser: { url, search: "", click: "", next_chunk: false, prev_chunk: false, back: false, forward: false, chunks: true } };
-          const out = { planted: ${planted}, surface: "${surface}", url };
-          let leaf = null, root = null;
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const f = await app.vault.create(path, "# g468" + NL + NL + F + "tool" + NL + JSON.stringify(call) + NL + F + NL);
-            if ("${surface}" === "plane") { await d.open(f); root = () => d.panelOf(path)?.card; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); root = () => leaf.view.containerEl; }
-            let txt = "";
-            for (let k = 0; k < 40; k++) { await sleep(250); const r = root(); txt = r ? [...r.querySelectorAll(".domvec-tool-cell")].map((e) => e.innerText).join(NL) : ""; if (/chunk/i.test(txt) && txt.length > 300) break; }
-            out.no_chunks_msg = /navigate or scan a page/.test(txt);
-            out.chunk_rows = (txt.match(/\b(chunk|cid)\b/gi) || []).length;
-            out.chars = txt.length;
-            return out;
-          } finally {
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(500);
-            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
-          }
-        })()`, { timeout: 60000 });
-        const good = (c) => !!c && !c.error && !c.no_chunks_msg && c.chars > 400;
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        return { pass: good(plane) && good(tab) && !!planted && !planted.error && planted.no_chunks_msg, evidence: { plane, tab, planted } };
-      },
-    },
-    {
       id: "G-469",
       asks: "a browser cell's bar is not jumbled on the 2D editor (Item 200: 'the buttons on the markdown panel are way too jumbled together'): in a narrow card or a tab it is ONE row with nothing overflowing -- back, forward, reload, address, and a '⋯' nothing covers -- and '⋯' opens the six toggles (scan, live, save offline, offline, desktop, boxes); the same note in a wide tab shows them in the row; planted __domvecPlantJumbledBar: the old bar (more than one row, or overflowing)",
       async run() {
@@ -15676,45 +15474,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-470",
-      asks: "drawing a ```tool cell is not a call (Item 201: 'exiting the ``` fields would then produce the call'): re-opening the same note's card three times leaves its tool stack where it was -- on the 2D editor card AND in a tab; planted __domvecPlantNoPeek: each draw pushes a frame",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          window.__domvecPlantNoPeek = ${planted};
-          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
-          const path = "domvec-checks/g470 " + tag + ".md";
-          const out = { planted: ${planted}, surface: "${surface}", totals: [] };
-          let leaf = null;
-          const stackOf = (root) => { const s = root && root.querySelector(".domvec-tool-step"); const m = s && /([0-9]+)[/]([0-9]+)/.exec(s.textContent); return m ? +m[2] : -1; };
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const f = await app.vault.create(path, "# g470" + NL + NL + F + "tool" + NL + JSON.stringify({ search: { search: "trie " + tag } }) + NL + F + NL);
-            for (let k = 0; k < 3; k++) {
-              // Each draw: the search differs, so a push would always be a NEW frame.
-              await app.vault.modify(f, "# g470" + NL + NL + F + "tool" + NL + JSON.stringify({ search: { search: "trie " + tag + " " + k } }) + NL + F + NL);
-              let root = null;
-              if ("${surface}" === "plane") { try { d.closePath(path); } catch {} await sleep(300); await d.open(f); await sleep(1800); root = d.panelOf(path)?.card; }
-              else { if (leaf) leaf.detach(); leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); await sleep(1800); root = leaf.view.containerEl; }
-              out.totals.push(stackOf(root));
-            }
-            return out;
-          } finally {
-            window.__domvecPlantNoPeek = false;
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(500);
-            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
-          }
-        })()`, { timeout: 60000 });
-        const flat = (c) => !!c && c.totals.length === 3 && c.totals.every((t) => t >= 1 && t <= 1);
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        const grew = !!planted && planted.totals.length === 3 && planted.totals[2] > planted.totals[0];
-        return { pass: flat(plane) && flat(tab) && grew, evidence: { plane, tab, planted } };
-      },
-    },
-    {
       id: "G-471",
       asks: "the 3D graph fills its Obsidian tab at any size without warping (Item 215): the canvas reaches the tab's bottom edge, and after shrinking the tab to 500px and restoring it the camera aspect equals the canvas's own width/height; planted domvec-plant-graph-pad: Obsidian's view padding comes back and a band shows under the canvas",
       async run() {
@@ -15742,53 +15501,6 @@ export function makeChecks(env) {
         const fits = (x) => Math.abs(x.aspect - x.want) < 0.01;
         const ok = !!clean && !clean.error && clean.gap <= 1 && clean.back.gap <= 1 && fits(clean.small) && fits(clean.back);
         return { pass: ok && !!planted && !planted.error && planted.gap >= 20, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-472",
-      asks: "back/forward in a tool cell move the NOTE with the view (Item 201: the cell's stack is navigable; the fence is the call): after two searches, back shows the first and the fence holds the first, forward the second; one query key in the fence, not a stale search beside a new query -- on the 2D editor card AND in a tab; planted __domvecPlantNavKeepsFence + __domvecPlantTwoQueryKeys: the fence keeps the last call after back",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          window.__domvecPlantNavKeepsFence = ${planted}; window.__domvecPlantTwoQueryKeys = ${planted};
-          const tag = (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36);
-          const path = "domvec-checks/g472 " + tag + ".md";
-          const out = { planted: ${planted}, surface: "${surface}" };
-          let leaf = null;
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const f = await app.vault.create(path, "# g472" + NL + NL + F + "tool" + NL + JSON.stringify({ search: { search: "trie" } }) + NL + F + NL);
-            let root;
-            if ("${surface}" === "plane") { await d.open(f); root = () => d.panelOf(path)?.card; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "preview" } }); root = () => leaf.view.containerEl; }
-            await sleep(2500);
-            const cell = () => root() && root().querySelector(".domvec-tool-cell");
-            const btn = (re) => [...cell().querySelectorAll("button")].find((b) => re.test(b.textContent));
-            const fence = async () => { const t = await app.vault.read(f); const m = t.match(/[{]"search".*[}]/); return m ? JSON.parse(m[0]).search : null; };
-            for (const q of ["radix", "shadow dom"]) {
-              const inp = cell().querySelector("input"); inp.value = q; inp.dispatchEvent(new Event("input", { bubbles: true }));
-              btn(/call/).click(); await sleep(2500);
-            }
-            const said = (a) => a ? (a.query || a.search) : null;
-            out.top = said(await fence());
-            btn(/back/).click(); await sleep(2500);
-            const fb = await fence();
-            out.back = { said: said(fb), query: fb && fb.query, search: fb && fb.search, step: cell()?.querySelector(".domvec-tool-step")?.textContent };
-            btn(/forward/).click(); await sleep(2500);
-            out.fwd = said(await fence());
-            return out;
-          } finally {
-            window.__domvecPlantNavKeepsFence = false; window.__domvecPlantTwoQueryKeys = false;
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(500);
-            const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
-          }
-        })()`, { timeout: 60000 });
-        const good = (c) => !!c && !c.error && c.top === "shadow dom" && c.back.said === "radix" && !c.back.query && c.back.step === "1/2" && c.fwd === "shadow dom";
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        return { pass: good(plane) && good(tab) && !!planted && !planted.error && planted.back.said === "shadow dom", evidence: { plane, tab, planted } };
       },
     },
     {
@@ -16137,7 +15849,7 @@ export function makeChecks(env) {
         })()`, { timeout: 30000 });
         const [clean, planted] = await arms(arm);
         const has = (xs, x) => Array.isArray(xs) && xs.includes(x);
-        const ok = !!clean && ["agent", "chat", "tool"].every((x) => has(clean.live_loaded, x)) && has(clean.refused, "evil") && !has(clean.ran, "evil")
+        const ok = !!clean && ["agent", "chat", "chunk"].every((x) => has(clean.live_loaded, x)) && has(clean.refused, "evil") && !has(clean.ran, "evil")
           && has(clean.failed, "boom") && has(clean.off, "off1") && !has(clean.ran, "off1") && has(clean.ran, "good") && clean.core_runs;
         return { pass: ok && !!planted && has(planted.ran, "evil"), evidence: { clean, planted } };
       },
@@ -16351,29 +16063,6 @@ export function makeChecks(env) {
         const ok = !!clean && !clean.error && clean.a_cell && !clean.a_wiki && clean.drawn && clean.s_reads === 2 && clean.s_ran && !clean.s_wiki;
         const caught = !!planted && !planted.error && planted.a_wiki && !planted.a_cell;
         return { pass: ok && caught, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-421",
-      asks: "an app tool in its base canvas form, in the same editor (PLUGIN_GOAL 195: 'agent-facing smol-tools interfaces ... exposed in the same graphical editor for the user to verify ... rendered in their base canvas form that is likely the pure string form the agents/code would effectively see'): a ```tool block naming Database draws its calls-only listing, read-only, holding Database.search; planted (__domvecPlantNoToolPanel) only the raw block",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          window.__domvecPlantNoToolPanel = ${planted};
-          const path = "domvec-checks/g421 tool " + Date.now().toString(36) + ".md";
-          const f = await app.vault.create(path, ["# a tool, as an agent sees it", "", F + "tool", "Database", F, ""].join(NL));
-          const leaf = app.workspace.getLeaf("tab");
-          try {
-            await leaf.openFile(f, { state: { mode: "preview" } }); await sleep(1500);
-            const box = leaf.view.containerEl.querySelector(".domvec-tool-panel");
-            const pre = box && box.querySelector("pre");
-            return { planted: ${planted}, drawn: !!box, calls: !!pre && pre.textContent.includes("Database.search("), readonly: !!box && !box.querySelector("[contenteditable=true], textarea, input") };
-          } finally { window.__domvecPlantNoToolPanel = false; leaf.detach(); await app.vault.delete(f); }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        const pass = !!clean && clean.drawn && clean.calls && clean.readonly && !!planted && !planted.drawn;
-        return { pass, evidence: { clean, planted } };
       },
     },
     {

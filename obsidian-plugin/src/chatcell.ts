@@ -36,7 +36,6 @@ export interface ChatCellHost {
   pins?: (path: string) => { cid: string; url: string; title?: string; markdown: string }[];
   extra?: (path: string) => Promise<string[]>;
   systemPrompt?: () => string;
-  onToolReply?: (path: string, reply: string) => Promise<void>;
   markdownViews?: () => any[];
 }
 
@@ -64,18 +63,6 @@ export function parseChatFenceSystem(src: string): string {
   if (!trimmed) return "";
   const m = /^system:\s*([\s\S]*)$/i.exec(trimmed);
   return (m ? m[1] : trimmed).trim();
-}
-
-/** Extract ```tool blocks emitted in an assistant reply (`G-453`). */
-export function extractReplyToolBodies(reply: string): string[] {
-  const out: string[] = [];
-  const re = /`{3,}tool[ \t]*\r?\n([\s\S]*?)`{3,}/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(reply || "")) !== null) {
-    const body = (m[1] || "").trim();
-    if (body) out.push(body);
-  }
-  return out;
 }
 
 /** Split markdown above a ```chat fence into base cells/prose and prior `> **You**` turns (G-444). */
@@ -229,10 +216,6 @@ export function chatCell(
       chatCellStats.turns++;
       if (written) {
         window.dispatchEvent(new CustomEvent("domvec-tool-view", { detail: { tool: "chat", url: ctx.sourcePath } }));
-        if (hostCtx?.onToolReply && !(window as any).__domvecPlantNoReplyTools && extractReplyToolBodies(reply).length) {
-          chatCellStats.tool_replies++;
-          await hostCtx.onToolReply(ctx.sourcePath, reply);
-        }
       }
       chatCellStats.last = {
         prompt,
@@ -401,10 +384,6 @@ export async function streamPromptIntoNote(
   chatCellStats.programmatic++;
   if (written) {
     window.dispatchEvent(new CustomEvent("domvec-tool-view", { detail: { tool: "chat", url: path } }));
-    if (hostCtx?.onToolReply && !(window as any).__domvecPlantNoReplyTools && extractReplyToolBodies(reply).length) {
-      chatCellStats.tool_replies++;
-      await hostCtx.onToolReply(path, reply);
-    }
   }
   chatCellStats.last = {
     prompt: cleanPrompt,

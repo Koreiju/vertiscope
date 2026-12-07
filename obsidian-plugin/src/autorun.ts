@@ -18,7 +18,6 @@ import { cellSource, findFences, type Fence } from "./fences";
 import type { RunRequest } from "./runbutton";
 
 const PY = /^(python|py|python3)$/i;
-const TOOL = /^tool$/i;
 const CHUNK = /^chunk$/i;
 
 interface DirtyCell {
@@ -35,7 +34,6 @@ export class AutoRun {
   /** Planted (`G-449`): old behaviour -- fires on timer WHILE cursor is still inside the fence! */
   plantRunInsideFence = false;
   delayMs = 900;
-  onToolFenceExit: ((file: TFile, fence: Fence) => Promise<any>) | null = null;
   onChunkFenceExit: ((file: TFile, fence: Fence) => Promise<any>) | null = null;
   private timers = new Map<string, number>();
   private busy = new Set<string>();
@@ -47,7 +45,7 @@ export class AutoRun {
     if (!file || !editor || this.plantOff || this.skip(file.path)) return;
     const at = editor.getCursor().line;
     const val = editor.getValue();
-    const fence = findFences(val).find((f) => f.openLine <= at && at <= f.closeLine && (PY.test(f.lang) || TOOL.test(f.lang) || CHUNK.test(f.lang)));
+    const fence = findFences(val).find((f) => f.openLine <= at && at <= f.closeLine && (PY.test(f.lang) || CHUNK.test(f.lang)));
     if (!fence) {
       // Edit occurred outside fences: if this file had any dirty fence, flush it now.
       void this.flushOutside(editor, file);
@@ -79,7 +77,7 @@ export class AutoRun {
     for (const [key, item] of [...this.dirty.entries()]) {
       if (file && item.file.path !== file.path) continue;
       if (this.skip(item.file.path)) { this.dirty.delete(key); continue; }
-      const liveFence = curFences.find((x) => x.openLine === item.openLine && (PY.test(x.lang) || TOOL.test(x.lang) || CHUNK.test(x.lang)))
+      const liveFence = curFences.find((x) => x.openLine === item.openLine && (PY.test(x.lang) || CHUNK.test(x.lang)))
         || curFences.find((x) => cellSource(x.body) === item.code && x.lang.toLowerCase() === item.lang.toLowerCase());
       if (!blurred && liveFence && curLine >= liveFence.openLine && curLine <= liveFence.closeLine) {
         // Cursor is still inside this fence window: keep waiting!
@@ -92,14 +90,6 @@ export class AutoRun {
       }
       this.dirty.delete(key);
       if (!liveFence) { this.stats.skipped++; continue; }
-      if (TOOL.test(liveFence.lang)) {
-        if (this.onToolFenceExit) {
-          this.stats.tool_exits++;
-          this.stats.last = key;
-          await this.onToolFenceExit(item.file, liveFence);
-        }
-        continue;
-      }
       if (CHUNK.test(liveFence.lang)) {
         if (this.onChunkFenceExit) {
           this.stats.chunk_exits++;
