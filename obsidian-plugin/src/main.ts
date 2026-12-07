@@ -210,6 +210,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
   async onload() {
     (window as any).__domvecRepoRoot = __DOMVEC_REPO_ROOT__;
+    // Globals of deleted modules, left by an older load (the window outlives a reload).
+    delete (window as any).__domvecHalo; delete (window as any).__domvecBrowserPanel;
     // A previous instance's editor extensions still registered (an unload that
     // stopped part-way, before the guard above existed or under its plant):
     // removed before ours go in, so the two can never conflict. Counted.
@@ -555,15 +557,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // written, as it is sent, into `domvec/graph/prompts <note>.md` -- a note
     // the craft counts as the ego's -- linked back to its notebook and OUT to
     // the world through what it was given: each context chunk a link to its
-    // page. The reply follows when it comes. Planted `plantPromptsUnkept`.
+    // page. The reply follows when it comes..
     this.nbChats.record = async (note, prompt, context) => {
-      if (this.plantPromptsUnkept || !note) return null;
+      if (!note) return null;
       // 241 (2026-11-30): "panels like these shouldn't exist decomposed. they
       // should exist in their resolved full cells." The turn is written INTO
       // the notebook, above its ```chat cell, in the chat cell's own form
       // (`> **You** ...`, then the reply) -- no prompt / reply / index notes.
-      // Planted `plantChatDecomposed`: the 159 / G-305 notes, as before.
-      if (!this.plantChatDecomposed) {
+      {
         const nf = this.app.vault.getAbstractFileByPath(note);
         if (!(nf instanceof TFile)) return null;
         const F3 = "`".repeat(3), NL3 = "\n";
@@ -575,91 +576,15 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         this.chatCellStats.inline = (this.chatCellStats.inline || 0) + 1;
         return note + "#inline#" + stamp;
       }
-      const folder = PLANE_FOLDER;
-      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => undefined);
-      const base = note.split("/").pop()!.replace(/\.md$/, "");
-      const path = `${folder}/prompts ${base}.md`;
-      // Links are standard `[title](encodeURI(path))` (G-446/G-448), never [[wiki]].
-      const toNote = mdLink(note), at_ = (n: string) => mdLink(`${folder}/${n}.md`);
-      const NL = "\n", at = new Date().toISOString().slice(0, 19);
-      const links = context.map((c) => {
-        const u = String(c.url || "").split("#")[0];
-        if (u.startsWith("vault://")) return mdLink(u.replace(/^vault:\/\/[^/]+\//, ""));
-        return u.startsWith("http") ? `[${(c.head || u).slice(0, 60)}](${u})` : "";
-      }).filter(Boolean);
-      const given = links.length ? ` · given ${[...new Set(links)].join(", ")}` : "";
-      // CHAT CELLS (PLUGIN_GOAL 159: "chat cells in prompts and responses in
-      // their own cells, chained after one another with hard links"): each
-      // turn is TWO notes of the ego -- the prompt's cell and the reply's --
-      // linked prompt -> reply -> next prompt, so the conversation is a chain
-      // in the 2D graph (the craft draws a link between ego notes as an edge).
-      // The prompts note stays the chat's index. Planted `plantChatOneNote`:
-      // the turn lives in the index alone, as before.
-      let cells: { prompt: string; reply: string } | null = null;
-      if (!this.plantChatOneNote) {
-        const prefix = `${base} chat `;
-        const nums = this.app.vault.getMarkdownFiles().filter((x) => x.path.startsWith(`${folder}/${prefix}`))
-          .map((x) => /chat (\d+) (?:prompt|reply)$/.exec(x.basename)).filter(Boolean).map((m) => Number(m![1]));
-        const n = (nums.length ? Math.max(...nums) : 0) + 1, pad = (k: number) => String(k).padStart(3, "0");
-        const pName = `${prefix}${pad(n)} prompt`, rName = `${prefix}${pad(n)} reply`;
-        const prev = n > 1 ? `${prefix}${pad(n - 1)} reply` : "";
-        await this.app.vault.create(`${folder}/${pName}.md`, `# prompt ${n} of ${toNote}` + NL + NL
-          + `> ${prompt.replace(/\n/g, NL + "> ")}` + NL + NL
-          + (prev ? `after ${at_(prev)}` : "the chat's first turn") + NL + NL
-          + `context: ${context.length} item${context.length === 1 ? "" : "s"}${given}` + NL);
-        await this.app.vault.create(`${folder}/${rName}.md`, `# reply ${n} of ${toNote}` + NL + NL
-          + `answers ${at_(pName)}` + NL + NL + "*(awaiting the reply)*" + NL);
-        cells = { prompt: `${folder}/${pName}.md`, reply: `${folder}/${rName}.md` };
-        this.chatCellStats.turns++;
-        this.chatCellStats.last = { ...cells, after: prev };
-      }
-      const name = (p: string) => p.split("/").pop()!.replace(/\.md$/, "");
-      // Item 236 f: with chat cells the index is a list of links -- the prompt,
-      // its context and the reply live in the cells, not copied here again.
-      const entry = cells
-        ? `- ${at} ${mdLink(cells.prompt)} -> ${mdLink(cells.reply)}` + NL
-        : `## ${at}` + NL + NL + `> ${prompt.replace(/\n/g, NL + "> ")}` + NL + NL
-          + `from ${toNote}` + given + NL + NL + "*(awaiting the reply)*" + NL;
-      const f = this.app.vault.getAbstractFileByPath(path);
-      if (f instanceof TFile) await this.app.vault.process(f, (t) => t.replace(/\s*$/, "") + NL + NL + entry);
-      else await this.app.vault.create(path, `# prompts of ${toNote}` + NL + NL + entry);
-      this.promptStats.kept++;
-      this.promptStats.last = { path, links: links.length };
-      return path + "#" + at + (cells ? "#" + cells.reply + "#" + cells.prompt : "");
     };
-    this.nbChats.recordReply = async (at, reply, error, sent) => {
-      const [path, stamp, replyCell, promptCell] = at.split("#");
-      const AWAIT = "*(awaiting the reply)*";
-      if (stamp === "inline") {
-        // 241: the reply replaces its own placeholder in the notebook.
-        const nf = this.app.vault.getAbstractFileByPath(path);
-        const mark = AWAIT + "<!--" + replyCell + "-->";
-        const body = reply ? reply.trim() : `*(no reply: ${error})*`;
-        if (nf instanceof TFile) await this.app.vault.process(nf, (t) => t.includes(mark) ? t.replace(mark, body) : t);
-        return;
-      }
-      const swap = async (p: string, from: string, body: string) => {
-        const f = this.app.vault.getAbstractFileByPath(p);
-        if (!(f instanceof TFile)) return;
-        await this.app.vault.process(f, (t) => {
-          const i = from ? t.lastIndexOf(from) : 0;
-          const j = i < 0 ? -1 : t.indexOf(AWAIT, i);
-          return j < 0 ? t : t.slice(0, j) + body + t.slice(j + AWAIT.length);
-        });
-      };
+    this.nbChats.recordReply = async (at, reply, error) => {
+      // 241: the reply replaces its own placeholder in the notebook.
+      const [path, stamp, id] = at.split("#");
+      if (stamp !== "inline") return;
+      const nf = this.app.vault.getAbstractFileByPath(path);
+      const mark = "*(awaiting the reply)*<!--" + id + "-->";
       const body = reply ? reply.trim() : `*(no reply: ${error})*`;
-      if (replyCell) {
-        // The reply in its own cell; the index points at it, not a second copy.
-        await swap(replyCell, "", body);
-      } else await swap(path, "## " + stamp, body);
-      // What the model was actually GIVEN, on the prompt's own cell (159:
-      // "whether or not we have context control correct"): how much was new
-      // to the conversation and how much was already in it, not resent.
-      if (promptCell && sent) {
-        const f = this.app.vault.getAbstractFileByPath(promptCell);
-        if (f instanceof TFile) await this.app.vault.process(f, (t) => t.replace(/\s*$/, "") + "\n\n"
-          + `sent: ${sent.sent} new to the chat, ${sent.dropped} already in it (not resent), ${sent.chars} characters` + "\n");
-      }
+      if (nf instanceof TFile) await this.app.vault.process(nf, (t) => t.includes(mark) ? t.replace(mark, body) : t);
     };
     (window as any).__domvecNbChats = this.nbChats;
     // The reader marks what the model is given (P-N9/P-N10, `marks.ts`): a
@@ -1938,14 +1863,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    * Planted `plantUnnestFlat`: the rows as plain text, nothing to unnest.
    */
   plantUnnestFlat = false;
-  /** Planted (G-305): the reader's prompts are not kept as ego artifacts. */
-  plantPromptsUnkept = false;
-  promptStats = { kept: 0, last: null as any };
-  /** Planted (159 chat cells): a turn lives only in the prompts index, as before. */
-  plantChatOneNote = false;
   chatCellStats: { turns: number; last: any; inline?: number } = { turns: 0, last: null as any };
-  /** 241: the 159 / G-305 decomposed prompt / reply / index notes. */
-  plantChatDecomposed = false;
   unnestStats = { made: 0, last: null as any };
   /** A python block's typed rows under it, wherever it is drawn (182). */
   onRowsFence(pre: HTMLElement, req: RunRequest): Promise<void> {

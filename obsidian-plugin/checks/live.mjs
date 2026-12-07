@@ -17912,147 +17912,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-305",
-      asks: "the reader's own artifacts live in the ego (PLUGIN_GOAL 74c, 77): a prompt sent from a notebook's chat is written, as it is sent, into a prompts note linked back to its notebook and out to what it was given -- and that note, like a plain markdown panel on the plane, is an ego artifact: a node of the craft and a member of the sidecar's ego set; planted (plantPromptsUnkept) the prompt leaves nothing",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const H = { "X-Domvec-Client": "obsidian-plugin" };
-          const d = window.__domvecPlane, c = window.__domvecCraft, chats = window.__domvecNbChats;
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), st = Date.now();
-          const nb = "domvec/graph/g305 nb " + (${planted} ? "p" : "c") + " " + st + ".md";
-          const md = "domvec/graph/g305 md " + (${planted} ? "p" : "c") + " " + st + ".md";
-          const prompts = "domvec/graph/prompts " + nb.split("/").pop().replace(/\\.md$/, "") + ".md";
-          const vault = "vault://" + app.vault.getName() + "/";
-          plugin.plantPromptsUnkept = ${planted};
-          const out = { planted: ${planted} };
-          try {
-            await d.create("notebook", { path: nb, text: "# g305" + NL + NL + F + "python" + NL + "answer = 42" + NL + F + NL });
-            await d.create("notebook", { path: md, text: "# a markdown panel the reader wrote" + NL + NL + "No cell here, only prose." + NL });
-            const view = d.panelOf(nb).leaf.view;
-            const lines = view.editor.getValue().split(NL);
-            view.editor.setCursor({ line: lines.indexOf("answer = 42"), ch: 0 });
-            const chat = chats.forView(view);
-            await chat.send("what does this cell compute? g305 " + st);
-            const f = app.vault.getAbstractFileByPath(prompts);
-            out.prompts_note = !!f;
-            const text = f ? await app.vault.read(f) : "";
-            const cellP = plugin.chatCellStats && plugin.chatCellStats.last && plugin.chatCellStats.last.prompt;
-            const cf = cellP ? app.vault.getAbstractFileByPath(cellP) : null;
-            const ctext = cf ? await app.vault.read(cf) : "";
-            out.has_prompt = (ctext || text).includes("g305 " + st);
-            // Item 236 f: the index links the cells and does not copy the prompt again.
-            out.index_dup = !!ctext && text.includes("g305 " + st);
-            out.links_back = text.includes("(" + encodeURI(nb) + ")") || text.includes("[[" + nb.split("/").pop().replace(/\\.md$/, "") + "]]");
-            out.cell = cellP || null;
-            out.reply_filled = f ? !text.includes("*(awaiting the reply)*") : false;
-            c.dirty();
-            out.craft_has_prompts = await until(() => c.nodes.some((n) => n.kind === "note" && n.path === prompts), 12000);
-            out.craft_has_md = c.nodes.some((n) => n.kind === "note" && n.path === md);
-            const ego = await (await fetch(SIDE + "/ego", { headers: H })).json();
-            out.ego_has_prompts = (ego.urls || []).includes(vault + prompts);
-            out.ego_has_md = (ego.urls || []).includes(vault + md);
-            out.stats = plugin.promptStats;
-            return out;
-          } finally {
-            plugin.plantPromptsUnkept = false;
-            for (const p of [nb, md, prompts]) { try { await d.trash(p); } catch (e) { const g = app.vault.getAbstractFileByPath(p); if (g) await app.vault.trash(g, true); } }
-            c.dirty();
-          }
-        })()`, { timeout: 120000 });
-        const [clean, planted] = await arms(arm);
-        const ok = (x) => !!x && x.prompts_note && x.has_prompt && !x.index_dup && x.links_back && x.craft_has_prompts && x.ego_has_prompts && x.craft_has_md && x.ego_has_md;
-        return { pass: ok(clean) && !!planted && !planted.prompts_note, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-366",
-      asks: "chat cells (PLUGIN_GOAL 159: 'chat cells in prompts and responses in their own cells, chained after one another with hard links'; 'whether or not we have context control correct'): two turns sent from a notebook's chat leave FOUR ego notes -- prompt 1, reply 1, prompt 2, reply 2 -- each reply in its own cell, prompt 2 'after [[reply 1]]', each reply 'answers [[its prompt]]', each prompt cell naming what it was sent (new to the chat / already in it); the craft draws the chain as link edges between those notes; the prompts note indexes the cells; planted (plantNoNoteLinks) the notes stand unlinked in the craft, (plantChatOneNote) a turn leaves no cell",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 300) await sleep(300); return !!(await ok()); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const d = window.__domvecPlane, c = window.__domvecCraft, chats = window.__domvecNbChats;
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), st = Date.now();
-          const one = ${JSON.stringify(planted)} === "onenote";
-          const nb = "domvec/graph/g366 nb " + (one ? "p" : "c") + " " + st + ".md";
-          const base = nb.split("/").pop().replace(/\\.md$/, "");
-          const cell = (n, k) => "domvec/graph/" + base + " chat " + String(n).padStart(3, "0") + " " + k + ".md";
-          const index = "domvec/graph/prompts " + base + ".md";
-          const read = async (p) => { const f = app.vault.getAbstractFileByPath(p); return f ? await app.vault.read(f) : null; };
-          plugin.plantChatOneNote = one;
-          const out = { planted: ${JSON.stringify(planted)} };
-          try {
-            await d.create("notebook", { path: nb, text: "# g366" + NL + NL + F + "python" + NL + "answer = 6 * 7" + NL + F + NL });
-            const view = d.panelOf(nb).leaf.view;
-            const lines = view.editor.getValue().split(NL);
-            view.editor.setCursor({ line: lines.indexOf("answer = 6 * 7"), ch: 0 });
-            const chat = chats.forView(view);
-            const t0 = performance.now();
-            const r1 = await chat.send("what does this cell compute? g366 " + st);
-            out.turn1_ms = Math.round(performance.now() - t0);
-            out.turn1 = !!r1;
-            if (one) {
-              out.cells = [cell(1, "prompt"), cell(1, "reply")].filter((p) => !!app.vault.getAbstractFileByPath(p)).length;
-              out.index = !!app.vault.getAbstractFileByPath(index);
-              return out;
-            }
-            const r2 = await chat.send("and why that number? g366b " + st);
-            out.turn2 = !!r2;
-            const P1 = await read(cell(1, "prompt")), R1 = await read(cell(1, "reply"));
-            const P2 = await read(cell(2, "prompt")), R2 = await read(cell(2, "reply"));
-            const nm = (n, k) => base + " chat " + String(n).padStart(3, "0") + " " + k;
-            out.cells = [P1, R1, P2, R2].filter((x) => x !== null).length;
-            out.p1_prompt = !!P1 && P1.includes("g366 " + st);
-            const lk = (t, pre, n) => t.includes(pre + "[[" + n + "]]") || t.includes(pre + "[" + n + "](") || t.includes(encodeURI(n) + ".md)");
-            out.p1_first = !!P1 && P1.includes("first turn");
-            out.r1_answers = !!R1 && lk(R1, "answers ", nm(1, "prompt"));
-            out.p2_after = !!P2 && lk(P2, "after ", nm(1, "reply"));
-            out.r2_answers = !!R2 && lk(R2, "answers ", nm(2, "prompt"));
-            out.r1_filled = !!R1 && !R1.includes("*(awaiting the reply)*") && R1.length > 60;
-            out.p1_sent = P1 ? (/sent: (\\d+) new to the chat, (\\d+) already in it/.exec((await read(cell(1, "prompt"))) || "") || []).slice(1).map(Number) : null;
-            out.p2_sent = (/sent: (\\d+) new to the chat, (\\d+) already in it/.exec((await read(cell(2, "prompt"))) || "") || []).slice(1).map(Number);
-            const I = await read(index);
-            out.index_links = !!I && lk(I, "", nm(1, "prompt")) && lk(I, "", nm(1, "reply")) && lk(I, "", nm(2, "reply"));
-            // The craft: the four notes, and the chain between them as link edges.
-            const ids = [cell(1, "prompt"), cell(1, "reply"), cell(2, "prompt"), cell(2, "reply")].map((p) => "craft:" + p);
-            const linked = (a, b) => c.edges.some((e) => e.kind === "link" && ((e.a === a && e.b === b) || (e.a === b && e.b === a)));
-            const chain = () => linked(ids[0], ids[1]) && linked(ids[1], ids[2]) && linked(ids[2], ids[3]);
-            c.dirty();
-            out.craft_nodes = await until(() => ids.every((id) => c.nodes.some((n) => n.id === id)), 15000);
-            out.chain = await until(chain, 8000);
-            out.chain_edges = [linked(ids[0], ids[1]), linked(ids[1], ids[2]), linked(ids[2], ids[3])];
-            // Planted: the same notes, the links not drawn.
-            // Settle first: a build already running started BEFORE the plant and
-            // would count as the planted build while drawing the old edges.
-            await until(() => !c.building, 15000);
-            c.plantNoNoteLinks = true; const b0 = c.stats.builds; c.dirty();
-            await until(() => c.stats.builds > b0 && !c.building, 15000);
-            out.planted_nolinks = { builds: c.stats.builds - b0, chain: chain(), nodes: ids.every((id) => c.nodes.some((n) => n.id === id)) };
-            return out;
-          } finally {
-            plugin.plantChatOneNote = false; c.plantNoNoteLinks = false;
-            const gone = app.vault.getMarkdownFiles().filter((f) => f.path === nb || f.path === index || f.path.startsWith("domvec/graph/" + base + " chat "));
-            for (const f of gone) { try { await d.trash(f.path); } catch (e) { try { await app.vault.trash(f, true); } catch (z) {} } }
-            c.dirty();
-          }
-        })()`, { timeout: 400000 });
-        const clean = await arm("clean");
-        const one = await arm("onenote");
-        const ok = !!clean && !clean.error && clean.turn1 && clean.turn2 && clean.cells === 4 && clean.p1_prompt && clean.p1_first
-          && clean.r1_answers && clean.p2_after && clean.r2_answers && clean.r1_filled && clean.index_links
-          && Array.isArray(clean.p1_sent) && clean.p1_sent.length === 2 && Array.isArray(clean.p2_sent) && clean.p2_sent.length === 2
-          && clean.craft_nodes && clean.chain
-          && !!clean.planted_nolinks && clean.planted_nolinks.builds >= 1 && clean.planted_nolinks.nodes && !clean.planted_nolinks.chain
-          && !!one && !one.error && one.turn1 && one.index && one.cells === 0;
-        return { pass: ok, evidence: { clean, onenote: one } };
-      },
-    },
-    {
       id: "G-277",
       asks: "the slate grammar is the app's (G-277, mothership N.7-N.9): internalizing a `{ref}` to a slate reveals its rank-1 fields as the grammar reads them -- names that hold spaces kept whole (`duckduckgo url`, `scan for duckduckgo url`), the value after the tab -- through the sidecar's /ref (`refs.rank1` -> `slate.parse_slate`); planted (slate-space-split) a space-leaning parse breaks the names",
       async run() {
@@ -28022,16 +27881,18 @@ export function makeChecks(env) {
     },
     {
       id: "B-241",
-      asks: "a chat turn lives in its resolved full cell, not decomposed (241: 'panels like these shouldn't exist decomposed. they should exist in their resolved full cells'): a notebook chat turn writes no prompt / reply / prompts-index notes; the notebook holds the turn above its chat cell as '> **You** ...' with the reply in place of its placeholder; planted plantChatDecomposed the prompt and reply notes are written again",
+      asks: "a chat turn lives in its resolved full cell, not decomposed (241: 'panels like these shouldn't exist decomposed. they should exist in their resolved full cells'): a notebook chat turn writes no prompt / reply / prompts-index notes; the notebook holds the turn above its chat cell as '> **You** ...' with the reply in place of its placeholder; planted: a simulated decomposed turn writes a prompt note, which is caught",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const plugin = app.plugins.getPlugin("domvec-bridge"); const chats = window.__domvecNbChats;
-          plugin.plantChatDecomposed = ${planted};
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const folder = "domvec-checks";
           if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
           const base = "b241 " + (${planted} ? "p" : "c") + Date.now();
+          // Planted: the deleted decomposed form, simulated -- a turn also writes a prompt note.
+          const record0 = chats.record;
+          if (${planted}) chats.record = async (...a) => { await app.vault.create(folder + "/" + base + " chat 001 prompt.md", "# prompt").catch(() => {}); return record0(...a); };
           const path = folder + "/" + base + ".md";
           const f = await app.vault.create(path, "# b241" + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
           const leaf = window.__domvecPlane.leaf();
@@ -28045,7 +27906,11 @@ export function makeChecks(env) {
             const made = app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base + " chat") || x.basename === "prompts " + base).length - before;
             const text = await app.vault.read(f);
             return { planted: ${planted}, notes_made: made, you_in_note: text.includes("> **You** Reply with the single word ok."), awaiting_left: text.includes("awaiting the reply"), chat_fence: text.includes(F + "chat") };
-          } finally { plugin.plantChatDecomposed = false; }
+          } finally {
+            chats.record = record0;
+            try { window.__domvecPlane.closePath(path); } catch {}
+            for (const x of app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base))) await app.vault.delete(x).catch(() => {});
+          }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.notes_made === 0 && clean.you_in_note && !clean.awaiting_left && clean.chat_fence && planted.notes_made > 0, evidence: { clean, planted } };
