@@ -747,7 +747,15 @@ export class Verifier {
         // one session). Planted `__domvecPlantResetEveryCheck`: per check.
         const sameUnit = !!check.unit && check.unit === this.lastUnit && !(window as any).__domvecPlantResetEveryCheck;
         this.lastUnit = check.unit || "";
-        const reset = sameUnit ? { pins: 0, billboards: 0, menus: 0 } : await this.isolate();
+        // The reset between units had no ceiling: one that never returned stalled the whole run with no
+        // check running to time out (runs 12 and 26 sat on a web unit for over an hour). 60 s, then the
+        // run goes on and the hang is logged for forensics. Planted `__domvecPlantResetHangs`.
+        const resetHang = { why: "", at: 0 };
+        const reset: any = sameUnit ? { pins: 0, billboards: 0, menus: 0 } : await Promise.race([
+          ((window as any).__domvecPlantResetHangs ? new Promise(() => {}) : this.isolate()),
+          new Promise((r) => window.setTimeout(() => { resetHang.why = "the reset before " + check.id + " did not return in 60 s"; resetHang.at = Date.now(); r({ hung: true }); }, 60000)),
+        ]);
+        if (resetHang.why) ((this.state as any).hangs ||= []).push({ check: check.id, ...resetHang });
         const isolateMs = Math.round(performance.now() - tIso);
         const slept0 = Number((window as any).__domvecSlept) || 0;
         const prep0 = Number((window as any).__domvecPrepMs) || 0, evals0 = Number((window as any).__domvecEvals) || 0;
