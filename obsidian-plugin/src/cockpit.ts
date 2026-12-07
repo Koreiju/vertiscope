@@ -514,6 +514,7 @@ export class Cockpit {
     // plane filled with stacked copies (2026-11-07, the reader's screenshot).
     // Planted `__domvecPlantKeepOrphans`: left, as before.
     if (!(window as any).__domvecPlantKeepOrphans) for (const old of Array.from(plane.querySelectorAll(".domvec-cockpit-card"))) old.remove();
+    if (!(window as any).__domvecPlantTwoEgo) { try { (window as any).__domvecPlane?.closePath?.(COCKPIT_PATH); } catch { /* none */ } }
     const Leaf = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;
     if (!Leaf) return null;
     // No head of its own (item 54: "the duplicative "ego" part should
@@ -1159,6 +1160,8 @@ export class Cockpit {
   /** Once a frame or so: the agent's state and the results, into the text. */
   private dockCheckAt = 0;
   sync(): void {
+    // One ego card, whatever order the plane and the cockpit loaded in (4689: fused).
+    if (this.card?.isConnected && !(window as any).__domvecPlantTwoEgo) { const d: any = (window as any).__domvecPlane; if (d?.panelOf?.(COCKPIT_PATH)) d.closePath(COCKPIT_PATH); }
     // A cockpit open in the sidebar (a restored layout), or one whose card a
     // rebuilt graph dropped, goes (back) onto the plane -- checked every 2 s.
     const now = Date.now();
