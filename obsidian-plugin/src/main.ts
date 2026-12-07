@@ -1843,7 +1843,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     for (const leaf of this.app.workspace.getLeavesOfType(CODE_VIEW)) {
       if (leaf.view instanceof CodeView && leaf.view.url === url) { this.app.workspace.revealLeaf(leaf); return leaf.view; }
     }
-    const leaf = this.app.workspace.getLeaf("tab");
+    // A note's cell opens BESIDE its note: as a tab it covered the plane, the
+    // card went zero-width, and the note's own run button ran nothing (G-234,
+    // 2026-12-07). Planted `__domvecPlantCellOverNote`: the old tab.
+    const beside = url.startsWith("cell:") && !(window as any).__domvecPlantCellOverNote;
+    const leaf = beside ? this.app.workspace.getLeaf("split", "vertical") : this.app.workspace.getLeaf("tab");
     await leaf.setViewState({ type: CODE_VIEW, active: true, state: { url } });
     this.app.workspace.revealLeaf(leaf);
     const v = leaf.view;
