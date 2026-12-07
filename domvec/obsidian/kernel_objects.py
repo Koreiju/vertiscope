@@ -34,7 +34,7 @@ PLANT_NO_GYM_API = [False]
 
 BOOT = r'''
 if "Database" not in globals():
-    import json as _json, urllib.error as _ue, urllib.parse as _up, urllib.request as _ur
+    import json as _json, time as _time, urllib.error as _ue, urllib.parse as _up, urllib.request as _ur
 
     class _Database:
         """Database (read-only): search(query, k=5) and cypher(query) over this workspace."""
@@ -130,6 +130,17 @@ if "similar" not in globals():
     # change the world in place are ASKS the plugin carries out when the cell
     # ends, and each returns a value naming what it asked (G-380: invisible to
     # name dataflow otherwise).
+
+    def _domvec_live(ask, timeout=20):
+        """253: an ask carried out NOW, while this cell runs -- the cell waits for what the app did.
+        Set `_DOMVEC_ASKS_AFTER = True` for the old routing: queued, carried out when the cell ends."""
+        if globals().get("_DOMVEC_ASKS_AFTER"):
+            _domvec_asks.append(ask)
+            return {"asked": ask, "pending": True}
+        req = _ur.Request(%(base)r + "/live_ask", data=_json.dumps({"ask": ask, "timeout": timeout}).encode(),
+                          headers={"content-type": "application/json"})
+        with _ur.urlopen(req, timeout=timeout + 5) as r:
+            return _json.load(r) or {}
 
     def _domvec_get(path, missing=None):
         try:
@@ -273,9 +284,8 @@ if "WebBrowser" not in globals():
                 return (_json.load(r) or {}).get("title") or ""
 
         def go(self, url):
-            """Ask the browser cell to open a url; carried out when the cell ends."""
-            _domvec_asks.append({"go": str(url)})
-            return {"asked": str(url), "pending": True}
+            """Open a url in the reader's browser cell, now (253); returns what the app did."""
+            return _domvec_live({"go": str(url)})
 
         def chunks(self, url=None):
             """The chunk ids the store holds for a page (default: the one shown)."""
@@ -421,13 +431,13 @@ if not %(plant_no_gym)r:
 
         def click(self):
             """Press this control in place through its patricia-trie address."""
-            _domvec_asks.append({"act": {"address": self.key, "value": None}})
-            return {"ok": True, "action": "click", "cid": self.cid, "address": self.key, "text": self.text}
+            got = _domvec_live({"act": {"address": self.key, "value": None}})
+            return dict(got, action="click", cid=self.cid, address=self.key, text=self.text)
 
         def fill(self, value):
             """Enter `value` into this field through its patricia-trie address."""
-            _domvec_asks.append({"act": {"address": self.key, "value": str(value)}})
-            return {"ok": True, "action": "fill", "cid": self.cid, "address": self.key, "value": str(value), "text": self.text}
+            got = _domvec_live({"act": {"address": self.key, "value": str(value)}})
+            return dict(got, action="fill", cid=self.cid, address=self.key, value=str(value), text=self.text)
 
         def to_tool(self):
             """Exact ` ```chunk ` / ` ```tool ` dict representation of this control."""
@@ -770,6 +780,16 @@ if not %(plant_no_gym)r:
 
         def controls(self, url=None):
             return self.chunks(url).controls()
+
+        def wait_for(self, text, timeout=15.0):
+            """253: wait until a chunk of the page shown holds `text`; that chunk, or None."""
+            end = _time.time() + float(timeout)
+            while _time.time() < end:
+                ch = _ChunkCollection(self).find(text)
+                if ch is not None:
+                    return ch
+                _time.sleep(0.5)
+            return None
 
         def chain(self):
             """Start a Selenium-style fluent `ActionChain` (`Browser.chain().search(...).next_chunk().click(...).perform()`)."""

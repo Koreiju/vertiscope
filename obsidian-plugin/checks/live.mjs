@@ -20,6 +20,7 @@
  * Nothing in a check body changed in the move; the text is the same.
  */
 
+const AGENT_PY = "import json\nPAGE = __PAGE__\nlog, out = [], {}\nr = Browser.go(PAGE); log.append([\"go\", bool(r.get(\"ok\"))])\nhome = Browser.wait_for(\"Search the guide\", 25)\nout[\"landed\"] = home is not None\n# Find the search chunk: the chunk holding a field whose label says search.\nfield = button = None\nfor ch in Browser.chunks:\n    for c in ch.controls:\n        t = (c.text + \" \" + c.raw_text).lower()\n        if field is None and \"search the guide\" in t and \"button\" not in c.kind.lower():\n            field = c\n        elif button is None and t.strip(\"() []\").strip() == \"search\":\n            button = c\nout[\"field\"] = field.text if field else None\nout[\"button\"] = button.text if button else None\nif field is not None and button is not None:\n    log.append([\"fill\", field.fill(\"okapi\").get(\"ok\")])\n    log.append([\"click\", button.click().get(\"ok\")])\n    res = Browser.wait_for(\"Results for okapi\", 20)\n    out[\"results\"] = res is not None\n    first = None\n    if res is not None:\n        for c in res.controls:\n            if \"okapi\" in (c.text + c.raw_text).lower():\n                first = c\n                break\n    out[\"first_result\"] = first.text if first else None\n    # A quantized chat model decides whether to follow the result up.\n    q = \"A search for okapi returned a result titled \" + repr(out[\"first_result\"]) + \". Should an agent researching okapi open it? Answer yes or no.\"\n    ans = Chat.ask(q)\n    ans = ans if isinstance(ans, str) else json.dumps(ans)\n    out[\"model_said\"] = ans[:160]\n    follow = \"yes\" in ans.lower() or __FORCE_FOLLOW__\n    out[\"followed\"] = bool(first is not None and follow)\n    if out[\"followed\"]:\n        log.append([\"open\", first.click().get(\"ok\")])\n        page = Browser.wait_for(\"only living relative\", 20)\n        out[\"read_in_depth\"] = page is not None\n        out[\"fact\"] = \"giraffe\" in page.text.lower() if page is not None else False\nout[\"log\"] = log\nprint(\"AGENT-RESULT \" + json.dumps(out))\n";
 export function makeChecks(env) {
   const { evaluate, SIDECAR } = env;
 
@@ -25156,6 +25157,36 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const c = clean || {}, p = planted || {};
         return { pass: !c.error && c.covers && c.focused && c.bar_on_top && !p.error && p.covers && !p.bar_on_top, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "AGENT-SEARCH",
+      asks: "the gym API does real work while the cell runs (253: 'navigating ... identifying which chunk contains the search feature, inputting text and clicking the search button ... going over the results, navigating in-depth ... quantized model chats ... decide on whether or not to follow up on search results'): ONE python cell opens a page in the reader's browser cell, finds the search field and button among its chunks' controls, fills it, presses search, reads the results chunk, asks the chat model whether to follow the first result, opens it and reads a fact from the detail page; planted _DOMVEC_ASKS_AFTER: the acts wait until the cell ends, so the results never come",
+      async run() {
+        const fixtures = await T.serveFixtures();
+        const arm = (planted) => evaluate(`(async () => {
+          const P = app.plugins.getPlugin("domvec-bridge"), S = P.sidecar;
+          await window.__domvec.act("open", "browser");
+          const note = "domvec-checks/agent search " + (${planted} ? "p" : "c") + ".md";
+          const code = (${planted} ? "_DOMVEC_ASKS_AFTER = True" + String.fromCharCode(10) : "_DOMVEC_ASKS_AFTER = False" + String.fromCharCode(10)) + ${JSON.stringify(AGENT_PY)}
+            .replace("__PAGE__", JSON.stringify(${JSON.stringify(fixtures.origin + "/agent_search.html?agent=")} + (${planted} ? "p" : "c") + Date.now()))
+            .replace("__FORCE_FOLLOW__", "False");
+          const t0 = performance.now();
+          const r = await S.runCell(note, code);
+          const ms = Math.round(performance.now() - t0);
+          const line = String((r && r.stdout) || "").split(String.fromCharCode(10)).find((l) => l.startsWith("AGENT-RESULT "));
+          const got = line ? JSON.parse(line.slice(13)) : null;
+          return { planted: ${planted}, ms, ok: !!(r && r.ok), error: r && r.error ? String(r.error).slice(-600) : "", got, live: { ...P.liveAskStats } };
+        })()`, { timeout: 240000 });
+        const [clean, planted] = await arms(arm);
+        const c = (clean && clean.got) || {}, p = (planted && planted.got) || {};
+        return {
+          pass: c.landed === true && !!c.field && !!c.button && c.results === true && !!c.first_result
+                && typeof c.model_said === "string" && c.model_said.length > 0
+                && (c.followed ? c.read_in_depth === true && c.fact === true : true)
+                && p.results !== true,
+          evidence: { clean, planted },
+        };
       },
     },
     {

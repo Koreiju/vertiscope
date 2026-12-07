@@ -2963,6 +2963,24 @@ class _Handler(BaseHTTPRequestHandler):
         _LAST_REQUEST[0] = time.time()
         parts = urlsplit(self.path)
         route = parts.path.strip("/")
+        # 253: a running cell's asks carried out WHILE it runs (`live_asks`).
+        if route in ("live_ask", "live_ask_result"):
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(403, {"error": "loopback only"})
+                return
+            from . import live_asks as _la
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}") if length > 0 else {}
+            if route == "live_ask":
+                ask = body.get("ask") if isinstance(body, dict) else None
+                if not isinstance(ask, dict) or not ask:
+                    self._send(400, {"ok": False, "error": "ask must be a non-empty object"})
+                    return
+                self._send(200, _la.push(ask, float(body.get("timeout") or 20)))
+            else:
+                _la.answer(int(body.get("id") or 0), body.get("result") or {})
+                self._send(200, {"ok": True})
+            return
         if route == "lag_events":
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}") if length > 0 else {}
@@ -5603,9 +5621,20 @@ class _Handler(BaseHTTPRequestHandler):
 
 
     def do_GET(self) -> None:                       # noqa: N802 (stdlib name)
-        _LAST_REQUEST[0] = time.time()
         parts = urlsplit(self.path)
+        # The plugin's live-ask long-poll (253) is not activity: counted, it would
+        # keep the checkpoint waiting for a quiet that never comes.
+        if parts.path.strip("/") != "live_ask_pending":
+            _LAST_REQUEST[0] = time.time()
         segments = [unquote(s) for s in parts.path.strip("/").split("/") if s]
+
+        if segments and segments[0] == "live_ask_pending":
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(403, {"error": "loopback only"})
+                return
+            from . import live_asks as _la
+            self._send(200, {"ok": True, "asks": _la.take(wait=1.0), "stats": dict(_la.STATS)})
+            return
 
         if segments and segments[0] == "session_lock":
             from .session_lock import lock_status

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field Guide Search</title>
+<style>body{font-family:sans-serif;max-width:760px;margin:24px auto} .hit{margin:10px 0} .meta{color:#666}</style>
+</head>
+<body>
+<!-- 253: a page an agent routine can work: find the search chunk, fill it,
+     press search or Enter, read the results, follow one in depth. Static, no
+     server: results and detail pages are drawn in the page from its hash. -->
+<header>
+  <h1>Field Guide</h1>
+  <nav><a href="#/">Home</a> <a href="#/about">About</a></nav>
+</header>
+<section id="search-box">
+  <h2>Search the guide</h2>
+  <form id="f" role="search">
+    <input id="q" type="search" name="q" aria-label="Search the guide" placeholder="Search the guide">
+    <button type="submit">Search</button>
+  </form>
+</section>
+<main id="out"><p>Type a name above and press Search.</p></main>
+<script>
+const DATA = [
+  { id: "okapi", name: "Okapi", kind: "mammal", where: "Ituri rainforest, DR Congo",
+    text: "The okapi is the giraffe's only living relative. It browses leaves in dense forest and is rarely seen." },
+  { id: "giraffe", name: "Giraffe", kind: "mammal", where: "African savanna",
+    text: "The tallest land animal; its long neck reaches acacia leaves other browsers cannot." },
+  { id: "shoebill", name: "Shoebill", kind: "bird", where: "East African swamps",
+    text: "A large stork-like bird with a shoe-shaped bill that hunts lungfish in papyrus swamps." },
+  { id: "pangolin", name: "Pangolin", kind: "mammal", where: "Africa and Asia",
+    text: "Scaled mammal that eats ants and termites; it rolls into a ball when threatened." },
+];
+const out = document.getElementById("out");
+function render() {
+  const h = location.hash || "#/";
+  let m;
+  if ((m = h.match(/^#\/search\/(.*)$/))) {
+    const q = decodeURIComponent(m[1]).toLowerCase().trim();
+    const hits = DATA.filter((d) => (d.name + " " + d.text + " " + d.where).toLowerCase().includes(q));
+    out.innerHTML = "<h2>Results for " + q.replace(/[<>&]/g, "") + "</h2>" + (hits.length ? hits.map((d) =>
+      '<div class="hit"><a href="#/item/' + d.id + '"><h3>' + d.name + '</h3></a><p class="meta">' + d.kind + " -- " + d.where + "</p></div>").join("") : "<p>No results.</p>");
+  } else if ((m = h.match(/^#\/item\/(.*)$/))) {
+    const d = DATA.find((x) => x.id === m[1]);
+    out.innerHTML = d ? "<article><h2>" + d.name + "</h2><p>" + d.text + "</p><p>Range: " + d.where + "</p><a href=\"#/\">Back to search</a></article>" : "<p>Not found.</p>";
+  } else out.innerHTML = "<p>Type a name above and press Search.</p>";
+}
+document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  location.hash = "#/search/" + encodeURIComponent(document.getElementById("q").value);
+});
+window.addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>

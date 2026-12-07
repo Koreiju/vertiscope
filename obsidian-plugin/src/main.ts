@@ -478,6 +478,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     for (const e of ((window as any).__domvecExtraExtensions || []) as any[]) this.slots.add(e);
     this.slots.load();
     this.register(watchTabDrags(this.app));
+    void this.liveAskLoop();
+    this.register(() => { this.liveAskStopped = true; });
     // G-403: a slate field held and dropped on the plane opens there, external.
     this.cockpit.desk = () => this.desk;
     try {
@@ -1499,6 +1501,43 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       }
     }
     return this.carryToolAsk(a);
+  }
+  /**
+   * 253: a running cell's asks carried out WHILE it runs. The sidecar holds
+   * each ask a kernel posts (`live_asks`); this long-polls them, carries each
+   * out in the reader's own browser cell (`carryAnyAsk`: an act through its
+   * trie address, a go, a web search), waits for the page's next drain, and
+   * posts the result back to the waiting cell. Planted
+   * `__domvecPlantNoLiveAsks`: nothing is taken; the cell is told it timed out.
+   */
+  liveAskStopped = false;
+  liveAskStats = { taken: 0, answered: 0, failed: 0, last: "" };
+  async liveAskLoop(): Promise<void> {
+    const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+    while (!this.liveAskStopped) {
+      const base = String(this.settings.sidecar || "").trim().replace(/\/+$/, "");
+      if (!base || (window as any).__domvecPlantNoLiveAsks) { await sleep(1000); continue; }
+      let asks: any[] = [];
+      try { asks = (await (await fetch(base + "/live_ask_pending")).json())?.asks || []; }
+      catch { await sleep(2000); continue; }
+      for (const it of asks) {
+        this.liveAskStats.taken++;
+        let result: any;
+        try {
+          const said = await this.carryAnyAsk(it.ask);
+          await sleep(it.ask && (it.ask.go || it.ask.web) ? 1500 : 700);   // the page's next drain
+          let url = "";
+          try { url = String((this.activeBrowser() as any)?.webview?.getURL?.() || ""); } catch { /* no pane */ }
+          result = { ok: true, said, url };
+          this.liveAskStats.answered++;
+        } catch (e) {
+          result = { ok: false, error: String((e as Error)?.message || e) };
+          this.liveAskStats.failed++;
+        }
+        this.liveAskStats.last = JSON.stringify(it.ask).slice(0, 120);
+        try { await fetch(base + "/live_ask_result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, result }) }); } catch { /* the cell times out and is told */ }
+      }
+    }
   }
   /** 250: when each (note, prompt) was last sent; 0 while it streams. */
   chatSendAt = new Map<string, number>();
