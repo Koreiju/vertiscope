@@ -1174,6 +1174,7 @@ export class Craft {
     this.body = new THREE.Group();
     this.body.name = "domvec-craft-body";
     this.bodyStats.orbs = 0;
+    for (const n of this.nodes) n.mesh = undefined;
     if (!this.plantNoBody) {
       const vault = this.host.app.vault.getName();
       // 238: the craft's colours are ITS OWN 3D space -- the ego's UMAP place
@@ -1210,6 +1211,9 @@ export class Craft {
         s.scale.setScalar(R * (webOrb ? 0.19 : 0.22)); (s as any).__base = R * (webOrb ? 0.19 : 0.22);
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
+        // The orb IS the node's drawn body now that the circles are gone: zoom-into, the panel
+        // at its node and its screen point read `n.mesh` (2026-12-06: they had nothing to read).
+        n.mesh = s;
         this.body.add(s);
         this.bodyStats.orbs++;
       }

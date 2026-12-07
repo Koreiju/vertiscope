@@ -48,7 +48,10 @@ export const GESTURES_3D_MOUSE: HelpRow[] = [
 /** The README's FIRST table, as rows: each a cell-level tool and what it is. */
 export async function readmeTools(app: App): Promise<HelpRow[]> {
   let text = "";
-  try { text = await app.vault.adapter.read("README.md"); } catch { return []; }
+  // The README is the repo's; the open vault may be another folder (Downloads\test).
+  const root = (window as any).__domvecRepoRoot;
+  try { text = root ? (window as any).require("fs").readFileSync(root + "/README.md", "utf8") : await app.vault.adapter.read("README.md"); }
+  catch { try { text = await app.vault.adapter.read("README.md"); } catch { return []; } }
   const lines = text.split(/\r?\n/);
   const rows: HelpRow[] = [];
   let i = lines.findIndex((l) => /^\s*\|.*\|\s*$/.test(l));
