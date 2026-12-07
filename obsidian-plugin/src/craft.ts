@@ -1202,6 +1202,9 @@ export class Craft {
     const scene = this.host.scene();
     if (!scene) return;
     if (!this.group) { this.group = new THREE.Group(); this.group.name = "domvec-craft"; scene.add(this.group); }
+    // Everything below is removed, so the next frame must place it again: a kept redraw key
+    // skipped it for up to a second (247: the selection ring flickering on a click).
+    if (!(window as any).__domvecPlantKeepKeyOnRebuild) { this.key = ""; this.exactKey = ""; }
     this.hotLines = null;
     this.memRings = null;
     for (const c of [...this.group.children]) { c.removeFromParent(); c.geometry?.dispose?.(); if (c.material?.map) c.material.map.dispose(); }
@@ -1642,7 +1645,10 @@ export class Craft {
     if (!this.plantStaleMatrices) this.group.updateMatrixWorld(true);
     const rc = new THREE.Raycaster();
     rc.setFromCamera(ndc, this.host.camera());
-    const meshes = this.nodes.map((n) => n.mesh).filter(Boolean);
+    // Only what is DRAWN can be hit (245: a right-click on a collapsed notebook node raised the retired
+    // purple craft graph): three's raycaster ignores `visible`, so hidden craft nodes took the gesture.
+    const drawn = (o: any) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    const meshes = this.nodes.map((n) => n.mesh).filter((m) => m && ((window as any).__domvecPlantHitHidden || drawn(m)));
     const hits = rc.intersectObjects(meshes, false);
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;

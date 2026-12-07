@@ -372,6 +372,9 @@ export class PlaneDesk {
     if (!((window as any).__domvec?.verify?.state?.()?.running)) {
       this.uncollapseStoredFold(file.path);
     }
+    // The browser's cockpit slate (url/back/forward/scan/live/boxes/scope) is the deprecated form
+    // (PLUGIN_GOAL 235 b, 252: fences are the tooling): never a card, restored or opened.
+    if (/^domvec\/browser( \d+)?\.md$/.test(file.path) && !(window as any).__domvecPlantBrowserSlate && !this.panelOf(file.path)) return null;
     let p = this.panelOf(file.path);
     if (!p) {
       const Leaf = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;

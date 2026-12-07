@@ -27696,7 +27696,7 @@ export function makeChecks(env) {
     c.asks = "[superseded by its own row: the chat is the ```chat cell (G-422/G-424); this mounts the retired domvec: chat panel] " + c.asks;
   // PLUGIN_GOAL 241: a chat turn is written into the notebook; the prompt / reply / index
   // notes G-461 scans are no longer made (run 3 threw on the three-part path).
-  for (const c of CHECKS) if (c.id === "G-461" && !String(c.asks || "").startsWith("[superseded"))
+  for (const c of CHECKS) if ((c.id === "G-461" || c.id === "G-366") && !String(c.asks || "").startsWith("[superseded"))
     c.asks = "[superseded by PLUGIN_GOAL 241: no decomposed turn notes; the unnest half is unchecked] " + c.asks;
   const SUPERSEDED_BY_207 = new Set(["G-418"]);
   for (const c of CHECKS) {

@@ -5362,6 +5362,9 @@ export class GraphView extends ItemView {
         const rp = drawnRadius({ ...page, val: page.fullVal }, relSize, media) * this.nodeScale * ps;
         const was = page.val;
         page.val = this.holeOn() ? page.fullVal : (rp > reach ? page.fullVal * Math.pow(reach / rp, 3) : page.fullVal);
+        // 250: "giant url nodes are still a problem" -- a page is drawn at most 3x a median chunk's
+        // radius (val is a volume: 27x). Planted `__domvecPlantGiantPages`: uncapped.
+        if (!(window as any).__domvecPlantGiantPages) { const u = this.unitVal(); if (u > 0) page.val = Math.min(page.val, u * 27); }
         if (was && Math.abs(was - page.val) > 0.05 * page.val) this.rescaleObject(page, was);
       }
       if (this.holeOn()) this.holeRoom(page, chunks, [px, py, pz], relSize, media);
@@ -7922,6 +7925,7 @@ export class GraphView extends ItemView {
     this.egoPairCache = await this.egoPairs();
     this.placeEgoLinks();
   }
+  egoLinkHeld = new Map<string, { pa: number[]; pb: number[]; at: number }>();
   placeEgoLinks(): void {
     const g: any = this.graph; if (!g) return;
     const pairs = this.egoPairCache;
@@ -7956,8 +7960,14 @@ export class GraphView extends ItemView {
     // body's origin and fanned links out of one point (236, image 1).
     let i = -1, skipped = 0;
     pairs.forEach(([a, b]) => {
-      const pa = local ? orbLocal(String(a.url)) : ((toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z]);
-      const pb = local ? orbLocal(String(b.url)) : ((toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z]);
+      let pa = local ? orbLocal(String(a.url)) : ((toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z]);
+      let pb = local ? orbLocal(String(b.url)) : ((toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z]);
+      // An end missing for a tick keeps its last drawn place (247/251: links strobing as orbs
+      // blink in and out); dropped only after 2 s. Planted `__domvecPlantLinkStrobe`: dropped at once.
+      const key = String(a.url) + "|" + String(b.url) + "|" + local, now = performance.now();
+      const held = this.egoLinkHeld.get(key);
+      if (pa && pb) this.egoLinkHeld.set(key, { pa, pb, at: now });
+      else if (held && now - held.at < 2000 && !(window as any).__domvecPlantLinkStrobe) { pa = held.pa; pb = held.pb; (this.egoWorldStats as any).links_held = ((this.egoWorldStats as any).links_held || 0) + 1; }
       if (!pa || !pb) { skipped++; return; }
       i++;
       pos.set([pa[0], pa[1], pa[2] ?? 0, pb[0], pb[1], pb[2] ?? 0], i * 6);
@@ -7975,6 +7985,7 @@ export class GraphView extends ItemView {
     this.egoLinkGroup.geometry.setAttribute("color", new THREE.BufferAttribute(col.subarray(0, (i + 1) * 6), 3));
     this.egoLinkGroup.geometry.computeBoundingSphere();
     this.egoWorldStats.edges = i + 1;
+    { const now = performance.now(); for (const [k, h] of this.egoLinkHeld) if (now - h.at > 2000) this.egoLinkHeld.delete(k); }
     (this.egoWorldStats as any).links_local = local; (this.egoWorldStats as any).links_skipped = skipped;
   }
   /** `vault://<vault>/<path>` -> the note's vault path. */

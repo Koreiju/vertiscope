@@ -107,7 +107,8 @@ export class CodeView extends ItemView {
         extensions: [
           EditorView.editable.of(this.editable),
           EditorState.readOnly.of(!this.editable),
-          EditorView.lineWrapping,
+          // No soft wrap, as VS Code: the module's own line numbers stay one line each.
+          ...((window as any).__domvecPlantCodeWrap ? [EditorView.lineWrapping] : []),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { void this.save(); return true; } }]),
           EditorView.updateListener.of((u) => { if (u.docChanged) this.renderHead(); }),
           // VS Code-grade (PLUGIN_GOAL 133, 200 e): see codecell.ts.
@@ -196,6 +197,12 @@ export class CodeView extends ItemView {
     }
     this.chunks = next;
     this.trieEl.empty();
+    // The side render is retired (2026-12-06: "outdated side-render panel on the code artifact
+    // right-hand side"): one editor, full width; the chunks stay read for the trie. Planted
+    // `__domvecPlantCodeSide`: the side panel drawn (and its note written), as before.
+    const side = !!(window as any).__domvecPlantCodeSide;
+    this.trieEl.toggle(side); this.contentEl.toggleClass("domvec-code-one", !side);
+    if (!side) { try { this.trieLeaf?.detach(); } catch { /* gone */ } this.trieLeaf = null; return next; }
     // ONE markdown panel (PLUGIN_GOAL 133: "the panel is the exact same code
     // over all three"): the trie side is the notebook cell's own Obsidian
     // editor, over a note of the module's chunks, each a section under its

@@ -846,6 +846,9 @@ export class Verifier {
             this.leakStats.checks++; this.leakStats.last = { id: check.id, ...leaked };
             result.pass = false;
             result.evidence = { ...(result.evidence || {}), leaked_ui: leaked };
+            // Closed (not deleted): a leaked card stayed on the reader's plane run after run, and a
+            // check that later deleted its note left an open editor failing to save (run 8).
+            if (!(window as any).__domvecPlantKeepLeaks) { const desk: any = (window as any).__domvecPlane; for (const c of leaked.cards) { try { desk?.closePath?.(c); } catch { /* gone */ } } }
           }
         }
         // A check that parks the browser cell (live capture off, to purge its

@@ -1338,7 +1338,8 @@ body.domvec-plant-slate-chips .domvec-slate-error { text-decoration: underline w
 .domvec-panel-card.is-collapsed .domvec-plane-head { background: transparent; padding: 0; }
 .domvec-panel-card.is-collapsed .domvec-plane-head-node { border-radius: 50%; min-width: 46px; height: 46px;
   display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
-.domvec-plane-tools { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; }
+/* Above every card (251: "the cell search completely disappears when the cursor is in the window"). */
+.domvec-plane-tools { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; z-index: 40; }
 .domvec-plane-tool { font-size: 11px; padding: 2px 8px; height: auto; opacity: 0.75; }
 .domvec-plane-tool:hover { opacity: 1; }
 /* Left-snapped like the cockpit (item 58): Obsidian's readable line width
@@ -1867,3 +1868,7 @@ body:not(.domvec-plant-card-overflow) .domvec-plane-card { max-width: 100%; }
 .domvec-search3d-scopes { display: flex; gap: 4px; margin-right: 6px; }
 .domvec-search3d-scope { font-size: 11px; padding: 2px 8px; height: auto; opacity: 0.45; }
 .domvec-search3d-scope.is-on { opacity: 1; color: var(--text-accent); }
+
+/* One cursor, in one window (PLUGIN_GOAL 251: "the cursor should only be in one active window at
+   a time"): an editor without focus draws no caret. Planted body.domvec-plant-many-cursors. */
+body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer { visibility: hidden; }
