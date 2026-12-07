@@ -31,6 +31,11 @@ from . import models as _models
 _MODEL: list = [None]
 _LOCK = threading.Lock()
 STATS = {"loads": 0, "freed_gpt4all": 0, "released": 0}
+#: The chat model's context window. 8,192 put its KV cache plus weights over the renderer's
+#: headroom, so the reaper released the model after EVERY turn and the next reloaded it
+#: (2026-12-07: load, release, load, release within 33 s, 1.6-1.8 s per load). Env DOMVEC_CHAT_CTX.
+import os as _os
+CHAT_CTX = int(_os.environ.get("DOMVEC_CHAT_CTX") or 4096)
 #: When the GPU memory moved (epoch ms, last 20 each): lined up against the app's frozen frames.
 EVENTS: list = []
 #: Seconds idle before the model's VRAM is given back.
@@ -130,11 +135,11 @@ def model(path: Optional[str] = None):
             from .agent_model import LlamaCppModel
             _free_gpt4all()
             _MODEL[0] = LlamaCppModel(path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE),
-                                      grammar=None, temperature=0.3, n_ctx=8192)
+                                      grammar=None, temperature=0.3, n_ctx=CHAT_CTX)
             _t0 = __import__("time").time()
             _MODEL[0]._load()
             STATS["loads"] += 1
-            EVENTS.append(["load", round(_t0 * 1000), round((__import__("time").time() - _t0) * 1000)]); del EVENTS[:-40]
+            EVENTS.append(["load", round(_t0 * 1000), round((__import__("time").time() - _t0) * 1000), round(free_vram_mib())]); del EVENTS[:-40]
             _start_reaper()
         import time
         _LAST_USE[0] = time.time()
