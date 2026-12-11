@@ -8221,3 +8221,13 @@ On `docs/MODEL_LIBRARY_DESIGN.md`:
 > - download on click and open a new cell with the downloaded object, however we might want to preview the library's level at the newly loaded model object and its basic tooling or helper utilities
 > - system-one = JEV
 > - this is actually de-facto where and how reservoir computer readout happens, I would anticipate the rollout on the reservoir means the code calls and sequences between linked panels, meaning 'history' but with some of your own familiarization with what I mean by "the reservoir computation graph interface" idea from some of our legacy docs
+
+
+### 256. The model library's last four: rewrite to lowercase; readouts in the graph database; present-most only; GPU reserve by priority (2026-12-11)
+
+On `docs/MODEL_LIBRARY_DESIGN.md` §7 (old names; readout notes' home; how much history; rendering's share):
+
+> 1. rewrite
+> 2. might be better to inlay our graph database with the computation graph of our reservoir. plus the retrieval and inline diff streaming to vectorization and graph entities and links in our db.
+> 3. inline diff rules state the same for readouts; present-most is the only thing persisted. the rollout is intended to be a dynamic aspect of the 'computation graph' of linked notebooks with like code calls to other linked notebooks more dynamically through the code compilation. diff update streaming always will rule.
+> 4. reserve is a matter of priority queue if quantized models run or no. it would be best to get quantized models streaming independently, so depending on reserve balancing that might be good with a certain amount of "empty" memory for dynamics between our CUDA jobs. That way, if our quantized models are streaming in real time and only need some subset of the overall, the remainder is afforded to the other CUDA jobs, perhaps with a measured minimal reserve for rendering.

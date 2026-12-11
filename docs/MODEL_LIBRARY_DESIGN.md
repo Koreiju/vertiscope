@@ -1,7 +1,7 @@
 # Models as classes, a smol library, runs as linked readouts — design proposal (2026-12-11)
 
-Status: **revised after PLUGIN_GOAL 255; four questions left (§7).** Answers PLUGIN_GOAL **254**
-and **255** (verbatim there). This is my reading of them, marked as mine. Nothing below is built
+Status: **all questions answered (255, 256); ready to build in §6's order.** Answers PLUGIN_GOAL **254**,
+**255** and **256** (verbatim there). This is my reading of them, marked as mine. Nothing below is built
 yet beyond §0.
 
 ## 0. What exists to build on
@@ -78,21 +78,25 @@ One case, **lowercase**, everywhere (255): instances, not classes, at the top.
   under ~1,000, inside the chat model's 4,096-token context.
 - `settings` (camera, fly-to, the ego craft) is reached only through `help(settings)`.
 
-## 4. Runs as linked readouts: the reservoir rollout
+## 4. Runs as linked readouts: the reservoir's computation graph, in the graph database
 
-My reading of 255 against RESERVOIR_DESIGN §1 and §4: a cell is a function node; **each run is a
-forward call whose readout is a linked note**, and the chain of runs is the **rollout**.
+My reading of 255 and 256 against RESERVOIR_DESIGN §1 and §4: a cell is a function node; each run
+is a forward call whose readout is a linked note; the links and calls between notebooks are the
+**computation graph**, and running it is the rollout.
 
-- A run writes its live outputs (a browser it opened, a model's stream, an agent's new cell) to a
-  readout note, and leaves one link under the fence — to the **current** readout. The note stays
-  short; hovering the link shows the readout.
-- **History is the rollout** (255): earlier readouts are kept, not overwritten. They are already
-  half-recorded: `graphstore.record_run` writes a `Run` with its inputs (`RunInput`). It gains the
-  readout's note path and the run it followed, so the chain is `Run -[NEXT]-> Run`, each with its
-  readout.
-- A cell that calls another cell, or a model that writes a cell, adds an edge between their runs:
-  the code calls and sequences between linked notes ARE the rollout graph. On the plane they are
-  the lines between readouts; in 3D the readouts sit at the perimeter (RESERVOIR §1).
+- **Present-most only** (256): a readout is diffed in place like any note (the inline-diff rule),
+  never kept as history. The link under the fence always points at the one current readout; a
+  re-run streams its diff into it. Old readouts are not stored anywhere.
+- **The graph database holds the computation graph** (256): it is inlaid with the store, not beside
+  it. Cells, readouts and the calls between notebooks become nodes and edges there, beside the
+  chunks they read. `Run`/`RunInput` (G-279) is the seed: it becomes the current call edge of a
+  cell, overwritten per run, not appended.
+- **The same stream feeds everything** (256): a readout's diff goes the way a page's does --
+  re-chunked, re-embedded, its graph entities and links updated -- so retrieval finds the current
+  readouts, and the 3D view places them at the reservoir's perimeter (RESERVOIR §1).
+- **The rollout is dynamic** (256): a cell that calls another notebook's cell, or a model that
+  writes one, adds a call edge when the code runs; the graph is what the code currently calls,
+  re-derived as it changes, not a log.
 - Plain values (a number, a short string) stay inline under the fence, as now.
 
 ## 5. Checks (planted arms first)
@@ -101,8 +105,8 @@ forward call whose readout is a linked note**, and the chain of runs is the **ro
 - `MODEL-LOAD`: a chat card streams its first token under N ms; planted: a buffered backend.
 - `SMOL-HELP`: every `help()` under 250 tokens, the top level under 1,000; planted: a bloated
   docstring. One case across names; planted: a capitalised name.
-- `ROLLOUT`: a cell run twice leaves one link (to the newest readout) and two `Run`s chained with
-  their readouts; planted: the second run overwrites the first.
+- `ROLLOUT`: a cell run twice leaves one link and ONE readout, diffed in place, with its call edges
+  current in the graph database; planted: the second run appends a second readout.
 - `DOWNLOAD-CELL`: a clicked download opens a cell whose readout is the object's `help()`.
 
 ## 6. Order
@@ -111,13 +115,13 @@ forward call whose readout is a linked note**, and the chain of runs is the **ro
 250-token help budget, `chat` folded into `model`; (c) runs as linked readouts (the rollout);
 (d) the GPU lease with the 255 priority; (e) download on click; (f) `settings`; (g) the HF scanner.
 
-## 7. Questions left
+## 7. Answered (256)
 
-1. **Old names.** Keep `Browser`, `Search`, `Vault`, `Chat` as aliases so existing notes still run,
-   or rewrite those notes' cells to the lowercase names and drop the aliases?
-2. **Readout notes' home.** One folder per note (`<note> runs/run 3.md`), or one shared
-   `runs/` folder?
-3. **How much history.** Keep every run's readout, or the last N per cell with older ones folded
-   into the `Run` record only?
-4. **Rendering's share.** The lease puts rendering first; is a fixed reserve for Obsidian's WebGL
-   (today's 1,536 MiB headroom) right, or should the reserve follow what the scene is drawing?
+1. **Old names:** rewrite existing notes' cells to the lowercase names; no aliases.
+2. **Readouts' home:** the graph database, inlaid with the reservoir's computation graph, with the
+   same retrieval and diff streaming into vectors and graph entities as everything else.
+3. **History:** none. Present-most is the only thing persisted; diff update streaming rules.
+4. **GPU reserve:** a priority queue. Quantized models stream independently, taking the subset
+   they need; the remainder goes to the other CUDA jobs, with some free memory kept for the
+   balancing between them and a **measured** minimal reserve for rendering (measured from the
+   scene, not today's fixed 1,536 MiB).
