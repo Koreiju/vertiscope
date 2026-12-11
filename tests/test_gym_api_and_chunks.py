@@ -76,7 +76,7 @@ def _start_mock_sidecar():
                 state["tool_calls"].append(body)
                 self._send({"ok": True, "summary": "ran tool", "markdown": "ok", "asks": [{"tool_ran": body.get("spec")}]})
             elif self.path == "/chat_stream":
-                msg = (b'data: {"token": "Hello "}\n\ndata: {"token": "gym!"}\n\ndata: [DONE]\n\n')
+                msg = b"Hello gym!"  # the real /chat_stream streams plain text, not SSE (253, 2026-12-07)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Content-Length", str(len(msg)))

@@ -1531,7 +1531,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (!this.sidecar.cellsRunning && !(window as any).__domvecPlantLiveAskAlways) { await sleep(150); continue; }
       let asks: any[] = [];
       try {
-        const r = await fetch(base + "/live_ask_pending");
+        // Bounded: one fetch or ask that never settled (a sidecar gone mid-request) kept this loop
+        // waiting for 4.7 days, and every later cell's asks went untaken (2026-12-11, AGENT-SEARCH).
+        // Planted `__domvecPlantLiveAskUnbounded`: awaited forever, as built.
+        const unbounded = !!(window as any).__domvecPlantLiveAskUnbounded;
+        const r = await fetch(base + "/live_ask_pending", unbounded ? {} : { signal: AbortSignal.timeout(30000) });
         // A sidecar without the route (404) or a failing one: back off, never spin.
         if (!r.ok) { await sleep(r.status === 404 ? 180000 : 5000); continue; }
         asks = (await r.json())?.asks || [];
@@ -1540,7 +1544,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         this.liveAskStats.taken++;
         let result: any;
         try {
-          const said = await this.carryAnyAsk(it.ask);
+          const carry = this.carryAnyAsk(it.ask);
+          const said = (window as any).__domvecPlantLiveAskUnbounded ? await carry
+            : await Promise.race([carry, new Promise((_, j) => window.setTimeout(() => j(new Error("ask timed out after 60 s")), 60000))]);
           await sleep(it.ask && (it.ask.go || it.ask.web) ? 1500 : 700);   // the page's next drain
           let url = "";
           try { url = String((this.activeBrowser() as any)?.webview?.getURL?.() || ""); } catch { /* no pane */ }

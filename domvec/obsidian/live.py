@@ -519,8 +519,11 @@ class Live:
             before = self.evaluate(
                 "(()=>{const p=app.plugins.getPlugin('domvec-bridge');"
                 " return p && p.manifest ? p.manifest.version : null;})()")
+            # Marked, so a reload that leaves the SAME instance in place is seen: one did on
+            # 2026-12-11, and its live-ask loop, hung 4.7 days, failed AGENT-SEARCH in 3 runs.
             self.evaluate(
-                "(async()=>{await app.plugins.disablePlugin('domvec-bridge'); return 1;})()")
+                "(async()=>{const o=app.plugins.getPlugin('domvec-bridge'); if(o) o.__dvOld=true;"
+                " await app.plugins.disablePlugin('domvec-bridge'); return 1;})()")
             # Enable is FIRED, not awaited: awaiting it over CDP hung for the
             # whole socket timeout more than once and left a half-loaded
             # instance behind (2026-10-12). Poll a flag it sets instead.
@@ -532,6 +535,8 @@ class Live:
             while time.time() < deadline and enabled == "start":
                 time.sleep(1.0)
                 enabled = self.evaluate("String(window.__dvReload)")
+            if self.evaluate("(()=>{const p=app.plugins.getPlugin('domvec-bridge'); return !!(p && p.__dvOld);})()"):
+                return {"reloaded": False, "refused": "the plugin instance was not replaced by the reload"}
             # Rebuild each view IN THE LEAF IT HAS. Disabling detaches the old
             # view, and a leaf left that way keeps running the OLD instance's
             # code or sits empty; never blank it and open another, which left
