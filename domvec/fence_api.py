@@ -795,6 +795,37 @@ class _Tools:
         return "Tools(call, schemas, cell)"
 
 
+
+class _AtlasCell:
+    """The activation atlas (251; ATLAS_PLUGIN_DESIGN surface B): `Atlas.near("okapi", k=5)`,
+    `.probe`, `.steer`, `.points(since)`. agy's stdlib client (contract v1.5), loaded on first
+    use from DOMVEC_ATLAS_ROOT (default ~/Documents/activation-atlas), talking to DOMVEC_ATLAS_URL
+    (default http://127.0.0.1:8890). Results name points by `source_url` + `source_xpath`: trie
+    addresses, resolvable with `resolve(url, xpath)`."""
+    def __init__(self):
+        self._c = None
+
+    def _client(self):
+        if self._c is None:
+            import os, sys
+            root = os.environ.get("DOMVEC_ATLAS_ROOT") or os.path.expanduser("~/Documents/activation-atlas")
+            if root not in sys.path:
+                sys.path.append(root)
+            from atlas.client import Atlas as _Client
+            self._c = _Client(os.environ.get("DOMVEC_ATLAS_URL") or "http://127.0.0.1:8890")
+        return self._c
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self._client(), name)
+
+    def __repr__(self):
+        return "Atlas(near, probe, steer, points)"
+
+
+Atlas = _AtlasCell()
+
 def connect(base):
     """Bind to the sidecar at `base`; the names a cell sees."""
     global BASE, Database, WebBrowser, Agent, Search, Terminal
