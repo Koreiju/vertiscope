@@ -8364,3 +8364,13 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > again, the way I envision this is for code fence runs and getting web scraping and interaction results from the code, and interlacing information there with tasks that quantized language models and custom code run, all in one sort of fluid notebook readout style. this would be careful to balance the transparency for interactivity and speed of the information being processed about the world and ego in the ego's code that actively creates and modifies its self through its notebooks and cells etc. so there should be a `world` and `ego` set of objects to this end, each with their own search functions and other tooling/interactions for the notebook cells in each. similar goes for `browser`.
 
 *Read as (272), mine: (a) code fences run and return web scraping and interaction results, interlaced with quantized-model tasks and custom code, as one fluid notebook readout; (b) balance transparency (interactive) against speed; (c) the ego's own code creates and modifies itself through its notebooks and cells; (d) kernel objects `world`, `ego` and `browser`, each with its own `search` and tooling for the cells.*
+
+### 273. Every notebook step 1-5 lines; everything observable and harnessable (2026-12-12)
+
+> ensure all features and factors of our notebook example are observable and harnessable to you
+
+> i.e. tracebacks etc
+
+> i also notice the code cells likely show that we need to greatly improve the interpretability and useability of our code tools so that each step is only 1-5 lines at most, all in all. this, again, is for our small language models to be accommodating to their receptive fields.
+
+*Read as (273), mine: (a) every feature and factor of the notebook example -- runs, readouts, tracebacks, kernel exits, lint marks -- must be observable to the harness, not only to the reader; (b) the kernel's tools (`world`, `ego`, `browser`) must be good enough that each notebook step is 1-5 lines, so a small model can read and write a whole step within its receptive field.*
