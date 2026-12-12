@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import gc
 import threading
-from typing import Iterator, Optional
+from typing import Dict, Iterator, Optional
 
 from . import chat as _chat
 from . import models as _models
@@ -83,6 +83,7 @@ def release_if_idle(now: Optional[float] = None) -> bool:
         # reloaded it (2026-12-07: 6 load/release pairs in 4 min, 1.7-2.7 s each, the embedder
         # holding 1.3 GB). A model used in the last SHORT_GRACE_S stays. Planted `PLANT_NO_GRACE`.
         short = free_vram_mib() < HEADROOM_MIB and (PLANT_NO_GRACE[0] or now - _LAST_USE[0] >= SHORT_GRACE_S)
+        short = short or evict_requested()  # the arbiter's priority outranks idle time (256.4)
         if m is None or _IN_USE[0] > 0 or (now - _LAST_USE[0] < IDLE_S and not short):
             return False
         try:
@@ -94,6 +95,7 @@ def release_if_idle(now: Optional[float] = None) -> bool:
             _MODEL[0] = None
             STATS["released"] += 1
             EVENTS.append(["release", round(__import__("time").time() * 1000)]); del EVENTS[:-40]
+    release_lease()
     gc.collect()
     return True
 
@@ -134,11 +136,77 @@ def _free_gpt4all() -> None:
     gc.collect()
 
 
+#: The GPU arbiter (255, 256.4; activation-atlas `atlas/arbiter.py`): render >
+#: stream > capture > background, with a measured render reserve. The chat
+#: model is `stream`: it asks before it loads and gives the memory back when
+#: idle. No arbiter running -> it loads as before and LEASE says why.
+LEASE_URL = _os.environ.get("DOMVEC_GPU_LEASE_URL", "http://127.0.0.1:8797")
+LEASE_MIB = int(_os.environ.get("DOMVEC_CHAT_LEASE_MIB", "4600"))
+LEASE: Dict = {"held": False, "mode": "", "evict": False}
+
+
+def _lease_post(route: str, body: Dict, timeout: float = 2.0) -> Optional[Dict]:
+    import json as _j
+    import urllib.request as _u
+    try:
+        req = _u.Request(LEASE_URL + route, data=_j.dumps(body).encode(), headers={"content-type": "application/json"})
+        with _u.urlopen(req, timeout=timeout) as r:
+            return _j.loads(r.read() or b"{}")
+    except Exception as exc:                        # noqa: BLE001
+        import urllib.error as _ue
+        if isinstance(exc, _ue.HTTPError):
+            try:
+                return _j.loads(exc.read() or b"{}")
+            except Exception:                       # noqa: BLE001
+                return {"granted": False}
+        return None
+
+
+def acquire_lease(wait_s: float = 20.0) -> Dict:
+    """Ask the arbiter for the chat model's memory as `stream`; wait while it is
+    told to. Unreachable -> loads unleased (mode 'no_arbiter')."""
+    import time as _t
+    t0 = _t.time()
+    while True:
+        got = _lease_post("/gpu/lease", {"tenant": "domvec-chat", "mib": LEASE_MIB, "priority": "stream"})
+        if got is None:
+            LEASE.update(held=False, mode="no_arbiter")
+            return LEASE
+        if got.get("granted"):
+            LEASE.update(held=True, mode="granted")
+            return LEASE
+        if _t.time() - t0 > wait_s:
+            LEASE.update(held=False, mode="denied")
+            return LEASE
+        _t.sleep(float(got.get("wait_s") or 0.5))
+
+
+def evict_requested() -> bool:
+    """The arbiter asks the chat model to give its memory back (a render or a waiting reader)."""
+    if not LEASE.get("held"):
+        return False
+    import json as _j
+    import urllib.request as _u
+    try:
+        with _u.urlopen(LEASE_URL + "/gpu/evictions?tenant=domvec-chat", timeout=1.0) as r:
+            return bool(_j.loads(r.read() or b"{}").get("evict"))
+    except Exception:                               # noqa: BLE001
+        return False
+
+
+def release_lease() -> None:
+    if LEASE.get("held"):
+        _lease_post("/gpu/release", {"tenant": "domvec-chat"})
+        LEASE.update(held=False, mode="released")
+
+
 def model(path: Optional[str] = None):
     with _LOCK:
         if _MODEL[0] is None:
             from .agent_model import LlamaCppModel
             _free_gpt4all()
+            if acquire_lease()["mode"] == "denied":
+                raise RuntimeError("the GPU arbiter did not grant the chat model memory (render or a waiting job holds it)")
             _MODEL[0] = LlamaCppModel(path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE),
                                       grammar=None, temperature=0.3, n_ctx=CHAT_CTX)
             _t0 = __import__("time").time()
