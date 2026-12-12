@@ -22930,8 +22930,10 @@ export function makeChecks(env) {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph || !v.unitLayer) return { error: "no graph or unit layer" };
           const nodes = v.graph.graphData().nodes;
-          const base = nodes.find((n) => !n.force && n.level !== "page" && Number.isFinite(n.x));
-          const other = nodes.find((n) => n !== base && !n.force && n.level !== "page" && Number.isFinite(n.x));
+          // Chunk nodes only: a note or page id (path:, page:, ...) cannot parent a unit.
+          const isChunk = (n) => !n.force && n.level !== "page" && Number.isFinite(n.x) && !/^(page:|path:|file:|kg:)/.test(String(n.id));
+          const base = nodes.find(isChunk);
+          const other = nodes.find((n) => n !== base && isChunk(n));
           if (!base || !other) return { error: "no chunk nodes" };
           const arm = (planted) => {
             const L = v.unitLayer, n0 = v.graph.graphData().nodes.length, ids = [];
