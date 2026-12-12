@@ -23071,6 +23071,29 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "NB-CRLF-OUTPUT",
+      asks: "a cell's readout is written into its note even when the note was saved with CRLF line endings (2026-12-12: the recipe notebook ran every cell and stored nothing, 'i don't see the cell open in the plugin'): onRunFence on a CRLF note leaves an nb-output block under the cell; planted __domvecPlantCrlfStrict: none",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const p = app.plugins.plugins["domvec-bridge"];
+          const arm = async (planted) => {
+            const path = "domvec-checks/nb crlf " + (planted ? "p" : "c") + Date.now() + ".md";
+            const f = await app.vault.create(path, "# crlf\\r\\n\\r\\n\x60\x60\x60python\\r\\nprint(6 * 7)\\r\\n\x60\x60\x60\\r\\n");
+            window.__domvecPlantCrlfStrict = planted;
+            try { await p.onRunFence({ lang: "python", code: "print(6 * 7)", line: 2, path, quiet: true }); }
+            finally { window.__domvecPlantCrlfStrict = false; }
+            await new Promise((r) => setTimeout(r, 300));
+            const text = await app.vault.read(f);
+            await app.vault.trash(f, false);
+            return { planted, stored: /nb-output/.test(text), shows42: text.includes("42"), crlf: text.includes(String.fromCharCode(13)) };
+          };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 60000 });
+        const pass = !got.error && got.clean.stored && got.clean.shows42 && !got.planted.stored;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "ATLAS-RADIUS-FIELD",
       asks: "265 step 3: where modalities meet the atlas swells -- a splat whose cell mixes modalities draws larger, against its own spread, than a one-modality splat (mixedRadiusRatio > 1.15); planted __domvecPlantFlatRadius: the field is off and the ratio falls to 1",
       async run() {

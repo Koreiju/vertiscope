@@ -55,7 +55,11 @@ export interface Fence {
  * block. The backend treats an unclosed fence the same way.
  */
 export function findFences(text: string): Fence[] {
-  const lines = text.split("\n");
+  // CRLF notes (2026-12-12): a trailing \r is not part of a line -- "```\r" must close a
+  // fence. Lines are still split on \n, so line numbers match the text's own.
+  // Planted `__domvecPlantCrlfStrict` (NB-CRLF-OUTPUT): lines kept with their \r, as built.
+  const strict = typeof window !== "undefined" && !!(window as any).__domvecPlantCrlfStrict;
+  const lines = text.split("\n").map((l) => (!strict && l.endsWith("\r") ? l.slice(0, -1) : l));
   const out: Fence[] = [];
   let i = 0;
   while (i < lines.length) {
