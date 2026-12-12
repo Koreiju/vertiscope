@@ -17,7 +17,10 @@ export function nodeSpectrum(hsv: number[] | null | undefined): { hz: number; am
   if (!hsv || hsv.length < 6) return null;
   const steps = [0, 2, 4, 7, 9], k = Math.min(9, Math.max(0, Math.round((((hsv[0] % 360) + 360) % 360) / 360 * 9)));
   const hz = 220 * Math.pow(2, (12 * Math.floor(k / 5) + steps[k % 5]) / 12);
-  return { hz, amp: [1, ...hsv.slice(1, 6).map((v) => Math.min(1, Math.max(0, v)))] };
+  // 269: the embedding's own 16-band Fourier spectrum (hsv[6..21]) when the projector sent
+  // it; before that, the five colour/material channels stand in.
+  const bands = hsv.length >= 22 ? hsv.slice(6, 22) : hsv.slice(1, 6);
+  return { hz, amp: [1, ...bands.map((v) => Math.min(1, Math.max(0, v)))] };
 }
 
 /** Play a node's spectrum under its envelope; returns it (null when the node has no channels). */
