@@ -233,7 +233,15 @@ class _JupyterKernel:
         self.kernel_name = kernel_name
         try:
             self.km = KernelManager(kernel_name=kernel_name)
-            self.km.start_kernel()
+            # The repo on the kernel's path by ABSOLUTE path (2026-12-12): reaching
+            # `domvec` through the inherited cwd broke as soon as a cell moved into the
+            # vault (VAULT_DONE), and the next boot found no API at all -- 'world' is
+            # not defined, No module named 'domvec.fence_api'.
+            import os as _os
+            _env = dict(_os.environ)
+            _root = str(Path(__file__).resolve().parents[2])
+            _env["PYTHONPATH"] = _os.pathsep.join(x for x in (_root, _env.get("PYTHONPATH", "")) if x)
+            self.km.start_kernel(env=_env)
             self.kc = self.km.client()
             self.kc.start_channels()
             self.kc.wait_for_ready(timeout=60)
