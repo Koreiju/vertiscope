@@ -1,0 +1,119 @@
+"""`model`: models as classes read from their GGUF header (PLUGIN_GOAL 254-256,
+MODEL_LIBRARY_DESIGN §2).
+
+    model.find("vision")              # cards on this machine
+    m = model.load("Nous-Hermes")     # card -> REGISTRY[card["kind"]](card)
+    m("what is a trie?")              # chat: the role that runs this file
+    j = model.load("OpenJev")         # JEV, system one
+    j.decide("state", ["follow", "skip"])
+
+A class fixes its input and output types; a run that does not return them is
+an error, never coerced. Runs go through the sidecar's typed `/model_run`.
+"""
+from pathlib import Path
+
+from . import gguf_card, models
+
+
+def _dirs():
+    return list(models.MODEL_DIRS) + [Path.home() / ".cache" / "huggingface" / "hub"]
+
+
+class _Model:
+    """A loaded model. `card` is what its GGUF header says."""
+    kind = "text"
+
+    def __init__(self, card, run):
+        self.card, self._run = card, run
+        self.role = next((r for r, spec in models.ROLES.items()
+                          if Path(card["path"]).name in (spec.get("file"), spec.get("alt"))), None)
+
+    def _call(self, **inputs):
+        if not self.role:
+            raise NotImplementedError("no runtime runs %s yet" % Path(self.card["path"]).name)
+        got = self._run(self.role, **inputs)
+        if not got.get("ok"):
+            raise ValueError(got.get("error") or "the run returned no value")
+        return got["value"]
+
+    def __repr__(self):
+        c = self.card
+        return "%s(%r, %s in -> %s out, ctx %s)" % (type(self).__name__.lower(), Path(c["path"]).stem,
+                                                 "+".join(c["io"]["in"]), "+".join(c["io"]["out"]), c.get("context"))
+
+
+class chat(_Model):
+    """chat model: m(prompt) -> reply text."""
+    kind = "chat"
+
+    def __call__(self, prompt):
+        v = self._call(prompt=str(prompt))
+        if not isinstance(v, dict) or not isinstance(v.get("prose"), str):
+            raise TypeError("chat returned %r, not {prose}" % type(v).__name__)
+        return v["prose"]
+
+
+class jev(_Model):
+    """JEV, system one: decide(state, options) -> {option: probability}."""
+    kind = "jev"
+
+    def decide(self, state, options, question="Which option fits best?"):
+        crit = options if isinstance(options, dict) else {str(o): "" for o in options}
+        v = self._call(state=state, questions={"q": {"type": "choice", "instructions": question, "criteria": crit}})
+        ans = (v or {}).get("answers", {}).get("q")
+        if not isinstance(ans, dict):
+            raise TypeError("jev returned no {option: probability}")
+        return ans
+
+
+class embedder(_Model):
+    """embedder: the store's vectors. Searching with it is `search(...)`."""
+    kind = "embedder"
+
+
+class kg(_Model):
+    """knowledge graph: m(text, entity_types, predicates) -> {entities, triples}."""
+    kind = "kg"
+
+    def __call__(self, text, entity_types, predicates):
+        v = self._call(text=str(text), entity_types=list(entity_types), predicates=list(predicates))
+        if not isinstance(v, dict) or "triples" not in v:
+            raise TypeError("kg returned no {entities, triples}")
+        return v
+
+
+REGISTRY = {"chat": chat, "jev": jev, "kg": kg, "embedder": embedder, "text": _Model}
+
+
+class _Library:
+    """model: find(q) -> cards; load(name) -> a model; register(kind, cls)."""
+
+    def __init__(self, run):
+        self._run, self._cards = run, None
+
+    def cards(self):
+        if self._cards is None:
+            self._cards = [c for c in gguf_card.cards(_dirs()) if c["kind"] not in ("projector", "draft")]
+            for c in self._cards:  # JEV and Triplex read as chat from the header; the file says what they are
+                low = Path(c["path"]).name.lower()
+                c["kind"] = "jev" if "jev" in low else "kg" if "triplex" in low else c["kind"]
+        return self._cards
+
+    def find(self, q=""):
+        """Cards whose name, kind or io mention `q`: [{name, kind, io, context, path}]."""
+        q = str(q).lower()
+        return [c for c in self.cards() if not q or q in (c["name"] + " " + c["kind"] + " "
+                + " ".join(c["io"]["in"] + c["io"]["out"]) + " " + Path(c["path"]).name).lower()]
+
+    def load(self, name):
+        hits = self.find(name)
+        if not hits:
+            raise KeyError("no model matching %r" % name)
+        c = hits[0]
+        return REGISTRY.get(c["kind"], _Model)(c, self._run)
+
+    def register(self, kind, cls):
+        REGISTRY[str(kind)] = cls
+
+    def __repr__(self):
+        return "model: find(q), load(name), register(kind, cls); kinds " + ", ".join(REGISTRY)

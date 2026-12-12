@@ -828,13 +828,15 @@ Atlas = _AtlasCell()
 
 def connect(base):
     """Bind to the sidecar at `base`; the names a cell sees."""
-    global BASE, Database, WebBrowser, Agent, Search, Terminal
+    global BASE, Database, WebBrowser, Agent, Search, Terminal, model
     BASE = base
     Database = _Database(BASE)
     WebBrowser = _WebBrowser(BASE)
     Agent = _Agent(BASE)
     Search = _Search()
     Terminal = _Terminal()
+    from domvec.fence_model import _Library
+    model = _Library(run_role)  # 255: `model` replaces Chat; classes from the GGUF header
     # Every name, private helpers and import aliases too: the vault boot's `Chat` uses `_ur`/`_json`.
     return {n: v for n, v in globals().items() if not n.startswith("__") and n not in _OWN}
 
