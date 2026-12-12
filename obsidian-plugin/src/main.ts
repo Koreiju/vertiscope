@@ -1422,7 +1422,20 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const browser = this.activeBrowser() as BrowserView | undefined;
       if (browser && typeof (browser as any).go === "function" && !this.plantNoBrowserAsk) {
         (browser as any).go(a.go);
-        return `go: the browser sent to ${a.go}`;
+        // The "full scan" (2026-12-12: "skeptical if the web scraping ... is respectful of the
+        // full scan approach"): a cell's go waits for the page to load, then scans it to the
+        // bottom until the trie stops changing, so what the cell reads next is the whole page,
+        // not the first screen. Planted `__domvecPlantGoNoScan`: return on navigation, as built.
+        if ((window as any).__domvecPlantGoNoScan) return `go: the browser sent to ${a.go}`;
+        const wv: any = (browser as any).webview;
+        await new Promise<void>((res) => {
+          const t = window.setTimeout(res, 20000);
+          wv?.addEventListener?.("did-stop-loading", () => { window.clearTimeout(t); res(); }, { once: true });
+        });
+        await (browser as any).scan();
+        const sc: any = (browser as any).lastScan || {};
+        this.askStats.scanned = (this.askStats.scanned || 0) + 1;
+        return `go: ${a.go} scanned in ${sc.passes} passes, ${sc.addresses} addresses, ${sc.settled ? "settled" : "capped at " + sc.elapsedMs + " ms"}`;
       }
       return `go: no browser cell open for ${a.go}`;
     }
@@ -1522,7 +1535,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   /** A code card's typed rows as fields on its plane card (G-378). */
   codeRows: CodeRows = new CodeRows(this as any);
   /** A cell's asks of the app, carried out (G-288). */
-  askStats: { web: number; go?: number; last: string } = { web: 0, last: "" };
+  askStats: { web: number; go?: number; scanned?: number; last: string } = { web: 0, last: "" };
   /** Planted (G-279): the kernel's `WebBrowser.go` asks are not carried out. */
   plantNoBrowserAsk = false;
 

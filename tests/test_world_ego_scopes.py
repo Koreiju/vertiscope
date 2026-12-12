@@ -1,0 +1,22 @@
+"""272: `world` and `ego` kernel objects, each searching its own side."""
+import domvec.fence_api as fa
+
+
+def test_world_and_ego_search_their_own_side(monkeypatch):
+    seen = []
+
+    class DB:
+        def search(self, q, k, where):
+            seen.append(where)
+            return [{"cid": where}]
+    monkeypatch.setattr(fa, "Database", DB(), raising=False)
+    assert fa.world.search("x")[0]["cid"] == "web" and fa.ego.search("x")[0]["cid"] == "ego"
+    assert seen == ["web", "ego"]
+
+
+def test_pages_split_and_ego_still_callable(monkeypatch):
+    monkeypatch.setattr(fa, "pages", lambda contains="": ["https://a.com/", "vault://n.md", "code://x.py"])
+    monkeypatch.setattr(fa, "_domvec_get", lambda path, missing=None: {"notes": 3} if path == "/ego" else None)
+    assert fa.world.pages() == ["https://a.com/"] and fa.ego.pages() == ["vault://n.md", "code://x.py"]
+    assert fa.ego() == {"notes": 3} and fa.world() == {"pages": 1}
+    assert "world" in fa.EXPORTS and "ego" in fa.EXPORTS

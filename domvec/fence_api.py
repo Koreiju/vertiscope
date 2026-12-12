@@ -157,9 +157,42 @@ def pages(contains=""):
     got = _domvec_get("/pages" + ("?contains=" + _up.quote(str(contains), safe="") if contains else "")) or {}
     return list(got.get("urls") or [])
 
-def ego():
-    """The ego: its notes and the chunks tagged into it."""
-    return _domvec_get("/ego") or {}
+class _Scope:
+    """272: one side of the map, with its own search and tooling for notebook cells.
+    `world` is the web the browser has captured; `ego` is the reader's own notes, cells
+    and the chunks tagged into them. `ego()` still returns the ego's record, as before."""
+
+    def __init__(self, where):
+        self.where = where
+
+    def search(self, query, k=8):
+        """Ranked chunks from this side only: [{cid, url, text}]."""
+        return Database.search(query, k, self.where)
+
+    def chunk(self, cid):
+        return chunk(cid)
+
+    def similar(self, cid, k=8):
+        return similar(cid, k)
+
+    def pages(self, contains=""):
+        """The pages on this side (the world's captured urls; the ego's vault:// notes)."""
+        own = [u for u in pages(contains) if u.startswith(("vault://", "code://"))]
+        return own if self.where == "ego" else [u for u in pages(contains) if u not in own]
+
+    def attach(self, cid):
+        """Tag a chunk into the ego (from either side)."""
+        return attach(cid)
+
+    def __call__(self):
+        return (_domvec_get("/ego") or {}) if self.where == "ego" else {"pages": len(self.pages())}
+
+    def __repr__(self):
+        return ("ego" if self.where == "ego" else "world") + "(search, chunk, similar, pages, attach)"
+
+
+world = _Scope("web")
+ego = _Scope("ego")
 
 def types(q=""):
     """Types mined from trie-path patterns across pages (G-388): [{pattern, instances, pages, fields}]."""
@@ -276,7 +309,7 @@ class _WebBrowser:
 
     def go(self, url):
         """Open a url in the reader's browser cell, now (253); returns what the app did."""
-        return _domvec_live({"go": str(url)})
+        return _domvec_live({"go": str(url)}, timeout=55)   # load + full scan (25 s cap) + capture
 
     def chunks(self, url=None):
         """The chunk ids the store holds for a page (default: the one shown)."""
@@ -869,4 +902,4 @@ def gym():
 
 
 _OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN"}
-EXPORTS = ['Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']
+EXPORTS = ['Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'world', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']
