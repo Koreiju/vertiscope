@@ -50,6 +50,8 @@ export class NoteMarks {
   constructor(private app: App, private sidecar: Sidecar, private save: () => Promise<void>,
               private onChange: (path: string) => void) {}
 
+  /** The note's marks as last resolved: cid, url, markdown (the chat fence's context, P-N10). */
+  resolvedOf(path: string): Resolved[] { return this.spans.get(path) || []; }
   urlOf(path: string): string { return "vault://" + this.app.vault.getName() + "/" + path; }
   count(path: string): number { return (this.byNote[path] || []).length; }
 

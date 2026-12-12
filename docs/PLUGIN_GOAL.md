@@ -8231,3 +8231,8 @@ On `docs/MODEL_LIBRARY_DESIGN.md` §7 (old names; readout notes' home; how much 
 > 2. might be better to inlay our graph database with the computation graph of our reservoir. plus the retrieval and inline diff streaming to vectorization and graph entities and links in our db.
 > 3. inline diff rules state the same for readouts; present-most is the only thing persisted. the rollout is intended to be a dynamic aspect of the 'computation graph' of linked notebooks with like code calls to other linked notebooks more dynamically through the code compilation. diff update streaming always will rule.
 > 4. reserve is a matter of priority queue if quantized models run or no. it would be best to get quantized models streaming independently, so depending on reserve balancing that might be good with a certain amount of "empty" memory for dynamics between our CUDA jobs. That way, if our quantized models are streaming in real time and only need some subset of the overall, the remainder is afforded to the other CUDA jobs, perhaps with a measured minimal reserve for rendering.
+
+
+### 257. Chat subcells superseded by chat fences; centralize on the current designs and clean house (2026-12-11)
+
+> the "chat" subcells in panels are superceded by their fences, mind you. this can also be part of a bigger move to centralize our set of features to what our current designs dictate and clean house with residual features.

@@ -78,7 +78,6 @@ import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
 import { CodeRows } from "./coderows";
 import { markerHide } from "./markerhide";
-import { NotebookChats } from "./notebookchat";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
 import { toolBlockProcessor } from "./toolcell";
@@ -535,53 +534,13 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       notesMap: () => this.collectWorkspaceNotes(this.activeView()?.file?.path || ""),
       applyNoteEdits: (edits) => this.applyWorkspaceNoteEdits(edits),
     }));
-    // A note's trees checked as the Python module they are (PLUGIN_GOAL 62).
-    // The notebook chat (L-2..L-9): a panel at the selected cell's foot; the
-    // cursor landing on a new cell is a new rewind, a scroll is not.
-    this.nbChats = new NotebookChats(this.app, this, this.sidecar);
-    this.nbChats.active = () => this.activeView();
-    // The reader's prompts are EGO artifacts (G-305, items 74c, 77): each turn
-    // written, as it is sent, into `domvec/graph/prompts <note>.md` -- a note
-    // the craft counts as the ego's -- linked back to its notebook and OUT to
-    // the world through what it was given: each context chunk a link to its
-    // page. The reply follows when it comes..
-    this.nbChats.record = async (note, prompt, context) => {
-      if (!note) return null;
-      // 241 (2026-11-30): "panels like these shouldn't exist decomposed. they
-      // should exist in their resolved full cells." The turn is written INTO
-      // the notebook, above its ```chat cell, in the chat cell's own form
-      // (`> **You** ...`, then the reply) -- no prompt / reply / index notes.
-      {
-        const nf = this.app.vault.getAbstractFileByPath(note);
-        if (!(nf instanceof TFile)) return null;
-        const F3 = "`".repeat(3), NL3 = "\n";
-        const text = await this.app.vault.read(nf);
-        if (!/^```chat\b/m.test(text)) await this.app.vault.process(nf, (t) => t.replace(/\s*$/, "") + NL3 + NL3 + F3 + "chat" + NL3 + F3 + NL3);
-        const stamp = "t" + Date.now();
-        const turn = `> **You** ${prompt.replace(/\n/g, NL3 + "> ")}` + NL3 + NL3 + `*(awaiting the reply)*<!--${stamp}-->` + NL3 + NL3;
-        await writeTurnAboveChatFence(this.app, nf, undefined, turn);
-        this.chatCellStats.inline = (this.chatCellStats.inline || 0) + 1;
-        return note + "#inline#" + stamp;
-      }
-    };
-    this.nbChats.recordReply = async (at, reply, error) => {
-      // 241: the reply replaces its own placeholder in the notebook.
-      const [path, stamp, id] = at.split("#");
-      if (stamp !== "inline") return;
-      const nf = this.app.vault.getAbstractFileByPath(path);
-      const mark = "*(awaiting the reply)*<!--" + id + "-->";
-      const body = reply ? reply.trim() : `*(no reply: ${error})*`;
-      if (nf instanceof TFile) await this.app.vault.process(nf, (t) => t.includes(mark) ? t.replace(mark, body) : t);
-    };
-    (window as any).__domvecNbChats = this.nbChats;
     // The reader marks what the model is given (P-N9/P-N10, `marks.ts`): a
     // selection in reading view becomes trie addresses, drawn highlighted,
     // and the note's chat sends those in place of the rewind.
     this.marks = new NoteMarks(this.app, this.sidecar,
       async () => { this.settings.marks = this.marks.byNote; await this.saveSettings(); },
-      (path) => { const f = this.app.vault.getAbstractFileByPath(path); const c = f instanceof TFile ? this.nbChats?.forFile(f) : null; c?.refresh(); });
+      () => undefined);
     this.marks.byNote = { ...(this.settings.marks || {}) };
-    this.nbChats.marks = this.marks;
     (window as any).__domvecMarks = this.marks;
     // The plane's panels and its tools (items 65-66): the checks reach a
     // probe note through these, never through a workspace tab.
@@ -601,7 +560,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (!view || view.getMode() !== "preview" || !sel || sel.isCollapsed) return;
       const host = (view as any).previewMode?.containerEl as HTMLElement | undefined;
       if (!host || !sel.anchorNode || !host.contains(sel.anchorNode)) return;
-      void this.marks.markSelection(view).then((m) => { if (m.length) this.nbChats?.forView(view)?.land(); });
+      void this.marks.markSelection(view);
     });
     this.registerMarkdownPostProcessor((el, ctx) => {
       if (!this.marks.count(ctx.sourcePath)) return;
@@ -627,7 +586,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     };
     this.registerEvent(this.app.workspace.on("file-open", (f) => void remark(f)));
     this.registerEvent(this.app.vault.on("modify", (f) => { if (f instanceof TFile) void remark(f, true); }));
-    let nbTimer = 0;
     this.registerEditorExtension(CmView.updateListener.of((u) => {
       if (u.selectionSet || u.focusChanged) {
         const mv = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === u.view);
@@ -635,9 +593,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           this.autoRun.flushOutside(mv.editor, mv.file, u.focusChanged && !u.view.hasFocus);
         }
       }
-      if (!u.selectionSet && !u.docChanged) return;
-      window.clearTimeout(nbTimer);
-      nbTimer = window.setTimeout(() => this.nbChats?.onCursor(), 120);
     }));
     // The notebook the reader is in: where a prototype cell goes (G-105). Read
     // from the FILE: a note opened into the active tab fires `file-open` and
@@ -646,7 +601,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // byte, so no note ever counted.)
     const noteNotebook = (file: TFile | null | undefined) => this.noteNotebook(file);
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
-      this.nbChats?.onCursor();
       this.wsActiveAt = performance.now();
       void noteNotebook(this.activeView()?.file);
     }));
@@ -1751,8 +1705,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     return outcome;
   }
 
-  /** The notebook chats, one per open notebook view (L-2). */
-  nbChats: NotebookChats | null = null;
   marks!: NoteMarks;
 
   onunload() {
@@ -1761,7 +1713,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // view, with no graph, had none).
     (window as any).__domvecCraft = null;
     try { (window as any).__domvecLagInstance?.dispose?.(); } catch { /* ignore */ }
-    this.nbChats?.destroy();
     this.cockpit?.unload();
     this.desk?.unload();
     this.surfaces.clear();
@@ -1831,14 +1782,17 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    * (P-N7): pinned there, sent with its next prompt at most once.
    */
   pullStats = { pulled: 0, last: null as any };
+  /** Chunks pulled from the 3D view into a notebook's chat fence (P-N7), by note path. */
+  pulledPins = new Map<string, { cid: string; url: string; markdown: string }[]>();
   async pullToChat(cid: string): Promise<{ path: string; pins: number } | { error: string }> {
-    const leaf = this.markdownLeaves().find((l) => (l.view as MarkdownView).file?.path === this.lastNotebook);
-    const chat = leaf ? this.nbChats?.forView(leaf.view as MarkdownView) : null;
-    if (!chat) { new Notice("domvec: open a notebook to pull a chunk into its chat"); return { error: "no notebook open" }; }
+    // Pinned for the notebook's ```chat fence (257: the fence supersedes the hovering chat).
+    if (!this.lastNotebook) { new Notice("domvec: open a notebook to pull a chunk into its chat"); return { error: "no notebook open" }; }
     const p: any = await this.sidecar.chunk(cid);
     if (!p) return { error: "no such chunk" };
-    const pins = chat.pin({ cid, url: p.url || "", markdown: (p.lines || []).map((l: any) => l.text || "").join("\n"),
-                            head: "pulled in from the 3D view" });
+    const list = this.pulledPins.get(this.lastNotebook) || [];
+    if (!list.some((x) => x.cid === cid)) list.push({ cid, url: p.url || "", markdown: (p.lines || []).map((l: any) => l.text || "").join("\n") });
+    this.pulledPins.set(this.lastNotebook, list);
+    const pins = list.length;
     this.pullStats.pulled++;
     this.pullStats.last = { cid, path: this.lastNotebook, pins };
     return { path: this.lastNotebook, pins };
@@ -2083,6 +2037,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (nb.sourcePath === path) pushFrom(nb.view);
     }
     pushFrom(this.activeBrowser());
+    // What the reader marked in the note IS the model's context (P-N10), then what was pulled in (P-N7).
+    const planted = (window as any).__domvecPlantIgnoreMarks; // planted: marks and pulls never reach the fence
+    for (const m of planted ? [] : [...(this.marks?.resolvedOf(path) || []), ...(this.pulledPins.get(path) || [])])
+      if (m.cid && !seen.has(m.cid)) { seen.add(m.cid); out.push({ cid: m.cid, url: m.url, markdown: m.markdown }); }
     return out;
   }
 

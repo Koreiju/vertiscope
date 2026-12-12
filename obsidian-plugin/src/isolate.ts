@@ -49,6 +49,8 @@ export interface IsolationStats {
   blockedMs?: number;
   blockedMax?: number;
   blocked100?: number;
+  /** In-page scripts that took over 500 ms end to end: {ms, at (epoch), code}. */
+  slow?: { ms: number; at: number; code: string }[];
 }
 
 export const isolation: IsolationStats = { isolated: 0, fallbacks: 0, lastFallback: "" };
@@ -104,6 +106,12 @@ export function isolate(wv: any, planted: () => boolean = () => false): void {
     isolation.blockedMs = (isolation.blockedMs || 0) + blocked;
     if (blocked > (isolation.blockedMax || 0)) isolation.blockedMax = Math.round(blocked);
     if (blocked > 100) isolation.blocked100 = (isolation.blocked100 || 0) + 1;
+    // Freeze forensics: an in-page script that runs long, with what it was and when (epoch ms),
+    // lined up against the lag audit's at_epoch. Last 20 kept.
+    Promise.resolve(p).then(() => {
+      const ms = performance.now() - t0;
+      if (ms > 500) { const slow = (isolation.slow ||= []); slow.push({ ms: Math.round(ms), at: Math.round(performance.timeOrigin + t0), code: String(code).slice(0, 60) }); slow.splice(0, Math.max(0, slow.length - 20)); }
+    }, () => undefined);
     return p;
   };
   wv.__domvecIsolated = true;

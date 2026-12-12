@@ -33,7 +33,6 @@ import { addressTarget, inUnit, lineAddr } from "./address";
 import { isolate } from "./isolate";
 import { ForceTree, type ForceNodeDelta } from "./forcetree";
 import { PipelineBox } from "./pipelinebox";
-import { ChatPanel } from "./chatpanel";
 import { profiler } from "./profile";
 
 /** The epoch with sub-millisecond precision: the sensor stamps hovers on the
@@ -280,7 +279,6 @@ export class BrowserView extends ItemView {
    *  selection, three surfaces, closed together. */
   private pinned = new Map<string, PinRecord>();
   /** The cell's chat (`G-43`). */
-  chat: ChatPanel | null = null;
 
   /** True while a drain is in flight, so a slow one cannot be lapped. */
   private draining = false;
@@ -423,14 +421,7 @@ export class BrowserView extends ItemView {
       "Double right-click a chunk in the browser to pin it here.");
 
     this.status = root.createDiv({ cls: "domvec-browser-status" });
-    // The chat (`G-43`..`G-45`): a strip on the cell that opens on hover; its
-    // context is the pins made since the last reply, each sent once.
-    // In the page area, not the cell: on the cell it sat over the status line.
-    // Replaced 2026-11-24 by the ```chat cell at the foot of the markdown
-    // note (chatcell.ts, G-422); planted `__domvecPlantChatStrip`: the strip.
-    if ((window as any).__domvecPlantChatStrip) this.split.addClass("domvec-has-chat");
-    if ((window as any).__domvecPlantChatStrip) this.chat = new ChatPanel(this.app, this as unknown as Component, this.split, this.sidecar,
-      () => [...this.pinned.values()], () => { void this.renderSide(); });
+    // The browser's chat is the ```chat fence of its slate note (chatcell.ts, G-422; 257).
 
     // Built with `createElement` rather than `createEl`: Obsidian's helper
     // types against HTMLElementTagNameMap, and `webview` is not in it.
@@ -807,7 +798,6 @@ export class BrowserView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    try { this.chat?.destroy(); } catch { /* gone */ }
     try { this.slateLeaf?.detach(); } catch { /* gone */ } this.slateLeaf = null;
     // The capture pump stops with the view. It kept sending its queue -- and
     // retrying refusals for up to 15 minutes -- after a plugin reload, beside
@@ -1760,12 +1750,9 @@ export class BrowserView extends ItemView {
   /** The markdown side: one card per pinned chunk, natively rendered. */
   private async renderSide(): Promise<void> {
     this.markdownWrap.empty();
-    this.chat?.refresh();
-    if (!this.pinned.size && (this.plantStaticSide || this.chat)) {
+    if (!this.pinned.size && this.plantStaticSide) {
       this.markdownWrap.createDiv({ cls: "domvec-browser-empty" }).setText(
         "Double right-click a chunk in the browser to pin it here.");
-      // The conversation stays below, whatever is pinned now (G-44).
-      await this.chat?.renderInto(this.markdownWrap);
       return;
     }
     // ONE markdown panel (PLUGIN_GOAL 131/132: the slate IS the notebook's
@@ -1785,14 +1772,12 @@ export class BrowserView extends ItemView {
         x.setAttr("aria-label", "unpin"); x.onclick = () => this.unpin(pin.cid);
         parts.push(`<!-- cid:${pin.cid} -->` + NL + `[${host || pin.head}](${pin.url})` + NL + NL + pin.markdown);
       }
-      const chat = this.chat && (this.chat.turns.length || this.chat.pending().length) ? this.chat.markdown() : "";
-      if (chat) parts.push("## chat" + NL + NL + chat);
       const vault = this.app.vault, folder = "domvec/chunks", path = this.slatePath;
       if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
       let f: any = vault.getAbstractFileByPath(path);
       // The chat cell and the turns it wrote are the note's own: kept across
       // pin changes, the cell always at the foot.
-      if (!this.chat) {
+      {
         const old = f ? await vault.read(f) : "", at = old.indexOf(NL + "## chat" + NL);
         parts.push(at >= 0 ? old.slice(at).trim() : "## chat" + NL + NL + "```chat" + NL + "```");
       }
@@ -1850,8 +1835,6 @@ export class BrowserView extends ItemView {
       await MarkdownRenderer.render(this.app, pin.markdown, body, "",
                                     this as unknown as Component);
     }
-    // The chat's outputs BELOW the selected markdown (G-44), in markdown.
-    await this.chat?.renderInto(this.markdownWrap);
   }
 
   /** When the page last scrolled or mutated itself (its pushed signals). */
@@ -2607,9 +2590,6 @@ export class BrowserView extends ItemView {
     // pin emerges as a stuck panel on the plane (the graph's `pinChunk`).
     // Planted `side-card`: rendered beside the page, as before.
     if (this.plant.has("side-card")) { await this.renderSide(); this.layoutSide(); }
-    // The chat strip pre-injects the new pins (G-43) whether or not the side
-    // panel draws: it refreshed only through renderSide, skipped since 133.
-    else this.chat?.refresh();
     void this.keepInView(read.matched);
     // The projector rings the same chunk (`G-38`) and opens its billboard.
     this.onHover(cid, read.url);

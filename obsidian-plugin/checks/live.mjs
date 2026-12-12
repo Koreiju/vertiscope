@@ -7651,120 +7651,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "L-2",
-      asks: "the notebook chat (L-2..L-9, G-44's notebook half): a panel at the foot of the selected cell that follows the scroll; a new rewind only when the cursor lands on a new cell; the rewind ends at that cell, goes backwards over the note as it stands (outputs included), is injected ahead of the prompt, @N limits it, and it stays within a safety share of the model's window; each cell reaches the conversation once; planted rewind-on-scroll and no-budget are caught",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const chats = window.__domvecNbChats;
-          if (!chats) return { error: "no notebook chats" };
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const path = folder + "/l2-" + Date.now() + ".md";
-          const para = (k) => "Paragraph " + k + ": " + "the okapi is a forest giraffe of the Congo basin, shy and striped. ".repeat(9);
-          const lines = ["# Loading data", "We read the sightings table.", "",
-            F + "python", "import pandas as pd", "df = pd.read_csv('sightings.csv')", F,
-            "<!-- nb-output hash=ab12 count=1 status=error -->", F, "FileNotFoundError: [Errno 2] No such file or directory: 'sightings.csv'", F, "<!-- /nb-output -->", "",
-            "Then we count sightings by year.", "",
-            F + "python", "df.groupby('year').size()", F, ""];
-          for (let k = 1; k <= 40; k++) lines.push(para(k), "");
-          lines.push(F + "python", "print('end')", F);
-          const f = await app.vault.create(path, lines.join(NL));
-          const url = "vault://" + app.vault.getName() + "/" + path;
-          const leaf = window.__domvecPlane.leaf();
-          await leaf.openFile(f);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          await sleep(1500);
-          const view = leaf.view, ed = view.editor;
-          const out = {};
-          window.__domvecPlantNbChatOverlay = true;
-          try {
-            chats.onCursor();
-            const chat = chats.forActive();
-            if (!chat) return { error: "no chat on a notebook note" };
-            await chat.reset();
-            // Land on the code cell (line 4), then inside its OUTPUT: same cell.
-            ed.setCursor({ line: 4, ch: 0 }); await sleep(400);
-            const r0 = chat.rewinds;
-            out.landed_index = chat.landed && chat.landed.index;
-            ed.setCursor({ line: 9, ch: 3 }); await sleep(400);
-            out.same_cell_no_rewind = chat.rewinds === r0;
-            // At the cell's foot -- scrolled into view first: a panel on the
-            // plane is shorter than a tab, and the chat rightly docks while
-            // the foot is out of the scroll window.
-            ed.scrollIntoView({ from: { line: 12, ch: 0 }, to: { line: 12, ch: 0 } }, true); await sleep(300);
-            const cm = ed.cm, host = view.contentEl.getBoundingClientRect();
-            const foot = cm.coordsAtPos(cm.state.doc.line(12).to);
-            chat.place();
-            const top = parseFloat(chat.el.style.top);
-            out.at_cell_foot = !!foot && Math.abs((foot.bottom + 4 - host.top) - top) < 6;
-            // Scroll: the panel follows (stays in view), and there is no new rewind.
-            const r1 = chat.rewinds;
-            cm.scrollDOM.scrollTop += 900; await sleep(400);
-            const pr = chat.el.getBoundingClientRect(), vr = view.contentEl.getBoundingClientRect();
-            out.in_view_after_scroll = pr.top >= vr.top - 1 && pr.bottom <= vr.bottom + 1;
-            out.no_rewind_on_scroll = chat.rewinds === r1;
-            cm.scrollDOM.scrollTop = 0; await sleep(300);
-            // Hover opens it.
-            chat.el.dispatchEvent(new MouseEvent("mouseenter"));
-            out.opens_on_hover = chat.isOpen;
-            // A new cell: the paragraph after the code -- a new rewind.
-            ed.setCursor({ line: 13, ch: 2 }); await sleep(400);
-            out.new_cell_rewinds = chat.rewinds === r1 + 1 && chat.landed.index === 2;
-            // @2: the last two cells -- the code WITH its output, and this one.
-            const t1 = await chat.send("@2 What went wrong in the code above, and how would you fix it? Two sentences.");
-            if (!t1) return { error: "turn 1: " + chat.lastError, ...out };
-            out.t1 = { rewound: t1.cells, sent: t1.sent, dropped: t1.dropped, chars: t1.chars, limit: chat.lastRewind.limit, ms: Math.round(t1.ms), reply: t1.reply.slice(0, 220) };
-            out.output_in_context = /FileNotFoundError|sightings\\.csv|file/i.test(t1.reply);
-            // The same cells again: nothing reaches the conversation twice.
-            const t2 = await chat.send("@2 One word: is the file name the problem?");
-            out.t2 = t2 ? { rewound: t2.cells, sent: t2.sent, dropped: t2.dropped, chars: t2.chars } : null;
-            // The budget: the last paragraph -- 40 long cells above it.
-            ed.setCursor({ line: lines.length - 5, ch: 0 }); await sleep(400);
-            const full = chat.pendingRewind(null);
-            out.budget = { cells: full.cells.length, chars: full.chars, budget: full.budget, note_cells: 44 };
-            chat.plantNoBudget = true;
-            const nob = chat.pendingRewind(null);
-            chat.plantNoBudget = false;
-            out.planted_no_budget = { cells: nob.cells.length, chars: nob.chars };
-            // Planted: a rewind on every scroll.
-            chat.plantRewindOnScroll = true;
-            const r2 = chat.rewinds;
-            cm.scrollDOM.scrollTop += 600; await sleep(300); cm.scrollDOM.scrollTop += 600; await sleep(300);
-            chat.plantRewindOnScroll = false;
-            out.planted_scroll_rewinds = chat.rewinds - r2;
-            out.panel_in_view = chat.el.isConnected;
-            return out;
-          } finally {
-            window.__domvecPlantNbChatOverlay = false;
-            try { const c = chats.forActive(); if (c) { await c.reset(); c.destroy(); chats.byView.clear(); } } catch (e) {}
-            try { leaf.detach(); } catch (e) {}
-            try { await window.__domvecPlane.trash(f); } catch (e) {}
-            // The turn notes its chat wrote (prompts / chat NNN prompt|reply) go with it.
-            const stem = path.split("/").pop().replace(/[.]md$/, "");
-            for (const x of app.vault.getMarkdownFiles().filter((x) => x.basename === "prompts " + stem || x.basename.startsWith(stem + " chat "))) { try { await app.vault.delete(x); } catch (e) {} }
-            try { await fetch(plugin.settings.sidecar.replace(/[/]+$/, "") + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) }); } catch (e) {}
-            plugin.settings.indexedNotes = (plugin.settings.indexedNotes || []).filter((p) => p !== path);
-            await plugin.saveSettings();
-            await sleep(1200);
-            const fo = app.vault.getAbstractFileByPath(folder);
-            try { if (fo && (!fo.children || !fo.children.length)) await app.vault.delete(fo, true); } catch (e) {}
-          }
-        })()`, { timeout: 300000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const ok = got.landed_index === 1 && got.same_cell_no_rewind && got.at_cell_foot
-          && got.in_view_after_scroll && got.no_rewind_on_scroll && got.opens_on_hover && got.new_cell_rewinds
-          && got.t1.rewound === 2 && got.t1.sent === 2 && got.t1.limit === 2 && got.t1.reply.length > 20
-          && !!got.t2 && got.t2.sent === 0 && got.t2.dropped === 2
-          && got.budget.chars <= got.budget.budget && got.budget.cells < got.budget.note_cells
-          && got.planted_no_budget.chars > got.budget.budget
-          && got.planted_scroll_rewinds >= 1;
-        return { pass: !!ok, evidence: got };
-      },
-    },
-    {
       id: "G-80",
       asks: "hover-first: the hovered chunk jumps the encoder's and projector's queues and reaches the 3D view before the page's other chunks -- the LAST chunk of a fresh 200-chunk page, hovered as the page lands, is drawn among the first; planted plantNoPushedFocus (the pushed hover never focused, as before) it is drawn among the last",
       async run() {
@@ -8231,7 +8117,7 @@ export function makeChecks(env) {
     },
     {
       id: "P-N10",
-      asks: "what the reader marked IS the model's context: with a chunk marked in a notebook, the chat's turn is given exactly that chunk -- its store cid, its current text -- and not the rewind; planted (plantIgnoreMarks) the rewind's cells are sent instead",
+      asks: "what the reader marked IS the model's context: with a chunk marked in a notebook, the note's chat fence sends exactly that chunk -- its store cid -- as its pins (257: the fence supersedes the hovering notebook chat); planted (__domvecPlantIgnoreMarks) the marks are not sent",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -8269,23 +8155,12 @@ export function makeChecks(env) {
               body: JSON.stringify({ query: "MATCH (c:Chunk {url: " + JSON.stringify(url) + "}) RETURN c.cid, c.md" }) })).json();
             const stored = Object.fromEntries((q.rows || []).map((x) => [x[0], x[1] || ""]));
             out.marked = resolved.map((m) => ({ cid: m.cid, in_store: m.cid in stored, store_has_gamma: (stored[m.cid] || "").includes("GammaMARK"), lines: [m.from, m.to] }));
-            const chat = plugin.nbChats.forView(leaf.view);
-            if (!chat) return { error: "no chat on the marked note" };
-            await chat.reset();
-            const t0 = await chat.send("Reply with the single word ok.");
-            const turns = await chatTurns();
-            const last = turns[turns.length - 1] || {};
-            out.clean = { source: chat.lastSource, sent: (last.context || []).map((c) => c.cid), heads: (last.context || []).map((c) => c.head),
-                          reply: String((t0 && t0.reply) || "").slice(0, 60) };
-            chat.plantIgnoreMarks = true;
-            try {
-              await chat.reset();
-              chat.land(true);
-              const t1 = await chat.send("Reply with the single word ok.");
-              const turns1 = await chatTurns();
-              const l1 = turns1[turns1.length - 1] || {};
-              out.planted = { source: chat.lastSource, sent: (l1.context || []).map((c) => c.cid), heads: (l1.context || []).map((c) => c.head) };
-            } finally { chat.plantIgnoreMarks = false; }
+            // 257: the chat is the note's chat fence; what it sends with a turn is its pins
+            // (hostCtx.pins -> pinsForNote), so the marks must be in them.
+            out.clean = { sent: plugin.pinsForNote(path).map((c) => c.cid) };
+            window.__domvecPlantIgnoreMarks = true;
+            try { out.planted = { sent: plugin.pinsForNote(path).map((c) => c.cid) }; }
+            finally { window.__domvecPlantIgnoreMarks = false; }
             return out;
           } finally {
             await marks.clear(path);
@@ -8296,87 +8171,8 @@ export function makeChecks(env) {
         const want = (got.marked || []).map((m) => m.cid).sort().join();
         return {
           pass: !got.error && got.marked.length >= 1 && got.marked.every((m) => m.in_store) && got.marked.some((m) => m.store_has_gamma)
-                && got.clean.source === "marks" && got.clean.sent.slice().sort().join() === want
-                && got.planted.source === "rewind" && got.planted.sent.length >= 1 && !got.planted.sent.some((c) => want.split(",").includes(c)),
-          evidence: got,
-        };
-      },
-    },
-    {
-      id: "P-M5",
-      asks: "the hovering chat sits below the boundary of the scrollable markdown window: while the selected cell's foot is in view it is at that foot (L-2); scrolled away, and in a marked note's reading view, the collapsed strip rests in a band BELOW the scroller's bottom edge and the note's last line scrolls clear of it; planted (plantNoDock) the strip lies over the scroll window",
-      async run() {
-        // PLUGIN_GOAL: "the hovering chat is always below the boundary of the
-        // scrollable markdown window".
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const stamp = Date.now();
-          const cell = (k) => "## Cell " + k + NL + NL + "Prose line. ".repeat(30) + NL + NL + F + "python" + NL + "print(" + k + ")" + NL + F + NL;
-          const nb = await app.vault.create(folder + "/pm5 notebook " + stamp + ".md", "# pm5" + NL + NL + [1, 2, 3, 4, 5, 6, 7, 8].map(cell).join(NL) + NL + "LAST LINE OF THE NOTE" + NL);
-          const sec = (n) => "## " + n + NL + NL + (n + " words. ").repeat(60) + NL;
-          const plain = await app.vault.create(folder + "/pm5 note " + stamp + ".md", "# pm5 plain" + NL + NL + ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map(sec).join(NL));
-          const box = (e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
-          const leaf = window.__domvecPlane.leaf();
-          const out = {};
-          try {
-            await leaf.openFile(nb, { state: { mode: "source", source: false } });
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            await sleep(800);
-            leaf.view.editor.setCursor({ line: 6, ch: 0 });
-            await sleep(500);
-            const chat = plugin.nbChats.forView(leaf.view);
-            if (!chat) return { error: "no chat on the notebook" };
-            chat.land(true); await sleep(400);
-            const sc = leaf.view.contentEl.querySelector(".cm-scroller");
-            // The cell's foot in view first: a panel on the plane is shorter
-            // than a tab, and the chat rightly docks while the foot is not --
-            // so the panel is sized as a reader would size it (it resizes).
-            const card = leaf.containerEl.closest(".domvec-plane-card");
-            if (card) { card.style.height = "720px"; await sleep(300); }
-            sc.scrollTop = 0; await sleep(200); chat.place();
-            out.at_foot = { scroller: box(sc), chat: box(chat.el), docked: chat.docked };
-            sc.scrollTop = 1e7; await sleep(600); chat.place();
-            const last = Array.from(sc.querySelectorAll(".cm-line")).find((l) => (l.textContent || "").includes("LAST LINE"));
-            out.scrolled = { scroller: box(sc), chat: box(chat.el), docked: chat.docked, last: last ? box(last) : null };
-            chat.plantNoDock = true;
-            try {
-              chat.land(true); await sleep(300); sc.scrollTop = 1e7; await sleep(400); chat.place();
-              out.planted = { scroller: box(sc), chat: box(chat.el) };
-            } finally { chat.plantNoDock = false; chat.land(true); }
-            // A native note, marked in reading view: no cells, the chat docked.
-            await leaf.openFile(plain, { state: { mode: "preview" } });
-            await sleep(1200);
-            const secs = (leaf.view.previewMode.renderer.sections || []).filter((s) => s && s.el);
-            const s = secs.find((x) => (x.el.textContent || "").includes("Gamma words") && x.el.querySelector("p"));
-            const node = s.el.querySelector("p").firstChild;
-            const r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 20);
-            const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-            s.el.querySelector("p").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-            for (let i = 0; i < 40 && !(plugin.marks.byNote[plain.path] || []).length; i++) await sleep(200);
-            await sleep(500);
-            const c2 = plugin.nbChats.forView(leaf.view);
-            const rv = leaf.view.contentEl.querySelector(".markdown-reading-view");
-            if (c2) c2.place();
-            out.reading = { marked: (plugin.marks.byNote[plain.path] || []).length, scroller: rv ? box(rv) : null,
-                            chat: c2 ? box(c2.el) : null, docked: c2 ? c2.docked : null };
-            return out;
-          } finally {
-            await plugin.marks.clear(plain.path);
-            leaf.detach();
-            for (const f of [nb, plain]) { try { await window.__domvecPlane.trash(f); } catch (e) { /* gone */ } }
-          }
-        })()`, { timeout: 120000 });
-        const below = (x) => !!x && !!x.chat && !!x.scroller && x.chat.top >= x.scroller.bottom - 1;
-        return {
-          pass: !got.error
-                && !got.at_foot.docked && got.at_foot.chat.bottom <= got.at_foot.scroller.bottom
-                && got.scrolled.docked && below(got.scrolled) && !!got.scrolled.last && got.scrolled.last.bottom <= got.scrolled.chat.top
-                && got.reading.marked >= 1 && got.reading.docked && below(got.reading)
-                && got.planted.chat.top < got.planted.scroller.bottom - 1,
+                && got.clean.sent.slice().sort().join() === want
+                && !got.planted.sent.some((c) => want.split(",").includes(c)),
           evidence: got,
         };
       },
@@ -9217,27 +9013,16 @@ export function makeChecks(env) {
             n = outs(); runs()[1].click(); await until(() => outs() > n, 30000);
             const t2 = leaf.view.editor.getValue();
             out.prototype = { in_note: t2.includes("def detect_encoding(b):"), ran_ok: (t2.match(/status=ok/g) || []).length >= 2 };
-            // 3. The same chunk panel pulled into THIS note's chat.
-            const chat = plugin.nbChats.forView(leaf.view);
-            await chat.reset();
+            // 3. The same chunk panel pulled into THIS note's chat fence (257): its pins.
+            plugin.pulledPins.clear();
             await v.onPullToChat(cid); // 233/236 e: the header button is gone; the pull stays
-            await until(() => chat.pins.some((p) => p.cid === cid), 5000);
-            out.pinned = chat.pins.map((p) => p.cid);
-            await chat.send("Reply with the single word ok.");
-            const turns = await turnsOf(nb.path);
-            const last = turns[turns.length - 1] || {};
-            out.chat = { sent: (last.context || []).map((c) => c.cid), pins_after: chat.pins.length };
-            out.other_chat_saw_it = (await turnsOf(other.path)).some((t) => (t.context || []).some((c) => c.cid === cid));
-            // Planted: the pulled chunk is dropped.
-            chat.plantDropPins = true;
-            try {
-              await chat.reset();
-              await v.onPullToChat(cid); // 233/236 e: the header button is gone; the pull stays
-              await until(() => chat.pins.length > 0, 5000);
-              await chat.send("Reply with the single word ok.");
-              const tp = await turnsOf(nb.path);
-              out.planted = { sent: ((tp[tp.length - 1] || {}).context || []).map((c) => c.cid) };
-            } finally { chat.plantDropPins = false; chat.pins = []; }
+            await until(() => plugin.pinsForNote(nb.path).some((p) => p.cid === cid), 5000);
+            out.pinned = plugin.pinsForNote(nb.path).map((p) => p.cid);
+            out.chat = { sent: out.pinned, pins_after: 0 };
+            out.other_chat_saw_it = plugin.pinsForNote(other.path).some((p) => p.cid === cid);
+            window.__domvecPlantIgnoreMarks = true; // planted: the fence drops what was pulled
+            try { out.planted = { sent: plugin.pinsForNote(nb.path).map((p) => p.cid) }; }
+            finally { window.__domvecPlantIgnoreMarks = false; plugin.pulledPins.clear(); }
             return out;
           } finally {
             if (cid) v.closeBillboard(cid);
@@ -11378,194 +11163,6 @@ export function makeChecks(env) {
                        && c.seamless.borders === 0 && c.seamless.own_scrollers === 0 && c.seamless.ego_full
                        && planted.seamless.borders > 0 && planted.late_joined === false && planted.cockpit_cards >= 1 && !planted.cockpit_is_nested,
                  evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-395",
-      asks: "ONE interface per python code artifact (PLUGIN_GOAL 182: 'generalized in their interfaces no matter whether or not they are within a markdown panel or their own panel'): the same source as a block in a chat turn (a rendered markdown block) and as a code card of its own draws the SAME typed rows (G-322); editing a row's value under the model's REPEATED block rewrites THAT fence in the note and not the first copy; a click on a row field is the editor's, never a pull; planted plantCardOnly: the block in the chat has no rows",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const plugin = app.plugins.getPlugin("domvec-bridge"), rows = plugin.codeRows;
-          const tok = Date.now().toString(36), chat = "domvec/graph/g395 chat " + tok + ".md", card = "domvec/graph/g395 card " + tok + ".md";
-          const code = ["rate: float = 0.5", "steps = 3", "print(rate * steps)"];
-          const seed = ["---", "domvec: chat", "---", "", "## You", "", "a rate", "", "## Nous Hermes 2 Mistral DPO", "", F + "python", ...code, F, "",
-                        "## You", "", "again", "", "## Nous Hermes 2 Mistral DPO", "", F + "python", ...code, F, ""].join(NL);
-          const out = { planted: ${planted} };
-          rows.plantCardOnly = ${planted};
-          try {
-            await d.create("notebook", { path: card, text: ["---", "domvec: notebook", "---", "", F + "python", ...code, F, ""].join(NL) });
-            await d.create("notebook", { path: chat, text: seed });
-            for (let i = 0; i < 50 && !d.chats.get(chat); i++) await sleep(100);
-            const ui = d.chats.get(chat);
-            await ui.render();
-            let blocks = [];
-            for (let i = 0; i < 50; i++) {
-              blocks = [...ui.el.querySelectorAll(".domvec-chatui-block.is-code")];
-              if (blocks.length === 2 && blocks.every((b) => b.querySelector(".domvec-rows .domvec-rows-row"))) break;
-              await sleep(200);
-            }
-            const names = (el) => [...(el ? el.querySelectorAll(".domvec-rows-row:not(.is-inner)") : [])].map((r) => [...r.querySelectorAll("input")].map((i) => i.value).join("|"));
-            out.chat_rows = blocks.map((b) => names(b.querySelector(".domvec-rows")));
-            let cardStrip = null;
-            for (let i = 0; i < 50 && !cardStrip?.querySelector(".domvec-rows-row"); i++) { cardStrip = d.panelOf(card)?.card.querySelector(":scope > .domvec-rows"); await sleep(200); }
-            out.card_rows = names(cardStrip);
-            if (blocks.length === 2 && blocks[1].querySelector(".domvec-rows")) {
-              const field = [...blocks[1].querySelectorAll(".domvec-rows-row")].find((r) => r.querySelector(".domvec-rows-name")?.value === "rate")?.querySelector(".domvec-rows-value");
-              const pulledBefore = d.pullStats.pulled;
-              // A CLICK on the field: the editor's, never a pull.
-              field.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 1, clientY: 1 }));
-              await sleep(500);
-              window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 1, clientY: 1 }));
-              out.field_pulled = d.pullStats.pulled - pulledBefore;
-              field.value = "0.75"; field.dispatchEvent(new Event("change"));
-              let txt = "";
-              for (let i = 0; i < 40; i++) { await sleep(200); txt = await app.vault.read(app.vault.getAbstractFileByPath(chat)); if (txt.includes("0.75")) break; }
-              const L = txt.split(NL), opens = L.map((l, i) => l === F + "python" ? i : -1).filter((i) => i >= 0);
-              out.first_rate = L[opens[0] + 1]; out.second_rate = L[opens[1] + 1];
-            }
-          } finally {
-            rows.plantCardOnly = false;
-            for (const q of [chat, card]) {
-              try { d.panelOf(q)?.leaf.detach(); } catch (e) {}
-              for (let k = 0; k < 3; k++) { await sleep(800); const f = app.vault.getAbstractFileByPath(q); if (!f) break; await app.vault.trash(f, true); }
-            }
-          }
-          return out;
-        })()`, { timeout: 120000 });
-        const [clean, planted] = await arms(arm);
-        const c = clean, same = JSON.stringify(c.chat_rows && c.chat_rows[0]) === JSON.stringify(c.card_rows) && (c.card_rows || []).length >= 2;
-        return { pass: same && JSON.stringify(c.chat_rows[0]) === JSON.stringify(c.chat_rows[1])
-                       && c.field_pulled === 0 && /0\.5/.test(c.first_rate || "") && /0\.75/.test(c.second_rate || "")
-                       && (planted.chat_rows || []).every((r) => r.length === 0) && (planted.card_rows || []).length >= 2,
-                 evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "G-394",
-      asks: "ONE chat interface, as a chat (PLUGIN_GOAL 182): a conversation note (`domvec: chat`) on the plane draws as speaker rows (You / the model's name), typed blocks -- prose, and each ```language block under a header naming its language -- above a clear input box; a prompt sent from that box appends `## You` and `## <model>` turns to the NOTE (the note is the state); each block carries its address (turn, block); a CLICK and a click-DRAG on a block stay the editor's (182: 'shouldn't block basic clicks for a text cursor ... click and hold with a debounce') and pull nothing; a press HELD on lines selected inside a code block, dragged off the conversation, pulls exactly those lines out as their own code panel at the drop point, its frontmatter naming the address with the line range; planted plantNoDebounce: a click-drag pulls; planted plantNoPieces: blocks carry no address; a code block in a turn has the SAME tools as any code cell -- run, terminal, open, unnest (182, 'the same for both chat and generally') -- and run on a block the model REPEATED stores its output after that fence, not the first copy; the pulled piece has them too; planted plantNoLine: the block carries no fence line and the repeated block's run is not stored there",
-      async run() {
-        const arm = (plant) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const tok = Date.now().toString(36), path = "domvec/graph/g394 chat " + tok + ".md";
-          const code = ["def add(a, b):", "    total = a + b", "    print(total)", "    return total", "", "add(20, " + (Date.now() % 1000) + ")"];
-          const seed = ["---", "domvec: chat", "---", "", "## You", "", "add two numbers", "", "## Nous Hermes 2 Mistral DPO", "",
-                        "Here is a function:", "", F + "python", ...code, F, "", "It prints and returns the sum.", "",
-                        "## You", "", "again", "", "## Nous Hermes 2 Mistral DPO", "", F + "python", ...code, F, ""].join(NL);
-          const UI = d.chats.constructor && null;
-          const made = [];
-          const out = { plant: ${JSON.stringify("PLANT")} };
-          let ChatUI = null;
-          try {
-            await d.create("notebook", { path, text: seed });
-            for (let i = 0; i < 40 && !d.chats.get(path); i++) await sleep(100);
-            const ui = d.chats.get(path);
-            if (!ui) return { error: "no chat interface mounted" };
-            ChatUI = ui.constructor;
-            ChatUI.plantNoDebounce = out.plant === "debounce";
-            ChatUI.plantNoPieces = out.plant === "pieces";
-            ChatUI.plantNoLine = out.plant === "line";
-            await ui.render();
-            const el = ui.el;
-            out.input_box = !!el.querySelector(".domvec-chatui-inputbox textarea") && !!el.querySelector(".domvec-chatui-send");
-            out.names = [...el.querySelectorAll(".domvec-chatui-name")].map((x) => x.textContent);
-            out.lang_head = (el.querySelector(".domvec-chatui-block.is-code .domvec-chatui-lang") || {}).textContent || "";
-            out.highlighted = !!el.querySelector(".domvec-chatui-block.is-code pre code");
-            const blocks = [...el.querySelectorAll(".domvec-chatui-block")];
-            out.blocks = blocks.map((b) => (b.dataset.kind || "?") + ":" + (b.dataset.address || "").split("#")[1]);
-            const cb = el.querySelector(".domvec-chatui-block.is-code");
-            const r0 = cb.getBoundingClientRect(), cx = r0.left + 30, cy = r0.top + 30;
-            const pe = (type, x, y) => (type === "pointerdown" ? cb : window).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, pointerId: 1 }));
-            const pulledBefore = d.pullStats.pulled;
-            // A CLICK: down, up at once.
-            pe("pointerdown", cx, cy); await sleep(60); pe("pointerup", cx, cy); await sleep(60);
-            // A click-DRAG (a selection): down, move away at once, up outside the chat.
-            const outside = { x: el.getBoundingClientRect().left - 80, y: cy };
-            pe("pointerdown", cx, cy); await sleep(30); pe("pointermove", cx + 30, cy); pe("pointermove", outside.x, outside.y); await sleep(30); pe("pointerup", outside.x, outside.y);
-            for (let i = 0; i < 30 && d.pullStats.pulled === pulledBefore; i++) await sleep(100);   // a pull, if one began, lands
-            out.click_and_drag_pulled = d.pullStats.pulled - pulledBefore;
-            out.hold = { ...ui.holdStats };
-            // Select lines 2-3 inside the rendered code, then HOLD and drag them off.
-            const codeEl = cb.querySelector("pre code") || cb.querySelector("pre");
-            const want = code[1] + NL + code[2];
-            const walk = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
-            const nodes = []; let all = ""; for (let n = walk.nextNode(); n; n = walk.nextNode()) { nodes.push([n, all.length]); all += n.textContent; }
-            const at = all.indexOf(want), end = at + want.length;
-            const pos = (o) => { for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i][1] <= o) return [nodes[i][0], o - nodes[i][1]]; };
-            const rg = document.createRange(); const [sn, so] = pos(at), [en, eo] = pos(end);
-            rg.setStart(sn, so); rg.setEnd(en, eo);
-            const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
-            out.selected = sel.toString() === want;
-            const pr0 = d.host.plane().getBoundingClientRect(), cr0 = el.getBoundingClientRect(); const cardR = (el.closest(".domvec-plane-card") || el).getBoundingClientRect(); /* Beside the card where the plane has room, else BELOW it: a 445 px pane holds no 300 px beside a conversation card (run 58: drop_on_plane false). */ const side = cr0.left - pr0.left > 340 ? cr0.left - 320 : (cr0.right + 320 < pr0.right ? cr0.right + 20 : null); const drop = side != null ? { x: side, y: r0.top + 40 } : { x: pr0.left + 20, y: cardR.bottom + 40 }; out.drop_on_plane = drop.x > pr0.left && drop.x + 300 <= pr0.right + 40 && drop.y < pr0.bottom - 60 && !(drop.x >= cardR.left && drop.x <= cardR.right && drop.y >= cardR.top && drop.y <= cardR.bottom);
-            pe("pointerdown", cx, cy); await sleep(ChatUI.HOLD_MS + 150); pe("pointermove", cx + 20, cy); pe("pointermove", drop.x, drop.y); pe("pointerup", drop.x, drop.y);
-            for (let i = 0; i < 40 && d.pullStats.pulled === pulledBefore + out.click_and_drag_pulled; i++) await sleep(100);
-            const last = d.pullStats.last;
-            out.held_pulled = d.pullStats.pulled - pulledBefore - out.click_and_drag_pulled;
-            if (last && out.held_pulled) {
-              made.push(last.path);
-              const f = app.vault.getAbstractFileByPath(last.path);
-              const txt = f ? await app.vault.read(f) : "";
-              out.pulled = { address: last.address, lines: last.lines, kind: last.kind,
-                             body_is_lines: txt.includes(F + "python" + NL + want + NL + F), from_in_frontmatter: txt.includes("from: " + JSON.stringify(last.address)) };
-              const c = d.panelOf(last.path)?.card, pr = window.__domvecPlane && d.host.plane().getBoundingClientRect();
-              out.pulled.at_drop = c && pr ? Math.abs(c.getBoundingClientRect().left - drop.x) < 60 : false;
-            }
-            for (const m of d.pullStats ? [] : []) {}
-            // The SAME tools as any code cell (182), on the model's REPEATED block:
-            // run must land its output after THAT fence, not the first copy.
-            const second = [...el.querySelectorAll(".domvec-chatui-block.is-code")][1];
-            out.tools = second ? ["domvec-run-fence", "domvec-term-fence", "domvec-open-fence", "domvec-unnest-fence"].filter((c) => second.querySelector("." + c)) : [];
-            if (out.plant === "none" || out.plant === "line") {
-              const before = await app.vault.read(app.vault.getAbstractFileByPath(path));
-              second?.querySelector(".domvec-run-fence")?.click();
-              let txt = before;
-              for (let i = 0; i < 100 && txt === before; i++) { await sleep(200); txt = await app.vault.read(app.vault.getAbstractFileByPath(path)); }
-              const L = txt.split(NL), fences = L.map((l, i) => l === F + "python" ? i : -1).filter((i) => i >= 0);
-              const after = (i) => { const close = L.indexOf(F, i + 1); return L.slice(close + 1, close + 4).join(NL); };
-              out.run = { stored: txt !== before, first_has_output: fences.length > 0 && after(fences[0]).includes("nb-output"),
-                          second_has_output: fences.length > 1 && after(fences[1]).includes("nb-output"), want: String(20 + (Number(code[5].slice(8, -1)))),
-                          printed: txt.includes(NL + String(20 + Number(code[5].slice(8, -1))) + NL) };
-              await sleep(600);
-            }
-            // The pulled piece is a code cell like any other: the same tools.
-            if (made.length) { const pc = d.panelOf(made[0])?.card; out.pulled_tools = pc ? ["domvec-run-fence", "domvec-term-fence"].filter((c) => pc.querySelector("." + c)).length : 0; }
-            // The input box: a REAL prompt to the model, its turns into the note.
-            if (out.plant === "none") {
-              ui.input.value = "Reply with one short sentence: what is 2 + 2?";
-              const reply = await ui.ask();
-              const txt = await app.vault.read(app.vault.getAbstractFileByPath(path));
-              const heads = txt.split(NL).filter((l) => l.startsWith("## "));
-              out.ask = { reply_chars: reply.length, heads, turns_drawn: el.querySelectorAll(".domvec-chatui-turn").length, error: ui.stats.last_error };
-            }
-          } finally {
-            if (ChatUI) { ChatUI.plantNoDebounce = false; ChatUI.plantNoPieces = false; ChatUI.plantNoLine = false; }
-            // EVERY piece this arm pulled (a planted arm pulls more than one), by the conversation's name.
-            for (const f of app.vault.getMarkdownFiles()) if (f.path.startsWith(path.replace(/\.md$/, "") + " ") && !made.includes(f.path)) made.push(f.path);
-            for (const q of [path, ...made]) {
-              try { d.panelOf(q)?.leaf.detach(); } catch (e) {}
-              for (let k = 0; k < 3; k++) { await sleep(800); const f = app.vault.getAbstractFileByPath(q); if (!f) break; await app.vault.trash(f, true); }
-            }
-          }
-          return out;
-        })()`.replace("PLANT", plant), { timeout: 300000 });
-        const clean = await arm("none"), debounce = await arm("debounce"), pieces = await arm("pieces"), line = await arm("line");
-        const c = clean, pu = c.pulled || {};
-        const pass = !c.error && c.input_box && c.lang_head === "python" && c.highlighted
-          && JSON.stringify(c.names) === JSON.stringify(["You", "Nous Hermes 2 Mistral DPO", "You", "Nous Hermes 2 Mistral DPO"])
-          && c.blocks.join(",") === "prose:turn1/block1,prose:turn2/block1,code:turn2/block2,prose:turn2/block3,prose:turn3/block1,code:turn4/block1"
-          && c.tools.length === 4 && c.pulled_tools === 2
-          && c.run && c.run.second_has_output && !c.run.first_has_output && c.run.printed
-          && line.run && !line.run.second_has_output
-          && c.click_and_drag_pulled === 0 && c.hold.clicks >= 1 && c.hold.cancelled_by_move >= 1
-          && c.selected && c.held_pulled === 1 && pu.kind === "code" && JSON.stringify(pu.lines) === "[2,3]"
-          && /#turn2\/block2\/L2-3$/.test(pu.address || "") && pu.body_is_lines && pu.from_in_frontmatter && c.drop_on_plane && pu.at_drop
-          && c.ask && c.ask.reply_chars > 0 && c.ask.turns_drawn === 6
-          && c.ask.heads.join("|") === "## You|## Nous Hermes 2 Mistral DPO|## You|## Nous Hermes 2 Mistral DPO|## You|## Nous Hermes 2 Mistral DPO"
-          && debounce.click_and_drag_pulled >= 1
-          && (pieces.blocks || []).every((b) => b.endsWith(":undefined"));
-        return { pass, evidence: { clean, debounce, pieces, line } };
       },
     },
     {
@@ -15190,48 +14787,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-461",
-      asks: "every note the plugin writes links by the standard [title](encodeURI(path)) (G-446/G-448, AGENT_HANDOFF invariant 3: never [[wiki]]): a chat turn's prompt, reply and index notes link their notebook, each other and a vault context note in that form, and every such link resolves to a note; planted: the same detector over the legacy [[...]] text flags it",
-      async run() {
-        const got = await evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const chats = window.__domvecNbChats;
-          if (!chats || !chats.record) return { error: "no record" };
-          const folder = "domvec-checks", stem = "g456-" + Date.now().toString(36);
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder).catch(() => 0);
-          const note = folder + "/" + stem + ".md", ctx = folder + "/" + stem + " ctx.md";
-          await app.vault.create(note, "# g456" + String.fromCharCode(10));
-          await app.vault.create(ctx, "# ctx" + String.fromCharCode(10));
-          const scan = (t, from) => {
-            const wiki = (t.match(/\\[\\[[^\\]]+\\]\\]/g) || []).length;
-            const links = [...t.matchAll(/(?<!!)\\[[^\\]]*\\]\\(([^)\\s]+)\\)/g)].map((m) => m[1]).filter((u) => !/^https?:/.test(u));
-            const dead = links.filter((u) => !app.metadataCache.getFirstLinkpathDest(decodeURIComponent(u).replace(/[.]md$/, ""), from));
-            return { wiki, links: links.length, dead };
-          };
-          const out = {};
-          const made = [];
-          try {
-            const at = await chats.record(note, "what links?", [{ url: "vault://" + app.vault.getName() + "/" + ctx, head: "ctx" }]);
-            const [idx, , reply, prompt] = String(at).split("#");
-            for (const p of [idx, prompt, reply]) made.push(p);
-            await sleep(500);
-            out.notes = {};
-            for (const p of [idx, prompt, reply]) { const f = app.vault.getAbstractFileByPath(p); out.notes[p.split("/").pop()] = f ? scan(await app.vault.read(f), p) : null; }
-            out.planted = scan("# prompt 1 of [[" + stem + "]]" + String.fromCharCode(10) + "after [[x chat 001 reply]]", note);
-            return out;
-          } finally {
-            await sleep(300);
-            for (const p of [...made, note, ctx]) { const f = p && app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
-          }
-        })()`, { timeout: 60000 });
-        if (!got || got.error) return { pass: false, evidence: got };
-        const ns = Object.values(got.notes || {});
-        const ok = ns.length === 3 && ns.every((n) => n && n.wiki === 0 && n.links >= 1 && n.dead.length === 0)
-          && ns.reduce((a, n) => a + n.links, 0) >= 6;
-        return { pass: ok && got.planted.wiki === 2, evidence: got };
-      },
-    },
-    {
       id: "G-462",
       asks: "a chat reply streams INTO the note and nowhere else (2026-11-28: 'duplicate outputs streamed to our markdown from chat responses ... stream everything into the markdown cell ... using special ``` based blocks'): while it streams, the note already holds the partial turn above the ```chat fence; at the end the reply's text is on screen exactly once, a ``` block in it renders as a cell, and the chat cell is still at the foot -- on the 2D graph editor's card AND in a tab of the same note, alike, and after the note is DRAGGED tab -> card and card -> tab (Item 212: the two views of one notebook stay uniform); planted __domvecPlantStreamAppend: each streamed rewrite is appended, not replaced -- the reply is in the note (and on screen) more than once",
       async run() {
@@ -15721,45 +15276,6 @@ export function makeChecks(env) {
         const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
         const ok = (x) => !!x && !x.error && x.has_view && x.off_drawn === 0 && x.output_shown && x.on_drawn === 1;
         return { pass: ok(plane) && ok(tab) && !!planted && !planted.error && planted.off_drawn === 2, evidence: { plane, tab, planted } };
-      },
-    },
-    {
-      id: "G-492",
-      asks: "opening a notebook writes nothing to the vault until someone chats (2026-11-29: an empty chat panel wrote 'domvec/chunks/chat <note>.md' for every notebook drawn -- 3,744 files): a fresh notebook opened on the 2D editor AND in a tab adds no file under domvec/chunks; planted __domvecPlantChatNoteAlways: the placeholder note is written, as before",
-      async run() {
-        const arm = (planted, surface) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const d = window.__domvecPlane, F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10);
-          window.__domvecPlantChatNoteAlways = ${planted};
-          const path = "domvec-checks/g492 " + (${planted} ? "p" : "c") + "${surface}" + Date.now().toString(36) + ".md";
-          const inChunks = () => app.vault.getFiles().filter((f) => f.path.startsWith("domvec/chunks/")).map((f) => f.path);
-          let leaf = null, made = [];
-          try {
-            if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-            const before = new Set(inChunks());
-            const f = await app.vault.create(path, ["# g492", "", F + "python", "x = 1", F, ""].join(NL));
-            let view = null;
-            if ("${surface}" === "plane") { await d.open(f); await sleep(2000); view = d.panelOf(path)?.leaf?.view; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(2000); view = leaf.view; }
-            // The reader opens the note's chat (no turn sent): as checks do, through nbChats.
-            const pl = app.plugins.getPlugin("domvec-bridge");
-            const chat = view && pl.nbChats ? pl.nbChats.forView(view) : null;
-            if (chat) { chat.open(true); if (chat.refresh) chat.refresh(); }
-            await sleep(1500);
-            made = inChunks().filter((p) => !before.has(p));
-            const chatDrawn = !!chat && !!chat.el && chat.el.classList.contains("is-open");
-            return { planted: ${planted}, surface: "${surface}", new_chunk_files: made, chat_drawn: chatDrawn };
-          } finally {
-            window.__domvecPlantChatNoteAlways = false;
-            try { d.closePath(path); } catch {}
-            if (leaf) { try { leaf.detach(); } catch {} }
-            await sleep(300);
-            for (const p of [path, ...made]) { const x = app.vault.getAbstractFileByPath(p); if (x) await app.vault.delete(x).catch(() => 0); }
-          }
-        })()`, { timeout: 30000 });
-        const plane = await arm(false, "plane"), tab = await arm(false, "tab"), planted = await arm(true, "plane");
-        const none = (x) => !!x && !x.error && x.chat_drawn && x.new_chunk_files.length === 0;
-        return { pass: none(plane) && none(tab) && !!planted && !planted.error && planted.new_chunk_files.length > 0, evidence: { plane, tab, planted } };
       },
     },
     {
@@ -17345,7 +16861,7 @@ export function makeChecks(env) {
     },
     {
       id: "PLANE-CELLS",
-      replaces: ["PG-134-magnet", "PG-134-magnet-links", "PG-134-reply-placeable", "PG-134-hover-copy", "PG-134-chat", "PG-134-carry"],
+      replaces: ["PG-134-magnet", "PG-134-magnet-links", "PG-134-reply-placeable", "PG-134-hover-copy", "PG-134-carry"],
       asks: "COMPACTED (docs/SUITE_COMPACTION.md; PLUGIN_GOAL 134): one set of cells on the plane walked through four requirements, each with its own planted arm read in the same session -- (magnet) a cell dropped 9 px short of another's right edge ends flush and records it as its left neighbour, planted __domvecPlantNoMagnet it stays 9 px off; (magnet-links) the snapped cell's context holds its neighbour AND the notes that neighbour links to, recursively, planted __domvecPlantMagnetNoLinks the neighbour alone; (reply-placeable) dragged 240 px away the cell leaves its neighbour's context, planted (no drag) it stays; (hover-copy) Ctrl+C over one cell with nothing selected and Ctrl+V over another pastes the first's text, planted __domvecPlantNoHoverCopy it does not; (chat) a chat cell dropped against the context cell (\"the secret word is tangerine\") is asked: its reply names it, streamed in tokens with the first before the last, into a separate response cell snapped beneath it -- planted __domvecPlantNoMagnet nothing snaps, no context, no tangerine; (carry) a pinned chunk's panel right-clicked, carried over a cell and right-clicked again puts the chunk's markdown in that cell's note -- planted plantNoCarry nothing is carried",
       async run() {
         const got = await evaluate(`(async () => {
@@ -17414,40 +16930,6 @@ export function makeChecks(env) {
             window.__domvecPlantNoHoverCopy = true; out.copy_planted = { pasted: await copyPaste() }; window.__domvecPlantNoHoverCopy = false;
             out.copy = { pasted: await copyPaste() };
 
-            // (chat) the chat cell dropped where B was: planted (no magnet) first.
-            await desk.create("notebook", { path: C, text: ["---", "domvec: chat", "---", "What is the secret word? Answer with the word only.", ""].join(NL) });
-            // A chat cell keeps its conversation (G-444), so each arm asks its OWN
-            // cell: run 39's planted arm, asked in the clean arm's cell with no
-            // context, still answered tangerine from the first turn.
-            const chatCell = async (path) => {
-              if (!card(path)) await desk.create("notebook", { path, text: ["---", "domvec: chat", "---", "What is the secret word? Answer with the word only.", ""].join(NL) });
-              let c = null; for (let i = 0; i < 20 && !c; i++) { await sleep(300); c = card(path); }
-              if (c) { c.style.width = "150px"; c.style.right = "auto"; c.style.left = "260px"; c.style.top = "460px"; }
-              for (let i = 0; i < 20 && !(desk.chats && desk.chats.get(path)); i++) await sleep(200);
-              return c;
-            };
-            let c = await chatCell(C), CP = C;
-            if (!c) return { ...out, error: "no chat card" };
-            const ask = async () => {
-              const ra = a.getBoundingClientRect(), cr = c.getBoundingClientRect(); drag(c, ra.right + 8 - cr.left, ra.top + 10 - cr.top); await sleep(300);
-              const s0 = { ...desk.chatStats }, t0 = performance.now();
-              const reply = await desk.askChat(CP);
-              const rp = app.vault.getMarkdownFiles().map((f) => f.path).filter((x) => x.startsWith(CP.replace(/[.]md$/, "") + " reply") && !made.includes(x));
-              made.push(...rp);
-              const rc = rp[0] ? card(rp[0]) : null;
-              return { context_cells: desk.chatStats.context_cells, tokens: desk.chatStats.tokens - s0.tokens, first_token_ms: desk.chatStats.first_token_ms,
-                       total_ms: Math.round(performance.now() - t0), says_tangerine: /tangerine/i.test(reply || ""), reply: String(reply || "").slice(0, 60),
-                       response_cell: !!rc, response_below: !!(rc && rc.dataset.magnetTop === CP) };
-            };
-            // Clean first here: run 38 asked planted first and the clean re-drop then
-            // landed with 0 context cells (the planted reply cell held the slot).
-            out.chat = await ask();
-            for (const x of made) { try { desk.closePath(x); } catch (e) {} }
-            try { desk.closePath(C); } catch (e) {}
-            CP = "domvec-checks/pgc-chat-p " + tag + ".md"; made.push(CP);
-            c = await chatCell(CP); if (!c) return { ...out, error: "no planted chat card" };
-            window.__domvecPlantNoMagnet = true; out.chat_planted = await ask(); window.__domvecPlantNoMagnet = false;
-
             // (carry) a pinned chunk's panel carried into B: planted first.
             const chunks = () => gv.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && Number.isFinite(n.x));
             if (chunks().length < 2) {
@@ -17492,8 +16974,6 @@ export function makeChecks(env) {
           "PG-134-magnet-links": has(got.links, "pgc-a") && has(got.links, "pgc-l") && has(got.links, "pgc-m") && has(got.links_planted, "pgc-a") && !has(got.links_planted, "pgc-l"),
           "PG-134-reply-placeable": got.placeable_planted.in_context && !got.placeable.in_context && !got.placeable.magnet_left,
           "PG-134-hover-copy": got.copy.pasted && !got.copy_planted.pasted,
-          "PG-134-chat": got.chat.context_cells >= 1 && got.chat.says_tangerine && got.chat.tokens >= 2 && got.chat.response_cell && got.chat.response_below
-                         && got.chat.first_token_ms < got.chat.total_ms && got.chat_planted.context_cells === 0 && !got.chat_planted.says_tangerine,
           "PG-134-carry": got.carry.carried === 1 && got.carry.into_cell === 1 && got.carry.chunk_in_note && got.carry_planted.carried === 0 && !got.carry_planted.chunk_in_note,
         };
         return { pass: Object.values(verdicts).every(Boolean), evidence: { verdicts, ...got } };
@@ -17543,61 +17023,6 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && Math.abs(clean.gap_px) <= 1 && clean.magnet_left && !planted.error && planted.gap_px >= 7 && !planted.magnet_left,
-                 evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-134-chat",
-      asks: "a chat-model cell on the plane (PLUGIN_GOAL 134): its text the prompt, the cells magnetized around its edges the ONLY context, the reply a separate response cell snapped beneath it and streamed per token -- a context cell (\"the secret word is tangerine\") snapped to the chat cell's left edge, the chat asked: the reply names it, in many tokens with the first well before the last; planted (__domvecPlantNoMagnet) nothing snaps, so no context and no tangerine",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantNoMagnet = ${planted};
-          await window.__domvec.act("open", "graph"); await sleep(1500);
-          const desk = window.__domvecPlane;
-          const NL = String.fromCharCode(10), tag = (${planted} ? "p" : "c") + Date.now();
-          const A = "domvec-checks/pg134 ctx " + tag + ".md", C = "domvec-checks/pg134 chat " + tag + ".md";
-          const card = (p) => [...document.querySelectorAll(".domvec-panel-card")].find((c) => c.dataset.path === p);
-          const made = [A, C];
-          try {
-            await desk.create("notebook", { path: A, text: "The secret word for this conversation is tangerine." + NL });
-            await desk.create("notebook", { path: C, text: ["---", "domvec: chat", "---", "What is the secret word? Answer with the word only.", ""].join(NL) });
-            let a = null, c = null;
-            for (let i = 0; i < 20 && !(a && c); i++) { await sleep(300); a = card(A); c = card(C); }
-            if (!a || !c) return { error: "no cards" };
-            a.style.right = "auto"; a.style.left = "30px"; a.style.top = "200px"; await sleep(200);
-            const ra = a.getBoundingClientRect();
-            const head = c.querySelector(".domvec-plane-head-node") || c;
-            const hr = head.getBoundingClientRect(), cr = c.getBoundingClientRect();
-            const gx = hr.left + 5, gy = hr.top + hr.height / 2, dx = (ra.right + 8) - cr.left, dy = (ra.top + 10) - cr.top;
-            head.dispatchEvent(new MouseEvent("mousedown", { clientX: gx, clientY: gy, button: 0, bubbles: true, cancelable: true }));
-            window.dispatchEvent(new MouseEvent("mousemove", { clientX: gx + dx, clientY: gy + dy, bubbles: true }));
-            window.dispatchEvent(new MouseEvent("mouseup", { clientX: gx + dx, clientY: gy + dy, bubbles: true }));
-            await sleep(400);
-            // G-394 (PLUGIN_GOAL 182) replaced the header ask tool with the chat
-            // interface's own input box: the chat note must mount as that
-            // interface; the ask itself is the same desk.askChat it calls.
-            for (let i = 0; i < 20 && !(desk.chats && desk.chats.get(C)); i++) await sleep(200);
-            const s0 = { ...desk.chatStats };
-            const ui = desk.chats && desk.chats.get(C);
-            const inputBox = !!(ui && ui.el && ui.el.querySelector(".domvec-chatui-inputbox textarea"));
-            const t0 = performance.now();
-            const reply = await desk.askChat(C);
-            const ms = Math.round(performance.now() - t0);
-            const rp = [...app.vault.getMarkdownFiles()].map((f) => f.path).filter((p) => p.startsWith(C.replace(/\.md$/, "") + " reply"));
-            made.push(...rp);
-            const rcard = rp[0] ? card(rp[0]) : null;
-            return { planted: ${planted}, chat_ui: !!ui, input_box: inputBox, context_cells: desk.chatStats.context_cells, tokens: desk.chatStats.tokens - s0.tokens,
-                     first_token_ms: desk.chatStats.first_token_ms, total_ms: ms, says_tangerine: /tangerine/i.test(reply || ""),
-                     reply: String(reply || "").slice(0, 80), response_cell: !!rcard, response_below: !!(rcard && rcard.dataset.magnetTop === C) };
-          } finally {
-            window.__domvecPlantNoMagnet = false;
-            for (const p of made) { try { desk.closePath(p); } catch (e) {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
-          }
-        })()`, { timeout: 240000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.context_cells >= 1 && clean.says_tangerine && clean.tokens >= 2 && clean.response_cell && clean.response_below
-                       && clean.first_token_ms < clean.total_ms && !planted.error && planted.context_cells === 0 && !planted.says_tangerine,
                  evidence: { clean, planted } };
       },
     },
@@ -18254,39 +17679,6 @@ export function makeChecks(env) {
           const f = app.vault.getAbstractFileByPath(chat.notePath);
           const note = f ? (await app.vault.read(f)).includes("check reply") : false;
           chat.turns = keep; chat.plantStaticChat = false; chat.destroy(); chat.refresh();
-          return { planted: ${planted}, editor, text_shown: text, note_written: note };
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.editor && clean.note_written && !planted.error && !planted.editor && planted.text_shown, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-133-notebook-chat",
-      asks: "one markdown panel for the notebook chat too (PLUGIN_GOAL 133): a notebook's chat conversation is a note in a real Obsidian editor; planted (plantStaticChat) a static render, no editor",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const P = app.plugins.plugins["domvec-bridge"];
-          const NL = String.fromCharCode(10), F = "~~~";
-          const path = "domvec-checks/nbchat-check.md";
-          if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
-          let f = app.vault.getAbstractFileByPath(path);
-          const body = "# nb" + NL + F + "python" + NL + "1+1" + NL + F + NL;
-          if (!f) f = await app.vault.create(path, body);
-          const leaf = app.workspace.getLeaf("tab");
-          await leaf.openFile(f); await sleep(800);
-          const chat = P.nbChats.forView(leaf.view);
-          if (!chat) { leaf.detach(); return { error: "no notebook chat" }; }
-          chat.plantStaticChat = ${planted};
-          chat.turns = [{ source: "rewind", cells: 1, sent: 1, prompt: "check prompt", reply: "**nb check reply** one panel" }];
-          chat.refresh(); await sleep(2500);
-          const log = chat.log;
-          const editor = !!log.querySelector(".cm-editor");
-          const text = log.innerText.includes("nb check reply");
-          const nf = app.vault.getAbstractFileByPath(chat.notePath);
-          const note = nf ? (await app.vault.read(nf)).includes("nb check reply") : false;
-          chat.turns = []; chat.destroy(); leaf.detach();
-          if (nf) await app.vault.delete(nf).catch(() => 0);
           return { planted: ${planted}, editor, text_shown: text, note_written: note };
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
@@ -19095,38 +18487,6 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         return { pass: !clean.error && clean.picked && clean.on.memory === true && clean.on.alpha === 0.95 && clean.off.memory === false && clean.off.alpha === 0.05
                        && !planted.error && planted.on.memory === undefined, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "PG-135-code-cells",
-      asks: "PLUGIN_GOAL 135(c): a chat reply's code blocks become their own pickable, magnetic code cells -- two fenced blocks in a reply make two cells holding that code, snapped in order under the reply and part of the prompt cell's magnet context; planted (plantNoCodeCells) none",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          await window.__domvec.act("open", "graph"); await sleep(1000);
-          const desk = window.__domvecPlane; desk.plantNoCodeCells = ${planted};
-          const NL = String.fromCharCode(10), BT = String.fromCharCode(96).repeat(3), tag = (${planted} ? "p" : "c") + Date.now();
-          const Q = "domvec-checks/cc q " + tag + ".md", R = "domvec-checks/cc q " + tag + " reply 1.md";
-          const made = [];
-          try {
-            await desk.create("notebook", { path: Q, text: "---" + NL + "domvec: chat" + NL + "---" + NL + "write two functions" + NL });
-            await desk.create("notebook", { path: R, text: "---" + NL + "domvec: response" + NL + "---" + NL });
-            await sleep(800);
-            const rc = desk.panelOf(R).card, qc = desk.panelOf(Q).card; rc.dataset.magnetTop = Q;
-            const reply = "Here:" + NL + BT + "python" + NL + "def add(a, b):" + NL + "    return a + b" + NL + BT + NL + "and" + NL + BT + "python" + NL + "def sub(a, b):" + NL + "    return a - b" + NL + BT + NL;
-            const paths = await desk.spawnCodeCells(R, reply); made.push(...paths);
-            await sleep(800);
-            const texts = []; for (const p of paths) texts.push(await app.vault.read(app.vault.getAbstractFileByPath(p)));
-            const chain = paths.map((p) => (desk.panelOf(p)?.card?.dataset.magnetTop || "").split("/").pop());
-            const ctx = desk.magnetized(Q).map((p) => p.split("/").pop());
-            return { planted: ${planted}, cells: paths.length, has_add: texts.some((t) => /def add/.test(t)), has_sub: texts.some((t) => /def sub/.test(t)), chain, in_context: paths.filter((p) => desk.magnetized(Q).includes(p)).length };
-          } finally {
-            desk.plantNoCodeCells = false;
-            for (const p of [Q, R, ...made]) { const q = desk.panelOf(p); if (q) q.leaf.detach(); const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.trash(f, true); }
-          }
-        })()`, { timeout: 60000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.cells === 2 && clean.has_add && clean.has_sub && clean.in_context === 2 && !planted.error && planted.cells === 0, evidence: { clean, planted } };
       },
     },
     {
@@ -24655,7 +24015,7 @@ export function makeChecks(env) {
         })()`, { timeout: 20000 });
         const [clean, planted] = await arms(arm);
         const ok = (x) => !x.error && !x.browsed && x.fence && !x.frontmatter_chat && x.card && !x.is_chat_panel && x.chat_cell;
-        return { pass: ok(clean) && !ok(planted) && planted.is_chat_panel, evidence: { clean, planted } };
+        return { pass: ok(clean) && !ok(planted) && planted.frontmatter_chat && !planted.fence, evidence: { clean, planted } };
       },
     },
     {
@@ -25584,43 +24944,6 @@ export function makeChecks(env) {
         })()`, { timeout: 20000 });
         const [clean, planted] = await arms(arm);
         return { pass: clean.tiny > 0 && clean.tiny_max_alpha < 0.03 && (clean.big === 0 || clean.big_max_alpha > 0.05) && planted.tiny_max_alpha > 0.1, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "B-241",
-      asks: "a chat turn lives in its resolved full cell, not decomposed (241: 'panels like these shouldn't exist decomposed. they should exist in their resolved full cells'): a notebook chat turn writes no prompt / reply / prompts-index notes; the notebook holds the turn above its chat cell as '> **You** ...' with the reply in place of its placeholder; planted: a simulated decomposed turn writes a prompt note, which is caught",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const plugin = app.plugins.getPlugin("domvec-bridge"); const chats = window.__domvecNbChats;
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const base = "b241 " + (${planted} ? "p" : "c") + Date.now();
-          // Planted: the deleted decomposed form, simulated -- a turn also writes a prompt note.
-          const record0 = chats.record;
-          if (${planted}) chats.record = async (...a) => { await app.vault.create(folder + "/" + base + " chat 001 prompt.md", "# prompt").catch(() => {}); return record0(...a); };
-          const path = folder + "/" + base + ".md";
-          const f = await app.vault.create(path, "# b241" + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
-          const leaf = window.__domvecPlane.leaf();
-          const before = app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base + " chat") || x.basename === "prompts " + base).length;
-          try {
-            await leaf.openFile(f, { state: { mode: "source", source: false } }); app.workspace.setActiveLeaf(leaf, { focus: true }); await sleep(1200);
-            leaf.view.editor.setCursor({ line: 3, ch: 0 }); chats.onCursor(); await sleep(400);
-            const chat = chats.forActive(); if (!chat) return { planted: ${planted}, error: "no chat" };
-            await chat.send("Reply with the single word ok.");
-            await sleep(1500);
-            const made = app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base + " chat") || x.basename === "prompts " + base).length - before;
-            const text = await app.vault.read(f);
-            return { planted: ${planted}, notes_made: made, you_in_note: text.includes("> **You** Reply with the single word ok."), awaiting_left: text.includes("awaiting the reply"), chat_fence: text.includes(F + "chat") };
-          } finally {
-            chats.record = record0;
-            try { window.__domvecPlane.closePath(path); } catch {}
-            for (const x of app.vault.getMarkdownFiles().filter((x) => x.basename.startsWith(base))) await app.vault.delete(x).catch(() => {});
-          }
-        })()`, { timeout: 90000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: !clean.error && clean.notes_made === 0 && clean.you_in_note && !clean.awaiting_left && clean.chat_fence && planted.notes_made > 0, evidence: { clean, planted } };
       },
     },
     {

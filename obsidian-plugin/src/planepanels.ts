@@ -33,7 +33,6 @@ import { compileNote } from "./compilenote";
 import { chunkNoteState, clampToPlane, fitMayResize, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
 import { COCKPIT_PATH } from "./cockpit";
-import { ChatUI, type Piece } from "./chatui";
 import { EgoCanvas } from "./egocanvas";
 import { classifyCellHeading, migrateDeprecatedSlateText, normVaultPath, parseInternalMdLinks, pruneMissingEgoCellLinks, removeEgoCellLink, titleOfNote, upsertEgoCellLink } from "./egolinks";
 import { extractNotePyDefsRefs } from "./fencecode";
@@ -222,15 +221,13 @@ export class PlaneDesk {
       { label: "terminal cell", kind: "cell", act: () => { void this.create("notebook", { text: TERMINAL_TEXT }); } },
       // A CHAT cell (PLUGIN_GOAL 134: "a basic mistral 2 DPO chat model cell as
       // one of the primary jupyter level notebook cells"): its note carries
-      // `domvec: chat`, so its head shows `ask`. Planted `plantNoChatEntry`.
+      // a ```chat fence (257). Planted `plantNoChatEntry`.
       ...(this.plantNoChatEntry ? [] : [{ label: "chat cell", kind: "cell", act: () => {
-        // A chat is a ```chat FENCE in a standard note (2026-11-30: "chat panels
-        // also follow a standard fence way of existing"). Planted
-        // __domvecPlantChatPanel: the `domvec: chat` note and its own panel.
+        // A chat is a ```chat FENCE in a standard note (2026-11-30; 257).
         const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-        void this.create("notebook", { text: (window as any).__domvecPlantChatPanel
-          ? ["---", "domvec: chat", "---", "", "Ask here; snap cells to my edges for context.", ""].join(NL)
-          : ["# chat", "", F + "chat", F, ""].join(NL) });
+        // planted: the retired `domvec: chat` frontmatter note, no fence (B-243's arm)
+        const text = (window as any).__domvecPlantChatPanel ? ["---", "domvec: chat", "---", ""].join(NL) : ["# chat", "", F + "chat", F, ""].join(NL);
+        void this.create("notebook", { text });
       } }]),
     ];
     let seq = 0;
@@ -312,7 +309,6 @@ export class PlaneDesk {
     if (!path.startsWith("domvec-checks/")) void this.attachToEgo(f.path, text);
     // A new note's frontmatter is not cached yet: a terminal is known by its text.
     if (text === TERMINAL_TEXT) return this.open(f, { mount: (c) => this.terminalMount(c) });
-    if ((window as any).__domvecPlantChatPanel && /^---\r?\ndomvec: chat\r?\n/.test(text)) return this.open(f, { mount: (c) => this.chatMount(c, f) });
     return this.open(f);
   }
 
@@ -422,7 +418,6 @@ export class PlaneDesk {
           "is-sooner": "fan out the ego's cells BEFORE this one",
           "is-later": "fan out the ego's cells AFTER this one",
           "is-similar": "find notes and chunks similar to this note",
-          "is-ask": "ask the chat this note holds",
           "is-minimize": "minimise this card to its header",
           "is-exit": "close this card",
         };
@@ -444,17 +439,6 @@ export class PlaneDesk {
           field.onmousedown = (e) => e.stopPropagation();
           field.onkeydown = (e) => { if (e.key === "Enter" && field.value.trim()) { e.preventDefault(); this.host.haloQuery?.(file.path, field.value); } };
         }
-        // A CHAT cell's ask (PLUGIN_GOAL 134). Decided again when the note's
-        // metadata lands: a note just created has none yet.
-        tool("ask ▸", "is-ask", () => { void this.askChat(file.path); });
-        const askEl = head.querySelector(".is-ask") as HTMLElement;
-        const isChat = () => String(this.app.metadataCache.getFileCache(file)?.frontmatter?.domvec || "") === "chat";
-        // A chat note drawn as the chat interface (G-394) asks from its own input box.
-        const paintAsk = () => { askEl.style.display = isChat() && !card.classList.contains("is-chat") ? "" : "none"; };
-        paintAsk();
-        const ref = this.app.metadataCache.on("changed", (f: TFile) => { if (f.path === file.path) paintAsk(); });
-        window.setTimeout(paintAsk, 600);
-        card.addEventListener("domvec-closed", () => this.app.metadataCache.offref(ref));
         tool("–", "is-minimize", () => { this.toggleMinimized(file.path); });
         tool("×", "is-exit", () => { const q = this.panelOf(file.path); if (q) q.leaf.detach(); });
         chip.onmousedown = (e) => e.stopPropagation();
@@ -495,7 +479,7 @@ export class PlaneDesk {
       const unedge = edgeResizable(card, { onEnd: () => { card.dataset.maxH = String(card.offsetHeight); const q = this.panelOf(fpath); if (q) { q.manual = true; this.foldStats.manual++; } } });
       // A markdown card is as tall as what it shows, up to the height it was
       // given (219 a). A mounted card (browser, terminal, chat) keeps its size.
-      const fits = !opts.mount && !this.isTerminal(file) && !this.isChatNote(file);
+      const fits = !opts.mount && !this.isTerminal(file);
       let unfit = () => {};
       if (fits) {
         card.addClass("domvec-fit-card");
@@ -511,8 +495,7 @@ export class PlaneDesk {
       window.dispatchEvent(new CustomEvent("domvec-plane-changed"));   // G-400: 3D draws what the plane does not
       this.linksOn();                              // links between panels (G-398) whenever there are panels
       this.hook(p);
-      const mount = opts.mount || (this.isTerminal(file) ? (c: HTMLElement) => this.terminalMount(c, Leaf)
-                                   : this.isChatNote(file) ? (c: HTMLElement) => this.chatMount(c, file) : undefined);
+      const mount = opts.mount || (this.isTerminal(file) ? (c: HTMLElement) => this.terminalMount(c, Leaf) : undefined);
       if (mount) { const pp = p; const undo = await mount(card); if (undo) pp.cleanup = undo; clampToPlane(card, plane); }
       const path = file.path;
       // Ctrl+= / Ctrl+- (and Ctrl+0) resize THIS panel (PLUGIN_GOAL 133),
@@ -993,19 +976,6 @@ export class PlaneDesk {
   }
   terminalStats = { mounted: 0 };
 
-  /** A conversation note (`domvec: chat`), drawn as the ONE chat interface
-   *  (PLUGIN_GOAL 182, G-394): its turns from the note, a clear input box,
-   *  its context the panels magnetized to it (134), a piece pulled out of
-   *  it landing as its own panel where it is dropped. */
-  isChatNote(file: TFile): boolean {
-    // RETIRED as a panel type (2026-11-30: "each of our different types of cells
-    // still exist on the same unified space and panel type"): a chat note is a
-    // standard note whose ```chat fence draws the conversation. Planted
-    // __domvecPlantChatPanel: the separate chat panel.
-    if (!(window as any).__domvecPlantChatPanel) return false;
-    return String(this.app.metadataCache.getFileCache(file)?.frontmatter?.domvec || "") === "chat";
-  }
-  chats = new Map<string, ChatUI>();
   /** The ego canvas (183; spec §12c, G-401): the ego slate's component fields. */
   canvas = new EgoCanvas({
     app: this.app,
@@ -1032,22 +1002,6 @@ export class PlaneDesk {
     }
     return v;
   }
-  /** L-1: the chat role of the one model table (`models.ROLES["chat"]`). */
-  static CHAT_MODEL = "Nous Hermes 2 Mistral DPO";
-  private async chatMount(card: HTMLElement, file: TFile): Promise<() => void> {
-    card.addClass("is-chat");
-    const ui = new ChatUI(this.app, file, {
-      model: () => String(this.app.metadataCache.getFileCache(file)?.frontmatter?.model || PlaneDesk.CHAT_MODEL),
-      context: () => this.chatContext(file.path),
-      pins: () => this.host.pins ? this.host.pins(file.path) : [],
-      stream: (p, ctx, on, meta) => this.host.chatStream ? this.host.chatStream(p, ctx, on, meta) : Promise.reject(new Error("no sidecar chat")),
-      pullOut: (piece, at) => this.pullPiece(file.path, piece, at),
-    }, card);
-    this.chats.set(file.path, ui);
-    const ref = this.app.vault.on("modify", (f) => { if (f.path === file.path && !ui.busy) void ui.render(); });
-    return () => { this.app.vault.offref(ref); ui.destroy(); this.chats.delete(file.path); };
-  }
-
   /** The context of a chat at `path`: the panels magnetized to it, in
    *  compilation order, then the rest -- truncated to a budget (134, 142). */
   async chatContext(path: string): Promise<string[]> {
@@ -1067,32 +1021,6 @@ export class PlaneDesk {
     return ctx;
   }
 
-  /** A piece pulled out of a conversation (182): its own note, typed by
-   *  what it is (a code block a code cell, prose a markdown panel), its
-   *  frontmatter naming the address it came from, opened where it was
-   *  dropped. Being a vault note it is retrieved and linked like any other. */
-  pullStats = { pulled: 0, last: null as any };
-  async pullPiece(from: string, piece: Piece, at: { x: number; y: number }): Promise<string> {
-    const NL = String.fromCharCode(10), BT = String.fromCharCode(96).repeat(3);
-    const dir = from.includes("/") ? from.slice(0, from.lastIndexOf("/")) : PLANE_FOLDER;
-    const base = from.slice(from.lastIndexOf("/") + 1).replace(/\.md$/, "");
-    const tag = piece.address.slice(piece.address.indexOf("#") + 1).replace(/\//g, " ");
-    let path = "";
-    for (let i = 1; ; i++) { path = `${dir}/${base} ${tag}${i > 1 ? " " + i : ""}.md`; if (!this.app.vault.getAbstractFileByPath(path)) break; }
-    const body = piece.kind === "code" ? [BT + piece.lang, piece.text, BT] : [piece.text];
-    const text = ["---", "domvec: " + (piece.kind === "code" ? "code-output" : "piece"), "from: " + JSON.stringify(piece.address), "---", "", ...body, ""].join(NL);
-    await this.create("notebook", { path, text });
-    const c = this.panelOf(path)?.card, plane = this.host.plane();
-    if (c && plane) {
-      const r = plane.getBoundingClientRect();
-      c.style.right = "auto";
-      c.style.left = `${Math.round(at.x - r.left)}px`;
-      c.style.top = `${Math.round(at.y - r.top)}px`;
-      clampToPlane(c, plane);
-    }
-    this.pullStats.pulled++; this.pullStats.last = { path, address: piece.address, kind: piece.kind, lines: piece.lines || null };
-    return path;
-  }
   /** A terminal cell: its note on top (what it is for), a live PowerShell
    *  session beneath, in the same card -- so it snaps like any cell. */
   private async terminalMount(card: HTMLElement, Leaf?: any): Promise<() => void> {
@@ -1168,86 +1096,6 @@ export class PlaneDesk {
       }
     }
     return order;
-  }
-  /** A chat cell asked (PLUGIN_GOAL 134): its text the prompt, the cells
-   *  magnetized around it (recursively, truncated) the ONLY context; the reply
-   *  a separate response cell snapped beneath it, written token by token. */
-  async askChat(path: string): Promise<string> {
-    const f = this.app.vault.getAbstractFileByPath(path) as TFile | null;
-    const p = this.panelOf(path);
-    if (!f || !p || !this.host.chatStream) return "";
-    const strip = (t: string) => t.replace(/^---[\s\S]*?---\s*/, "").trim();
-    const prompt = strip(await this.app.vault.read(f));
-    const ctx: string[] = [];
-    let budget = 6000;
-    const order = this.compileOrder(path).filter((q) => q !== path);
-    const rest = this.magnetized(path).filter((q) => !order.includes(q));
-    this.chatStats.order = order.slice();
-    for (const q of [...order, ...rest]) {
-      const g = this.app.vault.getAbstractFileByPath(q) as TFile | null;
-      if (!g || budget <= 0) continue;
-      const t = strip(await this.app.vault.read(g)).slice(0, budget);
-      if (t) { ctx.push(t); budget -= t.length; }
-    }
-    this.chatStats.asks++; this.chatStats.context_cells = ctx.length;
-    const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-    let rp = "";
-    for (let i = 1; ; i++) { rp = `${dir ? dir + "/" : ""}${f.basename} reply ${i}.md`; if (!this.app.vault.getAbstractFileByPath(rp)) break; }
-    await this.create("notebook", { path: rp, text: RESPONSE_HEAD });
-    const rc = this.panelOf(rp)?.card, pc = p.card;
-    if (rc) {
-      rc.style.right = "auto"; rc.style.left = pc.style.left || `${pc.offsetLeft}px`;
-      rc.style.top = `${pc.offsetTop + pc.offsetHeight}px`;
-      rc.dataset.magnetTop = path;
-    }
-    const rf = this.app.vault.getAbstractFileByPath(rp) as TFile;
-    const editor: any = (this.panelOf(rp)?.leaf?.view as any)?.editor;
-    const t0 = performance.now(); let first = 0, n = 0;
-    const pins = this.host.pins ? this.host.pins(path) : [];
-    const reply = await this.host.chatStream(prompt, ctx, (tok) => {
-      n++; if (!first) first = performance.now() - t0;
-      if (editor) { const end = editor.offsetToPos(editor.getValue().length); editor.replaceRange(tok, end); }
-    }, { session: path, pins });
-    if (!editor) await this.app.vault.modify(rf, RESPONSE_HEAD + reply);
-    this.chatStats.tokens += n; this.chatStats.last_ms = Math.round(performance.now() - t0); this.chatStats.first_token_ms = Math.round(first);
-    await this.spawnCodeCells(rp, reply);
-    return reply;
-  }
-
-  /**
-   * Each fenced code block of a chat reply becomes its OWN code cell, snapped
-   * under the reply (PLUGIN_GOAL 135(c): "SLM model outputs of code artifacts
-   * should automatically render and register within the chat context as their
-   * own pickable/pullable magnetic nodes"). They are magnetized, so they are
-   * the chat's context too, and can be pulled away like any cell. Planted
-   * `plantNoCodeCells`: the code stays inside the reply only.
-   */
-  plantNoCodeCells = false;
-  codeCellStats = { spawned: 0 };
-  async spawnCodeCells(replyPath: string, reply: string): Promise<string[]> {
-    if (this.plantNoCodeCells) return [];
-    const NL = String.fromCharCode(10), BT = String.fromCharCode(96).repeat(3);
-    const re = new RegExp(BT + "([\\w+-]*)" + NL + "([\\s\\S]*?)" + BT, "g");
-    const made: string[] = [];
-    const dir = replyPath.includes("/") ? replyPath.slice(0, replyPath.lastIndexOf("/")) : "";
-    const base = replyPath.slice(replyPath.lastIndexOf("/") + 1).replace(/\.md$/, "");
-    let m: RegExpExecArray | null, i = 0, above = replyPath;
-    while ((m = re.exec(reply))) {
-      const lang = m[1] || "python", code = m[2].replace(/\s+$/, "");
-      if (!code.trim()) continue;
-      i++;
-      const path = `${dir ? dir + "/" : ""}${base} code ${i}.md`;
-      if (this.app.vault.getAbstractFileByPath(path)) continue;
-      await this.create("notebook", { path, text: ["---", "domvec: code-output", "from: " + replyPath, "---", "", BT + lang, code, BT, ""].join(NL) });
-      const c = this.panelOf(path)?.card, a = this.panelOf(above)?.card;
-      if (c && a) {
-        c.style.right = "auto"; c.style.left = a.style.left || `${a.offsetLeft}px`;
-        c.style.top = `${a.offsetTop + a.offsetHeight}px`;
-        c.dataset.magnetTop = above;
-      }
-      above = path; made.push(path); this.codeCellStats.spawned++;
-    }
-    return made;
   }
 
   /**

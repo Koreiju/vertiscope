@@ -232,9 +232,7 @@ export function readingViewRunButtons(host: RunHost) {
         refs,
         lang,
         code: cellSource(code.textContent || ""),
-        line: ctx.getSectionInfo(pre)?.lineStart
-          ?? (Number((pre.closest(".domvec-chatui-block") as HTMLElement | null)?.dataset.line ?? NaN) >= 0
-              ? Number((pre.closest(".domvec-chatui-block") as HTMLElement).dataset.line) : -1),
+        line: ctx.getSectionInfo(pre)?.lineStart ?? -1,
         path: ctx.sourcePath || "",
       });
       const bar = el.ownerDocument.createElement("div");
