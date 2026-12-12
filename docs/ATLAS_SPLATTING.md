@@ -163,3 +163,74 @@ regions of the model's space it passes through.
 - Zhou et al., *Feature 3DGS* (CVPR 2024), compressed feature fields on Gaussians: https://arxiv.org/pdf/2312.03203v2
 - Ren, Hohman, Lin, Moritz, *Embedding Atlas* (Apple, 2025): https://arxiv.org/pdf/2505.06386
 - Rathore et al., *TopoAct* (neighbourhood distortion in activation atlases): https://arxiv.org/pdf/1912.06332
+
+## 6. Splats as distributions (266) -- further research and what it changes
+
+### 6.1 What exists
+
+- **Splatting as dimensionality reduction already exists.** Topo-GS (2026) treats a
+  projection as a volumetric reconstruction with 3D Gaussian splatting, to show
+  continuous density instead of points. A 2020 visual-analysis paper summarises
+  high-dimensional data as Gaussian mixtures and draws them by splatting
+  anisotropic 3D Gaussians. So, as you suspected, "splat the data" is not new.
+- **Concepts as distributions already exist.** Gaussian embeddings (Vilnis and
+  McCallum, 2015) give each word a mean AND a covariance: broad concepts get
+  large Gaussians that enclose narrow ones, and the asymmetric KL divergence
+  between them reads as containment ("lion" inside "animal"). Mixtures
+  (word2gm) give a polysemous word one Gaussian per sense.
+- **Activation maps exist without splatting.** VISTA (2024) maps a Gemma-2-2B
+  residual layer as a visual cartography; Google PAIR and Neuronpedia map
+  sparse-autoencoder features with UMAP; HUMAP builds multi-resolution UMAP
+  hierarchies; Utah's SAE study warns that UMAP compresses and distorts.
+
+What I did not find: anything that splats a model's **activation
+distributions**, multimodal, as an interpretability atlas -- and nothing that
+splats the distributions produced by **computation readouts**. That is where
+the novelty sits.
+
+### 6.2 What 266 changes in the design: a splat IS a distribution
+
+Section 3.1 built a splat from its members' POSITIONS. 266 asks for more: the
+splat captures the distribution of ACTIVATIONS. Gaussian embeddings say what
+that means:
+
+- **Size = activation spread.** A splat's size comes from how varied the
+  activations in it are (the trace of their covariance in the latent), not
+  only from where they sit. A broad region (many different activations: a
+  general concept, a mixed modality) draws large; a tight one (near-identical
+  activations: a specific token, a repeated pattern) draws small and sharp.
+  This is Gaussian embeddings' "broad concepts enclose narrow ones", read off
+  the model instead of trained.
+- **Shape = activation principal direction.** The splat's long axis follows the
+  activation covariance's leading direction, mapped through the layout.
+- **Readout distributions.** A notebook cell run over a stream of samples (the
+  reservoir's rollout) produces a DISTRIBUTION of readouts, and so of
+  activations. That distribution is one splat: its mean placed in the atlas,
+  its covariance its shape. A cell whose outputs vary widely is a large splat;
+  a deterministic cell, a point. Containment between splats (KL, as Gaussian
+  embeddings use it) then says which computation steps' outputs fall inside
+  another's -- the computation graph read as nesting distributions.
+- **The MNN hub.** Agent c's mutual-nearest-neighbour matching stays the
+  multimodal hub: the radius field (3.3) is where modalities' distributions
+  overlap.
+
+### 6.3 Next steps
+
+1. Server: per cell, the covariance of its members' activations in the 16-d
+   latent (trace for size, leading direction for shape), O(delta) like the mean.
+2. Plugin: splat size from activation spread; check: a planted cell of
+   identical activations draws small, a planted mixed cell draws large.
+3. Readout splats: a cell run over N samples posts its readouts' latent mean
+   and covariance as one splat (extends the note-program feed, `f277a86`).
+4. Containment by KL between readout splats, drawn as nesting.
+
+### 6.4 Sources (section 6)
+
+- Topo-GS (2026): https://arxiv.org/pdf/2605.17011
+- Gaussian-mixture summaries splatted as anisotropic 3D Gaussians (2020): https://arxiv.org/pdf/2008.09544
+- Vilnis and McCallum, *Word Representations via Gaussian Embedding*: https://arxiv.org/pdf/1412.6623
+- word2gm (Gaussian mixtures for polysemy): https://www.github.com/benathi/word2gm
+- VISTA, visual cartography of neural representations: https://arxiv.org/pdf/2412.02412
+- Google PAIR SAE explorable: https://pair.withgoogle.com/explorables/sae/
+- Visual exploration of SAE feature relationships (Utah, 2025): https://arxiv.org/pdf/2511.06048
+- Splats as two-layer networks (2025): https://arxiv.org/pdf/2511.14042
