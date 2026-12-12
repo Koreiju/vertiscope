@@ -23051,6 +23051,26 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "SPLAT-CONTINUITY",
+      asks: "the atlas is a continuous field of splats, not cards (264, 265): each splat's colour comes from its mean activation, so nearest-neighbour splats differ in colour less than the same splats with colours shuffled among them; planted plantShuffle is that null arm",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const L = v?.atlasLayer;
+          if (!L) return { error: "no atlas layer" };
+          const data = await v.sidecar.atlasCells().catch(() => null);
+          const n = (data?.levels || []).reduce((s, l) => s + (l.cells || []).length, 0);
+          if (n < 20) return { error: "too few cells to measure", cells: n };
+          const arm = (planted) => { L.plantShuffle = planted; try { L.show(data, L.radius || 300); return { planted, delta: +L.stats.nnColourDelta.toFixed(4), splats: L.stats.cells }; } finally { L.plantShuffle = false; } };
+          const clean = arm(false), shuffled = arm(true);
+          L.show(data, L.radius || 300); L.setVisible(v.atlasOn);
+          return { clean, planted: shuffled, ratio: +(clean.delta / Math.max(shuffled.delta, 1e-9)).toFixed(3) };
+        })()`, { timeout: 30000 });
+        const pass = !got.error && got.ratio < 0.8;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {

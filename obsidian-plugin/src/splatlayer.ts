@@ -67,7 +67,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "" };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -119,6 +119,19 @@ export class SplatLayer {
       mesh.visible = false;
       this.group.add(mesh);
       this.levels.push({ resolution: l.resolution, cells, mesh, centres, radii });
+      // Continuity (265): the mean colour difference between each splat and its nearest
+      // neighbour in space, on the finest level. A field is continuous when this is well
+      // below the same splats with colours shuffled (the planted null arm).
+      if (l === lv[lv.length - 1]) {
+        let sum = 0, n = 0;
+        for (let i = 0; i < centres.length; i++) {
+          let bj = -1, bd = Infinity;
+          for (let j = 0; j < centres.length; j++) if (j !== i) { const d = centres[i].distanceToSquared(centres[j]); if (d < bd) { bd = d; bj = j; } }
+          if (bj < 0) continue;
+          sum += Math.hypot(col[i * 3] - col[bj * 3], col[i * 3 + 1] - col[bj * 3 + 1], col[i * 3 + 2] - col[bj * 3 + 2]); n++;
+        }
+        this.stats.nnColourDelta = n ? sum / n : 0;
+      }
     }
     this.levels.sort((a, b) => a.resolution - b.resolution);
     this.stats.levels = this.levels.length;
