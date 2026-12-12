@@ -96,7 +96,8 @@ const SEED_PAGES = [
   "https://en.wikipedia.org/wiki/Suffix_tree",
 ];
 /** The test sidecar's port: beside the working one, never instead of it. */
-const TEST_PORT = 8790;
+// 8794: the worker is port+100, and 8790+100 is the atlas server's 8890.
+const TEST_PORT = 8794;
 
 /**
  * The last run, kept on the WINDOW, which outlives the plugin. A runner that
@@ -1208,7 +1209,9 @@ export class Verifier {
       // gates (G-111). The reader's own sidecar is started elsewhere and keeps
       // whatever flags the reader chose.
       "--enact",
-    ], { cwd: base, windowsHide: true,
+    // The vault in use is not the repo: python imports domvec from the repo root
+    // ("No module named domvec.obsidian" from Downloads\test, 2026-12-12).
+    ], { cwd: (window as any).__domvecRepoRoot || base, windowsHide: true,
          // A latent window of seconds, so G-129's refit can be watched in a run.
          env: { ...(window as any).process.env, PYTHONIOENCODING: "utf-8", DOMVEC_LATENT_S: "20" } });
     child.stdout?.pipe(log);
