@@ -8340,3 +8340,9 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > not sure if fourier spectra for sound could be the umap embedding projector equivalent of multimodal, along with the various parameters for materials and textures we've been trying to add as projector dimensions as well.
 
 *Read as (268), mine, a question rather than a decision: could sound's Fourier spectrum be the UMAP projector's multimodal channel, in the same way the material and texture parameters (`hsv` 6-channel `matPack`) are extra projector dimensions? I.e. each point gets a spectrum (sound) as well as a material, both read off the same embedding. Left open. User, same day: "these items on materials and sound are for the umap projector, not the activation atlas, which is its own research and merits." So 268 is about the UMAP projector's chunk nodes only.*
+
+### 269. Transients and higher-dimensional spectra: cheap foley and visual textures on the projector's nodes (2026-12-12)
+
+> transients (attack, decay, sustain, looping, etc) could also be captured, along with (for example) some higher-dimensional fourier spectra so that we can get this cheap "foley' sound effects and visual textures on what used to be xyzhsv nodes with glows.
+
+*Read as (269), mine: on the UMAP projector's nodes (268's correction applies), the projector also yields (a) an envelope (attack, decay, sustain, release, looping) and (b) a spectrum of more dimensions than hsv's six, so a node is a cheap foley sound and a visual texture, no longer an xyz+hsv point with a glow.*

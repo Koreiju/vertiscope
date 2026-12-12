@@ -4,6 +4,15 @@
 let ac: AudioContext | null = null;
 
 /** hsv[0] (hue, degrees 0..360) -> a pentatonic pitch over two octaves from 220 Hz; hsv[1..5] -> harmonics 2..6. */
+export interface Envelope { attack: number; decay: number; sustain: number; release: number; loopHz: number }
+/** 269: transients from the material the node is drawn with (hsv[3..5] = roughness,
+ *  metalness, iridescence), so sight and sound agree: rough scrapes in slowly, metal
+ *  rings long, iridescence shimmers (a looping tremolo). Seconds and Hz. */
+export function nodeEnvelope(hsv: number[]): Envelope {
+  const [r, m, i] = hsv.slice(3, 6).map((v) => Math.min(1, Math.max(0, v || 0)));
+  return { attack: 0.005 + 0.12 * r, decay: 0.08 + 0.9 * m, sustain: 0.15 + 0.5 * m, release: 0.1 + 0.6 * m, loopHz: i > 0.5 ? 4 + 10 * (i - 0.5) : 0 };
+}
+
 export function nodeSpectrum(hsv: number[] | null | undefined): { hz: number; amp: number[] } | null {
   if (!hsv || hsv.length < 6) return null;
   const steps = [0, 2, 4, 7, 9], k = Math.min(9, Math.max(0, Math.round((((hsv[0] % 360) + 360) % 360) / 360 * 9)));
@@ -11,7 +20,7 @@ export function nodeSpectrum(hsv: number[] | null | undefined): { hz: number; am
   return { hz, amp: [1, ...hsv.slice(1, 6).map((v) => Math.min(1, Math.max(0, v)))] };
 }
 
-/** Play a node's spectrum for 0.2 s; returns it (null when the node has no channels). */
+/** Play a node's spectrum under its envelope; returns it (null when the node has no channels). */
 export function playNode(hsv: number[] | null | undefined): { hz: number; amp: number[] } | null {
   const s = nodeSpectrum(hsv);
   if (!s) return null;
@@ -19,8 +28,17 @@ export function playNode(hsv: number[] | null | undefined): { hz: number; amp: n
     const a = ac || (ac = new AudioContext()), o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
     o.setPeriodicWave(a.createPeriodicWave(new Float32Array(s.amp.length + 1), Float32Array.from([0, ...s.amp])));
     o.frequency.value = s.hz;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.04, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-    o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.22);
+    const e = nodeEnvelope(hsv!), peak = 0.04, end = t + e.attack + e.decay + e.release;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + e.attack);
+    g.gain.exponentialRampToValueAtTime(peak * e.sustain, t + e.attack + e.decay);
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    if (e.loopHz) {                       // the loop: a tremolo on the gain
+      const lfo = a.createOscillator(), depth = a.createGain();
+      lfo.frequency.value = e.loopHz; depth.gain.value = peak * 0.4;
+      lfo.connect(depth).connect(g.gain); lfo.start(t); lfo.stop(end);
+    }
+    o.connect(g).connect(a.destination); o.start(t); o.stop(end + 0.02);
   } catch { /* no audio device */ }
   return s;
 }
