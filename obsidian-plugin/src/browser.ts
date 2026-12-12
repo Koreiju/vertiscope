@@ -2968,7 +2968,7 @@ export class BrowserView extends ItemView {
       drainBack = performance.now();
       // Pushed: it arrives (or has arrived) on the console channel, in order.
       if (payload && payload.pushed) { prof.drop(trace); return; }
-      await this.absorbDrain(payload, url, trace, drainStart, drainBack, wv.getTitle() || "");
+      await this.absorbDrain(payload, url, trace, drainStart, drainBack, this.titleOf(wv, url));
     } catch (e) {
       // The realm goes away on navigation and the handle with it. That is
       // ordinary, not an error: the next tick reboots into the new document.
@@ -3039,7 +3039,7 @@ export class BrowserView extends ItemView {
         const inPage = (inpage.drain || 0) + (inpage.boxes || 0) + (inpage.pictures || 0);
         // How long it sat in the host's queue before being absorbed (G-90).
         prof.stage(trace, "pump_wait", performance.now() - at);
-        await this.absorbDrain(p, url, trace, at - inPage - transit, at, wv.getTitle() || "");
+        await this.absorbDrain(p, url, trace, at - inPage - transit, at, this.titleOf(wv, url));
       }
     } catch (e) {
       this.say(`live · ${String(e).slice(0, 80)}`);
@@ -3052,6 +3052,15 @@ export class BrowserView extends ItemView {
    * One drain into the GUI, pulled or pushed: the force tree, the overlay's
    * outlines, the 3D stream, and the store's capture queued behind them.
    */
+  /** The page title, asked of the webview once per url and then cached: getTitle() is a
+   *  synchronous IPC and every drain asked it -- part of 1.8 s of sendSync in 20 s of a
+   *  notebook's full scans (lag_watch, 2026-12-12). "page-title-updated" refreshes it. */
+  private titleCache = { url: "", title: "" };
+  private titleOf(wv: any, url: string): string {
+    if (this.titleCache.url !== url || !this.titleCache.title) this.titleCache = { url, title: wv.getTitle() || "" };
+    return this.titleCache.title;
+  }
+
   private async absorbDrain(payload: any, url: string, trace: any, drainStart: number,
                             drainBack: number, title: string): Promise<void> {
     const prof = profiler();

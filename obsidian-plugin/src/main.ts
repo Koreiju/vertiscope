@@ -1432,7 +1432,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         // started then read 0 passes (2026-12-12). Wait until the cell shows the new address
         // and has stopped loading, up to 20 s.
         const want = a.go.replace(/[#?].*$/, "").replace(/\/+$/, "");
-        for (let t0 = Date.now(); Date.now() - t0 < 20000; await new Promise((r) => window.setTimeout(r, 250))) {
+        for (let t0 = Date.now(); Date.now() - t0 < 20000; await new Promise((r) => window.setTimeout(r, 1000))) {   // 1 s: each check is a synchronous IPC (lag_watch)
           let at = "", loading = true;
           try { at = String(wv?.getURL?.() || ""); loading = !!wv?.isLoading?.(); } catch { /* not attached yet */ }
           if (!loading && at.replace(/[#?].*$/, "").replace(/\/+$/, "").startsWith(want.slice(0, 40))) break;
