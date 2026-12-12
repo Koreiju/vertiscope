@@ -490,7 +490,17 @@ export class GraphView extends ItemView {
     this.egoHoverId = id;
     window.clearTimeout(this.egoHoverTimer);
     this.egoBoard?.remove(); this.egoBoard = null;
-    if (!cn) return;
+    // One preview (2026-12-11): an ego orb opens the same Obsidian preview as a world
+    // node -- its note, or its pinned chunk -- with the same tools. Planted
+    // `__domvecPlantEgoBoard`: the old board of ours.
+    const unified = !(window as any).__domvecPlantEgoBoard;
+    if (!cn) { if (unified) this.leavePreview(); return; }
+    if (unified) {
+      window.clearTimeout(this.previewLeaveTimer);
+      const web = cn.kind === "web" ? String(cn.id).replace(/^craft:web:/, "") : "";
+      const tgt = web ? { id: web, url: cn.world?.url || "" } : cn.path ? { id: cn.id, notePath: cn.path } : null;
+      if (tgt) { this.egoHoverTimer = window.setTimeout(() => void this.previewNode(tgt), 350); return; }
+    }
     this.egoHoverTimer = window.setTimeout(() => void this.showEgoBoard(cn, x, y), 350);
   }
   /** The canvas a craft node stands for, at its rank: [level, title, lines]. */
@@ -3821,6 +3831,7 @@ export class GraphView extends ItemView {
       if (!this.plantCloseOnLeave) this.expireHoverPanels();
     };
     if (!isChunk) {
+      if (!this.plantHoverBillboard) this.leavePreview();
       if (this.hoverBbPending === "-" || !this.hoverBb) return;
       window.clearTimeout(this.hoverBbTimer);
       this.hoverBbPending = "-";
@@ -3835,6 +3846,7 @@ export class GraphView extends ItemView {
       return;
     }
     if (this.hoverBbPending === target.id) return;
+    window.clearTimeout(this.previewLeaveTimer);
     window.clearTimeout(this.hoverBbTimer);
     this.hoverBbPending = target.id;
     // Fetched NOW, during the dwell, so the panel draws from the cache.
@@ -8835,7 +8847,7 @@ export class GraphView extends ItemView {
    *  note -- the same preview an in-text link shows -- not a panel of ours.
    *  Planted `plantHoverBillboard`: the old hover billboard. */
   plantHoverBillboard = false;
-  hoverPreviewStats = { shown: 0, notes_made: 0 };
+  hoverPreviewStats: any = { shown: 0, notes_made: 0, tools: 0, left: 0 };
   async chunkNotePath(cid: string): Promise<string> {
     const folder = "domvec/chunks", path = `${folder}/${String(cid).replace(/[^\w.-]+/g, "_")}.md`;
     const vault = this.app.vault;
@@ -8849,15 +8861,62 @@ export class GraphView extends ItemView {
     }
     return path;
   }
-  private async previewNode(target: any): Promise<void> {
+  /** Set by Obsidian: the popover a hover-link opened with this view as its parent. */
+  hoverPopover: any = null;
+  previewCid = "";
+  /** The one hover preview, for world nodes and ego orbs alike: moving to another node
+   *  REPLACES the popover (it used to stay on the first), and the popover carries the
+   *  node's tools -- close, minimise, similar, ego. Planted `plantPreviewSticks`: the old
+   *  behaviour, first popover kept. */
+  plantPreviewSticks = false;
+  async previewNode(target: any): Promise<void> {
     const cid = String(target.id).split("|")[0];
     if (cid.startsWith("f:")) return;
-    const path = await this.chunkNotePath(cid);
+    if (cid === this.previewCid && this.hoverPopover?.hoverEl?.isConnected) return;
+    if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
+    const path = target.notePath || await this.chunkNotePath(cid);
     const ev = this.lastPointerEvent;
     const el = this.canvasEl || this.contentEl;
+    this.previewCid = cid;
     this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: el, linktext: path, sourcePath: "" });
     this.hoverPreviewStats.shown++;
+    // Obsidian opens the popover after its own delay and sets `hoverPopover` on us.
+    for (let i = 0; i < 60 && !this.hoverPopover?.hoverEl?.isConnected; i++) await new Promise((r) => window.setTimeout(r, 75));
+    const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
+    if (!hel || hel.querySelector(".domvec-pop-tools") || this.previewCid !== cid) return;
+    const bar = createDiv({ cls: "domvec-pop-tools" });
+    hel.prepend(bar);
+    const btn = (text: string, title: string, fn: () => void) => {
+      const b = bar.createSpan({ cls: "domvec-pop-tool", text }); b.title = title;
+      b.onpointerdown = (e) => e.stopPropagation();
+      b.onclick = (e) => { e.stopPropagation(); fn(); };
+      return b;
+    };
+    const stored = this.storedCidOf(cid);
+    if (!target.notePath) {
+      btn("similar", "find chunks and notes similar to this one", () =>
+        this.searchField?.similar({ cid: stored, url: String(target.url || ""), preview: String(target.name || cid) }));
+      const ego = btn(this.egoTags?.has(stored) ? "ego ✓" : "ego", "tag this chunk into the ego", async () => {
+        const on = !this.egoTags?.has(stored);
+        if (await this.tagEgo(stored, on)) ego.setText(on ? "ego ✓" : "ego");
+      });
+    }
+    bar.createSpan({ cls: "domvec-pop-spacer" });
+    btn("–", "minimise", () => hel.toggleClass("is-minimised", !hel.hasClass("is-minimised")));
+    btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
+    this.hoverPreviewStats.tools = (this.hoverPreviewStats.tools || 0) + 1;
   }
+  /** Hover-off: the preview closes after a short grace unless the pointer is on it. */
+  private leavePreview(): void {
+    window.clearTimeout(this.previewLeaveTimer);
+    this.previewLeaveTimer = window.setTimeout(() => {
+      const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
+      if (!pop || !hel || hel.matches(":hover") || hel.hasClass("is-minimised")) return;
+      pop.hide?.(); this.hoverPopover = null; this.previewCid = "";
+      this.hoverPreviewStats.left = (this.hoverPreviewStats.left || 0) + 1;
+    }, 400);
+  }
+  private previewLeaveTimer = 0;
   /** Planted (G-174): the pointer glow runs only with remote media on, as before. */
   plantGlowNeedsMedia = false;
   plantAllPictures = false;
