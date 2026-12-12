@@ -83,7 +83,28 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
     if (now.split("#")[0] !== url.split("#")[0]) { try { v.go(url); } catch { /* the tab went away */ } }
     this.app.workspace.setActiveLeaf(leaf, { focus: true });
     this.poppedOut++;
+    // The page now lives in the tab: the cell stops drawing it (2026-12-11, a popped
+    // cell left a duplicate render in its note) and stands in with one line until the
+    // tab closes. Planted `__domvecPlantPopKeepsCell`: the cell keeps its own browser.
+    if (!(window as any).__domvecPlantPopKeepsCell) { this.popped = leaf; if (this.leaf) this.unmount(); this.standIn(); }
     return leaf;
+  }
+  /** The tab this cell was popped into, while it is open. */
+  popped: any = null;
+  private poppedAlive(): boolean {
+    if (this.popped && this.popped.view?.containerEl?.isConnected) return true;
+    if (this.popped) { this.popped = null; this.containerEl.querySelector(":scope > .domvec-nb-popped")?.remove(); }
+    return false;
+  }
+  private standIn(): void {
+    this.containerEl.querySelector(":scope > .domvec-nb-popped")?.remove();
+    const line = this.containerEl.createDiv({ cls: "domvec-nb-popped", text: "open in a tab ↗" });
+    line.onclick = (e) => { e.preventDefault(); e.stopPropagation(); if (this.poppedAlive()) this.app.workspace.setActiveLeaf(this.popped, { focus: true }); };
+    // Back in the cell when the tab closes.
+    const t = window.setInterval(() => {
+      if (!this.containerEl.isConnected) { window.clearInterval(t); return; }
+      if (!this.poppedAlive()) { window.clearInterval(t); if (this.containerEl.offsetWidth > 0) void this.mount(); }
+    }, 1000);
   }
 
   /**
@@ -96,7 +117,7 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
     notebookBrowsers.add(this);
     this.sizes = new ResizeObserver(() => {
       const shown = this.containerEl.offsetWidth > 0 && this.containerEl.offsetHeight > 0;
-      if (shown && !this.leaf) void this.mount();
+      if (shown && !this.leaf && !this.poppedAlive()) void this.mount();
       else if (!shown && this.leaf) this.unmount();
     });
     this.sizes.observe(this.containerEl);
