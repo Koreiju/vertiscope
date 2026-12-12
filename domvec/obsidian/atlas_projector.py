@@ -165,6 +165,7 @@ class AtlasProjector:
         place_path: str = "/atlas/place",
         remove_path: str = "/atlas/place/remove",
         delta_path: str = "/atlas/placement/delta",
+        scope_fn: Optional[Callable[[str, str], str]] = None,
     ) -> None:
         raw_url = (atlas_url or os.environ.get("DOMVEC_ATLAS_URL") or DEFAULT_ATLAS_URL).strip().rstrip("/")
         parsed = urlparse(raw_url)
@@ -188,6 +189,7 @@ class AtlasProjector:
         self.place_path: str = place_path
         self.remove_path: str = remove_path
         self.delta_path: str = delta_path
+        self.scope_fn: Optional[Callable[[str, str], str]] = scope_fn
 
         # Synchronization (`projector.py:300-360`)
         self.lock = threading.RLock()
@@ -433,6 +435,7 @@ class AtlasProjector:
             "unit_index": entry.get("unit_index"),
             "image_url": entry.get("image_url"),
             "xpath": str(entry.get("xpath") or entry.get("source_xpath") or ""),
+            "scope": str(entry.get("scope") or ("ego" if url.startswith("vault://") else "world")),
             "model": entry.get("model") or self._atlas_model,
             "layer": entry.get("layer") or self._atlas_layer,
         }
@@ -799,12 +802,17 @@ class AtlasProjector:
                 continue
             md = str(getattr(ch, "md", "") or "")
             img_urls = list(getattr(ch, "image_urls", ()) or ()) or _extract_image_urls(md)
+            if self.scope_fn is not None:
+                chunk_scope = "ego" if str(self.scope_fn(str(cid), url)).strip().lower() == "ego" else "world"
+            else:
+                chunk_scope = "ego" if url.startswith("vault://") else "world"
             live.append(
                 {
                     "cid": str(cid),
                     "url": url,
                     "xpath": str(getattr(ch, "xpath", "") or f"/chunk/{cid}"),
                     "text": md,
+                    "scope": chunk_scope,
                     "image_urls": img_urls,
                 }
             )

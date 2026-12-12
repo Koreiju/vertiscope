@@ -3665,6 +3665,11 @@ class _Handler(BaseHTTPRequestHandler):
                     else:
                         EGO["cids"].discard(cid)
                     ego_save(self.workspace)
+                    # The atlas re-scopes the chunk (world <-> ego) at once.
+                    from .projector import projector as _get_proj
+                    _p = _get_proj()
+                    if getattr(_p, "kind", "") == "atlas":
+                        _p.enqueue([cid])
                 self._send(200, {"urls": len(EGO["urls"]), "cids": sorted(EGO["cids"])})
             except Exception as exc:                # noqa: BLE001
                 self._send(500, {"error": "%s: %s" % (type(exc).__name__, exc)})
@@ -7651,7 +7656,10 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
                 # (DOMVEC_ATLAS_URL, default :8890). Down at start -> the page
                 # projector below, as the user chose (legacy stays the fallback).
                 from .atlas_projector import AtlasProjector as _AP
-                _ap = _AP()
+                ego_load(workspace)
+                # 261/262: a chunk is ego when tagged, when its url is a craft note, or a vault note.
+                _ap = _AP(scope_fn=lambda cid, url: "ego" if (cid in EGO["cids"] or url in EGO["urls"]
+                                                             or str(url).startswith("vault://")) else "world")
                 _ok = bool(_ap.health_check().get("ok")) and not _ap.fallback_to_legacy
                 _profile("projector_choice", {"asked": "atlas", "atlas_ok": _ok, "why": getattr(_ap, "fallback_reason", "")})
                 if _ok:
