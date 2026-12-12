@@ -47,3 +47,13 @@ def test_run_returns_where_each_step_landed():
     got = p.place_run("n.md", 1, "a", "b")
     assert set(got["pos"]) == set(got["placed"]) and got["pos"][got["placed"][0]] == [1.0, 2.0, 3.0]
     assert _proj([]).place_run("n.md", 1, "a", "b")["pos"] == {}   # server sent no positions
+
+
+def test_readout_of_is_precise_per_kind():
+    from domvec.obsidian.atlas_projector import readout_of
+    err = "-----\nZeroDivisionError   Traceback\n----> 1 1/0\n\nZeroDivisionError: division by zero"
+    assert readout_of({"error": err, "value": None}) == {"kind": "error", "text": "ZeroDivisionError: division by zero"}
+    assert readout_of({"error": "None", "value": "2", "stdout": "hi\n"}) == {"kind": "value", "text": "hi\n2"}
+    assert readout_of({"value": None, "stdout": "printed"}) == {"kind": "stdout", "text": "printed"}
+    assert readout_of({"value": "None", "stdout": ""}) == {"kind": "none", "text": ""}
+    assert readout_of(None)["kind"] == "none"

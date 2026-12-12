@@ -157,6 +157,25 @@ gives the cell its place:
   current readout; every sample's output goes to 3D. Only an external `{ref}` iterates.
 - **The terminal pane stays a stream** (NB §4a): a shell has no address; a cell does.
 
+### 4a. The readout, precisely (PLUGIN_GOAL 270, 2026-12-12)
+
+270 puts this first: the readouts must be precise and fully defined before they are the
+atlas's samples. One cell run yields ONE readout record, the same one the `nb-output`
+block shows, the perimeter places and the atlas receives:
+
+| field | meaning |
+|---|---|
+| `note`, `line` | the cell's address: the note and the fence's line |
+| `inputs` | the cids bound from the fence line's `{ref}`s (the forward map's sources) |
+| `readout.kind` | `error` (the run raised), `value` (it returned something), `stdout` (it only printed), `none` |
+| `readout.text` | for `error` the exception line (`ZeroDivisionError: division by zero`); for `value` stdout then the value; for `stdout` what it printed; never the string `None` |
+| `steps`, `pos` | the atlas ids placed (`cell_<k>` the code, `out_<k>` the readout) and where each landed |
+
+Code: `atlas_projector.readout_of(reply)` decides kind and text (tests in
+`tests/test_atlas_place_run.py`); the sidecar's `/kernel` route records it in
+`/atlas/paths`. Before this, an error run placed no readout at all and a returned `None`
+could be placed as the word "None".
+
 ## 5. The 3D side of the reservoir
 
 - **One representation, two places** (item 37, 2026-10-30: "2D/3D representations are shared,

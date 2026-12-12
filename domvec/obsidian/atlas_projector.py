@@ -129,6 +129,27 @@ def _extract_image_urls(md: str) -> List[str]:
     return out
 
 
+def readout_of(reply: dict) -> dict:
+    """270: a cell run's readout, precisely -- what the reservoir's perimeter and the
+    atlas receive. `kind` is "error" when the run raised (its readout is the error's
+    last line, the exception and message), "value" when it returned something,
+    "stdout" when it only printed, "none" otherwise; `text` is that readout verbatim
+    (stdout then value for "value"). Never the string "None"."""
+    r = reply if isinstance(reply, dict) else {}
+    err = r.get("error")
+    if err and str(err) != "None":
+        lines = [l for l in str(err).strip().splitlines() if l.strip()]
+        return {"kind": "error", "text": lines[-1] if lines else str(err)}
+    val = r.get("value")
+    val = None if val is None or str(val) == "None" else str(val)
+    out = str(r.get("stdout") or "").strip()
+    if val is not None:
+        return {"kind": "value", "text": "\n".join(x for x in (out, val) if x)}
+    if out:
+        return {"kind": "stdout", "text": out}
+    return {"kind": "none", "text": ""}
+
+
 class AtlasProjector:
     """Drop-in replacement for `domvec.obsidian.projector.PageProjector` backed by SEAM-A's HTTP API.
 

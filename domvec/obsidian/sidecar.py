@@ -5050,7 +5050,9 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception:                       # noqa: BLE001
                 feed = None
             if feed is not None:
-                _out = "\n".join(str(reply.get(k) or "") for k in ("stdout", "value")).strip()
+                from .atlas_projector import readout_of
+                _ro = readout_of(reply)
+                _out = _ro["text"]
                 _ins = [str(i.get("cid") if isinstance(i, dict) else i) for i in (bound.get("inputs") or [])]
                 _line = int(body.get("line") or -1)
 
@@ -5059,6 +5061,7 @@ class _Handler(BaseHTTPRequestHandler):
                     if got.get("placed"):
                         ATLAS_PATHS.append({"note": note, "line": line, "inputs": ins,
                                             "steps": got["placed"], "pos": got.get("pos") or {},
+                                            "readout": _ro,
                                             "at": time.time()})
                         del ATLAS_PATHS[:-500]
                 threading.Thread(target=_feed_run, name="domvec-atlas-run", daemon=True).start()
