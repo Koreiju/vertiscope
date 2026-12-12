@@ -196,6 +196,22 @@ def view(v):
     _domvec_asks.append({"view": str(v)})
     return {"asked": "view", "view": str(v), "pending": True}
 
+class _Settings:
+    """settings: the workspace's own controls (254: module.code.settings).
+    fly_to(cid), unfold(url), view('first'|'third'), attach(cid), ego()."""
+    fly_to = staticmethod(focus)
+    unfold = staticmethod(unfold)
+    view = staticmethod(view)
+    attach = staticmethod(attach)
+    ego = staticmethod(ego)
+
+    def __repr__(self):
+        return "settings: fly_to, unfold, view, attach, ego"
+
+
+settings = _Settings()
+
+
 def run_role(role, prompt=None, cid=None, timeout=600, **inputs):
     """A local model ROLE run, TYPED (THROUGH_STACK_SYNTHESIS 1a-b): `chat`, `coder`,
     `code`, `plan`, `long` over a prompt -> {prose, code}; `triplex` over a chunk (cid)

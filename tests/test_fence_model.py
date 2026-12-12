@@ -42,7 +42,7 @@ def test_a_file_no_runtime_runs_says_so(tmp_path, monkeypatch):
         lib.load("hermes")("x")
 
 
-@pytest.mark.parametrize("obj", [fence_model._Library, fence_model.chat, fence_model.jev, fence_model.embedder])
+@pytest.mark.parametrize("obj", [fence_model._Library, fence_model.chat, fence_model.jev, fence_model.embedder, __import__("domvec.fence_api", fromlist=["x"])._Settings])
 def test_help_under_250_tokens(obj):
     text = pydoc.render_doc(obj, renderer=pydoc.plaintext)
     assert len(text.split()) * 1.3 < 250, len(text.split())
