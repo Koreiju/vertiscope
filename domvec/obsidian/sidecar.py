@@ -3037,7 +3037,7 @@ class _Handler(BaseHTTPRequestHandler):
                         from .projector import projector as _get_proj
                         proj = _get_proj()
                         if proj is not None and hasattr(proj, "save_if_dirty"):
-                            proj.save_if_dirty(min_quiet_s=0.0, min_interval_s=0.0)
+                            proj.save_if_dirty(self.workspace, force=True)  # both projectors take (workspace, force)
                     except Exception as e:          # noqa: BLE001 -- exit anyway, but say the projection was not saved
                         print("domvec sidecar: projector save at shutdown failed: %r" % e, file=sys.stderr, flush=True)
                     _profile("shutdown", {"waited_s": round(time.time() - asked, 1), "stop": stop_all})

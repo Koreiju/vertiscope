@@ -11607,6 +11607,8 @@ export class GraphView extends ItemView {
       path: n.path ?? "",
       name: n.title || n.url,
       url: n.url,
+      // hsv + the projector's material channels ([3..]), read by materials.
+      hsv: (n as any).hsv,
       // The fitted position as a SEEDING, not a pin (`G-20`).
       //
       // These were `fx/fy/fz`, which hold a node exactly where the projection
