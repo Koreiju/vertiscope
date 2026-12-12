@@ -978,13 +978,20 @@ class AtlasProjector:
                 if live:
                     try:
                         # Batched: one request of every chunk timed out on a real store.
-                        for k in range(0, len(live), 512):
-                            _, resp = self._http_json(
-                                "POST",
-                                self.place_path,
-                                {"chunks": live[k:k + 512], "refit": bool(fresh) and k == 0, "transient": False},
-                            )
-                            self._apply_v17_response(resp, full_reset=bool(fresh) and k == 0)
+                        # The first batch is a refit: the atlas builds its envelope there and
+                        # refuses any placement before one exists. Model-bound, so the HTTP
+                        # timeout is lifted for the hydration.
+                        was_t, self.timeout_s = self.timeout_s, max(self.timeout_s, 600.0)
+                        try:
+                            for k in range(0, len(live), 256):
+                                _, resp = self._http_json(
+                                    "POST",
+                                    self.place_path,
+                                    {"chunks": live[k:k + 256], "refit": k == 0, "transient": False},
+                                )
+                                self._apply_v17_response(resp, full_reset=k == 0)
+                        finally:
+                            self.timeout_s = was_t
                     except AtlasProjectorError:
                         return {
                             "ok": False,
