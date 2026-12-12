@@ -7683,6 +7683,33 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
                     dims=3, centroid=_os.environ.get("DOMVEC_PAGE_CENTROID", "semantic"))
             else:
                 _projector.PROJECTOR = _projector.ChunkProjector(dims=3)
+            # 263: the atlas is a second consumer of the same stream, beside the world's
+            # projector -- not a replacement for it (atlas mode emptied the UMAP view).
+            # Every enqueue reaches both; DOMVEC_ATLAS_FEED=0 turns it off.
+            if _which != "atlas" and _os.environ.get("DOMVEC_ATLAS_FEED", "1") != "0":
+                try:
+                    from .atlas_projector import AtlasProjector as _AP
+                    ego_load(workspace)
+                    _feed = _AP(scope_fn=lambda cid, url: "ego" if (cid in EGO["cids"] or url in EGO["urls"]
+                                                                    or str(url).startswith("vault://")) else "world")
+                    if _feed.health_check().get("ok") and not _feed.fallback_to_legacy:
+                        _feed.start(workspace, work_lock=_WORK_LOCK, fit_lock=_FIT_LOCK)
+                        # start() only loads; fit() hydrates the atlas from the store.
+                        threading.Thread(target=lambda: _feed.fit(workspace), name="domvec-atlas-hydrate",
+                                         daemon=True).start()
+                        _main = _projector.PROJECTOR
+                        _enq = _main.enqueue
+                        def _both(cids, _enq=_enq, _feed=_feed):
+                            try:
+                                _feed.enqueue(list(cids))
+                            except Exception:           # noqa: BLE001 -- the atlas is optional
+                                pass
+                            return _enq(cids)
+                        _main.enqueue = _both
+                        _main.atlas_feed = _feed
+                        _profile("atlas_feed", {"on": True})
+                except Exception as exc:                # noqa: BLE001
+                    _profile("atlas_feed", {"on": False, "why": "%s: %s" % (type(exc).__name__, exc)})
             _projector.PROJECTOR.on_batch = lambda r: _profile("project", r)
             _projector.PROJECTOR.on_fit = lambda r: _profile("projector_fit", r)
             _projector.PROJECTOR.start(workspace, work_lock=_WORK_LOCK,
