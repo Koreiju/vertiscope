@@ -33,7 +33,7 @@ import type { CentralDiff } from "./types";
 import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
-import { UnitPointLayer, parseUnitId } from "./unitlayer";
+import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
 import { AtlasLayer } from "./atlaslayer";
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
