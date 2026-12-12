@@ -1157,9 +1157,10 @@ export class GraphView extends ItemView {
           ? `${forceText()} · the projector has nothing to place yet`
           : (layout.note || "nothing to place yet"));
         // Ask again: a fresh store gets its first fit once enough chunks
-        // have vectors, and nothing else would bring the pane to it.
+        // have vectors, and nothing else would bring the pane to it. Slow:
+        // an empty store polled every 3 s kept the projector busy for nothing.
         window.clearTimeout(this.retryLoad);
-        this.retryLoad = window.setTimeout(() => void load(), 3000);
+        this.retryLoad = window.setTimeout(() => void load(), 15000);
         return;
       }
       this.draw(canvas, layout);

@@ -7151,7 +7151,7 @@ class _Handler(BaseHTTPRequestHandler):
             # because the projector fits Euclidean space only.
             source = (parse_qs(parts.query).get("source") or [""])[0]
             if source != "legacy" and not spherical and want == 3:
-                from .layout import projected_chunk_layout, projected_page_layout
+                from .layout import projected_chunk_layout, projected_page_layout, _not_fitted_why
                 from .projector import projector as _get
                 proj = _get()
                 if proj is not None and refit_asked and not proj.fitting:
@@ -7186,9 +7186,11 @@ class _Handler(BaseHTTPRequestHandler):
                     # for the length of each refit, 2026-09-27.)
                     self._send(200, {"nodes": [], "edges": [], "n": 0,
                                      "level": level, "source": "projector",
-                                     "fitting": True,
+                                     # fitting only while a fit runs: an idle,
+                                     # empty projector polled every 3 s forever.
+                                     "fitting": bool(proj.fitting),
                                      "projector": proj.status(self.workspace),
-                                     "note": "the chunk projector is fitting"})
+                                     "note": _not_fitted_why()})
                     return
             if level == "page" and not refit_asked:
                 live_fit = _PAGE_FIT.get((want, spherical))
