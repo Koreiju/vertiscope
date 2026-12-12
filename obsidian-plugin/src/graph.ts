@@ -15,7 +15,7 @@
  * and draws them.
  */
 
-import { playNode } from "./projsound";
+import { padTo } from "./projsound";
 import { extractNotePyDefsRefs } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
@@ -3905,7 +3905,7 @@ export class GraphView extends ItemView {
       const pay: any = await this.chunkPayload(target.id);
       if (!(pay && pay.lines && pay.lines.length) && !getSnapshot(target.id)) { this.hoverStats.empty_skipped++; return; }
       if (this.hoverBbPending) { this.hoverStats.moved_on = (this.hoverStats.moved_on || 0) + 1; return; }   // the pointer moved on meanwhile
-      { const t = playNode(target.hsv); if (t) { this.hoverStats.tones = (this.hoverStats.tones || 0) + 1; this.hoverStats.lastHz = t.hz; } }   // 268
+      { const t = padTo(target.hsv); if (t) { this.hoverStats.tones = (this.hoverStats.tones || 0) + 1; this.hoverStats.lastHz = t.root; } }   // 268, 274: the pad glides to this node's chord
       if (!this.plantHoverBillboard) { await this.previewNode(target); return; }
       this.hoverBb = target.id;
       await this.openBillboard(target, false, true);

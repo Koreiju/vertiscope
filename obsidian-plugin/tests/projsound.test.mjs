@@ -26,3 +26,13 @@ test("269: with the embedding spectrum present, it is the harmonics (16 of them)
   assert.equal(s.amp.length, 17);
   assert.deepEqual(s.amp.slice(1), spec);
 });
+
+test("274: material picks the pad's chord quality; root an octave under the pluck", async () => {
+  const { nodeChord, nodeSpectrum } = await import("../src/projsound.ts");
+  const base = [0, 0.5, 0.5];
+  assert.deepEqual(nodeChord([...base, 0.9, 0, 0]).semis, [0, 3, 7, 12]);   // rough: minor
+  assert.deepEqual(nodeChord([...base, 0, 0.9, 0]).semis, [0, 4, 7, 11]);   // metal: maj7
+  assert.deepEqual(nodeChord([...base, 0, 0, 0]).semis, [0, 4, 7, 12]);
+  assert.equal(nodeChord([...base, 0, 0, 0]).root, nodeSpectrum([...base, 0, 0, 0]).hz / 2);
+  assert.equal(nodeChord([1, 2]), null);
+});

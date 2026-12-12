@@ -8382,3 +8382,13 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > an ambient pad base with chords would work better for sound embedding projector
 
 *Read as (274), mine: on the UMAP projector (not the atlas), replace per-node plinks with one continuous ambient pad whose chord follows what the pointer is over -- root from the node's hue, chord quality and colour from its material and spectrum -- gliding between chords rather than retriggering.*
+
+### 275. Priorities, in order (2026-12-12)
+
+> priorities: 
+>
+> 1. readout, notebooks, examples, observability and lag optimizations, code-smolity and code perplexity minimization 
+> 2. activation atlas from the readouts, well-researched and informed on representations, synesthetic activation, splatting and continuous activation raster efficiency, modality-respect, generative enhancements from activations to their model
+> 3. umap projector fallback chords/pad and materials/textures on notes (high-detail, from all our research, as much texture detail as well)
+
+*Read as (275), mine: this ordering binds over earlier build-order lists. 1 is the notebook/readout layer and its speed and smallness; 2 the atlas, fed by those readouts; 3 the projector's pad and textures.*

@@ -25,7 +25,48 @@ export function nodeSpectrum(hsv: number[] | null | undefined): { hz: number; am
   return { hz, amp: [1, ...bands.map((v) => Math.min(1, Math.max(0, v)))] };
 }
 
-/** Play a node's spectrum under its envelope; returns it (null when the node has no channels). */
+/** 274: the chord a node asks of the pad -- root from its hue (one octave below the
+ *  pluck), quality from its material: rough -> minor, metallic -> major seventh,
+ *  otherwise major; four voices, semitones above the root. */
+export function nodeChord(hsv: number[] | null | undefined): { root: number; semis: number[] } | null {
+  const s = nodeSpectrum(hsv);
+  if (!s) return null;
+  const [r, m] = hsv!.slice(3, 5).map((v) => Math.min(1, Math.max(0, v || 0)));
+  const semis = r > 0.6 ? [0, 3, 7, 12] : m > 0.6 ? [0, 4, 7, 11] : [0, 4, 7, 12];
+  return { root: s.hz / 2, semis };
+}
+
+/** 274: one continuous ambient pad -- four voices built once, never retriggered. A hover
+ *  glides the chord (2 s) and fades the pad in; ~2 s after the last hover it fades out.
+ *  The voices' timbre is the node's spectrum. Constant DSP cost, whatever the pointer does. */
+let pad: { osc: OscillatorNode[]; gain: GainNode; filt: BiquadFilterNode } | null = null;
+let padIdle = 0;
+export const padStats = { chords: 0, built: 0 };
+export function padTo(hsv: number[] | null | undefined): { root: number; semis: number[] } | null {
+  const c = nodeChord(hsv);
+  if (!c) return null;
+  try {
+    const a = ac || (ac = new AudioContext());
+    if (!pad) {
+      const gain = a.createGain(), filt = a.createBiquadFilter();
+      gain.gain.value = 0; filt.type = "lowpass"; filt.frequency.value = 900; filt.Q.value = 0.3;
+      filt.connect(gain).connect(a.destination);
+      const osc = c.semis.map((_, i) => { const o = a.createOscillator(); o.detune.value = (i - 1.5) * 6; o.connect(filt); o.start(); return o; });
+      pad = { osc, gain, filt }; padStats.built++;
+    }
+    const t = a.currentTime, sp = nodeSpectrum(hsv)!;
+    const wave = a.createPeriodicWave(new Float32Array(sp.amp.length + 1), Float32Array.from([0, ...sp.amp.map((x, i) => x / (i + 1))]));
+    pad.osc.forEach((o, i) => { o.setPeriodicWave(wave); o.frequency.setTargetAtTime(c.root * Math.pow(2, c.semis[i] / 12), t, 0.6); });
+    pad.gain.gain.setTargetAtTime(0.03, t, 0.8);
+    padStats.chords++;
+    window.clearTimeout(padIdle);
+    padIdle = window.setTimeout(() => { if (pad && ac) pad.gain.gain.setTargetAtTime(0, ac.currentTime, 1.2); }, 2000);
+  } catch { /* no audio device */ }
+  return c;
+}
+
+/** Play a node's spectrum under its envelope; returns it (null when the node has no channels).
+ *  Superseded on hover by `padTo` (274); kept for a one-shot cue. */
 export function playNode(hsv: number[] | null | undefined): { hz: number; amp: number[] } | null {
   const s = nodeSpectrum(hsv);
   if (!s) return null;
