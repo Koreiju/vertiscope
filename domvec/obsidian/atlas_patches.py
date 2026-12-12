@@ -77,7 +77,8 @@ def _unit_splat(sp: Optional[dict], extent: float) -> Optional[dict]:
     e = float(extent) or 1.0
     return {"mean": [float(v) / e for v in sp.get("mean") or [0, 0, 0]],
             "cov": [float(v) / (e * e) for v in sp.get("cov") or [0] * 6],
-            "n": int(sp.get("n") or 0), "latent": sp.get("latent")}
+            "n": int(sp.get("n") or 0), "latent": sp.get("latent"),
+            "spread": sp.get("spread")}   # 266: activation spread, latent units (not a length)
 
 
 def cells(url: str = ATLAS_URL, levels=(8, 16, 32), scope: Optional[str] = None,

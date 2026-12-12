@@ -15,7 +15,7 @@ import { selectLodLevel } from "./atlaslayer";
 
 export interface Splat { mean: number[]; cov: number[]; n: number; latent: number[] | null }
 export interface SplatCell { id: string; cid: string; text?: string; preview?: string; count: number;
-  modality: string; resolution: number; xyz: number[]; splat: Splat | null; mix?: Record<string, number> }
+  modality: string; resolution: number; xyz: number[]; splat: (Splat & { spread?: number | null }) | null; mix?: Record<string, number> }
 
 /** Latent -> colour: the first three latent axes as OKLab (L from axis 0, a/b from 1/2),
  *  so close activations get close colours. Planted `plantShuffle` (the null arm of the
@@ -42,6 +42,15 @@ export function splatRadius(sp: Splat | null, pitch: number): number {
   const tr = (sp.cov[0] + sp.cov[3] + sp.cov[5]) / 3;
   // At least about a cell, so neighbouring splats overlap and blend into one field.
   return Math.max(pitch * 0.9, 2 * Math.sqrt(Math.max(tr, 0)));
+}
+
+/** 266: a splat's size follows its activation spread -- a cell of many different
+ *  activations is a wide distribution, one of near-copies a tight one -- relative to the
+ *  level's median, clamped 0.6x..1.8x. No spread (or no median): 1. */
+export function spreadScale(spread: number | null | undefined, median: number): number {
+  const s = Number(spread);
+  if (!(median > 0) || !Number.isFinite(s)) return 1;
+  return Math.min(1.8, Math.max(0.6, 0.6 + 0.4 * s / median));
 }
 
 /** Radius field (265 step 3): normalised entropy of the cell's modality mix, 0 for a
@@ -140,6 +149,8 @@ export class SplatLayer {
       const centres: THREE.Vector3[] = [], radii: number[] = [];
       const order = this.plantShuffle ? cells.map((_, i) => i).sort(() => Math.random() - 0.5) : cells.map((_, i) => i);
       const tmp = new THREE.Color();
+      const sps = cells.map((c) => Number(c.splat?.spread)).filter((x) => x > 0).sort((a, b) => a - b);
+      const medSpread = sps.length ? sps[sps.length >> 1] : 0;
       cells.forEach((c, i) => {
         const m = c.splat?.mean || c.xyz || [0, 0, 0];
         const p = new THREE.Vector3(m[0] * radius, m[1] * radius, m[2] * radius);
@@ -148,7 +159,8 @@ export class SplatLayer {
         latentColour(cells[order[i]].splat?.latent, tmp);
         col.set([tmp.r, tmp.g, tmp.b], i * 3);
         const agree = (window as any).__domvecPlantFlatRadius ? 0 : modalAgreement(c.mix);
-        const r = splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * agree);
+        const wide = spreadScale(c.splat?.spread, medSpread);
+        const r = splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * agree) * wide;
         radii.push(r); sc[i] = r;
         mesh.setMatrixAt(i, new THREE.Matrix4());
       });
@@ -168,7 +180,7 @@ export class SplatLayer {
       if (l === lv[lv.length - 1]) {
         // Step 3 check: mean drawn radius of mixed cells over pure ones, against each
         // cell's own spread (so the field, not the covariance, is what is measured).
-        const base = cells.map((c) => splatRadius(c.splat, pitch) * radius);
+        const base = cells.map((c) => splatRadius(c.splat, pitch) * radius * spreadScale(c.splat?.spread, medSpread));
         const mixed = cells.filter((c) => modalAgreement(c.mix) > 0.2);
         const rel = (pick: (a: number) => boolean) => {
           const v = radii.map((r, i) => [r / base[i], modalAgreement(cells[i].mix)]).filter(([, a]) => pick(a)).map(([x]) => x);
