@@ -881,6 +881,35 @@ def _is_block(markup: str) -> bool:
     return markup.startswith(_BLOCK_TAGS)
 
 
+#: A link or a picture anywhere in a line, nested brackets allowed (`[[ANN] x](u)`).
+_INLINE = re.compile(r"(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)\)")
+
+
+def _inline(text: str, base: str = "") -> str:
+    """Words with their inline links and pictures drawn, the gaps escaped.
+
+    A composite line (a forum row: title link, category, tags, avatars) was
+    printed as its raw markdown, because only a line that IS one link became
+    an anchor.
+    """
+    out, last = [], 0
+    for m in _INLINE.finditer(text):
+        out.append(_esc(text[last:m.start()]))
+        url = _absolute(_safe_url(m.group(3)), base)
+        words = _esc(m.group(2).strip())
+        if m.group(1):
+            out.append('<img class="dv-img dv-inline" src="%s" alt="%s" loading="lazy" '
+                       'referrerpolicy="no-referrer">' % (_esc(url), words) if url else words)
+        elif url:
+            out.append('<a class="dv-a" href="%s" rel="noreferrer noopener">%s</a>'
+                       % (_esc(url), words or _esc(url)))
+        else:
+            out.append(words)
+        last = m.end()
+    out.append(_esc(text[last:]))
+    return "".join(out)
+
+
 def _prose(body: str, target: str, addr: List[Tuple[str, str]],
            base: str = "") -> str:
     """A line with no widget in it: a link, a bare url, or words.
@@ -893,7 +922,7 @@ def _prose(body: str, target: str, addr: List[Tuple[str, str]],
     if link:
         href = _absolute(_safe_url(link.group(2) or target), base)
         words = _esc(link.group(1).strip()) or _esc(href)
-        tail = _esc(link.group(3).strip())
+        tail = _inline(link.group(3).strip(), base)
         if href:
             out = ('<a class="dv-a" href="%s" rel="noreferrer noopener"%s>%s'
                    '</a>' % (_esc(href), _attrs(addr), words))
@@ -909,7 +938,7 @@ def _prose(body: str, target: str, addr: List[Tuple[str, str]],
         if url:
             return ('<a class="dv-a" href="%s" rel="noreferrer noopener"%s>%s'
                     '</a>' % (_esc(url), _attrs(addr), _esc(url)))
-    return '<span class="dv-t"%s>%s</span>' % (_attrs(addr), _esc(body))
+    return '<span class="dv-t"%s>%s</span>' % (_attrs(addr), _inline(body, base))
 
 
 def _control(body: str, cls: str, addr: List[Tuple[str, str]]) -> Optional[str]:

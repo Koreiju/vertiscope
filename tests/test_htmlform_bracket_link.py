@@ -26,5 +26,16 @@ def test_planted_flat_pattern_leaves_raw_text(monkeypatch):
     # The old flat pattern: the defect this test exists to catch.
     flat = re.compile(r"^\[([^\]]*)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))*)\)\s*(.*)$")
     monkeypatch.setattr(htmlform, "_LINK", flat)
+    monkeypatch.setattr(htmlform, "_INLINE", re.compile(r"(!?)\[([^\]]*)\]\(([^)]*)\)"))
     out = _render("[[ 6 ]](#cite_note-triememory-6)")
     assert "](#" in out
+
+
+def test_composite_line_draws_inline_links_and_pictures():
+    from domvec.obsidian.htmlform import render_lines
+    line = ("Topic: [[ANN] Announcing ImageTally.jl](/t/ann/136705) [Pkg](/c/pkg/60) "
+            "![alice profile](https://cdn.example.org/a.png) end")
+    html = render_lines([{"text": line, "xpath": "/html/body/p"}], base="https://d.example.org/top")
+    assert "](" not in html, html  # no raw markdown left
+    assert 'href="https://d.example.org/t/ann/136705"' in html and ">[ANN] Announcing ImageTally.jl<" in html
+    assert 'src="https://cdn.example.org/a.png"' in html and "Topic:" in html and "end" in html
