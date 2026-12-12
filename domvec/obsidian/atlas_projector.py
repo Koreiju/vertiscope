@@ -965,7 +965,10 @@ class AtlasProjector:
                     "fallback_reason": self.fallback_reason,
                     "ms": round((time.perf_counter() - started) * 1000.0, 2),
                 }
-            if fresh and workspace is not None and getattr(workspace, "store", None) is not None:
+            # Hydrate from the store on a refit AND on a first start with nothing held: the
+            # atlas knows none of this workspace's chunks until they are sent (2026-12-12:
+            # 0 of 3,571 placed, an empty graph).
+            if (fresh or not self.pos) and workspace is not None and getattr(workspace, "store", None) is not None:
                 # Re-send drawable chunks with `refit=True` if workspace is supplied
                 store = workspace.store
                 cids: List[str] = []
@@ -974,12 +977,14 @@ class AtlasProjector:
                 live, _ = self._read_workspace_chunks(workspace, cids) if cids else ([], [])
                 if live:
                     try:
-                        _, resp = self._http_json(
-                            "POST",
-                            self.place_path,
-                            {"chunks": live, "refit": True, "transient": False},
-                        )
-                        self._apply_v17_response(resp, full_reset=True)
+                        # Batched: one request of every chunk timed out on a real store.
+                        for k in range(0, len(live), 512):
+                            _, resp = self._http_json(
+                                "POST",
+                                self.place_path,
+                                {"chunks": live[k:k + 512], "refit": bool(fresh) and k == 0, "transient": False},
+                            )
+                            self._apply_v17_response(resp, full_reset=bool(fresh) and k == 0)
                     except AtlasProjectorError:
                         return {
                             "ok": False,
