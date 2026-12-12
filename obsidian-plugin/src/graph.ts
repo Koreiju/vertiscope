@@ -3181,16 +3181,28 @@ export class GraphView extends ItemView {
   private static streamGeo: any = null;
   private static streamMats = new Map<string, any>();
   private static ringMat: any = null;
+  materialStats = { made: 0, drawn: 0 };
   private streamingSphere(node: any): any {
     const r = node.level === "page" ? STREAM.RADIUS * 1.6 : STREAM.RADIUS;
     if (!GraphView.streamGeo) GraphView.streamGeo = new THREE.SphereGeometry(1, 12, 10);
     const colour = node.color || "#9aa0a6";
-    let mat = GraphView.streamMats.get(colour);
+    // The projector's material channels (hsv[3..5]) set the finish; quantised so
+    // materials stay shared. Emissive keeps the node glowing. Planted
+    // `__domvecPlantNoWorldMaterial`: flat Lambert, as before.
+    const m = (window as any).__domvecPlantNoWorldMaterial ? null : node.hsv?.length > 5 ? node.hsv.slice(3, 6).map((x: number) => Math.round(x * 4) / 4) : null;
+    const key = m ? colour + "|" + m.join(",") : colour;
+    let mat = GraphView.streamMats.get(key);
     if (!mat) {
-      mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(colour), transparent: true,
-                                            opacity: STREAM.OPACITY, depthWrite: false });
-      GraphView.streamMats.set(colour, mat);
+      const c = new THREE.Color(colour);
+      mat = m
+        ? new THREE.MeshPhysicalMaterial({ color: c, emissive: c, emissiveIntensity: 0.35,
+            roughness: 0.05 + 0.6 * m[0], metalness: 0.9 * m[1], iridescence: m[2], clearcoat: 1,
+            transparent: true, opacity: STREAM.OPACITY, depthWrite: false })
+        : new THREE.MeshLambertMaterial({ color: c, transparent: true, opacity: STREAM.OPACITY, depthWrite: false });
+      GraphView.streamMats.set(key, mat);
+      if (m) this.materialStats.made++;
     }
+    if (m) this.materialStats.drawn++;
     const mesh = new THREE.Mesh(GraphView.streamGeo, mat);
     mesh.scale.setScalar(r);
     (mesh as any).__streaming = true;

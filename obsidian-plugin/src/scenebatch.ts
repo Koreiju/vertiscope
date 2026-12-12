@@ -139,6 +139,8 @@ const GLASS_VERT = `
 attribute vec3 iOffset;
 attribute float iSize;
 attribute vec4 iColor;
+attribute vec4 iUv;
+varying vec4 vMat;
 uniform float uZoom;
 uniform float uNear;
 uniform float uNearMin;
@@ -151,6 +153,7 @@ varying vec4 vTint;
 void main() {
   vCorner = position.xy;
   vTint = iColor;
+  vMat = iUv.y > 0.5 ? vec4(iUv.y - 1.0, mod(iUv.w, 16.0) / 15.0, floor(iUv.w / 16.0) / 15.0, 1.0) : vec4(0.3, 0.0, 0.0, 0.0);
   vec4 w = modelMatrix * vec4(iOffset, 1.0);
   vCenterW = w.xyz;
   vec4 mv = viewMatrix * w;
@@ -177,6 +180,7 @@ varying vec2 vCorner;
 varying vec3 vCenterW;
 varying float vR;
 varying vec4 vTint;
+varying vec4 vMat;
 vec3 turnHue(vec3 c, float a) {
   const vec3 k = vec3(0.57735027);
   float ca = cos(a);
@@ -201,15 +205,20 @@ void main() {
   // glow's opacity, scaled.
   vec3 col = glassC * (0.05 + 0.55 * fres) + tint * glow * uBright * (0.10 + 0.30 * (1.0 - fres));
   float a = 0.05 + 0.42 * fres + 0.20 * uBright * min(glow, 2.5);
+  // Material (vMat: roughness, metalness, iridescence): iridescence a thin-film
+  // hue sweep on the rim; metalness tints highlights with the body colour.
+  col += vMat.w * vMat.z * fres * fres * 0.18 * (0.5 + 0.5 * cos(6.2832 * (fres * 1.5 + vec3(0.0, 0.33, 0.67))));
+  float shin = mix(120.0, 6.0, vMat.x);
+  vec3 specC = mix(vec3(1.0), tint, vMat.y);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= uLights) break;
     vec3 L = uLightPos[i] - P;
     float d = length(L);
     L /= max(d, 1e-4);
     float att = uLightI[i] / (1.0 + (d / uFall) * (d / uFall));
-    float spec = pow(max(dot(reflect(-L, n), V), 0.0), 40.0);
+    float spec = pow(max(dot(reflect(-L, n), V), 0.0), shin) * (40.0 / shin + 0.3);
     float lens = pow(max(dot(-L, V), 0.0), 6.0) * (1.0 - fres);
-    col += uLightCol[i] * (1.7 * spec + 0.35 * fres * max(dot(n, L), 0.0) + 0.3 * lens) * att;
+    col += uLightCol[i] * (1.7 * spec * specC + 0.35 * fres * max(dot(n, L), 0.0) + 0.3 * lens) * att;
     a += (0.7 * spec + 0.12 * lens) * att;
   }
   gl_FragColor = vec4(col, clamp(a, 0.0, 0.92));
@@ -271,6 +280,16 @@ void main() {
   vec3 c = mix(tint, vec3(1.0), 0.12 * core);
   gl_FragColor = vec4(c * f * uHaloI * min(vTint.a, 1.5), 1.0);
 }`;
+
+/** The projector's material channels (hsv[3..5]: roughness, metalness,
+ *  iridescence) packed into an orb's free uv slots: y = 1 + roughness (0 = none),
+ *  w = metal15 + 16 * irid15. Planted `__domvecPlantNoWorldMaterial`: none. */
+export function matPack(n: any): [number, number] {
+  const h = n?.hsv;
+  if (!h || h.length < 6 || (globalThis as any).__domvecPlantNoWorldMaterial) return [0, 0];
+  const q = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 15);
+  return [1 + Math.min(1, Math.max(0, h[3])), q(h[4]) + 16 * q(h[5])];
+}
 
 interface Mesh {
   geo: THREE.InstancedBufferGeometry;
@@ -848,7 +867,7 @@ export class SceneBatch {
       m.offset.setXYZ(i, n.x, n.y, n.z || 0);
       m.size.setX(i, lk.half);
       const col = this.colour(lk.color);
-      if (pending) { pendingPics++; m.uv.setXYZW(i, 0, 0, -1, 0); m.color.setXYZW(i, col.r, col.g, col.b, 1); continue; }
+      if (pending) { pendingPics++; { const [my, mw] = matPack(n); m.uv.setXYZW(i, 0, my, -1, mw); } m.color.setXYZW(i, col.r, col.g, col.b, 1); continue; }
       if (!toGlass && !lk.translucent && cell === undefined) spheres++;     // the old opaque material
       if (cell !== undefined) {
         const u0 = (cell % PER_ROW) / PER_ROW, v0 = Math.floor(cell / PER_ROW) / PER_ROW;
@@ -858,7 +877,7 @@ export class SceneBatch {
         m.color.setXYZW(i, 1 + pg, picTier(n, pg), 1, lk.alpha);
         n.imgLoaded = true;
       } else {
-        m.uv.setXYZW(i, lk.glow || 0, 0, -1, 0);
+        { const [my, mw] = matPack(n); m.uv.setXYZW(i, lk.glow || 0, my, -1, mw); }
         m.color.setXYZW(i, col.r, col.g, col.b, lk.alpha);
       }
     }
@@ -1096,7 +1115,7 @@ export class SceneBatch {
       m.color.setXYZW(i, 1 + (lk.glow || 0), picTier(n, lk.glow || 0), 1, lk.alpha);
     } else {
       const col = this.colour(lk.color);
-      m.uv.setXYZW(i, pending ? 0 : (lk.glow || 0), 0, -1, 0);
+      { const [my, mw] = matPack(n); m.uv.setXYZW(i, pending ? 0 : (lk.glow || 0), my, -1, mw); }
       m.color.setXYZW(i, col.r, col.g, col.b, pending ? 1 : lk.alpha);
     }
   }
