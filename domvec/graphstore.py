@@ -870,6 +870,13 @@ class GraphStore:
         is the one guarantee the whole scheme exists to provide, silently
         pointing at the wrong element.
         """
+        # 258: no chunk lives at a version url. A browser cell left AT one (a version
+        # node clicked before 258, `https://bandcamp.com/#~v`) captured every chunk
+        # under it -- 62 new rows in 40 s, each a duplicate of its page's own.
+        if not KEEP_VERSIONS[0]:
+            if url.endswith(VERSION_SUFFIX):
+                return {"refused_version_url": len(chunks)}
+            chunks = [c for c in chunks if not str(c.url).endswith(VERSION_SUFFIX)]
         # The page's trie nodes are re-read on its next layout (PLUGIN_GOAL 110),
         # and what was read from these chunks' markdown is stale.
         self._tnode_forget(url)

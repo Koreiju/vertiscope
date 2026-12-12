@@ -148,3 +148,12 @@ def test_the_diffs_read_is_reused_and_the_vector_is_left_to_the_embedder(tmp_pat
     md, url = counts["version_text"][vid]
     assert md == chunks[0].markdown and url == A
     assert {"ms_versions_merge", "ms_versions_link", "ms_versions_held"} <= set(counts)
+
+
+def test_only_the_present_no_chunk_is_written_at_a_version_url(tmp_path):
+    """258: a page captured AT a version url writes nothing there."""
+    store = GraphStore(tmp_path / "v.kuzu")
+    chunks, addrs = _page(A + VERSION_SUFFIX, ["Album one by Artist"])
+    got = store.ingest(A + VERSION_SUFFIX, addrs, chunks)
+    assert got == {"refused_version_url": 1}
+    assert store._rows("MATCH (c:Chunk) RETURN count(*)")[0][0] == 0
