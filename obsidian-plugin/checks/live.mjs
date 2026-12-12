@@ -22984,6 +22984,73 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-RUN-FEED",
+      asks: "the note-program seeds the atlas (264 d): a kernel cell run places its code and readout into the atlas and records its forward path at /atlas/paths; planted no-run-feed: the run succeeds and no path appears",
+      async run() {
+        const post = (route, body) => fetch(SIDECAR + route, { method: "POST",
+          headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify(body) });
+        const arm = async (planted) => {
+          await post("/plant", { name: "no-run-feed", on: planted });
+          try {
+            const line = 9000 + Math.floor(Math.random() * 90000);
+            const r = await (await post("/kernel", { note: "domvec-checks/atlas run feed.md", line, code: "print(sum(range(" + line + ")))" })).json();
+            let path = null;
+            for (let i = 0; i < 40 && !path; i++) {
+              await new Promise((r) => setTimeout(r, 500));
+              const ps = (await (await fetch(SIDECAR + "/atlas/paths?n=50")).json()).paths || [];
+              path = ps.find((p) => p.line === line) || null;
+            }
+            return { planted, ran: !!r.ok, feed: !!r.atlas_feed, steps: path ? path.steps.length : 0 };
+          } finally { await post("/plant", { name: "no-run-feed", on: false }); }
+        };
+        const got = { clean: await arm(false), planted: await arm(true) };
+        const pass = got.clean.ran && got.clean.steps === 2 && got.planted.ran && got.planted.steps === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
+      id: "POPOVER-DRAG",
+      asks: "a node's hover preview is dragged by anything that is not text (2026-12-12: 'i still can't click and drag at the cursor ... even grabbing the background of the interactive fence and above the title'): a drag on its tools bar moves it, and dragging its text does not; planted plantPopNoDrag: the bar drag moves nothing",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { error: "no graph" };
+          const node = v.graph.graphData().nodes.find((n) => !n.force && n.level !== "page" && Number.isFinite(n.x) && !/^(page:|path:|file:|kg:)/.test(String(n.id)));
+          if (!node) return { error: "no chunk node" };
+          const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
+          const arm = async (planted) => {
+            document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
+            v.previewCid = ""; v.hoverPopover = null; v.plantPopNoDrag = planted;
+            v.lastPointerEvent = new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+            try {
+              await v.previewNode({ id: String(node.id), url: String(node.url || "") });
+              const hel = v.hoverPopover?.hoverEl;
+              const grip = hel?.querySelector(".domvec-pop-spacer");
+              if (!hel || !grip) return { planted, error: "no preview or no bar" };
+              const drag = (el, dx) => {
+                const a = el.getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2;
+                el.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, bubbles: true }));
+                window.dispatchEvent(new PointerEvent("pointermove", { clientX: x + dx, clientY: y + dx }));
+                window.dispatchEvent(new PointerEvent("pointerup", { clientX: x + dx, clientY: y + dx }));
+              };
+              const x0 = hel.getBoundingClientRect().left;
+              drag(grip, 60);
+              const byBar = Math.round(hel.getBoundingClientRect().left - x0);
+              const text = [...hel.querySelectorAll("*")].find((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && !e.closest(".domvec-pop-tools"));
+              const x1 = hel.getBoundingClientRect().left;
+              if (text) drag(text, 60);
+              const byText = Math.round(hel.getBoundingClientRect().left - x1);
+              return { planted, moved_by_bar: byBar, moved_by_text: text ? byText : null };
+            } finally { v.plantPopNoDrag = false; document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = ""; }
+          };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.moved_by_bar >= 50 && (c.moved_by_text === null || c.moved_by_text === 0) && p.moved_by_bar === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {

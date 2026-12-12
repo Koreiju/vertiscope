@@ -1046,6 +1046,7 @@ _PLANTABLE = {
     "page-scoped-dedup": ("domvec.graphstore", "PLANT_PAGE_SCOPED_DEDUP"),     # 2026-10-29
     "no-ref-binding": ("domvec.obsidian.sidecar", "PLANT_NO_REF_BINDING"),     # G-279
     "no-base-objects": ("domvec.obsidian.sidecar", "PLANT_NO_BASE_OBJECTS"),   # G-279
+    "no-run-feed": ("domvec.obsidian.sidecar", "PLANT_NO_RUN_FEED"),           # 264
     "no-asks": ("domvec.obsidian.sidecar", "PLANT_NO_ASKS"),                   # G-288
     "project-whole-page": ("domvec.obsidian.sidecar", "PLANT_PROJECT_WHOLE_PAGE"),  # G-13
     "chat-resend": ("domvec.chat", "PLANT_RESEND"),                               # G-43
@@ -7719,12 +7720,14 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
             # projector -- not a replacement for it (atlas mode emptied the UMAP view).
             # Every enqueue reaches both; DOMVEC_ATLAS_FEED=0 turns it off.
             if _which != "atlas" and _os.environ.get("DOMVEC_ATLAS_FEED", "1") != "0":
-                try:
-                    from .atlas_projector import AtlasProjector as _AP
-                    ego_load(workspace)
-                    _feed = _AP(scope_fn=lambda cid, url: "ego" if (cid in EGO["cids"] or url in EGO["urls"]
-                                                                    or str(url).startswith("vault://")) else "world")
-                    if _feed.health_check().get("ok") and not _feed.fallback_to_legacy:
+                def _attach_feed() -> bool:
+                    try:
+                        from .atlas_projector import AtlasProjector as _AP
+                        ego_load(workspace)
+                        _feed = _AP(scope_fn=lambda cid, url: "ego" if (cid in EGO["cids"] or url in EGO["urls"]
+                                                                        or str(url).startswith("vault://")) else "world")
+                        if not (_feed.health_check().get("ok") and not _feed.fallback_to_legacy):
+                            return False
                         _feed.start(workspace, work_lock=_WORK_LOCK, fit_lock=_FIT_LOCK)
                         # start() only loads; fit() hydrates the atlas from the store.
                         threading.Thread(target=lambda: _feed.fit(workspace), name="domvec-atlas-hydrate",
@@ -7740,8 +7743,18 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
                         _main.enqueue = _both
                         _main.atlas_feed = _feed
                         _profile("atlas_feed", {"on": True})
-                except Exception as exc:                # noqa: BLE001
-                    _profile("atlas_feed", {"on": False, "why": "%s: %s" % (type(exc).__name__, exc)})
+                        return True
+                    except Exception as exc:            # noqa: BLE001
+                        _profile("atlas_feed", {"on": False, "why": "%s: %s" % (type(exc).__name__, exc)})
+                        return False
+
+                def _attach_when_up() -> None:
+                    # The atlas server may come up after the sidecar (2026-12-12: it did,
+                    # and the feed never started): keep asking, every 30 s, until it answers.
+                    while not stop.is_set() and not _attach_feed():
+                        stop.wait(30)
+                if not _attach_feed():
+                    threading.Thread(target=_attach_when_up, name="domvec-atlas-attach", daemon=True).start()
             _projector.PROJECTOR.on_batch = lambda r: _profile("project", r)
             _projector.PROJECTOR.on_fit = lambda r: _profile("projector_fit", r)
             _projector.PROJECTOR.start(workspace, work_lock=_WORK_LOCK,

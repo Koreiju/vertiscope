@@ -8886,6 +8886,7 @@ export class GraphView extends ItemView {
   }
   /** Set by Obsidian: the popover a hover-link opened with this view as its parent. */
   hoverPopover: any = null;
+  plantPopNoDrag = false;
   previewCid = "";
   atlasLayer: AtlasLayer | null = null;
   atlasHover = "";
@@ -8966,6 +8967,22 @@ export class GraphView extends ItemView {
       });
     }
     bar.createSpan({ cls: "domvec-pop-spacer" });
+    // Drag the preview by anything that is not text (2026-12-12: "can't click and drag
+    // at the cursor ... even grabbing the background of the interactive fence and above
+    // the title"): the bar, the spacer, the popover's margins, a fence's background.
+    // Text stays selectable; links, inputs, buttons and frames keep their clicks.
+    // Planted `plantPopNoDrag`: no drag, the reported defect.
+    if (!this.plantPopNoDrag) hel.addEventListener("pointerdown", (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.button !== 0 || !t || t.closest("a, button, input, textarea, select, iframe, webview, canvas, .domvec-pop-tool, .cm-editor, [contenteditable=true]")) return;
+      if (Array.from(t.childNodes).some((n) => n.nodeType === 3 && (n.textContent || "").trim())) return;
+      e.preventDefault();
+      const r = hel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const move = (m: PointerEvent) => { hel.style.left = `${m.clientX - dx}px`; hel.style.top = `${m.clientY - dy}px`; };
+      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+      this.hoverPreviewStats.dragged = (this.hoverPreviewStats.dragged || 0) + 1;
+    });
     btn("–", "minimise", () => hel.toggleClass("is-minimised", !hel.hasClass("is-minimised")));
     btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
     this.hoverPreviewStats.tools = (this.hoverPreviewStats.tools || 0) + 1;
