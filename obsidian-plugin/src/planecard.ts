@@ -316,7 +316,9 @@ export function chunkNoteState(path: string): any {
   // 228 over 151: a chunk note is a ```chunk fence, read in LIVE PREVIEW --
   // the page outside the cursor, the markdown inside. Reading view would never
   // let the cursor in. The plain-note plant keeps 151's read-only view.
-  if (chunk && !(window as any).__domvecPlantChunkPlainNote) return { state: { mode: "source", source: false } };
+  // The cursor parked on line 0, outside the fence: an editor restoring a cursor INSIDE
+  // showed the markdown in the fence and the page beside it (agent b, case 4).
+  if (chunk && !(window as any).__domvecPlantChunkPlainNote) return { state: { mode: "source", source: false }, eState: { cursor: { from: { line: 0, ch: 0 }, to: { line: 0, ch: 0 } } } };
   const ro = chunk && !(window as any).__domvecPlantChunkEditable;
   return { state: { mode: ro ? "preview" : "source", source: false } };
 }
