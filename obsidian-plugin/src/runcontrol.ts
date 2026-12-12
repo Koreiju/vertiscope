@@ -74,7 +74,7 @@ export class RunControl {
       }
       if (!this.stopFlag) this.next = 0;
     } finally {
-      if (this.state === "playing") this.set("idle");
+      if ((this.state as RunState) === "playing") this.set("idle");
     }
   }
 
