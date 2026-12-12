@@ -209,7 +209,14 @@ export function snapshotScript(xpaths: string[],
     }
     if (name === "a") { var h = safe(el.href); if (h) extra += ' href="' + attr(h) + '" data-href="' + attr(h) + '"'; }
     if (name === "img") {
-      var src = safe(el.currentSrc || el.src), r = el.getBoundingClientRect();
+      // A lazy image not yet loaded has no currentSrc (and often a placeholder src):
+      // its real source sits in a data attribute or the srcset (2026-12-11, canadianliving
+      // chunks drew as blank boxes). Planted SNAPSHOT_PLANTS-style: window.__domvecPlantNoLazySrc.
+      var lazy = window.__domvecPlantNoLazySrc ? "" : (el.getAttribute("data-src") || el.getAttribute("data-lazy-src") ||
+                 el.getAttribute("data-original") || ((el.getAttribute("data-srcset") || el.getAttribute("srcset") || "").trim().split(" ")[0]) || "");
+      if (lazy) { try { lazy = new URL(lazy, document.baseURI).href; } catch (e) { lazy = ""; } }
+      var cur = el.currentSrc || "";
+      var src = safe((el.complete && el.naturalWidth > 1 && cur) ? cur : (lazy || cur || el.src)), r = el.getBoundingClientRect();
       if (!src) return "";
       extra += ' src="' + attr(src) + '" alt="' + attr(el.alt || "") + '"';
       s += ratio(r);
