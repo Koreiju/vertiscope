@@ -8358,3 +8358,9 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > we're most keenly interested in memory efficiency and *also* staying robust to the quantized aspect of our multimodal models.
 
 *Read as (271), mine: two standing criteria for the atlas and readout work: (a) memory efficiency first; (b) results must hold up when the multimodal models are quantized -- a splat, label or readout that only works at full precision does not count.*
+
+### 272. `world`, `ego` and `browser` objects: one fluid notebook readout of code, scraping, and model tasks (2026-12-12)
+
+> again, the way I envision this is for code fence runs and getting web scraping and interaction results from the code, and interlacing information there with tasks that quantized language models and custom code run, all in one sort of fluid notebook readout style. this would be careful to balance the transparency for interactivity and speed of the information being processed about the world and ego in the ego's code that actively creates and modifies its self through its notebooks and cells etc. so there should be a `world` and `ego` set of objects to this end, each with their own search functions and other tooling/interactions for the notebook cells in each. similar goes for `browser`.
+
+*Read as (272), mine: (a) code fences run and return web scraping and interaction results, interlaced with quantized-model tasks and custom code, as one fluid notebook readout; (b) balance transparency (interactive) against speed; (c) the ego's own code creates and modifies itself through its notebooks and cells; (d) kernel objects `world`, `ego` and `browser`, each with its own `search` and tooling for the cells.*
