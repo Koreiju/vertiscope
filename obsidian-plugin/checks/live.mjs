@@ -22923,6 +22923,42 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "HOVER-PREVIEW",
+      asks: "a hovered 3D node shows Obsidian's OWN page preview of its chunk note, the same preview an in-text link shows (255: 'Obsidian has this by default as a view of another panel/tab when you hover over a hyperlink. we'll go for that idea instead'): hovering a stored chunk node opens a .hover-popover holding domvec/chunks/<cid>.md and opens no billboard of ours; planted plantHoverBillboard: the old hover billboard and no popover",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { planted: ${planted}, error: "no graph" };
+          const node = v.graph.graphData().nodes.find((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id)));
+          if (!node) return { planted: ${planted}, error: "no stored chunk node" };
+          const cid = String(node.id);
+          const pops0 = document.querySelectorAll(".hover-popover").length, bb0 = v.billboards.size;
+          v.plantHoverBillboard = ${planted};
+          const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
+          v.lastPointerEvent = new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+          try {
+            v.hoverPanel(node);
+            let pop = null;
+            for (let k = 0; k < 30; k++) { await sleep(150); pop = [...document.querySelectorAll(".hover-popover")].find((p) => p.offsetWidth > 0) || null; if (pop || v.billboards.size > bb0) break; }
+            const popPath = pop ? (pop.querySelector("[data-path]")?.getAttribute("data-path") || pop.querySelector(".inline-title")?.textContent || "") : "";
+            return { planted: ${planted}, cid, popover: !!pop, popover_note: popPath, popover_has_chunk: !!pop && (popPath.includes(cid) || !!pop.querySelector(".domvec-chunk-cell")),
+                     billboard_opened: v.billboards.size > bb0, popovers_before: pops0 };
+          } finally {
+            v.plantHoverBillboard = false;
+            try { v.hoverPanel(null); } catch {}
+            document.querySelectorAll(".hover-popover").forEach((p) => p.dispatchEvent(new MouseEvent("mouseleave")));
+            if (v.billboards.has(cid)) { try { v.closeBillboard(cid); } catch {} }
+            await sleep(400);
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !clean.error && clean.popover && clean.popover_has_chunk && !clean.billboard_opened;
+        const caught = !planted.error && !planted.popover && planted.billboard_opened;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-481",
       asks: "2D plane cards stack cleanly above the 3D floor search bar (.domvec-search3d:not(.is-panel)) without 'search' bleeding over open cards, while uncovered .domvec-search3d controls remain interactive (screenshot audit; PLUGIN_GOAL 208): planted (domvec-plant-search-over-cards) paints .domvec-search3d on top of overlapping 2D plane cards",
       run: async () => {

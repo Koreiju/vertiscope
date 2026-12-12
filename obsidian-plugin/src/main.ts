@@ -475,6 +475,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.slots.add({ id: "complete", slot: "cell:complete", register: () => registerCellControl("complete", (req, doc) => isWireframe(req().code) ? completeButton(doc, () => this.onCompleteFence(req() as any)) : null) });
     for (const e of ((window as any).__domvecExtraExtensions || []) as any[]) this.slots.add(e);
     this.slots.load();
+    // 255: a hovered 3D node previews its chunk note through Obsidian's own page preview.
+    this.registerHoverLinkSource("domvec-graph", { display: "domvec 3D graph", defaultMod: false });
     this.register(watchTabDrags(this.app));
     void this.liveAskLoop();
     this.register(() => { this.liveAskStopped = true; });

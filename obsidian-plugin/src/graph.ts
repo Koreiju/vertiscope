@@ -3855,6 +3855,7 @@ export class GraphView extends ItemView {
       const pay: any = await this.chunkPayload(target.id);
       if (!(pay && pay.lines && pay.lines.length) && !getSnapshot(target.id)) { this.hoverStats.empty_skipped++; return; }
       if (this.hoverBbPending) { this.hoverStats.moved_on = (this.hoverStats.moved_on || 0) + 1; return; }   // the pointer moved on meanwhile
+      if (!this.plantHoverBillboard) { await this.previewNode(target); return; }
       this.hoverBb = target.id;
       await this.openBillboard(target, false, true);
       const e: any = this.billboards.get(target.id);
@@ -8791,6 +8792,34 @@ export class GraphView extends ItemView {
   /** Pointer move -> its glow written, ms, last 300 (item 104). */
   glowLatency: number[] = [];
   private pointerAt = 0;
+  lastPointerEvent: PointerEvent | null = null;
+  /** 255 (2026-12-11): a hovered node shows Obsidian's OWN page preview of its chunk
+   *  note -- the same preview an in-text link shows -- not a panel of ours.
+   *  Planted `plantHoverBillboard`: the old hover billboard. */
+  plantHoverBillboard = false;
+  hoverPreviewStats = { shown: 0, notes_made: 0 };
+  async chunkNotePath(cid: string): Promise<string> {
+    const folder = "domvec/chunks", path = `${folder}/${String(cid).replace(/[^\w.-]+/g, "_")}.md`;
+    const vault = this.app.vault;
+    if (!vault.getAbstractFileByPath(path)) {
+      if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
+      const pay: any = await this.chunkPayload(cid);
+      const body = pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "";
+      const title = mdTitle(String(pay?.lines?.[0]?.text || "")) || String(cid).slice(0, 16);
+      await vault.create(path, chunkFenceNote(String(cid), body, title)).catch(() => undefined);
+      this.hoverPreviewStats.notes_made++;
+    }
+    return path;
+  }
+  private async previewNode(target: any): Promise<void> {
+    const cid = String(target.id).split("|")[0];
+    if (cid.startsWith("f:")) return;
+    const path = await this.chunkNotePath(cid);
+    const ev = this.lastPointerEvent;
+    const el = this.canvasEl || this.contentEl;
+    this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: el, linktext: path, sourcePath: "" });
+    this.hoverPreviewStats.shown++;
+  }
   /** Planted (G-174): the pointer glow runs only with remote media on, as before. */
   plantGlowNeedsMedia = false;
   plantAllPictures = false;
@@ -9035,6 +9064,7 @@ export class GraphView extends ItemView {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return;
       this.pointerNdc = [((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1];
+      this.lastPointerEvent = e;
       this.detailDirty = true;
       if (!this.pointerAt) this.pointerAt = e.timeStamp || performance.now();
       // Not a full re-sync per pointer move: the glow pass patches what changed
