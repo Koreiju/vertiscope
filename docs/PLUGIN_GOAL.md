@@ -8253,3 +8253,12 @@ Also, the same session:
 > also, the projector is currently streaming diffs way OOD (out of distribution)
 
 *Read as (258), mine: 256.3 supersedes 128's version-keeping (G-253); a rewritten chunk replaces its address's content and nothing older is stored or drawn.*
+
+
+### 259. Activation atlas as the main projector, with agy agents offloading the work (2026-12-11)
+
+> we'll have to evaluate how we can best build in activation atlas as the main projector feature into our app more directly, as part of our goal
+
+> this means, also, managing how to task agy agents to help offload some of the work
+
+*Read as (259), mine: the 3D view's placement (today the page projector: UMAP fit, drain, OOD diffs) is to be replaced or driven by the activation atlas; first an evaluation of how, with agy agents tasked to carry parts of it.*
