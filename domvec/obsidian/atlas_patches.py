@@ -31,6 +31,38 @@ def fetch_points(url: str = ATLAS_URL, page: int = 20000, timeout: float = 20.0)
         offset = int(d.get("next_offset") or (offset + page))
 
 
+_MODALITY = {"text": "language", "code": "code", "vision": "vision", "audio": "audio"}
+
+
+def carter_cell(c: dict, extent: float) -> dict:
+    """One server cell (contract v1.8) in the drawing's shape: centre in the unit
+    frame [-1, 1]^3, the exemplar's modality, text and picture crop."""
+    ex = c.get("exemplar") or {}
+    box = ex.get("patch_box")
+    return {
+        "id": c.get("key"), "count": int(c.get("count") or 1),
+        "xyz": [float(v) / extent for v in (c.get("centre") or [0, 0, 0])],
+        "modality": _MODALITY.get(ex.get("modality"), "language"),
+        "cid": ex.get("cid") or "", "text": ex.get("text") or ex.get("label") or "",
+        "preview": ex.get("text") or "", "image_url": ex.get("image_url") or None,
+        "crop": list(box) if box else None, "scope": c.get("scope"),
+        "resolution": int(c.get("level") or 8),
+    }
+
+
+def cells(url: str = ATLAS_URL, levels=(8, 16, 32), scope: Optional[str] = None,
+          timeout: float = 30.0) -> Dict:
+    """The Carter atlas (PLUGIN_GOAL 263): every occupied cell at each zoom level."""
+    out = []
+    for L in levels:
+        q = f"{url}/atlas/cells?level={L}" + (f"&scope={scope}" if scope else "")
+        with urllib.request.urlopen(q, timeout=timeout) as r:
+            d = json.loads(r.read())
+        ext = float(d.get("extent") or 300.0)
+        out.append({"resolution": L, "cells": [carter_cell(c, ext) for c in d.get("cells") or []]})
+    return {"levels": out}
+
+
 def patches(points: Iterable[dict], grid: int = 6, top: int = 6,
             ego: Optional[set] = None) -> Dict:
     """Bin points into a grid^3 lattice over their bounding box; one patch per

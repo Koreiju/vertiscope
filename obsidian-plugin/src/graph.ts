@@ -8893,7 +8893,7 @@ export class GraphView extends ItemView {
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }
   async loadAtlas(): Promise<void> {
-    const data = await this.sidecar.atlasRock().catch(() => null);
+    const data = await this.sidecar.atlasCells().catch(() => null);
     let R = 1;
     for (const n of (this.graph?.graphData() as any)?.nodes || []) if (n.x != null) R = Math.max(R, Math.abs(n.x), Math.abs(n.y || 0), Math.abs(n.z || 0));
     this.atlasLayer?.show(data, R);
@@ -9216,7 +9216,7 @@ export class GraphView extends ItemView {
     // 260: the activation atlas as patches; a patch shows its nearest chunks as previews.
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
     if (!(window as any).__domvecPlantNoAtlas) {
-      this.atlasLayer = new AtlasLayer(graph.scene());
+      this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       void this.loadAtlas();
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;

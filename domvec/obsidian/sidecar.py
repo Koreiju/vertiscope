@@ -6372,6 +6372,16 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, {"points": [], "error": "%s: %s" % (type(exc).__name__, exc)})
             return
 
+        if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "cells":
+            # PLUGIN_GOAL 263: Carter's atlas -- the server's cells at each zoom level.
+            try:
+                from .atlas_patches import cells as _cells
+                sc = (parse_qs(parts.query).get("scope") or [None])[0]
+                self._send(200, _cells(scope=sc if sc in ("world", "ego") else None))
+            except Exception as exc:            # noqa: BLE001 -- the atlas server is optional
+                self._send(200, {"levels": [], "error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+
         if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "patches":
             # PLUGIN_GOAL 260: the activation atlas as patches, each naming its nearest
             # chunks; ego patches marked from the ego set. Read from the atlas server.

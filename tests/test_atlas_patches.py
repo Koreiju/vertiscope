@@ -36,3 +36,14 @@ def test_rock_is_the_same_on_every_visit_and_in_the_atlas_frame():
     assert a == b                                   # object permanence: same atlas, same rock
     assert all(-1 <= v <= 1 for p in a["points"] for v in p["xyz"])
     assert max(abs(v) for p in a["points"] for v in p["xyz"]) == 1.0
+
+
+def test_carter_cell_maps_server_cell_to_unit_frame():
+    from domvec.obsidian.atlas_patches import carter_cell
+    c = carter_cell({"key": "8:1.2.3", "level": 8, "centre": [150.0, -300.0, 0.0], "count": 4,
+                     "scope": "ego", "exemplar": {"modality": "text", "cid": "k", "text": "lattice",
+                                                  "patch_box": None}}, 300.0)
+    assert c["xyz"] == [0.5, -1.0, 0.0] and c["modality"] == "language"
+    assert (c["cid"], c["text"], c["count"], c["resolution"], c["scope"]) == ("k", "lattice", 4, 8, "ego")
+    v = carter_cell({"key": "x", "exemplar": {"modality": "vision", "image_url": "u", "patch_box": [0, 0, .5, .5]}}, 300.0)
+    assert v["modality"] == "vision" and v["crop"] == [0, 0, .5, .5]
