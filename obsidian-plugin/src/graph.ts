@@ -34,7 +34,7 @@ import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
-import { AtlasLayer } from "./atlaslayer";
+import { SplatLayer as AtlasLayer } from "./splatlayer";   // 265: splats, not cards (264)
 const ATLAS_RADIUS = 300;
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
@@ -9258,7 +9258,7 @@ export class GraphView extends ItemView {
     if (!(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) this.hideUnderAtlas(); }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); } }; }
       void this.loadAtlas();
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;

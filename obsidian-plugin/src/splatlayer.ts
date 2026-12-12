@@ -1,0 +1,177 @@
+/**
+ * Activation splatting (PLUGIN_GOAL 265, docs/ATLAS_SPLATTING.md step 2).
+ *
+ * Each atlas cell is drawn as a soft Gaussian splat: centred on its members' mean
+ * position, sized by their spread, coloured by decoding its mean-activation latent.
+ * Overlapping splats blend into one continuous field -- no cards, no tile edges
+ * (264). Zoom picks the cell level by camera distance, so a pixel averages a wide
+ * neighbourhood when far and a narrow one when near: Carter's per-cell mean, made
+ * continuous.
+ *
+ * Drop-in for the card layer: show(data, radius), setVisible, pointAt, stats.
+ */
+import * as THREE from "three";
+import { selectLodLevel } from "./atlaslayer";
+
+export interface Splat { mean: number[]; cov: number[]; n: number; latent: number[] | null }
+export interface SplatCell { id: string; cid: string; text?: string; preview?: string; count: number;
+  modality: string; resolution: number; xyz: number[]; splat: Splat | null }
+
+/** Latent -> colour: the first three latent axes as OKLab (L from axis 0, a/b from 1/2),
+ *  so close activations get close colours. Planted `plantShuffle` (the null arm of the
+ *  continuity check) gives each cell the colour of a random other cell. */
+export function latentColour(z: number[] | null | undefined, out = new THREE.Color()): THREE.Color {
+  if (!z || z.length < 3) return out.setRGB(0.5, 0.5, 0.55);
+  const sq = (v: number) => Math.tanh(v / 2);
+  const L = 0.62 + 0.22 * sq(z[0]), a = 0.16 * sq(z[1]), b = 0.16 * sq(z[2]);
+  // OKLab -> linear sRGB (Ottosson)
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ ** 3, m = m_ ** 3, s = s_ ** 3;
+  const r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+  const c = (v: number) => Math.min(1, Math.max(0, v));
+  return out.setRGB(c(r), c(g), c(bb), THREE.LinearSRGBColorSpace);
+}
+
+/** A splat's radius in the unit frame: two standard deviations of its spread. */
+export function splatRadius(sp: Splat | null, pitch: number): number {
+  if (!sp || !sp.cov || sp.cov.length < 6) return pitch * 0.5;
+  const tr = (sp.cov[0] + sp.cov[3] + sp.cov[5]) / 3;
+  // At least about a cell, so neighbouring splats overlap and blend into one field.
+  return Math.max(pitch * 0.9, 2 * Math.sqrt(Math.max(tr, 0)));
+}
+
+const VERT = `
+  attribute vec3 iColor; attribute float iScale; attribute vec3 iPos;
+  varying vec3 vColor; varying vec2 vUv;
+  void main() {
+    vColor = iColor; vUv = uv * 2.0 - 1.0;
+    vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+    mv.xy += position.xy * iScale;        // camera-facing: the splat is a Gaussian, not a card
+    gl_Position = projectionMatrix * mv;
+  }`;
+const FRAG = `
+  varying vec3 vColor; varying vec2 vUv;
+  void main() {
+    float r2 = dot(vUv, vUv);
+    if (r2 > 1.0) discard;
+    float w = exp(-4.0 * r2);             // Gaussian falloff to the 2-sigma edge
+    gl_FragColor = vec4(vColor, w * 0.85);
+  }`;
+
+interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedMesh | null; centres: THREE.Vector3[]; radii: number[] }
+
+export class SplatLayer {
+  group = new THREE.Group();
+  plantShuffle = false;
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "" };
+  cells: SplatCell[] = [];
+  radius = 1;
+  private levels: Level[] = [];
+  private active = 0;
+  private lodSentinel: THREE.Object3D;
+
+  constructor(private scene: THREE.Scene, _opts: any = {}) {
+    this.group.name = "domvec-atlas";
+    this.group.visible = false;
+    scene.add(this.group);
+    this.lodSentinel = new THREE.Object3D();
+    this.group.add(this.lodSentinel);
+  }
+
+  show(data: any, radius: number): void {
+    this.clear();
+    this.radius = radius;
+    const lv = (data?.levels || []) as { resolution: number; cells: SplatCell[] }[];
+    this.stats.error = String(data?.error || "");
+    const geo = new THREE.PlaneGeometry(2, 2);
+    for (const l of lv) {
+      const cells = (l.cells || []).filter((c) => c);
+      if (!cells.length) continue;
+      const pitch = 2 / Math.max(1, l.resolution);
+      const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true,
+        depthWrite: false, side: THREE.DoubleSide });
+      const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
+      mesh.frustumCulled = false;
+      const pos = new Float32Array(cells.length * 3), col = new Float32Array(cells.length * 3), sc = new Float32Array(cells.length);
+      const centres: THREE.Vector3[] = [], radii: number[] = [];
+      const order = this.plantShuffle ? cells.map((_, i) => i).sort(() => Math.random() - 0.5) : cells.map((_, i) => i);
+      const tmp = new THREE.Color();
+      cells.forEach((c, i) => {
+        const m = c.splat?.mean || c.xyz || [0, 0, 0];
+        const p = new THREE.Vector3(m[0] * radius, m[1] * radius, m[2] * radius);
+        centres.push(p);
+        pos.set([p.x, p.y, p.z], i * 3);
+        latentColour(cells[order[i]].splat?.latent, tmp);
+        col.set([tmp.r, tmp.g, tmp.b], i * 3);
+        const r = splatRadius(c.splat, pitch) * radius;
+        radii.push(r); sc[i] = r;
+        mesh.setMatrixAt(i, new THREE.Matrix4());
+      });
+      const g2 = geo.clone();
+      g2.setAttribute("iPos", new THREE.InstancedBufferAttribute(pos, 3));
+      g2.setAttribute("iColor", new THREE.InstancedBufferAttribute(col, 3));
+      g2.setAttribute("iScale", new THREE.InstancedBufferAttribute(sc, 1));
+      mesh.geometry = g2;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.levels.push({ resolution: l.resolution, cells, mesh, centres, radii });
+    }
+    this.levels.sort((a, b) => a.resolution - b.resolution);
+    this.stats.levels = this.levels.length;
+    this.stats.cells = this.levels.reduce((s, l) => s + l.cells.length, 0);
+    const by: Record<string, number> = {};
+    for (const l of this.levels) for (const c of l.cells) by[c.modality] = (by[c.modality] || 0) + 1;
+    this.stats.byModality = by;
+    this.setLevel(0);
+  }
+
+  private setLevel(i: number): void {
+    this.active = Math.max(0, Math.min(this.levels.length - 1, i));
+    this.levels.forEach((l, k) => { if (l.mesh) l.mesh.visible = k === this.active; });
+    const cur = this.levels[this.active];
+    this.cells = cur ? cur.cells : [];
+    this.stats.activeResolution = cur ? cur.resolution : 0;
+    this.stats.visibleCells = this.stats.splats = cur ? cur.cells.length : 0;
+  }
+
+  updateLod(camera: THREE.Camera): number {
+    if (this.levels.length <= 1) return this.active;
+    const d = camera.getWorldPosition(new THREE.Vector3()).length() / Math.max(this.radius, 1e-6);
+    const next = selectLodLevel(d, this.levels.length, this.active, 0.08);
+    if (next !== this.active) this.setLevel(next);
+    return this.active;
+  }
+
+  /** The splat under the pointer: the nearest centre whose screen disc contains it. */
+  pointAt(clientX: number, clientY: number, camera: THREE.Camera, el: HTMLElement): SplatCell | null {
+    if (!this.group.visible || !this.levels.length) return null;
+    this.updateLod(camera);
+    const cur = this.levels[this.active];
+    const r = el.getBoundingClientRect();
+    let best: SplatCell | null = null, bestD = Infinity;
+    const v = new THREE.Vector3(), e = new THREE.Vector3();
+    cur.centres.forEach((c, i) => {
+      v.copy(c).project(camera);
+      if (v.z > 1) return;
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+      e.copy(c).add(new THREE.Vector3(cur.radii[i] * 0.5, 0, 0)).project(camera);
+      const rad = Math.abs((e.x - v.x) / 2 * r.width);
+      const d = Math.hypot(clientX - sx, clientY - sy);
+      if (d <= rad && d < bestD) { bestD = d; best = cur.cells[i]; }
+    });
+    return best;
+  }
+
+  setVisible(on: boolean): void { this.group.visible = on; }
+
+  clear(): void {
+    for (const l of this.levels) if (l.mesh) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); (l.mesh.material as THREE.Material).dispose(); }
+    this.levels = []; this.cells = [];
+  }
+
+  dispose(): void { this.clear(); this.scene.remove(this.group); }
+}
