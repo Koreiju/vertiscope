@@ -1550,6 +1550,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   toolRun!: ToolRun;
   /** Named extension slots over the core (G-240). */
   slots: Slots = new Slots(() => ((this as any).settings?.disabledExtensions as string[]) || []);
+  /** 273: the last 50 cell runs, for the harness. */
+  runLog: any[] = [];
   async onRunFence(req: RunRequest): Promise<any> {
     const note = req.path || this.app.workspace.getActiveFile()?.path || "";
     if (!note) {
@@ -1559,6 +1561,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }
 
     const isQuiet = !!(req as any).quiet;
+    const runT0 = Date.now();
     const running = isQuiet ? null : new Notice(`domvec: running ${req.lang}…`, 0);
     let reply;
     // The computation, LIT while it runs (PLUGIN_GOAL 99): the panel's header
@@ -1608,6 +1611,12 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (reply.evicted) notes.push(`retired ${reply.evicted}'s kernel`);
 
     const stored = await this.storeOutput(note, req, reply);
+    // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.
+    const errLast = String(reply.error || "").trim().split("\n").filter((x: string) => x.trim()).pop() || "";
+    this.runLog.push({ at: Date.now(), note, line: req.line, ok: !!reply.ok, count: reply.count ?? null,
+      kind: !reply.ok ? "error" : reply.value != null && String(reply.value) !== "None" ? "value" : reply.stdout ? "stdout" : "none",
+      error: errLast.slice(0, 200), ms: Date.now() - runT0, stored: stored || "stored" });
+    if (this.runLog.length > 50) this.runLog.splice(0, this.runLog.length - 50);
     // G-409: the nodes this note now defines, with their ports, at its card's foot.
     if (/^py/.test(req.lang || "python")) {
       void this.sidecar.nodeDefs(note).then((r) => {

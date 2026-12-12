@@ -528,5 +528,9 @@ export function uiState(app: App) {
     try { out.chunk = chunkPanelState(c.view); }
     catch (e) { out.chunk = { open: true, error: String(e).slice(0, 160) }; }
   }
+  // 273: the notebook as the harness sees it -- every run's outcome (kind, the error's
+  // last line, ms, whether its readout was stored), the dataflow's re-runs and refusals.
+  const P: any = (app as any).plugins?.plugins?.["domvec-bridge"];
+  if (P) out.notebook = { runs: (P.runLog || []).slice(-12), dataflow: P.dataflow?.stats || null };
   return out;
 }
