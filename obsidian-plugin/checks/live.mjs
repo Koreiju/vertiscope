@@ -22810,9 +22810,10 @@ export function makeChecks(env) {
             body: JSON.stringify({ name: "no-chunk-media", on: false }),
           });
           // Locate a stored web chunk containing an addressed ![alt](src) image line.
-          let cid = "", imgUrl = "";
+          // One chunk for all three arms: each arm searching afresh found none on the third.
+          let cid = (window.__domvecG480Pick || {}).cid || "", imgUrl = (window.__domvecG480Pick || {}).imgUrl || "";
           const imgRe = /!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/;
-          for (const q of ["image", "logo", "figure", "photo", "icon", "the", "a"]) {
+          for (const q of (cid ? [] : ["image", "logo", "figure", "photo", "icon", "the", "a"])) {
             const sr = await pl.sidecar.search(q, { k: 30 });
             for (const h of (sr?.hits || [])) {
               const u = String(h.url || "");
@@ -22832,6 +22833,7 @@ export function makeChecks(env) {
             if (cid && imgUrl) break;
           }
           if (!cid || !imgUrl) return { error: "no stored web chunk with image found" };
+          window.__domvecG480Pick = { cid, imgUrl };
           // Ensure a valid 1x1 PNG is cached in workspace .media for imgUrl (idempotent).
           const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
           const raw = Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0));
@@ -22911,6 +22913,7 @@ export function makeChecks(env) {
             const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
         })()`, { timeout: 60000 });
+        await evaluate("delete window.__domvecG480Pick");
         const plane = await arm(false, "plane");
         const tab = await arm(false, "tab");
         const planted = await arm(true, "plane");
