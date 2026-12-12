@@ -8376,3 +8376,9 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > i also notice the code cells likely show that we need to greatly improve the interpretability and useability of our code tools so that each step is only 1-5 lines at most, all in all. this, again, is for our small language models to be accommodating to their receptive fields.
 
 *Read as (273), mine: (a) every feature and factor of the notebook example -- runs, readouts, tracebacks, kernel exits, lint marks -- must be observable to the harness, not only to the reader; (b) the kernel's tools (`world`, `ego`, `browser`) must be good enough that each notebook step is 1-5 lines, so a small model can read and write a whole step within its receptive field.*
+
+### 274. An ambient pad with chords for the projector's sound (2026-12-12)
+
+> an ambient pad base with chords would work better for sound embedding projector
+
+*Read as (274), mine: on the UMAP projector (not the atlas), replace per-node plinks with one continuous ambient pad whose chord follows what the pointer is over -- root from the node's hue, chord quality and colour from its material and spectrum -- gliding between chords rather than retriggering.*
