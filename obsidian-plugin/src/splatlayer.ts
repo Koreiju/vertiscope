@@ -107,7 +107,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -147,7 +147,8 @@ export class SplatLayer {
         pos.set([p.x, p.y, p.z], i * 3);
         latentColour(cells[order[i]].splat?.latent, tmp);
         col.set([tmp.r, tmp.g, tmp.b], i * 3);
-        const r = splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * modalAgreement(c.mix));
+        const agree = (window as any).__domvecPlantFlatRadius ? 0 : modalAgreement(c.mix);
+        const r = splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * agree);
         radii.push(r); sc[i] = r;
         mesh.setMatrixAt(i, new THREE.Matrix4());
       });
@@ -165,6 +166,16 @@ export class SplatLayer {
       // neighbour in space, on the finest level. A field is continuous when this is well
       // below the same splats with colours shuffled (the planted null arm).
       if (l === lv[lv.length - 1]) {
+        // Step 3 check: mean drawn radius of mixed cells over pure ones, against each
+        // cell's own spread (so the field, not the covariance, is what is measured).
+        const base = cells.map((c) => splatRadius(c.splat, pitch) * radius);
+        const mixed = cells.filter((c) => modalAgreement(c.mix) > 0.2);
+        const rel = (pick: (a: number) => boolean) => {
+          const v = radii.map((r, i) => [r / base[i], modalAgreement(cells[i].mix)]).filter(([, a]) => pick(a)).map(([x]) => x);
+          return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
+        };
+        const pure = rel((a) => a === 0);
+        this.stats.mixedRadiusRatio = pure && mixed.length ? rel((a) => a > 0.2) / pure : 0;
         let sum = 0, n = 0;
         for (let i = 0; i < centres.length; i++) {
           let bj = -1, bd = Infinity;

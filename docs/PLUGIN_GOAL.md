@@ -8346,3 +8346,9 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > transients (attack, decay, sustain, looping, etc) could also be captured, along with (for example) some higher-dimensional fourier spectra so that we can get this cheap "foley' sound effects and visual textures on what used to be xyzhsv nodes with glows.
 
 *Read as (269), mine: on the UMAP projector's nodes (268's correction applies), the projector also yields (a) an envelope (attack, decay, sustain, release, looping) and (b) a spectrum of more dimensions than hsv's six, so a node is a cheap foley sound and a visual texture, no longer an xyz+hsv point with a glow.*
+
+### 270. Order of work: precise reservoir readouts first, then the ego's notebooks as the atlas's samples (2026-12-12)
+
+> of course, I'm sure the reservoir computation graph and getting those readouts precise and perfectly defined are the first step, then the artifacts and readouts and all the notebooks in the ego with the new readouts are then the samples of the activation atlas that we'll continue trying to understand best how gaussian rasterizing and activation distributions in continuous 3D multimodal stimulacra substances really are represented as a singular, integrated, synesthetic digital interface of perception-based-knowledge.
+
+*Read as (270), mine: (1) first, the reservoir computation graph and its readouts, precise and fully defined; (2) then the ego's artifacts, readouts and notebooks, carrying those readouts, are the atlas's samples; (3) the atlas then studies how Gaussian rasterization of activation distributions represents those continuous 3D multimodal stimuli as one integrated, synesthetic interface.*

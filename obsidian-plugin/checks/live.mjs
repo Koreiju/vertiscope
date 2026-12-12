@@ -23071,6 +23071,24 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-RADIUS-FIELD",
+      asks: "265 step 3: where modalities meet the atlas swells -- a splat whose cell mixes modalities draws larger, against its own spread, than a one-modality splat (mixedRadiusRatio > 1.15); planted __domvecPlantFlatRadius: the field is off and the ratio falls to 1",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const L = v?.atlasLayer;
+          if (!L) return { error: "no atlas layer" };
+          const data = await v.sidecar.atlasCells().catch(() => null);
+          const arm = (planted) => { window.__domvecPlantFlatRadius = planted; try { L.show(data, L.radius || 300); return { planted, ratio: +L.stats.mixedRadiusRatio.toFixed(3), cells: L.stats.cells }; } finally { window.__domvecPlantFlatRadius = false; } };
+          const clean = arm(false), planted = arm(true);
+          L.show(data, L.radius || 300); L.setVisible(v.atlasOn);
+          return { clean, planted };
+        })()`, { timeout: 30000 });
+        const pass = !got.error && got.clean.ratio > 1.15 && Math.abs(got.planted.ratio - 1) < 0.05;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
