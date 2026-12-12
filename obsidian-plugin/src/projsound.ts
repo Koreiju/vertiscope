@@ -2,6 +2,8 @@
  *  the same projector channels as its colour and material (`hsv`, six values in [0, 1]):
  *  hue picks the pitch, the other five are its harmonic amplitudes -- a spectrum per node. */
 let ac: AudioContext | null = null;
+let lastAt = -1e9, voices = 0;
+export let skipped = 0;
 
 /** hsv[0] (hue, degrees 0..360) -> a pentatonic pitch over two octaves from 220 Hz; hsv[1..5] -> harmonics 2..6. */
 export interface Envelope { attack: number; decay: number; sustain: number; release: number; loopHz: number }
@@ -27,6 +29,11 @@ export function nodeSpectrum(hsv: number[] | null | undefined): { hz: number; am
 export function playNode(hsv: number[] | null | undefined): { hz: number; amp: number[] } | null {
   const s = nodeSpectrum(hsv);
   if (!s) return null;
+  // DSP budget (user, 2026-12-12: "might be sound and dsp lag too"): a sweep across a dense
+  // cloud started a voice per node. One tone per 120 ms, at most 4 sounding at once.
+  const now = performance.now();
+  if (now - lastAt < 120 || voices >= 4) { skipped++; return s; }
+  lastAt = now; voices++;
   try {
     const a = ac || (ac = new AudioContext()), o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
     o.setPeriodicWave(a.createPeriodicWave(new Float32Array(s.amp.length + 1), Float32Array.from([0, ...s.amp])));
@@ -42,6 +49,7 @@ export function playNode(hsv: number[] | null | undefined): { hz: number; amp: n
       lfo.connect(depth).connect(g.gain); lfo.start(t); lfo.stop(end);
     }
     o.connect(g).connect(a.destination); o.start(t); o.stop(end + 0.02);
-  } catch { /* no audio device */ }
+    o.onended = () => { voices--; o.disconnect(); g.disconnect(); };
+  } catch { voices = Math.max(0, voices - 1); /* no audio device */ }
   return s;
 }
