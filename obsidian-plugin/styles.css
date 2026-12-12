@@ -1340,6 +1340,10 @@ body.domvec-plant-bar-under .domvec-plane-tools { z-index: auto; }
 /* Left-snapped like the cockpit (item 58): Obsidian's readable line width
    centres the sizer; on the plane a panel's text starts at its edge. */
 .domvec-plane-card .markdown-source-view.mod-cm6.is-readable-line-width .cm-sizer { margin-inline: 0; max-width: none; }
+/* Readable line width capped the content at 700px inside a card the reader sized wider (2026-12-11 screenshot: ~600px of dead margin). The card is the measure. */
+.domvec-plane-card .markdown-source-view.mod-cm6.is-readable-line-width .cm-content,
+.domvec-plane-card .markdown-preview-view.is-readable-line-width .markdown-preview-sizer,
+.domvec-bb.domvec-slate-bb .markdown-source-view.mod-cm6.is-readable-line-width .cm-content { max-width: none; }
 .domvec-plane-card .markdown-source-view.mod-cm6 .cm-contentContainer.cm-contentContainer > .cm-content { margin-inline: 0; }
 /* Item 71: the browser on the plane -- its cockpit slate above, the browser
    itself beneath, one card. */

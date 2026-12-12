@@ -16400,100 +16400,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-253-versions",
-      asks: "an earlier content a page rewrote in place is STORED, not overwritten (PLUGIN_GOAL 128: \"object permanence on chunk streaming and latency both; store\"): a served feed rewrites one of six cards every 1.2 s for 30 s -- the store keeps the contents it captured as versions (keyed by position and content, under the page's marked url), each capture reply names them, the view's kept grey nodes holding them are covered and fold into their page, and unfolded the page draws them at their projected place; the version write's own cost read from the capture profile; planted (sidecar no-versions) the store overwrites, as before, and nothing covers the kept nodes",
-      async run() {
-        const fixtures = await T.serveFixtures();
-        const plant = (name, on) => fetch(SIDECAR + "/plant", {
-          method: "POST", headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
-          body: JSON.stringify({ name, on }) });
-        const arm = async (planted) => {
-          await plant("no-versions", planted);
-          try {
-            return await evaluate(`(async () => {
-              ${PREP}
-              const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
-              const PAGE = ${JSON.stringify(fixtures.origin + "/rotating_feed.html?g253=")} + (${planted} ? "p" : "c") + Date.now();
-              b.go("about:blank"); await sleep(800);
-              const s0 = { ...b.versionStats };
-              if (!(await land(PAGE, 30000))) return { error: "did not land" };
-              // Compacted (was a fixed 32 s + 15 s): the bar is >= 5 versions, and
-              // the feed rewrites a card every 1.2 s. Clean waits until the replies
-              // have named 6; planted waits the same 12 s window clean needs, so its
-              // "none stored" is read over a window where clean stored them. Then
-              // the captures behind it settle: the stored versions stable 3 reads.
-              const t0v = Date.now();
-              for (let i = 0; i < 94; i++) {
-                await sleep(500);
-                const named = b.versionStats.versions - s0.versions;
-                if (${planted} ? Date.now() - t0v >= 12000 : (named >= 6 && Date.now() - t0v >= 8000)) break;
-              }
-              { let last = "", same = 0;
-                for (let i = 0; i < 30 && same < 3; i++) { await sleep(1000); const now = (await v.sidecar.pageCids(PAGE + "#~v")).join(); same = now === last ? same + 1 : 0; last = now; } }
-              const tree = b.forceTrees.get(PAGE);
-              const kept = tree ? tree.retainedHeld().map((h) => h.id) : [];
-              // Covered as the replies came (the fold then removes the spec,
-              // so the end state cannot say which cover took it).
-              const byVersion = kept.filter((id) => b.versionCovered.has(id));
-              const life = (id) => v.life.nodes.get(id) || {};
-              const folded = byVersion.filter((id) => !v.forceSpecs.has(id) && (life(id).savedAt || life(id).foldedAt));
-              // Still drawn grey, uncovered: kept contents the store never saw
-              // (rewritten between two captures).
-              const grey = kept.filter((id) => v.forceSpecs.has(id) && !b.versionCovered.has(id));
-              // Covered, still drawn grey: waiting for the version's projected node.
-              const waiting = byVersion.filter((id) => v.forceSpecs.has(id));
-              const stored = await v.sidecar.pageCids(PAGE + "#~v");
-              const current = await v.sidecar.pageCids(PAGE);
-              // Unfolded: the versions drawn at their projected place.
-              let drawn = 0, opened = false;
-              const key = (u) => String(u || "").split("#")[0];
-              const pageNode = () => v.graph.graphData().nodes.find((n) => n.level === "page" && !n.force && key(n.url) === PAGE);
-              for (let i = 0; i < 20 && !pageNode(); i++) await sleep(500);
-              const verDrawn = () => v.graph.graphData().nodes.filter((n) => !n.force && String(n.id).startsWith("v")
-                && key(n.url) === PAGE && Number.isFinite(n.x)).length;
-              const drawnLive = verDrawn();
-              const pn = pageNode();
-              if (pn) {
-                // The page on screen is drawn already, so the first toggle
-                // folds it; the second is the unfold being measured.
-                let r = await v.togglePage(pn);
-                if (r && r.action === "collapse") { await sleep(500); r = await v.togglePage(pageNode() || pn); }
-                opened = !!r && r.action === "expand";
-                for (let i = 0; i < 16; i++) {
-                  await sleep(500);
-                  drawn = verDrawn();
-                  if (drawn >= stored.length && drawn) break;
-                }
-                if (opened) { const p2 = pageNode(); if (p2) await v.togglePage(p2); }
-              }
-              const prof = ((await v.sidecar.profile()) || {}).capture || [];
-              const mine = prof.filter((e) => String(e.url || "") === PAGE);
-              const col = (k) => mine.map((e) => Number(e[k])).filter((x) => Number.isFinite(x)).sort((a, b2) => a - b2);
-              const p = (xs, q) => xs.length ? xs[Math.min(xs.length - 1, Math.floor(q * xs.length))] : null;
-              const vr = col("ms_versions_read"), vw = col("ms_versions_merge"), vc = col("ms_versions_cap"), tot = col("total");
-              const vh = col("ms_versions_held"), vl = col("ms_versions_link");
-              return { planted: ${planted}, kept: kept.length, covered_by_version: byVersion.length, covered_and_folded: folded.length, covered_waiting: waiting.length, versions_drawn_live: drawnLive, grey_uncovered: grey.length,
-                       versions_stored: stored.length, current_chunks: current.length, versions_drawn: drawn,
-                       reply_versions: b.versionStats.versions - s0.versions, reply_covered: b.versionStats.covered - s0.covered,
-                       captures: mine.length, ms_versions_read_p50: p(vr, 0.5), ms_versions_read_max: p(vr, 1),
-                       ms_versions_write_p50: p(vw, 0.5), ms_versions_write_max: p(vw, 1),
-                       ms_versions_cap_p50: p(vc, 0.5), ms_versions_cap_max: p(vc, 1),
-                       ms_versions_held_p50: p(vh, 0.5), ms_versions_link_p50: p(vl, 0.5), ms_versions_link_max: p(vl, 1),
-                       ms_capture_p50: p(tot, 0.5), ms_capture_p90: p(tot, 0.9) };
-            })()`, { timeout: 180000 });
-          } finally { await plant("no-versions", false); }
-        };
-        try {
-          const [clean, planted] = await arms(arm);
-          const ok = !!clean && !clean.error && clean.versions_stored >= 5 && clean.reply_versions >= clean.versions_stored * 0.8
-            && clean.covered_by_version >= Math.min(clean.versions_stored, clean.kept) * 0.6 && clean.versions_drawn >= 1
-            && !!planted && !planted.error && planted.versions_stored === 0 && planted.covered_by_version === 0;
-          return { pass: ok, evidence: { clean, planted, purged: await tidyFixtures(fixtures.origin),
-                   bar: "clean: >= 5 versions stored, the replies naming them, >= 0.6 of them covering a kept node, and versions drawn when the page unfolds; planted: none stored, none covered" } };
-        } finally { await fixtures.close(); }
-      },
-    },
-    {
       id: "G-246",
       asks: "annas-archive result cards chunk along their own boundaries (PLUGIN_GOAL 175: \"broken chunks spotted on anna's archive\"): a live search, each result card found by its own boundary (the largest container holding one result's links) and the stored chunks' lines mapped onto the cards -- no card's lines in more than one chunk and no chunk holding two cards or a card beside the page's header; planted (sidecar record-split-at-window) a card over the window is cut at it and a lead joins the first card, as before",
       async run() {
@@ -18097,14 +18003,14 @@ export function makeChecks(env) {
     },
     {
       id: "Q-002",
-      asks: "a hover pane's content is KEPT after the pane closes (2026-11-07: \"Q.002: Yes\"): on the hover-popup fixture the VHS Vault pane's chunks, recorded when it opened, are still in the store after another tile's hover replaces the pane -- and after the page is visited again; planted (retire-in-session + no-versions) the closed pane's text is gone",
+      asks: "a hover pane's content is KEPT after the pane closes (2026-11-07: \"Q.002: Yes\"): on the hover-popup fixture the VHS Vault pane's chunks, recorded when it opened, are still in the store after another tile's hover replaces the pane -- and after the page is visited again; planted (retire-in-session) the closed pane's text is gone",
       async run() {
         const fixtures = await T.serveFixtures();
         const plant = (name, on) => fetch(SIDECAR + "/plant", { method: "POST",
           headers: { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name, on }) });
         try {
           const arm = async (planted) => {
-            await plant("retire-in-session", planted); await plant("no-versions", planted);
+            await plant("retire-in-session", planted);
             try {
               return await evaluate(`(async () => {
                 ${PREP}
@@ -18142,7 +18048,7 @@ export function makeChecks(env) {
                 const after_revisit = await held();
                 return { planted: ${planted}, pane_chunks: vhs.length, pane_now: closed, after_close, after_revisit };
               })()`, { timeout: 150000 });
-            } finally { await plant("retire-in-session", false); await plant("no-versions", false); }
+            } finally { await plant("retire-in-session", false); }
           };
           const [clean, planted] = await arms(arm);
           return { pass: !clean.error && clean.pane_chunks >= 1 && /Radio/.test(clean.pane_now) && clean.after_close >= 1 && clean.after_revisit >= 1

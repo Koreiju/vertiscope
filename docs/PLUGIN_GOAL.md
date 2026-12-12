@@ -8236,3 +8236,20 @@ On `docs/MODEL_LIBRARY_DESIGN.md` §7 (old names; readout notes' home; how much 
 ### 257. Chat subcells superseded by chat fences; centralize on the current designs and clean house (2026-12-11)
 
 > the "chat" subcells in panels are superceded by their fences, mind you. this can also be part of a bigger move to centralize our set of features to what our current designs dictate and clean house with residual features.
+
+
+### 258. Present-most only: old chunk versions are not kept (2026-12-11)
+
+On the duplicate album covers in a bandcamp cluster (old versions of rewritten chunks kept under G-253, 424 on one page), asked whether 128 ("object permanence") or 256.3 ("present-most is the only thing persisted") rules:
+
+> Present-most only (Recommended) -- stop keeping versions and purge the existing ones across all pages (permanent); only current chunks stay in the store and the 3D view.
+
+Also, the same session:
+
+> significant amount of unused margin, even though resize works somewhat within the false margin limits. also, second image shows several chunk duplicates which means we need to be more careful about diff streaming (in the bandcamp cluster, or one of them)
+
+> Significant lag also spotted, possibly with live bandcamp pages
+
+> also, the projector is currently streaming diffs way OOD (out of distribution)
+
+*Read as (258), mine: 256.3 supersedes 128's version-keeping (G-253); a rewritten chunk replaces its address's content and nothing older is stored or drawn.*

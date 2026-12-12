@@ -1069,7 +1069,7 @@ _PLANTABLE = {
     "slate-space-split": ("domvec.slate", "PLANT_SPACE_SPLIT"),               # G-277
     "stored-note": ("domvec.obsidian.refs", "PLANT_STORED_NOTE"),             # G-277
     "uniform-types": ("domvec.codegraph", "PLANT_UNIFORM_TYPES"),             # G-317
-    "no-versions": ("domvec.graphstore", "PLANT_NO_VERSIONS"),                # G-253
+    "keep-versions": ("domvec.graphstore", "KEEP_VERSIONS"),                 # 258: versions kept (the defect)
     "no-requeue": ("domvec.workspace", "PLANT_NO_REQUEUE"),                   # stuck unembedded rows
     "no-debias": ("domvec.obsidian.projector", "PLANT_NO_DEBIAS"),            # 175 c: debias off for the next fit
     "encoder-batch-hold": ("domvec.obsidian.sidecar", "PLANT_ENCODER_BATCH_HOLD"),  # D-40

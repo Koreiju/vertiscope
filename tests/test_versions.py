@@ -1,4 +1,6 @@
-"""An earlier content of a position is kept, not overwritten (G-253).
+"""258: present-most only -- an earlier content is NOT kept (256.3 supersedes G-253).
+
+The G-253 history below describes the planted arm (`KEEP_VERSIONS`).
 
 The reader (PLUGIN_GOAL 128): "object permanence on chunk streaming and
 latency both; store". A chunk's id is its position, so a feed rewriting an
@@ -16,6 +18,17 @@ from domvec.invariants import g1_every_chunk_belongs_to_a_page
 from domvec.markdown import MarkdownChunk, MarkdownLine
 
 A = "https://example.org/feed"
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _planted_keep(request):
+    """The version machinery is the planted arm now (258); only the present-most test runs clean."""
+    on = "only_the_present" not in request.node.name
+    graphstore.KEEP_VERSIONS[0] = on
+    yield
+    graphstore.KEEP_VERSIONS[0] = False
 
 
 def _page(url, texts):
@@ -39,7 +52,15 @@ def _versions(store):
         "MATCH (v:Chunk)-[:VersionOf]->(c:Chunk) RETURN v.cid, v.md, c.cid, v.url, v.dup_of")}
 
 
-def test_an_in_place_rewrite_keeps_the_earlier_content(tmp_path):
+def test_planted_keep_versions_keeps_the_earlier_content(tmp_path):
+    graphstore.KEEP_VERSIONS[0] = True
+    try:
+        _keeps(tmp_path)
+    finally:
+        graphstore.KEEP_VERSIONS[0] = False
+
+
+def _keeps(tmp_path):
     store = GraphStore(tmp_path / "s.kuzu")
     (slot, other), _ = _write(store, ["Album one by Artist", "Static footer"])
     (slot2, _o), counts = _write(store, ["Album two by Someone", "Static footer"], complete=False)
@@ -60,15 +81,13 @@ def test_an_in_place_rewrite_keeps_the_earlier_content(tmp_path):
     assert g1_every_chunk_belongs_to_a_page(store) == []
 
 
-def test_planted_overwrite_keeps_nothing(tmp_path):
-    graphstore.PLANT_NO_VERSIONS[0] = True
-    try:
-        store = GraphStore(tmp_path / "p.kuzu")
-        _write(store, ["Album one by Artist"])
-        _write(store, ["Album two by Someone"], complete=False)
-        assert _versions(store) == {}
-    finally:
-        graphstore.PLANT_NO_VERSIONS[0] = False
+def test_a_rewrite_keeps_only_the_present(tmp_path):
+    store = GraphStore(tmp_path / "p.kuzu")
+    _write(store, ["Album one by Artist"])
+    (slot,), counts = _write(store, ["Album two by Someone"], complete=False)
+    assert _versions(store) == {} and "versions_written" not in counts
+    assert store._rows("MATCH (c:Chunk) RETURN count(*)")[0][0] == 1
+    assert "Album two" in store._rows("MATCH (c:Chunk {cid: $c}) RETURN c.md", {"c": slot})[0][0]
 
 
 def test_an_unchanged_write_reads_no_bodies_and_writes_none(tmp_path):

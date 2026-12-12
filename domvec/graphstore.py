@@ -467,7 +467,10 @@ PLANT_LEAD_IN_PYTHON = [False]
 #: Planted: a group lead with an all-zero group vector is left out of the
 #: drawable set (the drain still places it by its own vector).
 PLANT_ZERO_GROUP_DROPPED = [False]
-PLANT_NO_VERSIONS = [False]
+#: 258 (2026-12-11): present-most only -- a rewritten chunk's earlier content is NOT
+#: kept (256.3 supersedes 128/G-253). Planted True: versions kept and drawn, the
+#: duplicates the reader saw in a bandcamp cluster.
+KEEP_VERSIONS = [False]
 
 
 def page_of(url: str) -> str:
@@ -1073,7 +1076,7 @@ class GraphStore:
         has_vectors = bool(embeddings)
         # G-253: what this write is about to overwrite, kept as versions --
         # read BEFORE the MERGE below replaces it.
-        versions = [] if PLANT_NO_VERSIONS[0] else self._versions_of(chunks, held_md)
+        versions = self._versions_of(chunks, held_md) if KEEP_VERSIONS[0] else []
         counts["ms_versions_read"] = round((time.perf_counter() - _t) * 1000, 1)
         if PLANT_PAGE_SCOPED_DEDUP[0]:
             canonical, copies = _same_content(chunks)
@@ -2413,7 +2416,7 @@ class GraphStore:
                  "RETURN c.url, c.cid, CASE WHEN c.group_n > 1 AND c.group_embedding IS NOT NULL "
                  "THEN c.group_embedding ELSE c.embedding END")
             rows = list(self._rows(q))
-            if not PLANT_NO_VERSIONS[0]:
+            if KEEP_VERSIONS[0]:
                 rows += [(page_of(r[0]),) + tuple(r[1:]) for r in self._rows(
                     "MATCH (c:Chunk)-[:VersionOf]->(:Chunk) "
                     "WHERE (c.dup_of IS NULL OR c.dup_of = '') "
@@ -2444,7 +2447,7 @@ class GraphStore:
             "c.embedding, c.group_embedding")
         # And the versions (G-253), placed with their page: without them a
         # refit took every kept earlier state off the map again.
-        if not PLANT_NO_VERSIONS[0]:
+        if KEEP_VERSIONS[0]:
             rows = list(rows) + [(page_of(r[0]),) + tuple(r[1:]) for r in self._rows(
                 "MATCH (c:Chunk)-[:VersionOf]->(:Chunk) "
                 "RETURN c.url, c.cid, c.dup_of, c.group_of, c.group_n, "
