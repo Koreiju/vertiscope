@@ -8894,17 +8894,23 @@ export class GraphView extends ItemView {
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
     this.atlasLayer?.setVisible(on);
-    const b: any = this.batch;
-    for (const m of [b?.opaque?.mesh, b?.clear?.mesh, b?.glass?.mesh, b?.halo, b?.lines]) if (m) m.visible = !on;
-    // 261: the atlas is toggled AGAINST the UMAP view -- the graph's own node objects
-    // and the token/patch glyph pools (added straight to the scene) go with it.
-    let fg: any = ((this.graph?.graphData() as any)?.nodes || []).find((n: any) => n.__threeObj)?.__threeObj;
-    while (fg?.parent && fg.parent !== this.graph?.scene()) fg = fg.parent;
-    for (const o of this.graph?.scene()?.children || []) {
-      // Planted `__domvecPlantAtlasOverlay`: the reported defect, UMAP orbs drawn over the atlas.
-      if ((o === fg || String(o.name).startsWith("domvec-pbr-glyphs")) && !(window as any).__domvecPlantAtlasOverlay) o.visible = !on;
-    }
+    if (on) this.hideUnderAtlas();
+    else { for (const o of this.underAtlas) o.visible = true; this.underAtlas.clear(); }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
+  }
+  /** 261: the atlas is toggled AGAINST the UMAP view. Everything drawn in the scene but
+   *  the atlas and the ego craft is hidden -- re-applied every atlas frame, because the
+   *  batch rebuilds its meshes as new objects. Lights stay. Planted
+   *  `__domvecPlantAtlasOverlay`: the reported defect, UMAP orbs drawn over the atlas. */
+  private underAtlas = new Set<any>();
+  hideUnderAtlas(): void {
+    if ((window as any).__domvecPlantAtlasOverlay) return;
+    for (const o of this.graph?.scene()?.children || []) {
+      if (!o.visible || o.name === "domvec-atlas" || o.name === "domvec-craft" || (o as any).isLight) continue;
+      let draws = false;
+      o.traverse((x: any) => { if (x.isMesh || x.isPoints || x.isLine || x.isSprite) draws = true; });
+      if (draws) { o.visible = false; this.underAtlas.add(o); }
+    }
   }
   async loadAtlas(): Promise<void> {
     const data = await this.sidecar.atlasCells().catch(() => null);
@@ -9231,6 +9237,8 @@ export class GraphView extends ItemView {
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
     if (!(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
+      { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) this.hideUnderAtlas(); }; }
       void this.loadAtlas();
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;

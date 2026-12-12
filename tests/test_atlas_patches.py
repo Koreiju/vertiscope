@@ -47,3 +47,10 @@ def test_carter_cell_maps_server_cell_to_unit_frame():
     assert (c["cid"], c["text"], c["count"], c["resolution"], c["scope"]) == ("k", "lattice", 4, 8, "ego")
     v = carter_cell({"key": "x", "exemplar": {"modality": "vision", "image_url": "u", "patch_box": [0, 0, .5, .5]}}, 300.0)
     assert v["modality"] == "vision" and v["crop"] == [0, 0, .5, .5]
+
+
+def test_carter_cell_resolves_relative_image_against_page():
+    from domvec.obsidian.atlas_patches import carter_cell
+    c = carter_cell({"key": "k", "exemplar": {"modality": "vision", "url": "https://duckduckgo.com/?q=x",
+                                              "image_url": "/assets/icons/a.svg"}}, 300.0)
+    assert c["image_url"] == "https://duckduckgo.com/assets/icons/a.svg"

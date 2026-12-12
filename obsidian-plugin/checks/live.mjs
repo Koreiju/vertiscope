@@ -22965,7 +22965,14 @@ export function makeChecks(env) {
             .filter((o) => { let n = 0; o.traverse((x) => { if (x.isMesh || x.isPoints || x.isSprite) n++; }); return n > 0; }).length;
           const arm = (planted) => {
             window.__domvecPlantAtlasOverlay = planted;
-            try { v.setAtlasOn(true); const on = drawn(); v.setAtlasOn(false); return { planted, drawn_with_atlas: on, drawn_without: drawn() }; }
+            try {
+              v.setAtlasOn(true);
+              // A mesh the batch rebuilds AFTER the toggle must be hidden by the next frame too.
+              const sc = v.graph.scene(), src = sc.children.find((o) => o.isMesh && o.name !== "domvec-atlas");
+              const late = src ? src.clone() : null; if (late) { late.visible = true; sc.add(late); v.graph.renderer().render(sc, v.graph.camera()); }
+              const on = drawn(); if (late) sc.remove(late);
+              v.setAtlasOn(false); return { planted, drawn_with_atlas: on, late_mesh: !!late, drawn_without: drawn() };
+            }
             finally { window.__domvecPlantAtlasOverlay = false; v.setAtlasOn(false); }
           };
           const out = { clean: arm(false), planted: arm(true) };

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
+from urllib.parse import urljoin
 from collections import Counter, defaultdict
 from typing import Dict, Iterable, List, Optional
 
@@ -44,7 +45,9 @@ def carter_cell(c: dict, extent: float) -> dict:
         "xyz": [float(v) / extent for v in (c.get("centre") or [0, 0, 0])],
         "modality": _MODALITY.get(ex.get("modality"), "language"),
         "cid": ex.get("cid") or "", "text": ex.get("text") or ex.get("label") or "",
-        "preview": ex.get("text") or "", "image_url": ex.get("image_url") or None,
+        "preview": ex.get("text") or "",
+        # Pages write relative src ("/assets/x.svg"): resolve against the exemplar's page.
+        "image_url": urljoin(ex.get("url") or ex.get("source") or "", ex["image_url"]) if ex.get("image_url") else None,
         "crop": list(box) if box else None, "scope": c.get("scope"),
         "resolution": int(c.get("level") or 8),
     }
