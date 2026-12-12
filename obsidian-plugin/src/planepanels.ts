@@ -428,6 +428,13 @@ export class PlaneDesk {
           b.onmousedown = (e) => e.stopPropagation();
           b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); act(); };
         };
+        // 276: the notebook scope's play/pause and stop (cells carry their own).
+        const P: any = (window as any).app?.plugins?.plugins?.["domvec-bridge"];
+        if (P?.playNotebook) {
+          tool("\u23ef", "domvec-nbplay", () => P.playNotebook(file.path));
+          head!.lastElementChild?.setAttribute("data-note", file.path);
+          tool("\u25a0", "domvec-nbstop", () => P.stopNotebook(file.path));
+        }
         tool("‹ sooner", "is-sooner", () => { void this.fan(file.path, -1); });
         tool("later ›", "is-later", () => { void this.fan(file.path, 1); });
         tool("similar", "is-similar", () => this.host.headerClick?.(file.path));

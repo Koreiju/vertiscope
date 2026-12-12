@@ -4794,6 +4794,10 @@ class _Handler(BaseHTTPRequestHandler):
                                        "share one namespace"})
             return
 
+        if body.get("op") == "interrupt":
+            self._send(200, {"interrupted": self.kernel_pool.interrupt(note), "note": note})
+            return
+
         if body.get("op") == "restart":
             for k in [k for k in list(_UPSTREAM_CELL_HASHES.keys()) if k[0] == note]:
                 _UPSTREAM_CELL_HASHES.pop(k, None)

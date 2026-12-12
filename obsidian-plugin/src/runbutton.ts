@@ -52,6 +52,9 @@ export interface RunHost {
   /** `P-N3`: the same cell to a command terminal in its OWN pane (§4a). The
    *  kernel runs in place; "both at once" is pressing both -- two panes. */
   onTerminalFence?(req: RunRequest): void | Promise<void>;
+  /** 276: play (cycle until the readout is []) / pause this cell; stop interrupts it. */
+  onPlayCell?(req: RunRequest): void | Promise<void>;
+  onStopCell?(req: RunRequest): void | Promise<void>;
   /** G-283: play / pause the cell over the samples of its first `{ref}`. */
   onRolloutFence?(req: RunRequest): void | Promise<void>;
   /** G-234: the cell in the code artifact panel, as a module opens there. */
@@ -165,6 +168,19 @@ function runButton(doc: Document, onClick: () => void): HTMLButtonElement {
  *  Planted `__domvecPlantClippedFenceBar`: no `⋯` overflow group, clipping secondary buttons. */
 function appendFenceControls(bar: HTMLElement, doc: Document, host: RunHost, req: () => RunRequest): void {
   bar.appendChild(runButton(doc, () => host.onRunFence(req())));
+  if (host.onPlayCell && host.onStopCell && /^py/i.test(req().lang || "")) {
+    for (const [cls, label, title, fn] of [
+      ["domvec-cellplay-fence", "\u23ef", "Play this cell until its readout is [] (pause after the current run)", host.onPlayCell],
+      ["domvec-cellstop-fence", "\u25a0", "Stop this cell (interrupt; the kernel keeps its variables)", host.onStopCell],
+    ] as const) {
+      const b = doc.createElement("button");
+      b.type = "button"; b.className = cls; b.textContent = label; b.title = title;
+      b.dataset.line = String(req().line); b.dataset.note = req().path || "";
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void fn.call(host, req()); });
+      bar.appendChild(b);
+    }
+  }
   const term = host.onTerminalFence ? termButton(doc, () => host.onTerminalFence!(req())) : null;
   if (term) bar.appendChild(term);
   if (host.onOpenFence) bar.appendChild(openButton(doc, () => host.onOpenFence!(req())));

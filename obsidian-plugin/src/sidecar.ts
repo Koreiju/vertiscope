@@ -891,6 +891,17 @@ export class Sidecar {
     }
   }
 
+  /** 276 (stop): interrupt the cell running in a note's kernel; its state is kept. */
+  async interruptKernel(note: string): Promise<boolean> {
+    const base = this.base().trim().replace(/\/+$/, "");
+    if (!base) return false;
+    try {
+      const res = await fetch(`${base}/kernel`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note, op: "interrupt" }) });
+      return !!(await res.json()).interrupted;
+    } catch { return false; }
+  }
+
   /** Drop a pane's shell. The next command starts a fresh one. */
   async restartShell(pane: string): Promise<boolean> {
     const base = this.base().trim().replace(/\/+$/, "");

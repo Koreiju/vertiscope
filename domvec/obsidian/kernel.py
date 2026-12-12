@@ -439,6 +439,17 @@ class KernelPool:
             return {"sent": True}
         return kernel.comm_since(int(since), max(0.0, min(float(wait), 25.0)))
 
+    def interrupt(self, note: str) -> bool:
+        """276 (stop): interrupt the cell running in a note's kernel, KEEPING its state --
+        a restart would lose every variable the notebook built. False when none."""
+        with self._guard:
+            kernel = self._kernels.get(note)
+        km = getattr(kernel, "km", None)
+        if km is None:
+            return False
+        km.interrupt_kernel()
+        return True
+
     def restart(self, note: str) -> bool:
         """Drop a note's kernel. The next run starts a fresh one."""
         with self._guard:

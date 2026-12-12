@@ -18,6 +18,7 @@
  * the native graph work for free.
  */
 
+import { RunControl } from "./runcontrol";
 import { mdLink } from "./egolinks";
 import { UBLOCK_SHIM } from "./ublockshim";
 import { profiler } from "./profile";
@@ -1551,6 +1552,43 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   toolRun!: ToolRun;
   /** Named extension slots over the core (G-240). */
   slots: Slots = new Slots(() => ((this as any).settings?.disabledExtensions as string[]) || []);
+  /** 276: play / pause / stop, one RunControl per scope (note, or note + cell line). */
+  runControls = new Map<string, RunControl>();
+  runControl(note: string, line: number | null): RunControl {
+    const key = note + "#" + (line ?? "all");
+    let rc = this.runControls.get(key);
+    if (!rc) {
+      const host = {
+        cells: async (n: string) => {
+          const f = this.app.vault.getAbstractFileByPath(n);
+          const text = f instanceof TFile ? await this.app.vault.read(f) : "";
+          return findFences(text).filter((x) => /^py/.test(x.lang)).map((x) => ({ line: x.openLine, code: cellSource(x.body) }));
+        },
+        run: (n: string, c: { line: number; code: string }) => this.onRunFence({ lang: "python", code: c.code, line: c.line, path: n, quiet: true } as any),
+        interrupt: (n: string) => this.sidecar.interruptKernel(n),
+      };
+      rc = new RunControl(host, note, line);
+      rc.onChange = (st) => {
+        const glyph = st === "playing" ? "\u23f8" : "\u23ef";
+        const sel = line === null ? `.domvec-nbplay[data-note="${CSS.escape(note)}"]` : `.domvec-cellplay-fence[data-note="${CSS.escape(note)}"][data-line="${line}"]`;
+        document.querySelectorAll(sel).forEach((b) => { (b as HTMLElement).textContent = glyph; (b as HTMLElement).classList.toggle("is-playing", st === "playing"); });
+      };
+      this.runControls.set(key, rc);
+    }
+    return rc;
+  }
+  onPlayCell(req: RunRequest): void {
+    const rc = this.runControl(req.path, req.line);
+    if (rc.state === "playing") rc.pause(); else void rc.play();
+  }
+  onStopCell(req: RunRequest): void { void this.runControl(req.path, req.line).stop(); }
+  /** The notebook scope: play / pause all python cells top to bottom; stop. */
+  playNotebook(note: string): void {
+    const rc = this.runControl(note, null);
+    if (rc.state === "playing") rc.pause(); else void rc.play();
+  }
+  stopNotebook(note: string): void { void this.runControl(note, null).stop(); }
+
   /** 273: the last 50 cell runs, for the harness. */
   runLog: any[] = [];
   /** 277: pages a go opened during the cell run in flight (null between runs). */
