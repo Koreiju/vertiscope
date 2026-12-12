@@ -22920,6 +22920,35 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-UNITS",
+      asks: "the activation atlas's token and patch children (<cid>|t<i>, <cid>|p<i>; 259, the user: 'Tokens and patches now') are drawn as points, never as graph nodes, under a level of detail (agy SEAM-C: at most 8,192 shown, the hovered chunk's own first): 20,000 children add 0 graph nodes and show 8,192; planted plantNoLod: all 20,000 drawn",
+      async run() {
+        const got = await evaluate(`(() => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph || !v.unitLayer) return { error: "no graph or unit layer" };
+          const nodes = v.graph.graphData().nodes;
+          const base = nodes.find((n) => !n.force && n.level !== "page" && Number.isFinite(n.x));
+          const other = nodes.find((n) => n !== base && !n.force && n.level !== "page" && Number.isFinite(n.x));
+          if (!base || !other) return { error: "no chunk nodes" };
+          const arm = (planted) => {
+            const L = v.unitLayer, n0 = v.graph.graphData().nodes.length, ids = [];
+            for (let i = 0; i < 19000; i++) { const id = other.id + "|t" + i; ids.push(id); v.takeUnit(id, [other.x + Math.sin(i), other.y + Math.cos(i), (other.z || 0) / 0.4], [i % 360, 0.6, 0.6]); }
+            for (let i = 0; i < 1000; i++) { const id = base.id + "|p" + i; ids.push(id); v.takeUnit(id, [base.x + Math.sin(i), base.y, (base.z || 0) / 0.4], null); }
+            L.plantNoLod = planted;
+            const prevHover = v.hover3dId; v.hover3dId = String(base.id);
+            try {
+              L.rebuild(v.graph.camera(), [String(base.id)], (c) => { const n = nodes.find((m) => String(m.id) === c); return n ? [n.x, n.y, n.z || 0] : null; });
+              return { planted, graph_nodes_added: v.graph.graphData().nodes.length - n0, ...L.lastStats };
+            } finally { v.hover3dId = prevHover; L.plantNoLod = false; L.removeIds(ids); L.rebuild(v.graph.camera(), [], () => null); }
+          };
+          return { clean: arm(false), planted: arm(true) };
+        })()`);
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.graph_nodes_added === 0 && c.units === 20000 && c.visible === 8192 && c.patches === 1000 && p.visible === 20000;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {

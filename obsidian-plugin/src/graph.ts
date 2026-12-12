@@ -33,6 +33,7 @@ import type { CentralDiff } from "./types";
 import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
+import { UnitPointLayer, parseUnitId } from "./unitlayer";
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
@@ -2986,6 +2987,7 @@ export class GraphView extends ItemView {
       let moved = 0, gone = 0, pages = 0, structural = false;
       const toPlace: string[] = [];
       for (const [cid, got] of Object.entries<any>(d.chunks || {})) {
+        if (this.takeUnit(cid, got.pos, got.hsv)) continue;
         const node = byId.get(cid);
         if (node && got.pos) {
           // The fit's new coordinates ARE the node's place (stage 7: an
@@ -3010,6 +3012,7 @@ export class GraphView extends ItemView {
       // projector reports a retired chunk gone as well as the central diff
       // naming it, and a plant that left this open measured nothing (the
       // planted arm read stale 0 in the Verifier, 2026-10-06).
+      if (!this.plantNoDiff && d.gone) this.unitLayer?.removeIds(d.gone);
       const goneIds = new Set<string>(this.plantNoDiff ? [] : (d.gone || []).filter((c: string) => byId.has(c)));
       if (goneIds.size) {
         data.nodes = data.nodes.filter((n: any) => !goneIds.has(n.id));
@@ -9080,6 +9083,7 @@ export class GraphView extends ItemView {
     }, { passive: true });
     host.addEventListener("pointerleave", () => this.hover3dLeave(), { passive: true });
     this.batch = new SceneBatch(graph.scene(), graph.renderer(), (src) => this.decoded(src));
+    this.unitLayer = new UnitPointLayer(graph.scene());   // 259: atlas token / patch points
     this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
     // Link LOD (2026-11-30): pixels per world unit at a point, from the camera.
     {
@@ -9336,8 +9340,9 @@ export class GraphView extends ItemView {
         // Throttled to 120 ms on large graphs during flight (`G-502`).
         {
           const cam: any = g.camera(); const key = cam ? cam.position.x.toFixed(1) + "," + cam.position.y.toFixed(1) + "," + cam.position.z.toFixed(1) + "," + cam.quaternion.w.toFixed(4) : "";
-          if (key !== this.lodCamKey && (!big || this.plantUnthrottledHover3d || now - this.lodCamAt >= 120)) {
+          if ((key !== this.lodCamKey || this.unitLayer?.dirty) && (!big || this.plantUnthrottledHover3d || now - this.lodCamAt >= 120)) {
             this.lodCamKey = key; this.lodCamAt = now; this.batch.refreshLinkLod();
+            if (this.unitLayer && cam) this.rebuildUnits(cam);
           }
         }
         this.batchStats.skipped++;
@@ -9466,6 +9471,20 @@ export class GraphView extends ItemView {
     this.batchRaf = 0;
     this.batch?.dispose();
     this.batch = null;
+    this.unitLayer?.dispose();
+    this.unitLayer = null;
+  }
+  unitLayer: UnitPointLayer | null = null;
+  private rebuildUnits(cam: any): void {
+    const byId = new Map<string, any>((this.graph?.graphData() as any)?.nodes.map((n: any) => [String(n.id), n]) || []);
+    const first = [String(this.hover3dId || ""), String((this as any).focusNode?.id || "")].filter(Boolean);
+    this.unitLayer!.rebuild(cam, first, (c) => { const n = byId.get(c); return n && Number.isFinite(n.x) ? [n.x, n.y, n.z || 0] : null; });
+  }
+  /** Route an atlas child (`<cid>|t<i>`, `<cid>|p<i>`) to the point layer; true when it was one. */
+  private takeUnit(id: string, pos: any, hsv: any): boolean {
+    if (!parseUnitId(id)) return false;
+    if (this.unitLayer && Array.isArray(pos)) this.unitLayer.upsert(id, [pos[0], pos[1], (pos[2] || 0) * DEPTH], hsv);
+    return true;
   }
 
   /** G-107's plant: the per-node objects and per-link cylinders, or the batch. */
@@ -9525,6 +9544,7 @@ export class GraphView extends ItemView {
       hidden: document.hidden,
       textures: info.memory.textures, geometries: info.memory.geometries,
       batch: this.batch ? { ...this.batch.lastStats } : null,
+      units: this.unitLayer ? { ...this.unitLayer.lastStats } : null,
     };
   }
 
@@ -11219,6 +11239,7 @@ export class GraphView extends ItemView {
     const opened: any[] = [];
     for (const incoming of nodes) {
       if (!incoming || !incoming.cid || known.has(incoming.cid)) continue;
+      if (this.takeUnit(String(incoming.cid), (incoming as any).pos ?? [(incoming as any).x, (incoming as any).y, (incoming as any).z], (incoming as any).hsv)) continue;
       const built = this.nodeFrom(incoming);
       opened.push(built);
     }
@@ -11666,7 +11687,7 @@ export class GraphView extends ItemView {
     // The search field lives on the canvas too (item 84): put back.
     if (this.searchField) canvas.appendChild(this.searchField.el);
     if (keepPlane) canvas.appendChild(keepPlane);
-    const nodes = layout.nodes.map((n) => this.nodeFrom(n));
+    const nodes = layout.nodes.filter((n: any) => !this.takeUnit(String(n.cid ?? n.id), n.pos ?? [n.x, n.y, n.z], n.hsv)).map((n) => this.nodeFrom(n));
 
     // **A page node is held at the position the fit gave it.**
     //
