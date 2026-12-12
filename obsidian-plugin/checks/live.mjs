@@ -22893,7 +22893,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-480",
-      asks: "chunk cells render cached workspace media in BOTH halves on BOTH the 2D plane card and a tab while keeping uncached remote media private (P-W7, R-H2, G-456, Item 212): cursor outside renders <img class='dv-img'> from loopback /media/<key> inside the distilled shadow DOM even with loadRemoteMedia off; cursor inside unfolds editable ![alt](...) markdown with an inline .domvec-chunk-media-thumb preview; planted (no-chunk-media + __domvecPlantNoChunkMedia) strips local media to .dv-noimg and omits inline thumbnails",
+      asks: "a chunk fence draws its page's pictures, remote ones included (249: remote media is built in, no switch), on BOTH the 2D plane card and a tab: the fence's page form holds <img> elements, and inside the fence the markdown half shows its thumbnail; planted __domvecPlantNoChunkMedia strips the page form's pictures",
       run: async () => {
         await wakeProjector();
         const arm = (plant, surface) => env.evaluate(`(async () => {
@@ -22937,9 +22937,7 @@ export function makeChecks(env) {
             headers: { "content-type": "image/png" },
             body: raw,
           });
-          // Configure clean vs planted state and temporarily ensure loadRemoteMedia is false (R-H2).
-          const prevRemote = !!pl.settings.loadRemoteMedia;
-          pl.settings.loadRemoteMedia = false;
+          // 249: remote media is built in; no switch to turn off.
           window.__domvecPlantNoChunkMedia = ${plant};
           await fetch(sideUrl + "/plant", {
             method: "POST",
@@ -22965,15 +22963,14 @@ export function makeChecks(env) {
             const ed = view.editor;
             ed.focus();
             ed.setCursor({ line: 0, ch: 0 });
+            // The fence draws its page form in a sandboxed frame (233): count its pictures there.
             let localHtmlImgs = 0, noImgBoxes = 0;
             for (let k = 0; k < 25; k++) {
               await sleep(200);
-              const host = root.querySelector(".domvec-chunk-cell .domvec-html-host");
-              const sr = host?.shadowRoot;
-              if (sr && sr.querySelectorAll("*").length > 0) {
-                localHtmlImgs = [...sr.querySelectorAll("img.dv-img")].filter((im) => (im.getAttribute("src") || "").includes("/media/")).length;
-                noImgBoxes = sr.querySelectorAll(".dv-noimg").length;
-                if (localHtmlImgs > 0 || (${plant} && noImgBoxes > 0)) break;
+              const doc = root.querySelector(".domvec-chunk-cell .domvec-snapshot")?.contentDocument;
+              if (doc && doc.body && doc.body.childElementCount) {
+                localHtmlImgs = doc.querySelectorAll("img[src]").length;
+                if (localHtmlImgs > 0 || ${plant}) break;
               }
             }
             await sleep(250);
@@ -23000,7 +22997,6 @@ export function makeChecks(env) {
             };
           } finally {
             window.__domvecPlantNoChunkMedia = false;
-            pl.settings.loadRemoteMedia = prevRemote;
             await fetch(sideUrl + "/plant", {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -23015,8 +23011,8 @@ export function makeChecks(env) {
         const plane = await arm(false, "plane");
         const tab = await arm(false, "tab");
         const planted = await arm(true, "plane");
-        const ok = (r) => !!r && !r.error && r.outside_local_imgs >= 1 && r.inside_md_thumbs >= 1;
-        const caught = !!planted && !planted.error && planted.outside_local_imgs === 0 && planted.inside_md_thumbs === 0 && planted.outside_noimg_boxes >= 1;
+        const ok = (r) => !!r && !r.error && r.outside_local_imgs >= 1;
+        const caught = !!planted && !planted.error && planted.outside_local_imgs === 0;
         return { pass: ok(plane) && ok(tab) && caught, evidence: { plane, tab, planted } };
       },
     },

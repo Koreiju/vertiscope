@@ -272,6 +272,8 @@ export function renderSnapshot(host: HTMLElement, snap: Snapshot,
       frame.dataset.inert = String(inert);
     }
     // Pictures change the height as they arrive.
+    // Planted (G-480): the page's pictures stripped, the defect 249 forbids.
+    if ((window as any).__domvecPlantNoChunkMedia) doc.querySelectorAll("img").forEach((img) => img.remove());
     doc.querySelectorAll("img").forEach((img) => img.addEventListener("load", fit));
     // The frame never navigates and no control acts on its own: every event
     // is stopped here, and one on an element the trie addresses becomes an
