@@ -9,7 +9,7 @@ export interface AtlasPatch { id: string; centre: number[]; points: number; near
 export class AtlasLayer {
   group = new THREE.Group();
   patches: AtlasPatch[] = [];
-  stats = { patches: 0, pictured: 0, ego: 0, error: "" };
+  stats = { patches: 0, pictured: 0, failed: 0, ego: 0, error: "" };
   private loader = new THREE.TextureLoader();
 
   constructor(scene: THREE.Scene, private picture: (cid: string) => string) {
@@ -25,13 +25,14 @@ export class AtlasLayer {
     const maxPts = Math.max(1, ...this.patches.map((p) => p.points));
     for (const p of this.patches) {
       const pic = p.near.map((c) => this.picture(c)).find(Boolean) || "";
-      const mat = new THREE.SpriteMaterial({ color: p.ego ? 0xffe6a8 : 0xb8c4ff, transparent: true, opacity: pic ? 0.95 : 0.35, depthWrite: false });
-      if (pic) {
-        mat.color.set(0xffffff);
-        this.loader.load(pic, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; }, undefined, () => undefined);
-        this.stats.pictured++;
-      }
+      // Drawn only once its picture has landed: an unloaded or failed picture drew as a
+      // blank square (2026-12-12, "blank square patches seems like a glitch").
+      if (!pic) continue;
+      const mat = new THREE.SpriteMaterial({ transparent: true, opacity: 0.95, depthWrite: false });
       const s = new THREE.Sprite(mat);
+      s.visible = false;
+      this.loader.load(pic, (t) => { t.colorSpace = THREE.SRGBColorSpace; mat.map = t; mat.needsUpdate = true; s.visible = true; this.stats.pictured++; },
+        undefined, () => { this.stats.failed++; });
       s.position.set(p.centre[0] * radius, p.centre[1] * radius, p.centre[2] * radius);
       s.scale.setScalar(radius * (0.06 + 0.1 * Math.sqrt(p.points / maxPts)));
       (s as any).__atlasPatch = p;
@@ -47,13 +48,13 @@ export class AtlasLayer {
     const r = el.getBoundingClientRect();
     const rc = new THREE.Raycaster();
     rc.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera as any);
-    const hit = rc.intersectObjects(this.group.children, false)[0];
+    const hit = rc.intersectObjects(this.group.children.filter((o) => o.visible), false)[0];
     return hit ? (hit.object as any).__atlasPatch : null;
   }
 
   clear(): void {
     for (const o of [...this.group.children]) { (o as any).material?.map?.dispose?.(); (o as any).material?.dispose?.(); this.group.remove(o); }
-    this.stats = { patches: 0, pictured: 0, ego: 0, error: "" };
+    this.stats = { patches: 0, pictured: 0, failed: 0, ego: 0, error: "" };
   }
 
   dispose(): void { this.clear(); this.group.parent?.remove(this.group); }
