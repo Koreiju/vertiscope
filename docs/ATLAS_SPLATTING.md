@@ -234,3 +234,44 @@ that means:
 - Google PAIR SAE explorable: https://pair.withgoogle.com/explorables/sae/
 - Visual exploration of SAE feature relationships (Utah, 2025): https://arxiv.org/pdf/2511.06048
 - Splats as two-layer networks (2025): https://arxiv.org/pdf/2511.14042
+
+## 7. Progress ledger against Carter and the multimodal work after it (2026-12-12)
+
+Precise state, step by step. "Live" means seen in the running plugin; a step
+without its planted-arm check is not done, whatever else it shows.
+
+| step | Carter 2019 did | we have | live evidence | missing |
+|---|---|---|---|---|
+| 1 cells | ~1M activations (InceptionV1, random spatial positions), UMAP to 2D, grid, **average activation per cell** | server cells with position mean + covariance and a 16-d latent of the mean activation, fixed PCA basis (`cells.py _splat_locked/_latent_locked`) | 250-394 cells over 3 levels; ridge test anisotropic (3 pass) | per-cell activation **covariance** (266: size from activation spread, not position spread) |
+| 2 render | feature-visualise each cell's average -> one icon per cell | one Gaussian splat per cell, latent -> OKLab | SPLAT-CONTINUITY: neighbour colour delta 0.042 vs 0.294 shuffled (ratio 0.14), planted arm caught | colour is 3 of 16 latent axes; Carter's icon carries the whole vector |
+| 3 radius | cell size = activation density | radius x (0.75..1.5) by entropy of the cell's modality mix | 71 of 250 cells mixed, they grow | MNN agreement itself (mix is a stand-in); planted cross-modal-cluster check |
+| 4 labels | class attribution per cell, shown at zoom | most-populous cells named per level (6/12/24) | labels 6/12/24 in the scene | logit-lens words; overlap check; planted all-labels arm; legibility at close zoom not yet looked at |
+| 5 sound | (none) | 0.2 s tone, pitch from latent axis 0 | 6 cells -> 5 distinct pitches | continuity check (pointer path vs random-per-cell arm) |
+| 6 trails | (none; Carter's paths are class-filter overlays) | each notebook run a line code -> readout | 1 trail from a real kernel run (ATLAS-RUN-FEED pass, planted 0) | multi-step paths; the 267 recipe loop as a source |
+
+What carries over from prior work, and what does not:
+
+- **Carter's average is the right primitive.** The averaged activation per
+  cell is what makes the atlas legible; a splat is that average with its
+  spread kept (section 2). Our cells already average; what we drop is
+  Carter's per-cell feature visualisation (no image model to invert for
+  text/code), which is why labels and colour must carry the meaning.
+- **Scale in Carter is grid resolution.** Zoom levels = coarser grids of
+  the same 2D layout. Ours: 8/16/32 levels picked by camera distance
+  (`selectLodLevel`) -- the same idea, in 3D.
+- **Multimodal is the step Carter did not take.** CLIP's multimodal neurons
+  (Goh et al., Distill 2021) showed one unit answering to a concept across
+  photo, drawing and text -- the evidence that a shared space exists to map.
+  Our atlas places text, code, vision and ego readouts in one frame; agent c
+  measured the modalities as islands (`same_modality_nn1` = 1.0), so the
+  cross-modal MNN hub (266 (b)) is what must stitch them, and the radius
+  field is where that stitching becomes visible.
+- **TopoAct** (Rathore et al.) warns that the 2D/3D layout distorts
+  neighbourhoods; the continuity metric above measures colour continuity,
+  not neighbourhood preservation -- a trustworthiness score is still owed.
+
+Next, in order: planted check for step 3; per-cell activation covariance
+(266); logit-lens labels with an overlap check (step 4).
+
+UMAP projector items (268, 269) are recorded in `docs/PROJECTOR_SOUND.md`,
+not here: they are the projector's, not the atlas's.
