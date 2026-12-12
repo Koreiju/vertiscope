@@ -22920,8 +22920,32 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "UNIT-NO-ORIGIN",
+      asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
+      async run() {
+        const got = await evaluate(`(() => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { error: "no graph" };
+          const arm = (planted) => {
+            const id = "zzorphan" + Date.now().toString(36) + (planted ? "p" : "c") + "|/html/body/x";
+            v.plantUnitAtOrigin = planted;
+            try {
+              v.ensureUnitNode({ id, url: "https://unplaced.invalid/" + id, virtual: true, name: id });
+              const n = v.graph.graphData().nodes.find((m) => String(m.id) === id);
+              const out = { planted, added: !!n, at: n ? [Math.round(n.x), Math.round(n.y), Math.round(n.z || 0)] : null };
+              if (n) { const d = v.graph.graphData(); v.graph.graphData({ nodes: d.nodes.filter((m) => m !== n), links: d.links.filter((l) => l.target !== n && l.source !== n && l.target !== id) }); v.unitNodes.delete(id); }
+              return out;
+            } finally { v.plantUnitAtOrigin = false; }
+          };
+          return { clean: arm(false), planted: arm(true) };
+        })()`);
+        const pass = !got.error && got.clean.added === false && got.planted.added === true;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "HOVER-PREVIEW",
-      asks: "a hovered 3D node shows Obsidian's OWN page preview of its chunk note, the same preview an in-text link shows (255: 'Obsidian has this by default as a view of another panel/tab when you hover over a hyperlink. we'll go for that idea instead'): hovering a stored chunk node opens a .hover-popover holding domvec/chunks/<cid>.md and opens no billboard of ours; planted plantHoverBillboard: the old hover billboard and no popover",
+      asks: "a hovered 3D node shows Obsidian's OWN page preview of its chunk note, the same preview an in-text link shows (255: 'Obsidian has this by default as a view of another panel/tab when you hover over a hyperlink. we'll go for that idea instead'): hovering a stored chunk node opens a .hover-popover holding domvec/chunks/<cid>.md and opens no billboard of ours; planted plantHoverBillboard: the old hover billboard opens",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -22930,6 +22954,7 @@ export function makeChecks(env) {
           const node = v.graph.graphData().nodes.find((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id)));
           if (!node) return { planted: ${planted}, error: "no stored chunk node" };
           const cid = String(node.id);
+          document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); // an earlier arm's preview
           const pops0 = document.querySelectorAll(".hover-popover").length, bb0 = v.billboards.size;
           v.plantHoverBillboard = ${planted};
           const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
@@ -22951,7 +22976,7 @@ export function makeChecks(env) {
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
         const ok = !clean.error && clean.popover && clean.popover_has_chunk && !clean.billboard_opened;
-        const caught = !planted.error && !planted.popover && planted.billboard_opened;
+        const caught = !planted.error && planted.billboard_opened; // the old path opens our own panel (it also raises a popover of its own)
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },

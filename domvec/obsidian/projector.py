@@ -117,6 +117,10 @@ WINDOW_CAP_S = 0.5
 LOG_CAP = 50000
 
 
+#: Planted: a local fit's mean left off zero after `_keep_placed` (EVAL C, cause A).
+PLANT_LOCAL_OFF_CENTRE = [False]
+
+
 def _keep_placed(cids, coords: np.ndarray, old: Dict):
     """A page's refit that moves nothing already placed (PLUGIN_GOAL 110).
 
@@ -1865,6 +1869,13 @@ class PageProjector(ChunkProjector):
     ROOM_FLOOR = 0.25
     #: Planted: the room is the raw nearest-page distance (G-94's collapse).
     PLANT_ROOM_RAW_NEAREST = [False]
+    #: The room is capped at ROOM_CAP x the cloud's median nearest-page distance.
+    #: Uncapped, a page that drifted out found its nearest neighbour farther,
+    #: so its room grew, so the next step out was longer: bandcamp.com walked
+    #: from x=+144 to x=+3,261 in 17 minutes while UMAP placed it at x=-128
+    #: (agy EVAL C, cause A, 2026-12-11). Planted `PLANT_ROOM_UNCAPPED`.
+    ROOM_CAP = 3.0
+    PLANT_ROOM_UNCAPPED = [False]
 
     def _rooms(self, page_pos: Dict[str, List[float]], urls) -> Dict[str, float]:
         """{url: how far its chunks may reach}: NEIGHBOURHOOD x the distance
@@ -1903,7 +1914,9 @@ class PageProjector(ChunkProjector):
             d = np.atleast_1d(d)
             d = d[d > 1e-9]
             near = float(d.min()) if len(d) else 0.0
-            out[u] = max(near, floor) * self.NEIGHBOURHOOD if (near > 0 or floor > 0) else 45.0
+            room = max(near, floor) * self.NEIGHBOURHOOD if (near > 0 or floor > 0) else 45.0
+            cap = float(np.median(nn)) * self.ROOM_CAP * self.NEIGHBOURHOOD if len(nn) else room
+            out[u] = room if self.PLANT_ROOM_UNCAPPED[0] else min(room, max(cap, 1e-6))
         return out
 
     def _local_offsets(self, u: str, items):
@@ -1985,6 +1998,12 @@ class PageProjector(ChunkProjector):
         kept = 0
         if old is not None and not self.plant_local_jumble:
             coords, kept = _keep_placed(cids, coords, old)
+            # Re-centred: the kept rows pull the mean off zero, and a page's chunks are
+            # drawn at page_pos + offset, so a non-zero mean walks the page outward every
+            # refit (EVAL C, cause A: 36 of 89 stored fits off-centre). Planted
+            # `PLANT_LOCAL_OFF_CENTRE`.
+            if not PLANT_LOCAL_OFF_CENTRE[0]:
+                coords = coords - coords.mean(axis=0, keepdims=True)
         return {"cids": cids, "coords": coords, "V": V, "index": {c: i for i, c in enumerate(cids)},
                 "at": time.time(), "ms": round((time.perf_counter() - t) * 1000, 1), "kept": kept}
 

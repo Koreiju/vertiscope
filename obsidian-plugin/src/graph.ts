@@ -3880,7 +3880,7 @@ export class GraphView extends ItemView {
    */
   plantSharedAnchor = false;
   unitNodeCap = 96;
-  unitStats = { made: 0, reused: 0, dropped: 0 };
+  unitStats = { made: 0, reused: 0, dropped: 0, unplaced: 0 };
   private unitNodes = new Map<string, { base: string; url: string; at: number }>();
   private unitParent(base: string, url: string, byId: Map<string, any>): any {
     if (base && byId.has(base)) return byId.get(base);
@@ -3890,6 +3890,7 @@ export class GraphView extends ItemView {
     return [...byId.values()].find((n: any) => n.level === "page" && !n.force && String(n.url || "").split("#")[0] === key)
       || [...byId.values()].find((n: any) => n.level === "page" && String(n.url || "").split("#")[0] === key) || null;
   }
+  plantUnitAtOrigin = false;
   ensureUnitNode(v: any): any {
     if (!this.graph || !v || !v.id) return v;
     const id = String(v.id);
@@ -3906,6 +3907,11 @@ export class GraphView extends ItemView {
     const base = v.parentId ? String(v.parentId) : bar > 0 ? id.slice(0, bar) : (v.base && v.base.id ? String(v.base.id) : "");
     const p = this.unitParent(base === id ? "" : base, v.url, byId);
     const pid = p ? String(p.id) : "";
+    // No placed parent and no position of its own: it waits. It was made at the
+    // ORIGIN (v.x ?? 0), pinned there, and every link to it drew from the craft's
+    // spot out to the map (2026-12-11: "the broken links are attached to the
+    // *craft*"). Planted `plantUnitAtOrigin`.
+    if (!(p && Number.isFinite(p.x)) && !Number.isFinite(v.x) && !this.plantUnitAtOrigin) { this.unitStats.unplaced++; return v; }
     const k = this.childCount.get(pid || id) || 0;
     this.childCount.set(pid || id, k + 1);
     // The next direction of a Fibonacci sphere about the parent, as a
