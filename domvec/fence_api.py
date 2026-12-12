@@ -840,15 +840,17 @@ class _GymBrowser:
     def go(self, url):
         return WebBrowser.go(url)
 
-    def open(self, urls, at_most=3):
+    def open(self, urls, at_most=2):
         """273: open (and full-scan) up to `at_most` pages not opened before; returns the
-        urls still waiting, so a cell re-runs until it returns []. One page is ~5-20 s."""
+        urls still waiting, so a cell re-runs until it returns []. One page is ~5-20 s and
+        a cell has 60 s, so 2 a run. A page whose go failed is NOT counted as opened."""
         urls = [urls] if isinstance(urls, str) else list(urls)
         todo = [u for u in urls if u not in _OPENED]
         for u in todo[:int(at_most)]:
-            self.go(u)
-            _OPENED.add(u)
-        return todo[int(at_most):]
+            got = self.go(u)
+            if not isinstance(got, dict) or got.get("ok") is not False:
+                _OPENED.add(u)
+        return [u for u in todo if u not in _OPENED]
 
     def search(self, query, chunks=True):
         return _TOOLS.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})
