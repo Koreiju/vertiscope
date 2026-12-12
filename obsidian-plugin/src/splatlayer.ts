@@ -84,12 +84,6 @@ export function toneHz(z: number[] | null | undefined): number {
   return 220 * Math.pow(2, (12 * Math.floor(k / 5) + steps[k % 5]) / 12);
 }
 
-/** 268: latent axes 1..8 -> harmonic amplitudes in [0, 1] (fundamental kept at 1). */
-export function toneSpectrum(z: number[] | null | undefined): number[] | null {
-  if (!z || z.length < 9) return null;
-  return [1, ...z.slice(1, 8).map((v) => (Math.tanh(v) + 1) / 2)];
-}
-
 const VERT = `
   attribute vec3 iColor; attribute float iScale; attribute vec3 iPos;
   varying vec3 vColor; varying vec2 vUv;
@@ -258,10 +252,7 @@ export class SplatLayer {
     try {
       const ac = this.audio || (this.audio = new AudioContext());
       const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
-      // 268: the cell's spectrum IS its latent -- axes 1..8 as harmonic amplitudes, so
-      // timbre is read off the embedding the way material is. No latent: a plain sine.
-      const amp = toneSpectrum(c.splat?.latent);
-      if (amp) o.setPeriodicWave(ac.createPeriodicWave(new Float32Array(amp.length + 1), Float32Array.from([0, ...amp])));
+      o.type = ({ vision: "triangle", code: "square", audio: "sawtooth" } as Record<string, OscillatorType>)[c.modality] || "sine";
       o.frequency.value = hz;
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.04, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.22);
