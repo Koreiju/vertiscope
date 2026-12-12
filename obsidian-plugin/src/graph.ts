@@ -8896,7 +8896,13 @@ export class GraphView extends ItemView {
     this.atlasLayer?.setVisible(on);
     const b: any = this.batch;
     for (const m of [b?.opaque?.mesh, b?.clear?.mesh, b?.glass?.mesh, b?.halo, b?.lines]) if (m) m.visible = !on;
-    if (this.unitLayer) (this.unitLayer as any).group && ((this.unitLayer as any).group.visible = !on);
+    // 261: the atlas is toggled AGAINST the UMAP view -- the graph's own node objects
+    // and the token/patch glyph pools (added straight to the scene) go with it.
+    let fg: any = ((this.graph?.graphData() as any)?.nodes || []).find((n: any) => n.__threeObj)?.__threeObj;
+    while (fg?.parent && fg.parent !== this.graph?.scene()) fg = fg.parent;
+    for (const o of this.graph?.scene()?.children || []) {
+      if (o === fg || String(o.name).startsWith("domvec-pbr-glyphs")) o.visible = !on;
+    }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }
   async loadAtlas(): Promise<void> {
