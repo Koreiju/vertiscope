@@ -121,8 +121,11 @@ def test_a_rerun_replaces_the_cells_one_run(tmp_path):
         store.record_run("n.md", 2, "x", [("a", "c1")], True, "1")
         store.record_run("n.md", 2, "x", [("b", "c2")], True, "2")
         store.record_run("n.md", 9, "y", [], True, "3")       # another cell keeps its own
+        store.record_run("n.md", -1, "focus(c1)", [("focus", "c1")], True, "asked")
+        store.record_run("n.md", -1, "attach(c2)", [("attach", "c2")], True, "asked")
+        store.record_run("n.md", -1, "focus(c1)", [("focus", "c1")], True, "asked")  # same call: replaced
         runs = store.runs_of("n.md")
-        assert sorted(r["line"] for r in runs) == [2, 9]
+        assert sorted(r["line"] for r in runs) == [-1, -1, 2, 9]  # two distinct calls kept
         cell = [r for r in runs if r["line"] == 2][0]
         assert cell["output"] == "2" and [i["cid"] for i in cell["inputs"]] == ["c2"]
         graphstore.PLANT_RUN_APPENDS[0] = True

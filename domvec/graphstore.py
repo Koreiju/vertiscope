@@ -3397,9 +3397,13 @@ class GraphStore:
         call; a re-run replaces it and its input edges, never appends history.
         Planted `PLANT_RUN_APPENDS`: every run kept, as before."""
         import hashlib
-        if not PLANT_RUN_APPENDS[0]:
-            self._execute("MATCH (r:Run {note: $n, line: $l}) DETACH DELETE r", {"n": note, "l": int(line)})
         h = hashlib.sha1(code.encode("utf-8")).hexdigest()[:16]
+        if not PLANT_RUN_APPENDS[0]:
+            # A tool call (line -1, `record_call`) is keyed by its call, not its line:
+            # one caller makes many different calls, each with its own current run.
+            key = {"n": note, "l": int(line)} if int(line) >= 0 else {"n": note, "l": -1, "h": h}
+            self._execute("MATCH (r:Run {note: $n, line: $l%s}) DETACH DELETE r"
+                          % (", code_hash: $h" if "h" in key else ""), key)
         rid = "%s|%d|%s|%d" % (note, int(line), h, int(time.time() * 1000))
         self._execute(
             "CREATE (:Run {rid: $r, note: $n, line: $l, code_hash: $h, at: $t, ok: $ok, output: $o})",
