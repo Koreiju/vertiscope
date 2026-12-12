@@ -8276,3 +8276,19 @@ Asked whether the atlas should be a tiled sheet, a 3D voxel atlas or a hover-onl
 > 3D orientable voxel-free volume (no tiles, but still like Carter et al for multimodal vision-language-audio activations). the orientable volume means on consistent and object-permanent activation atlas. tiles aren't billboarded but more like a "rock" of activations in 3D. if UMAP and activation atlases can't be made proximal to each other, then we'll just use the atlas and toggle umap, similar to pages vs chunk view, so we can still have the completed UMAP product with its material additions while also being able to work on and see the activation atlas. text preview always, since we're assuming a fully multimodal atlas (vision, language, audio).
 
 *Read as (261), mine: no tiles and no billboards. The atlas is one continuous solid in 3D, in a fixed frame that does not move between visits, and the reader can turn it. Its surface carries the activations. The atlas and the UMAP chunk view are two views toggled like pages vs chunks, since they are not proximal; the UMAP view keeps its materials. A hovered region previews its nearest node as text, always.*
+
+### 262. The atlas looks like Carter et al.'s activation atlas, in 3D (2026-12-12)
+
+Shown the first rock (a coloured convex hull of the atlas points):
+
+> the atlas rock is honestly not at all what I was hoping for.
+
+> the attached image is what I'd expect in 3D
+
+The attached image is the canonical Activation Atlas (Carter et al., 2019): a dense grid of feature-visualization icons over a 2D layout of activations, each cell's icon showing what that region of activation space responds to, icons shrinking toward the sparse edges, clusters of like icons (dogs, fruit, wheels, foliage, buildings, water, sky, faces, text) forming regions.
+
+Also the same session, binding on quality:
+
+> chase the bugs while continuing to refine and complete the atlas, ensuring through your own screenshots and quality assessments that the multimodal activation atlas is expressive, precise, and accurate to what its representations link to (i.e. seeing the vision, language, and hearing the audio activation features clearly, not blurred or monotone)
+
+*Read as (262), mine: the 3D atlas is a lattice of cells over the atlas's fixed 3D frame; each occupied cell carries an icon of its features -- a vision patch's image, a language region's tokens as legible text, an audio region's clip on hover -- sized by the cell's density; together they form the solid the reader turns (261's object-permanent "rock"). Not a smooth hull, not one colour, not blurred.*

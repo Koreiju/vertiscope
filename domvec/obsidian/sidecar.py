@@ -2183,6 +2183,8 @@ def chunk_payload(workspace, cid: str) -> Optional[Dict]:
 #: posted on each rebuild) and the web chunks the reader TAGGED into the ego
 #: (`cids`, persisted in the workspace as `ego.json`).
 EGO = {"urls": set(), "cids": set(), "loaded": ""}
+#: 262: atlas icon pictures fetched for the 3D view, by url.
+_ICON_CACHE: Dict[str, tuple] = {}
 #: Planted (item 78): `where` ignored -- ego and web retrieve alike.
 PLANT_NO_WHERE = [False]
 #: Planted (item 79): a note's `maps` toggle ignored -- its refs resolve anywhere.
@@ -5895,6 +5897,33 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_bytes(200, got["html"].encode("utf-8"), "text/html; charset=utf-8", cache=False)
                 return
             self._send(200, _off.page_info(self.workspace, url))
+            return
+
+        if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "icon":
+            # 262: an atlas icon's picture, same-origin for the 3D view (94 of 130 remote
+            # pictures failed to load cross-origin). http(s) only, 4 MB cap, kept in memory.
+            url = (parse_qs(parts.query).get("url") or [""])[0]
+            if not re.match(r"^https?://", url):
+                self._send(400, {"error": "http(s) url required"})
+                return
+            hit = _ICON_CACHE.get(url)
+            if hit is None:
+                try:
+                    import urllib.request as _ur
+                    req = _ur.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                    with _ur.urlopen(req, timeout=8) as r:
+                        body = r.read(4 * 1024 * 1024 + 1)
+                        ctype = r.headers.get("Content-Type", "image/*")
+                    if len(body) > 4 * 1024 * 1024 or not ctype.startswith("image/"):
+                        raise ValueError("not an image under 4 MB")
+                    hit = (body, ctype)
+                    if len(_ICON_CACHE) > 2000:
+                        _ICON_CACHE.clear()
+                    _ICON_CACHE[url] = hit
+                except Exception as exc:            # noqa: BLE001
+                    self._send(502, {"error": "%s: %s" % (type(exc).__name__, exc)})
+                    return
+            self._send_bytes(200, hit[0], hit[1])
             return
 
         if segments[0] == "media" and len(segments) == 2:
