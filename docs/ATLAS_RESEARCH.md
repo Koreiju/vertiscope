@@ -53,25 +53,44 @@ activations per token, image patch, audio frame and code token -- what LFM3-Omni
 sees, reads and hears inside a chunk -- not one embedding per chunk. If it only
 re-drew chunk embeddings it would duplicate the UMAP view. The two stay toggled (261).
 
-## Pragmatic design
+## Design: the Carter atlas, faithfully (rewritten after PLUGIN_GOAL 263)
 
-- **One model, one layer, one space.** LFM3-Omni-2B residual activations at one
-  middle layer, for: text tokens, code tokens (the same text path; marked `code`),
-  image patches, and audio frames (speech, music, sound clips at 16 kHz).
-- **Features on top, later.** First ship the activation atlas; then train a TopK
-  SAE (EleutherAI/sparsify, offline on the saved activations) and use its features
-  to LABEL regions. Not a blocker for the first picture.
-- **Layout:** the atlas server's 3D UMAP of the activations, fitted once and kept
-  (object permanence, 261); new points are transformed in, never refitted silently.
-- **Drawing in 3D (no tiles, no hull):** the points as soft Gaussian splats --
-  instanced sprites with a Gaussian falloff, additive, coloured by MODALITY (text,
-  code, vision, audio) and shaded by local density -- so dense regions read as
-  bright continuous clouds, as KDE contours do in 2D. At density PEAKS only, an
-  exemplar anchored in 3D (fixed orientation): the patch image for vision, the top
-  tokens as text for language/code, a play control for audio. Exemplars thin out
-  with distance (level of detail), as WizMap's labels do.
-- **Hover:** the nearest point's own exemplar plus its chunk's text preview (261:
-  "text preview always").
+The first version of this section borrowed the UMAP projector's look (glowing
+clouds, a 3D UMAP of points). The user: "you do almost the opposite of what they
+desire ... we need to see the actual pure atlas itself". So, Carter et al. 2019
+step by step, with only what our data forces changed:
+
+1. **Activations, one space.** LFM3-Omni-2B, one middle layer, one activation
+   vector per input piece: text token, code token, image patch, audio frame. (Same.)
+2. **Layout -- the one place UMAP is used, because Carter's method needs it.**
+   Carter reduce the activation vectors to a low-dimensional layout so that cells
+   can be cut. That is its only job here; the layout is never drawn as points.
+   It is fitted once and kept; streamed activations are placed into it with the
+   fitted transform (what the projector already does: `transform`, diff drain,
+   seq/epoch, Procrustes onto the old frame when a refit is unavoidable).
+3. **Cells, multi-resolution.** A grid over the layout at several resolutions
+   (Carter's zoom levels). At each level a cell holds the MEAN activation of the
+   pieces that land in it and their COUNT. Streaming updates are O(delta): a new
+   piece adds to one cell per level (running mean, count); only touched cells are
+   re-iconed. Continuous rather than hard patches, where the research supports it:
+   each piece contributes to nearby cells with a kernel weight, so the mean field
+   varies smoothly across cell borders -- still Carter's averaged-activation cells.
+4. **Each cell's icon = what its mean activation responds to.** Carter render a
+   feature visualization by optimizing an input. For a multimodal 2B model the
+   pragmatic, honest equivalent is exemplar retrieval: the input piece whose own
+   activation is nearest the cell's mean -- shown as that piece itself:
+   - vision: the image patch, at native resolution, cropped to the patch;
+   - language and code: the token span around it as text;
+   - audio (speech, music, sound): its waveform snippet, played on hover.
+   (Optimization-based feature visualization stays a later option; say which one
+   a cell shows.)
+5. **Drawing: the pure atlas.** Cells drawn as the grid of icons Carter show, sized
+   by density (count), small and sparse at the edges, nothing else -- no glow, no
+   materials, no point cloud, no links. At the global zoom the coarse level: large
+   cells, the broad features and their text; zooming in swaps in the finer level so
+   precise regions emerge. Hover a cell: its text, its sound, and the chunk(s) it
+   came from (text preview, 261).
+6. **Toggled against the UMAP view** (261), never mixed with it.
 
 ## How we know it is right
 
