@@ -108,3 +108,28 @@ def test_a_rollout_binds_one_sample_of_the_first_ref_and_says_when_it_is_done(tm
     assert got[2]["bound"][0].get("done") and got[2]["inputs"] == [] and got[2]["prelude"] == ""
     # Without `sample`, the whole page binds, as before.
     assert len(R.bind(_WS(store), ["Radix tree"])["inputs"]) == 2
+
+
+def test_a_rerun_replaces_the_cells_one_run(tmp_path):
+    """256: present-most only -- a cell run twice holds one Run, the latest inputs."""
+    from domvec import graphstore
+    from domvec.graphstore import GraphStore
+    store = GraphStore(str(tmp_path / "s"))
+    try:
+        store._execute("CREATE (:Chunk {cid: 'c1', url: 'https://a/', md: 'a'})")
+        store._execute("CREATE (:Chunk {cid: 'c2', url: 'https://b/', md: 'b'})")
+        store.record_run("n.md", 2, "x", [("a", "c1")], True, "1")
+        store.record_run("n.md", 2, "x", [("b", "c2")], True, "2")
+        store.record_run("n.md", 9, "y", [], True, "3")       # another cell keeps its own
+        runs = store.runs_of("n.md")
+        assert sorted(r["line"] for r in runs) == [2, 9]
+        cell = [r for r in runs if r["line"] == 2][0]
+        assert cell["output"] == "2" and [i["cid"] for i in cell["inputs"]] == ["c2"]
+        graphstore.PLANT_RUN_APPENDS[0] = True
+        try:
+            store.record_run("n.md", 2, "x", [("a", "c1")], True, "4")
+            assert len([r for r in store.runs_of("n.md") if r["line"] == 2]) == 2  # planted: appended
+        finally:
+            graphstore.PLANT_RUN_APPENDS[0] = False
+    finally:
+        store.close()

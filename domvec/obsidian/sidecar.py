@@ -1085,6 +1085,7 @@ _PLANTABLE = {
     "source-not-written": ("domvec.obsidian.sidecar", "PLANT_SOURCE_NOT_WRITTEN"),     # P-C1
     "source-not-projected": ("domvec.obsidian.sidecar", "PLANT_SOURCE_NOT_PROJECTED"),  # P-C5
     "project-repo-code": ("domvec.graphstore", "PLANT_PROJECT_REPO_CODE"),  # P-C5 / G-375 (166 a)
+    "run-appends": ("domvec.graphstore", "PLANT_RUN_APPENDS"),  # ROLLOUT (256: present-most only)
     "no-lag-state": ("domvec.obsidian.sidecar", "PLANT_NO_LAG_STATE"),                 # G-495
     "pin-not-in-ego": ("domvec.obsidian.sidecar", "PLANT_PIN_NOT_IN_EGO"),             # G-501
     "always-requeue-scan": ("domvec.obsidian.sidecar", "PLANT_ALWAYS_REQUEUE_SCAN"),   # G-502

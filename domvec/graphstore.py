@@ -574,6 +574,8 @@ PLANT_NO_TNODE_MEMO = [False]
 #: Planted: containment written by relationship MERGE, one scan of the
 #: parent's edges per pair, as before 2026-10-24.
 PLANT_MERGE_CONTAINS = [False]
+#: Planted: a cell's re-run appends a second Run instead of replacing it (256).
+PLANT_RUN_APPENDS = [False]
 
 def anchor_sig(chunk) -> str:
     """A chunk's addresses, line by line, hashed: what says its anchors are
@@ -3389,8 +3391,14 @@ class GraphStore:
     # -- the recorded forward map (G-279) -------------------------------------
     def record_run(self, note: str, line: int, code: str, inputs, ok: bool,
                    output: str) -> str:
-        """One forward call: its inputs (`[(name, cid)]`) and its output."""
+        """One forward call: its inputs (`[(name, cid)]`) and its output.
+
+        Present-most only (256): a cell (note, line) holds ONE Run, its current
+        call; a re-run replaces it and its input edges, never appends history.
+        Planted `PLANT_RUN_APPENDS`: every run kept, as before."""
         import hashlib
+        if not PLANT_RUN_APPENDS[0]:
+            self._execute("MATCH (r:Run {note: $n, line: $l}) DETACH DELETE r", {"n": note, "l": int(line)})
         h = hashlib.sha1(code.encode("utf-8")).hexdigest()[:16]
         rid = "%s|%d|%s|%d" % (note, int(line), h, int(time.time() * 1000))
         self._execute(
