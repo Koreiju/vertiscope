@@ -8863,16 +8863,23 @@ export class GraphView extends ItemView {
    *  Planted `plantHoverBillboard`: the old hover billboard. */
   plantHoverBillboard = false;
   hoverPreviewStats: any = { shown: 0, notes_made: 0, tools: 0, left: 0 };
-  async chunkNotePath(cid: string): Promise<string> {
+  async chunkNotePath(cid: string, fallback = ""): Promise<string> {
     const folder = "domvec/chunks", path = `${folder}/${String(cid).replace(/[^\w.-]+/g, "_")}.md`;
     const vault = this.app.vault;
     if (!vault.getAbstractFileByPath(path)) {
       if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
       const pay: any = await this.chunkPayload(cid);
-      const body = pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "";
+      const body = (pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "") || fallback;
       const title = mdTitle(String(pay?.lines?.[0]?.text || "")) || String(cid).slice(0, 16);
       await vault.create(path, chunkFenceNote(String(cid), body, title, String(pay?.url || ""))).catch(() => undefined);
       this.hoverPreviewStats.notes_made++;
+      // A note made this instant is not indexed yet, and the hover preview of an
+      // unindexed note opens nothing: wait (<= 1.5 s) for the metadata cache.
+      for (let i = 0; i < 30; i++) {
+        const f: any = vault.getAbstractFileByPath(path);
+        if (f && this.app.metadataCache.getFileCache(f)) break;
+        await new Promise((r) => window.setTimeout(r, 50));
+      }
     }
     return path;
   }
@@ -8911,7 +8918,7 @@ export class GraphView extends ItemView {
     // Planted: the reported defect -- a second hover while a preview is open changes nothing.
     if (this.plantPreviewSticks && this.hoverPopover?.hoverEl?.isConnected) return;
     if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
-    const path = target.notePath || await this.chunkNotePath(cid);
+    const path = target.notePath || await this.chunkNotePath(cid, String(target.text || ""));
     const ev = this.lastPointerEvent;
     // Obsidian places the popover beside `targetEl`: the whole canvas put it at the
     // canvas edge, clipped (2026-12-12). A 1 px anchor at the pointer puts it by the node.
@@ -9221,7 +9228,7 @@ export class GraphView extends ItemView {
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
         const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
-        if (p) { if (p.cid !== this.atlasHover) { this.atlasHover = p.cid; window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.cid, url: "" }); } }
+        if (p) { if (p.cid !== this.atlasHover) { this.atlasHover = p.cid; window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.cid, url: "", text: p.preview || p.text || "" }); } }
         else if (this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
       }, { passive: true });
     }

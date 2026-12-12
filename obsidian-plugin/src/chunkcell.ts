@@ -353,7 +353,12 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
       const form = await gv.drawChunkForms(wrap, cid, url);
       if (!alive() || !wrap.isConnected) return;
       wrap.dataset.form = form || "none";
-      if (!form) wrap.setText("(no lines stored for this chunk)");
+      if (!form) {
+        // The store lacks the chunk: the fence's own body is still the reader's text.
+        const own = (parsed.markdownLines || []).join("\n").trim();
+        if (own) await MarkdownRenderer.render(app, own, wrap.createDiv({ cls: "domvec-bb-md markdown-rendered" }), ctx.sourcePath || "", new Component());
+        else wrap.setText("(no lines stored for this chunk)");
+      }
       chunkCellStats.rendered_dual++;
     } else {
       const surfaceWrap = el.createDiv({ cls: "domvec-chunk-cell-page" });
