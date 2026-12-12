@@ -32,6 +32,8 @@ def test_273_open_at_most_and_remembers(monkeypatch):
     fa._OPENED.clear()
     went = []
     b = fa._GymBrowser("http://x")
+    monkeypatch.setattr(fa, "pages", lambda contains="": ["held"])
     monkeypatch.setattr(b, "go", lambda u: went.append(u) or ({"ok": False} if u == "c" else {"ok": True}))
     assert b.open(["a", "b", "c", "d"], at_most=3) == ["c", "d"] and went == ["a", "b", "c"]   # c failed: still waiting
-    assert b.open(["a", "b", "c", "d"]) == ["c"] and went[-2:] == ["c", "d"]
+    assert b.open(["a", "b", "c", "d"], at_most=2) == ["c"] and went[-2:] == ["c", "d"]
+    assert b.open(["held"]) == [] and "held" not in went          # already in the store: not re-scanned

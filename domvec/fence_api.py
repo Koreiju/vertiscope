@@ -840,11 +840,15 @@ class _GymBrowser:
     def go(self, url):
         return WebBrowser.go(url)
 
-    def open(self, urls, at_most=2):
+    def open(self, urls, at_most=1):
         """273: open (and full-scan) up to `at_most` pages not opened before; returns the
-        urls still waiting, so a cell re-runs until it returns []. One page is ~5-20 s and
-        a cell has 60 s, so 2 a run. A page whose go failed is NOT counted as opened."""
+        urls still waiting, so a cell re-runs until it returns []. A load plus full scan is
+        up to ~45 s and a cell has 60 s (a timeout kills the kernel and its state), so 1 a
+        run. Pages the store already holds count as opened: their scan is not redone. A
+        page whose go failed is NOT counted as opened."""
         urls = [urls] if isinstance(urls, str) else list(urls)
+        held = set(pages()) if urls else set()
+        _OPENED.update(u for u in urls if u in held)
         todo = [u for u in urls if u not in _OPENED]
         for u in todo[:int(at_most)]:
             got = self.go(u)
