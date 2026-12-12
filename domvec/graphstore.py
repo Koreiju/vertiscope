@@ -205,6 +205,11 @@ _SCHEMA = [
         rid STRING, note STRING, line INT64, code_hash STRING,
         at DOUBLE, ok BOOLEAN, output STRING, PRIMARY KEY(rid))""",
     "CREATE REL TABLE IF NOT EXISTS RunInput(FROM Run TO Chunk, name STRING)",
+    # The rollout (255, 256.3): a cell's code calls cells of other linked
+    # notebooks, as `dataflow.compile_plan` derives from the code itself. One
+    # Cell per (note, line); its outgoing Calls are what it calls NOW.
+    "CREATE NODE TABLE IF NOT EXISTS Cell(key STRING, note STRING, line INT64, PRIMARY KEY(key))",
+    "CREATE REL TABLE IF NOT EXISTS Calls(FROM Cell TO Cell, names STRING)",
 ]
 
 #: Columns added after stores already existed. Kuzu has no
@@ -3415,6 +3420,30 @@ class GraphStore:
                 "UNWIND $rows AS x MATCH (r:Run {rid: x.r}), (c:Chunk {cid: x.c}) "
                 "CREATE (r)-[:RunInput {name: x.name}]->(c)", rows)
         return rid
+
+    def record_calls(self, note: str, line: int, upstream) -> int:
+        """The cell's current calls into other cells, `[(note, line, names)]`:
+        its old Calls are replaced, never kept (present-most, 256.3).
+        Planted `PLANT_RUN_APPENDS` keeps the old ones too."""
+        me = "%s|%d" % (note, int(line))
+        self._execute("MERGE (c:Cell {key: $k}) SET c.note = $n, c.line = $l", {"k": me, "n": note, "l": int(line)})
+        if not PLANT_RUN_APPENDS[0]:
+            self._execute("MATCH (:Cell {key: $k})-[e:Calls]->() DELETE e", {"k": me})
+        n = 0
+        for u_note, u_line, names in upstream:
+            key = "%s|%d" % (u_note, int(u_line))
+            self._execute("MERGE (c:Cell {key: $k}) SET c.note = $n, c.line = $l",
+                          {"k": key, "n": str(u_note), "l": int(u_line)})
+            self._execute("MATCH (a:Cell {key: $a}), (b:Cell {key: $b}) CREATE (a)-[:Calls {names: $x}]->(b)",
+                          {"a": me, "b": key, "x": ",".join(names)})
+            n += 1
+        return n
+
+    def calls_of(self, note: str, line: int) -> List[Dict]:
+        """What a cell calls now: [{note, line, names}]."""
+        return [{"note": a, "line": b, "names": [x for x in (c or "").split(",") if x]} for a, b, c in self._rows(
+            "MATCH (:Cell {key: $k})-[e:Calls]->(u:Cell) RETURN u.note, u.line, e.names ORDER BY u.note, u.line",
+            {"k": "%s|%d" % (note, int(line))})]
 
     def runs_of(self, note: str, limit: int = 20) -> List[Dict]:
         """A note's recent runs, each with what it read."""

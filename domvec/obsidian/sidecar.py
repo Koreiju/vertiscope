@@ -4972,6 +4972,17 @@ class _Handler(BaseHTTPRequestHandler):
                                     imported_vars.extend(sorted(missing_callables))
 
             reply = trees_reply if trees_reply is not None else self.kernel_pool.run(note, code)
+            # The rollout (256.3): the cells of other notebooks this code calls, as compiled.
+            try:
+                if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \
+                        and not getattr(self.workspace, "read_only", False):
+                    ups = [(str(u.get("note")), int(u.get("open_line", -1)), [str(x) for x in u.get("exports") or []])
+                           for u in (upstream_list if isinstance(upstream_list, list) else [])
+                           if isinstance(u, dict) and u.get("note") and str(u.get("note")) != note]
+                    with _WORK_LOCK:
+                        reply["calls"] = self.workspace.store.record_calls(note, int(body["line"]), ups)
+            except Exception as exc:                # noqa: BLE001
+                reply = dict(reply, calls_error="%s: %s" % (type(exc).__name__, exc)) if isinstance(reply, dict) else reply
             if isinstance(reply, dict) and reply.get("ok"):
                 import hashlib as _hl
                 _UPSTREAM_CELL_HASHES[(note, int(body.get("line", -1)))] = _hl.sha256(code.encode("utf-8")).hexdigest()

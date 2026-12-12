@@ -136,3 +136,23 @@ def test_a_rerun_replaces_the_cells_one_run(tmp_path):
             graphstore.PLANT_RUN_APPENDS[0] = False
     finally:
         store.close()
+
+
+def test_a_cells_calls_into_other_notebooks_are_current(tmp_path):
+    """255/256.3: the rollout -- a cell's calls into other notebooks' cells, replaced per run."""
+    from domvec import graphstore
+    from domvec.graphstore import GraphStore
+    store = GraphStore(str(tmp_path / "s"))
+    try:
+        assert store.record_calls("n3.md", 2, [("n1.md", 2, ["base_price"]), ("n2.md", 2, ["subtotal"])]) == 2
+        assert [c["note"] for c in store.calls_of("n3.md", 2)] == ["n1.md", "n2.md"]
+        store.record_calls("n3.md", 2, [("n2.md", 2, ["subtotal"])])   # the code stopped calling n1
+        assert store.calls_of("n3.md", 2) == [{"note": "n2.md", "line": 2, "names": ["subtotal"]}]
+        graphstore.PLANT_RUN_APPENDS[0] = True
+        try:
+            store.record_calls("n3.md", 2, [("n1.md", 2, ["base_price"])])
+            assert len(store.calls_of("n3.md", 2)) == 2               # planted: the stale call stays
+        finally:
+            graphstore.PLANT_RUN_APPENDS[0] = False
+    finally:
+        store.close()
