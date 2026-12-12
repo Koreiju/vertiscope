@@ -1,4 +1,4 @@
-# Models as classes, a smol library, runs as linked readouts — design proposal (2026-12-11)
+# Models as classes, a smol library, readouts in the computation graph — design proposal (2026-12-11)
 
 Status: **all questions answered (255, 256); ready to build in §6's order.** Answers PLUGIN_GOAL **254**,
 **255** and **256** (verbatim there). This is my reading of them, marked as mine. Nothing below is built
@@ -52,7 +52,7 @@ a HuggingFace `.gguf` reads only the header (an HTTP range request), so a search
 - **`model` replaces `Chat` wholesale** (255). Chat is `model.load(...)` of a chat card.
 - **Download on click** (255): a search result's card has a download control; when the reader
   clicks it, the file lands and a **new cell** opens holding the loaded object
-  (`m = model.load("...")`), its readout showing the object's own `help()` — what it takes, what
+  (`m = model.load("...")`), its output showing the object's own `help()` — what it takes, what
   it returns, its helpers. That is the "preview of the library's level at the new model".
 - **Backend: CUDA, by priority** (255). On "does Vulkan provide CUDA links": it does not. Vulkan is
   a separate GPU API; llama.cpp builds for either, and on this NVIDIA card CUDA is the one with
@@ -71,33 +71,34 @@ One case, **lowercase**, everywhere (255): instances, not classes, at the top.
 - **`note` and "panel" are one thing** (255). In the earlier draft `Panel` meant a note's card on the
   plane and `Note` the file; a card IS the note opened in a leaf, so there is only `note`.
   Where it shows (inline, a card, a tab) is not part of the library.
-- **Previews are Obsidian's own hover preview** (255): a linked readout is a plain markdown link;
+- **Previews are Obsidian's own hover preview** (255): a link to a note is a plain markdown link;
   hovering it shows the note in its notebook form, the core page-preview behaviour. No preview of
   our own is built.
 - **`help(x)` stays under 250 tokens** (255); the top level (`dir()` plus each one-line summary)
   under ~1,000, inside the chat model's 4,096-token context.
 - `settings` (camera, fly-to, the ego craft) is reached only through `help(settings)`.
 
-## 4. Runs as linked readouts: the reservoir's computation graph, in the graph database
+## 4. Readouts: inline, diffed in place, inlaid in the graph database
 
-My reading of 255 and 256 against RESERVOIR_DESIGN §1 and §4: a cell is a function node; each run
-is a forward call whose readout is a linked note; the links and calls between notebooks are the
-**computation graph**, and running it is the rollout.
+Corrected 2026-12-11 to the latest answers (255, 256). An earlier draft made a readout a separate
+linked note; that was my invention and the verbatim does not say it.
 
-- **Present-most only** (256): a readout is diffed in place like any note (the inline-diff rule),
-  never kept as history. The link under the fence always points at the one current readout; a
-  re-run streams its diff into it. Old readouts are not stored anywhere.
-- **The graph database holds the computation graph** (256): it is inlaid with the store, not beside
-  it. Cells, readouts and the calls between notebooks become nodes and edges there, beside the
-  chunks they read. `Run`/`RunInput` (G-279) is the seed: it becomes the current call edge of a
-  cell, overwritten per run, not appended.
-- **The same stream feeds everything** (256): a readout's diff goes the way a page's does --
-  re-chunked, re-embedded, its graph entities and links updated -- so retrieval finds the current
-  readouts, and the 3D view places them at the reservoir's perimeter (RESERVOIR §1).
-- **The rollout is dynamic** (256): a cell that calls another notebook's cell, or a model that
-  writes one, adds a call edge when the code runs; the graph is what the code currently calls,
-  re-derived as it changes, not a log.
-- Plain values (a number, a short string) stay inline under the fence, as now.
+- **A readout is the cell's inline output under its fence** (256.3: "inline diff rules state the
+  same for readouts; present-most is the only thing persisted"). A re-run streams its diff into
+  that one output; no history is kept anywhere.
+- **The graph database holds the computation graph** (256.2: "inlay our graph database with the
+  computation graph of our reservoir"). A cell's current call is ONE `Run` per (note, line),
+  replaced per run, with `RunInput` edges to the chunks it read (built: `a2b28de`).
+- **The rollout is the code calls between linked notebooks** (255: "the code calls and sequences
+  between linked panels"; 256.3: "code calls to other linked notebooks more dynamically through the
+  code compilation"). When a cell's code calls another notebook's cell, that call is an edge in the
+  graph, current as the code runs, not a log. Not built yet.
+- **The same diff stream feeds retrieval** (256.2: "the retrieval and inline diff streaming to
+  vectorization and graph entities and links"): a readout's diff is re-chunked and re-embedded like
+  a page's.
+- **Linked panels** (254): code that opens something as it runs (a browser panel navigating, a model
+  streaming) produces it as a linked panel, the cell's pulled-out form, rather than one long output
+  under the fence. What triggers that, and how, is still open.
 
 ## 5. Checks (planted arms first)
 
@@ -105,8 +106,8 @@ is a forward call whose readout is a linked note; the links and calls between no
 - `MODEL-LOAD`: a chat card streams its first token under N ms; planted: a buffered backend.
 - `SMOL-HELP`: every `help()` under 250 tokens, the top level under 1,000; planted: a bloated
   docstring. One case across names; planted: a capitalised name.
-- `ROLLOUT`: a cell run twice leaves one link and ONE readout, diffed in place, with its call edges
-  current in the graph database; planted: the second run appends a second readout.
+- `ROLLOUT`: a cell run twice leaves ONE inline readout, diffed in place, and ONE current Run in the
+  graph database; a call into another notebook is a current edge; planted: the second run appends.
 - `DOWNLOAD-CELL`: a clicked download opens a cell whose readout is the object's `help()`.
 
 ## 6. Order
