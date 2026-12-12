@@ -54,3 +54,10 @@ def test_carter_cell_resolves_relative_image_against_page():
     c = carter_cell({"key": "k", "exemplar": {"modality": "vision", "url": "https://duckduckgo.com/?q=x",
                                               "image_url": "/assets/icons/a.svg"}}, 300.0)
     assert c["image_url"] == "https://duckduckgo.com/assets/icons/a.svg"
+
+
+def test_clean_label_keeps_words_drops_markdown():
+    from domvec.obsidian.atlas_patches import clean_label
+    assert clean_label("site](?q=noetic%20sciences [Redo search without this") == "site Redo search without this"
+    assert clean_label("[Institute of Noetic Sciences](https://en.wikipedia.org/wiki/x)") == "Institute of Noetic Sciences"
+    assert clean_label("( button Close menu ) - Search") == "button Close menu - Search"

@@ -122,8 +122,8 @@ export interface CarterAtlasStats {
 export const UNIFORM_PLANT_SCALE = 0.68;
 
 /** Carter edge-shrink bounds as fractions of cell pitch. */
-export const MIN_CELL_FILL = 0.28;
-export const MAX_CELL_FILL = 0.90;
+export const MIN_CELL_FILL = 0.55;
+export const MAX_CELL_FILL = 0.97;
 
 /** Default texture resolution per exemplar icon (square px). */
 export const DEFAULT_ICON_PX = 256;
@@ -281,17 +281,28 @@ export function wrapTextLines(raw: string, maxCharsPerLine: number, maxLines = 3
  * Render a crisp, high-contrast language or code exemplar tile onto a 2D canvas.
  * Clean paper/slate ground, sharp dark typography, zero glow.
  */
+/** A pastel ground that varies smoothly over the atlas frame: hue by angle in x/y,
+ *  lightness by z -- so adjacent cells share a colour and regions read at a glance. */
+export function groundOf(xyz: number[]): string {
+  const [x = 0, y = 0, z = 0] = xyz || [];
+  const h = Math.round(((Math.atan2(y, x) / (2 * Math.PI)) * 360 + 360) % 360);
+  const l = Math.round(80 + 8 * Math.max(-1, Math.min(1, z)));
+  return `hsl(${h}, 55%, ${l}%)`;
+}
+
 export function renderTextIcon(
   ctx: CanvasRenderingContext2D,
   size: number,
   text: string,
   modality: "language" | "code",
+  ground = "",
 ): void {
   const isCode = modality === "code";
   const label = String(text || "").replace(/\s+/g, " ").trim() || (isCode ? "code" : "text");
 
   // Crisp neutral ground (Carter paper aesthetic, high legibility against dark or light scenes)
-  ctx.fillStyle = isCode ? "#eef2f7" : "#f7f6f1";
+  // A ground tinted by the cell's place in the atlas (Carter: neighbours read as one region).
+  ctx.fillStyle = ground || (isCode ? "#eef2f7" : "#f7f6f1");
   ctx.fillRect(0, 0, size, size);
 
   // Subtle 2px outer hairline + modality left/top keyline (no glow, no heavy chrome)
@@ -774,7 +785,7 @@ export class AtlasLayer {
 
     const px = this.iconPx;
     if (cell.modality === "language" || cell.modality === "code") {
-      renderTextIcon(ctx, px, cell.text || cell.preview || cell.cid, cell.modality);
+      renderTextIcon(ctx, px, cell.text || cell.preview || cell.cid, cell.modality, groundOf(cell.xyz));
     } else if (cell.modality === "audio") {
       renderAudioIcon(ctx, px, cell.waveform, cell.text || cell.preview);
     } else {
@@ -803,7 +814,9 @@ export class AtlasLayer {
             return;
           }
           const { sx, sy, sw, sh } = resolveCropRect(cell.crop, w, h);
-          ctx.clearRect(0, 0, px, px);
+          // Transparent icons (svg, png favicons) drew as black silhouettes: lay the cell's ground first.
+          ctx.fillStyle = groundOf(cell.xyz);
+          ctx.fillRect(0, 0, px, px);
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = "high";
           ctx.drawImage(img, sx, sy, sw, sh, 2, 2, px - 4, px - 4);

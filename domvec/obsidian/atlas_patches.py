@@ -12,6 +12,7 @@ ego set (`EGO["cids"]`), so the same atlas serves both views.
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 from urllib.parse import urljoin
 from collections import Counter, defaultdict
@@ -32,6 +33,19 @@ def fetch_points(url: str = ATLAS_URL, page: int = 20000, timeout: float = 20.0)
         offset = int(d.get("next_offset") or (offset + page))
 
 
+_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)?")      # [text](url) -> text
+_REST = re.compile(r"\]\([^)\s]*\)?|https?://\S+|[\[\]()#*`|>_]+")
+_PCT = re.compile(r"%[0-9A-Fa-f]{2}")
+
+
+def clean_label(t: str) -> str:
+    """A cell's words, not its markdown: links keep their text, urls, brackets and
+    percent-escapes go; a label is what a reader would say the cell is about."""
+    t = _LINK.sub(lambda m: m.group(1), t or "")
+    t = _PCT.sub(" ", _REST.sub(" ", t))
+    return " ".join(t.split())
+
+
 _MODALITY = {"text": "language", "code": "code", "vision": "vision", "audio": "audio"}
 
 
@@ -44,7 +58,7 @@ def carter_cell(c: dict, extent: float) -> dict:
         "id": c.get("key"), "count": int(c.get("count") or 1),
         "xyz": [float(v) / extent for v in (c.get("centre") or [0, 0, 0])],
         "modality": _MODALITY.get(ex.get("modality"), "language"),
-        "cid": ex.get("cid") or "", "text": ex.get("text") or ex.get("label") or "",
+        "cid": ex.get("cid") or "", "text": clean_label(ex.get("text") or ex.get("label") or ""),
         "preview": ex.get("text") or "",
         # Pages write relative src ("/assets/x.svg"): resolve against the exemplar's page.
         "image_url": urljoin(ex.get("url") or ex.get("source") or "", ex["image_url"]) if ex.get("image_url") else None,
