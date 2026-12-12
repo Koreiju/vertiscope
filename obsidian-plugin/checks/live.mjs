@@ -23944,7 +23944,7 @@ export function makeChecks(env) {
             // wait FOR the tool cell (up to 8 s), not a fixed 2 s: its render time varies
             let card = null;
             for (let k = 0; k < 40 && path; k++) { card = [...document.querySelectorAll(".domvec-plane-card")].find((c) => c.dataset.path === path) || null;
-              if (card && card.querySelector(".domvec-tool-cell")) break; await sleep(200); }
+              if (card && card.querySelector(".domvec-run-fence")) break; await sleep(200); }
             const text = path ? await app.vault.adapter.read(path) : "";
             const shown = [...document.querySelectorAll(".domvec-browse-card")].filter((c) => c.offsetWidth > 0).length;
             return { planted: ${planted}, kinds: [...new Set(kinds)], note: !!path,
@@ -24040,8 +24040,8 @@ export function makeChecks(env) {
               const nf = app.vault.getAbstractFileByPath(opened.dataset.path);
               fenceText = nf ? await app.vault.read(nf) : "";
               cardUrl = fenceText.slice(fenceText.lastIndexOf("browser") + 7).trim().split(/\\s+/)[0] || "";
-              for (let i = 0; i < 40 && !opened.querySelector(".domvec-tool-cell"); i++) await sleep(100);
-              toolCell = !!opened.querySelector(".domvec-tool-cell");
+              for (let i = 0; i < 40 && !opened.querySelector(".domvec-nb-browser"); i++) await sleep(100);
+              toolCell = !!opened.querySelector(".domvec-nb-browser"); // 252: the live page, no tool card
               slate = !!opened.querySelector(".domvec-slate, .domvec-browser-slate") || opened.dataset.path.startsWith("domvec/browser");
             }
             return { plant: ${JSON.stringify(plant ? "__domvecPlantNoBrowserTabDrag" : "clean")}, handler: !!cb, hover_action: hover?.action || null, tabUrl, opened: opened?.dataset.path || null, near_px: near, rects, cardUrl, tabGone, toolCell, slate };
@@ -24659,36 +24659,6 @@ export function makeChecks(env) {
         })()`, { timeout: 20000 });
         const [clean, planted] = await arms(arm);
         return { pass: clean.orbs > 2 && clean.own >= clean.orbs / 2 && clean.distinct >= clean.own / 2 && planted.own === 0, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "B-239b",
-      asks: "a ```browser fence renders exactly as a tool cell (239.2: 'we render the browser cell the exact same as a tool cell, but it gets a dedicated fence'): the browser tool's card (back/forward, chunks, search + call, prev/next chunk) over its live page, with the same classes a ```tool {browser} cell draws; planted __domvecPlantBrowserFenceBare the page alone",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantBrowserFenceBare = ${planted};
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
-          if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const body = "# b239" + NL + NL + F + "browser" + NL + "about:blank" + NL + F + NL + NL + F + "tool" + NL + JSON.stringify({ browser: { url: "about:blank" } }) + NL + F + NL;
-          const file = await app.vault.create(folder + "/b239 " + (${planted} ? "p" : "c") + Date.now() + ".md", body);
-          const leaf = window.__domvecPlane.leaf();
-          try {
-            await leaf.openFile(file, { state: { mode: "preview" } });
-            const root = leaf.view.containerEl;
-            const sig = (el) => el ? [...el.querySelectorAll("[class*=domvec-tool]")].map((e) => [...e.classList].filter((c) => c.startsWith("domvec-tool")).join(".")).join(",") : "";
-            let bw = null, tl = null;
-            for (let i = 0; i < 40; i++) { await sleep(250);
-              const blocks = [...root.querySelectorAll(".markdown-preview-view .block-language-browser, .markdown-preview-view .block-language-tool")];
-              bw = blocks.find((b) => b.classList.contains("block-language-browser")); tl = blocks.find((b) => b.classList.contains("block-language-tool"));
-              if (bw && tl && bw.querySelector(".domvec-tool-cell, .domvec-tool-panel") && tl.querySelector(".domvec-tool-cell, .domvec-tool-panel")) break; }
-            const s1 = sig(bw && bw.querySelector(".domvec-nb-browser-tool")), s2 = sig(tl);
-            return { planted: ${planted}, browser_card: s1, tool_card: s2, same: !!s1 && s1 === s2, page: !!(bw && bw.querySelector(".domvec-nb-browser")), path: file.path };
-          } finally { window.__domvecPlantBrowserFenceBare = false; try { window.__domvecPlane.closePath(file.path); } catch (e) {} }
-        })()`, { timeout: 30000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: clean.same && clean.page && clean.browser_card.includes("domvec-tool-bar") && !planted.same && planted.page, evidence: { clean, planted } };
       },
     },
     {

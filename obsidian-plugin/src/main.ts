@@ -80,7 +80,6 @@ import { CodeRows } from "./coderows";
 import { markerHide } from "./markerhide";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
-import { toolBlockProcessor } from "./toolcell";
 import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit, formatChunkFence } from "./chunkcell";
 import { fenceCodeExtensions } from "./codecell";
 import { EditorView as CmView } from "@codemirror/view";
@@ -482,8 +481,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // G-403: a slate field held and dropped on the plane opens there, external.
     this.cockpit.desk = () => this.desk;
     try {
-      this.registerMarkdownCodeBlockProcessor(BROWSER_FENCE, browserFence(this.app, toolBlockProcessor(this.app, {
-        sidecarBase: () => this.settings.sidecar, carryAsk: (a) => this.carryAnyAsk(a), lang: BROWSER_FENCE })));
+      // 252: the tool cell is deprecated; the fence's exterior is the live page itself.
+      this.registerMarkdownCodeBlockProcessor(BROWSER_FENCE, browserFence(this.app));
     } catch (e) {
       console.warn("domvec: a stale `browser` fence processor is still registered; keeping it", e);
     }
