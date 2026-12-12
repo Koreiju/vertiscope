@@ -4920,7 +4920,7 @@ export class GraphView extends ItemView {
       const body = html.trim() ? html : lines.map((l) => lineHtml(l.text)).join("");
       if (!body.trim()) return null;
       this.formStats.from_store++;
-      return { html: body, bg: "transparent", color: "#e4e6eb", font: "system-ui, -apple-system, sans-serif", elements: 0, found: 0,
+      return { html: body, bg: "transparent", color: "#e4e6eb", font: "14px system-ui, -apple-system, sans-serif", elements: 0, found: 0,
                url: String((payload && payload.url) || entry.node.url || ""), at: Date.now() };
     }
     if (this.plantNoComplement || !lines.length) return snap;

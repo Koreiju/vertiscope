@@ -65,7 +65,8 @@ export function findFences(text: string): Fence[] {
     let j = i + 1;
     while (j < lines.length) {
       const close = FENCE.exec(lines[j]);
-      if (close && close[2][0] === marker[0] && close[2].length >= marker.length) {
+      // A closing fence carries no info string: an inner ```lang line opens, it does not close.
+      if (close && close[2][0] === marker[0] && close[2].length >= marker.length && !(close[3] || "").trim() && !(close[4] || "").trim()) {
         break;
       }
       j++;

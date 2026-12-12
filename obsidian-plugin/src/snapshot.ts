@@ -221,14 +221,16 @@ export function renderSnapshot(host: HTMLElement, snap: Snapshot,
   }
   frame.style.background = bg;
   const css = "html,body{margin:0;padding:0;background:" + bg + ";color:" + snap.color +
-    ";font:" + snap.font + ";overflow-x:hidden;}body{padding:8px 10px;box-sizing:border-box;}" +
+    // `font:` is a shorthand and needs a size, or Chromium drops it to the UA serif
+    // (agent b, EVAL_CHUNK_RENDER case 3); a generic family keeps a missing webfont sans.
+    ";font:" + (/\d(px|pt|em|rem|%)/.test(snap.font) ? snap.font : "14px " + (snap.font || "sans-serif")) + ", sans-serif;overflow-x:hidden;}body{padding:8px 10px;box-sizing:border-box;}" +
     // A reset FIRST: the snapshot leaves out values equal to their plain
     // default (margin 0, text-decoration none) to stay small, so the frame's
     // own UA styles must not fill them back in -- a grey breadcrumb inside an
     // <a> came out blue and underlined, and every <h2>/<p> gained margins.
     "*{margin:0;padding:0;border:0;font:inherit;color:inherit;text-decoration:none;list-style:none;" +
     "max-width:100%;box-sizing:border-box;background:transparent;}" +
-    "b,strong{font-weight:bold;}img,svg,video{max-width:100%;}a{cursor:pointer;}";
+    "b,strong{font-weight:bold;}img,svg,video{max-width:100%;height:auto;max-height:320px;object-fit:contain;}a{cursor:pointer;}";
   frame.srcdoc = "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css +
     "</style></head><body><div id=\"domvec-root\">" + snap.html + "</div></body></html>";
   const max = opts.maxHeight ?? 560;
@@ -241,7 +243,8 @@ export function renderSnapshot(host: HTMLElement, snap: Snapshot,
       const w = frame.clientWidth || host.clientWidth || 320;
       const wide = root.scrollWidth;
       (doc.body.style as any).zoom = wide > w + 4 ? String(Math.max(0.4, w / wide)) : "1";
-      const h = doc.documentElement.scrollHeight;
+      // The root's own height: the document's has the frame's 150 px floor in it.
+      const h = Math.ceil(root.getBoundingClientRect().height + 16) || doc.documentElement.scrollHeight;
       frame.style.height = `${Math.min(max, h)}px`;
       doc.body.style.overflowY = h > max ? "auto" : "hidden";
     };
