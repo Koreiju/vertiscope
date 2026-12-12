@@ -750,6 +750,17 @@ def build_layout(workspace,
     }
 
 
+#: Material channels the chunk projector fits past xyz + hsv (the PBR spec's
+#: 6 + N): roughness, metalness, iridescence, each in [0, 1]. Planted
+#: `PLANT_NO_MATERIAL`: 0, colour only, as before.
+MATERIAL_CHANNELS = ("roughness", "metalness", "iridescence")
+PLANT_NO_MATERIAL = [False]
+
+
+def material_n() -> int:
+    return 0 if PLANT_NO_MATERIAL[0] else len(MATERIAL_CHANNELS)
+
+
 #: Saturation and value are kept inside bands rather than mapped across their
 #: full range. A component that happened to land at zero would otherwise paint
 #: a node black or grey -- invisible against the pane, and indistinguishable
@@ -772,9 +783,9 @@ def _hsv(block: np.ndarray) -> np.ndarray:
     rather than dividing by zero. A single NaN here would propagate into a
     colour string and paint the node invisible.
     """
-    out = np.zeros((block.shape[0], 3), dtype=np.float32)
+    out = np.zeros((block.shape[0], block.shape[1]), dtype=np.float32)
     bands = []
-    for j in range(3):
+    for j in range(block.shape[1]):
         column = block[:, j].astype(np.float32)
         low, high = float(column.min()), float(column.max())
         bands.append((low, high))
@@ -784,8 +795,10 @@ def _hsv(block: np.ndarray) -> np.ndarray:
             out[:, 0] = unit * 360.0
         elif j == 1:
             out[:, 1] = _SAT_BAND[0] + unit * (_SAT_BAND[1] - _SAT_BAND[0])
-        else:
+        elif j == 2:
             out[:, 2] = _VAL_BAND[0] + unit * (_VAL_BAND[1] - _VAL_BAND[0])
+        else:
+            out[:, j] = unit        # a material channel (MATERIAL_CHANNELS), in [0, 1]
     _LAST_FIT["hsv_bands"] = bands
     return out
 
@@ -1117,8 +1130,9 @@ def _title(md: str) -> str:
 
 def _hsv_apply(block: np.ndarray, bands) -> np.ndarray:
     """`_hsv`, against the bands the fit measured rather than this batch's."""
-    out = np.zeros((block.shape[0], 3), dtype=np.float32)
-    for j in range(3):
+    k = min(len(bands), block.shape[1])
+    out = np.zeros((block.shape[0], k), dtype=np.float32)
+    for j in range(k):
         low, high = bands[j]
         column = block[:, j].astype(np.float32)
         unit = (np.full_like(column, 0.5) if high - low < 1e-9
@@ -1131,8 +1145,10 @@ def _hsv_apply(block: np.ndarray, bands) -> np.ndarray:
             out[:, 0] = unit * 360.0
         elif j == 1:
             out[:, 1] = _SAT_BAND[0] + unit * (_SAT_BAND[1] - _SAT_BAND[0])
-        else:
+        elif j == 2:
             out[:, 2] = _VAL_BAND[0] + unit * (_VAL_BAND[1] - _VAL_BAND[0])
+        else:
+            out[:, j] = unit
     return out
 
 
@@ -1294,7 +1310,7 @@ class Projection:
             return None, None
         colours = None
         if self.hsv and coords.shape[1] >= self.dims + 3:
-            colours = _hsv_apply(coords[:, self.dims:self.dims + 3],
+            colours = _hsv_apply(coords[:, self.dims:self.dims + len(self.hsv_bands or ())],
                                  self.hsv_bands)
         if self.spherical:
             # The same map the fit used, and for the same reason: these are

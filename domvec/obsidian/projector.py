@@ -399,11 +399,11 @@ class ChunkProjector:
                 width = int(min(sample.shape[1], max(2, sample.shape[0] - 1),
                                 L._LONE_TARGET))
                 reduced = L._unit_rows(L._reduce(sample, width, self.seed))
-                want = self.dims + 3
+                want = self.dims + 3 + L.material_n()
                 coords = L._umap(reduced, dims=want, seed=self.seed,
                                  neighbors=15, min_dist=0.25)
                 got = int(coords.shape[1])
-                colours = (L._hsv(coords[:, self.dims:self.dims + 3])
+                colours = (L._hsv(coords[:, self.dims:want])
                            if got >= want else None)
                 coords = L._spread(coords, self.dims)
                 coords = L._framed(coords, self.dims)
@@ -2240,7 +2240,7 @@ class PageProjector(ChunkProjector):
             with (self.fit_lock or nullcontext()):
                 if online is None:
                     L._LAST_FIT.clear()
-                want = self.dims + 3
+                want = self.dims + 3 + L.material_n()
                 Xtrain = X if C is None else np.vstack([X, C])
                 coords = (None if online is not None else
                           self._first_fit(L, Xtrain, want, len(Xtrain),
@@ -2255,7 +2255,7 @@ class PageProjector(ChunkProjector):
                     if C is not None and not whole:
                         coords = coords[:len(urls)]
                     got = int(coords.shape[1])
-                    colours = (L._hsv(coords[:, self.dims:self.dims + 3])
+                    colours = (L._hsv(coords[:, self.dims:want])
                                if got >= want else None)
                     coords = L._spread(coords, self.dims)
                     coords = L._framed(coords, self.dims)

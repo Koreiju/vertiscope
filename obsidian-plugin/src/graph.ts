@@ -130,7 +130,7 @@ interface Layout {
  * says which site a node came from, which the node's own label already says.
  */
 function colourOf(node: LayoutNode): string {
-  if (node.hsv && node.hsv.length === 3) {
+  if (node.hsv && node.hsv.length >= 3) {  // [3..] are material channels
     const [h, s, v] = node.hsv;
     return `hsl(${h.toFixed(1)}, ${(s * 100).toFixed(0)}%, ` +
            `${(v * 100).toFixed(0)}%)`;
@@ -3780,7 +3780,22 @@ export class GraphView extends ItemView {
     try { window.localStorage.setItem("domvec.panelsOn", mode); } catch { /* a convenience only */ }
   }
 
+  /** The hover region glows (2026-12-11): a point light at the hovered node, in its
+   *  colour, so the materials around it catch its light. Planted `__domvecPlantNoHoverLight`. */
+  hoverLight: any = null;
+  hoverLightStats = { lit: 0, off: 0 };
+  private lightHover(target: any): void {
+    const g: any = this.graph;
+    if (!g || (window as any).__domvecPlantNoHoverLight) return;
+    if (!this.hoverLight) { this.hoverLight = new THREE.PointLight(0xffffff, 0, 0, 1.6); g.scene().add(this.hoverLight); }
+    if (!target || target.x == null) { this.hoverLight.intensity = 0; this.hoverLightStats.off++; return; }
+    this.hoverLight.color = new THREE.Color(target.color || "#ffffff");
+    this.hoverLight.position.set(target.x, target.y || 0, target.z || 0);
+    this.hoverLight.distance = 18 * STREAM.RADIUS; this.hoverLight.intensity = 6;
+    this.hoverLightStats.lit++;
+  }
   private hoverPanel(target: any): void {
+    this.lightHover(target);
     if (this.plantNoFocus) return;
     if (this.panelsOn === "rightclick") { this.panelModeStats.hover_skipped++; return; }
     const isChunk = !!target && target.level !== "page" && target.level !== "path";
