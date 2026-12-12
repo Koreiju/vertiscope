@@ -140,7 +140,7 @@ def _free_gpt4all() -> None:
 #: stream > capture > background, with a measured render reserve. The chat
 #: model is `stream`: it asks before it loads and gives the memory back when
 #: idle. No arbiter running -> it loads as before and LEASE says why.
-LEASE_URL = _os.environ.get("DOMVEC_GPU_LEASE_URL", "http://127.0.0.1:8797")
+LEASE_URL = _os.environ.get("DOMVEC_GPU_LEASE_URL", "http://127.0.0.1:8891")  # the atlas arbiter; 8797 is a sidecar
 LEASE_MIB = int(_os.environ.get("DOMVEC_CHAT_LEASE_MIB", "4600"))
 LEASE: Dict = {"held": False, "mode": "", "evict": False}
 
