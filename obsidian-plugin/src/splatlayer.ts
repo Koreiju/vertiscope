@@ -77,6 +77,13 @@ function labelGroup(cells: SplatCell[], centres: THREE.Vector3[], radii: number[
   return g;
 }
 
+/** Latent axis 0 -> a pentatonic pitch over two octaves from 220 Hz; no latent -> 220. */
+export function toneHz(z: number[] | null | undefined): number {
+  const steps = [0, 2, 4, 7, 9];
+  const k = Math.round((Math.tanh((z?.[0] || 0) / 2) + 1) / 2 * 9);
+  return 220 * Math.pow(2, (12 * Math.floor(k / 5) + steps[k % 5]) / 12);
+}
+
 const VERT = `
   attribute vec3 iColor; attribute float iScale; attribute vec3 iPos;
   varying vec3 vColor; varying vec2 vUv;
@@ -100,7 +107,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -234,6 +241,22 @@ export class SplatLayer {
     this.trails = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
     this.trails.name = "domvec-atlas-trails";
     this.group.add(this.trails);
+  }
+
+  /** Sound (265 step 5), the uniform channel: a short tone under the pointer, pitch
+   *  from the cell's first latent axis (close activations sound close), timbre by modality. */
+  private audio: AudioContext | null = null;
+  sound(c: SplatCell): void {
+    const hz = toneHz(c.splat?.latent);
+    this.stats.tones++; this.stats.lastHz = hz;
+    try {
+      const ac = this.audio || (this.audio = new AudioContext());
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = ({ vision: "triangle", code: "square", audio: "sawtooth" } as Record<string, OscillatorType>)[c.modality] || "sine";
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.04, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.22);
+    } catch { /* no audio device: the stats still record the tone */ }
   }
 
   clear(): void {
