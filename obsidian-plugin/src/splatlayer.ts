@@ -54,6 +54,29 @@ export function modalAgreement(mix: Record<string, number> | null | undefined): 
   return -v.reduce((h, x) => h + (x / s) * Math.log(x / s), 0) / Math.log(4);
 }
 
+/** Map-style labels (265 step 4): the most populous cells at a level are named, more
+ *  names as the zoom gets finer (resolution 8 -> 6 names, 32 -> 24), each sized to its splat. */
+export function labelPicks(cells: SplatCell[], resolution: number): number[] {
+  const k = Math.max(4, Math.round(resolution * 0.75));
+  return cells.map((c, i) => [c.count || 1, i]).filter(([, i]) => (cells[i].text || "").trim())
+    .sort((a, b) => b[0] - a[0]).slice(0, k).map(([, i]) => i);
+}
+function labelGroup(cells: SplatCell[], centres: THREE.Vector3[], radii: number[], resolution: number): THREE.Group {
+  const g = new THREE.Group(); g.visible = false; g.name = "domvec-atlas-labels";
+  for (const i of labelPicks(cells, resolution)) {
+    const word = (cells[i].text || "").trim().split(/\s+/).slice(0, 3).join(" ").slice(0, 28);
+    const cv = document.createElement("canvas"); cv.width = 256; cv.height = 64;
+    const x = cv.getContext("2d"); if (!x) continue;
+    x.font = "600 30px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.lineWidth = 6; x.strokeStyle = "rgba(0,0,0,0.75)"; x.strokeText(word, 128, 32);
+    x.fillStyle = "#fff"; x.fillText(word, 128, 32);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false }));
+    sp.position.copy(centres[i]); sp.scale.set(radii[i] * 1.6, radii[i] * 0.4, 1); sp.renderOrder = 10;
+    g.add(sp);
+  }
+  return g;
+}
+
 const VERT = `
   attribute vec3 iColor; attribute float iScale; attribute vec3 iPos;
   varying vec3 vColor; varying vec2 vUv;
@@ -72,12 +95,12 @@ const FRAG = `
     gl_FragColor = vec4(vColor, w * 0.85);
   }`;
 
-interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedMesh | null; centres: THREE.Vector3[]; radii: number[] }
+interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedMesh | null; centres: THREE.Vector3[]; radii: number[]; labels?: THREE.Group }
 
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -128,7 +151,9 @@ export class SplatLayer {
       mesh.geometry = g2;
       mesh.visible = false;
       this.group.add(mesh);
-      this.levels.push({ resolution: l.resolution, cells, mesh, centres, radii });
+      const labels = labelGroup(cells, centres, radii, l.resolution);
+      this.group.add(labels);
+      this.levels.push({ resolution: l.resolution, cells, mesh, centres, radii, labels });
       // Continuity (265): the mean colour difference between each splat and its nearest
       // neighbour in space, on the finest level. A field is continuous when this is well
       // below the same splats with colours shuffled (the planted null arm).
@@ -154,7 +179,8 @@ export class SplatLayer {
 
   private setLevel(i: number): void {
     this.active = Math.max(0, Math.min(this.levels.length - 1, i));
-    this.levels.forEach((l, k) => { if (l.mesh) l.mesh.visible = k === this.active; });
+    this.levels.forEach((l, k) => { if (l.mesh) l.mesh.visible = k === this.active; if (l.labels) l.labels.visible = k === this.active; });
+    this.stats.labels = this.levels[this.active]?.labels?.children.length || 0;
     const cur = this.levels[this.active];
     this.cells = cur ? cur.cells : [];
     this.stats.activeResolution = cur ? cur.resolution : 0;
@@ -211,7 +237,10 @@ export class SplatLayer {
   }
 
   clear(): void {
-    for (const l of this.levels) if (l.mesh) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); (l.mesh.material as THREE.Material).dispose(); }
+    for (const l of this.levels) {
+      if (l.mesh) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); (l.mesh.material as THREE.Material).dispose(); }
+      if (l.labels) { this.group.remove(l.labels); l.labels.traverse((o: any) => { o.material?.map?.dispose(); o.material?.dispose(); }); }
+    }
     this.levels = []; this.cells = [];
   }
 
