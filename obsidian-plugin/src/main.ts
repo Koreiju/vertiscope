@@ -3040,7 +3040,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 }
 
 function parseCid(source: string): string | null {
-  const m = /^\s*cid:\s*([A-Za-z0-9]+)\s*$/m.exec(source);
+  const m = /^\s*cid:\s*(?:\S*#)?([A-Za-z0-9]+)\s*$/m.exec(source);  // `<url>#<cid>` or a bare cid
   return m ? m[1] : null;
 }
 

@@ -296,14 +296,19 @@ export function makeDraggable(card: HTMLElement, home: HTMLElement, key: string,
 /** A chunk's note as one ```chunk fence (PLUGIN_GOAL 228): `cid:` on top, and
  *  any text it already held kept below the separator. The fence is made one
  *  backtick longer than any run inside, so the text cannot close it. */
-export function chunkFenceNote(cid: string, body: string, title = ""): string {
+/** A chunk's id as the reader sees it: the page's full url with the store id as its
+ *  tail, `<url>#<cid>` (2026-12-11). The fence parser (chunkcell) reads either form back. */
+export function chunkIdOf(cid: string, url = ""): string {
+  return url && /^[a-z]+:\/\//i.test(url) && !String(cid).includes("://") ? url.split("#")[0] + "#" + cid : cid;
+}
+export function chunkFenceNote(cid: string, body: string, title = "", url = ""): string {
   const NL = String.fromCharCode(10);
   const text = String(body || "").replace(/\s+$/, "");
   const longest = Math.max(2, ...(text.match(/`{3,}/g) || []).map((s) => s.length));
   const F = "`".repeat(longest + 1);
   const cleanTitle = String(title || "").replace(/[\r\n#]+/g, " ").trim().slice(0, 80);
   const lead = cleanTitle ? ["# " + cleanTitle, ""] : [""];
-  return [...lead, F + "chunk", "cid: " + cid, ...(text ? ["---", text] : []), F, ""].join(NL);
+  return [...lead, F + "chunk", "cid: " + chunkIdOf(cid, url), ...(text ? ["---", text] : []), F, ""].join(NL);
 }
 
 export function chunkNoteState(path: string): any {

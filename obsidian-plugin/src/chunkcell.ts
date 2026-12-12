@@ -81,7 +81,10 @@ export function parseChunkFence(source: string): ParsedChunkFence {
     }
     const mCid = /^cid:\s*(\S+)\s*$/i.exec(trimmed);
     if (mCid) {
-      cid = mCid[1];
+      // `<url>#<cid>`: the full url, the store id as its tail.
+      const k = mCid[1].lastIndexOf("#");
+      if (mCid[1].includes("://") && k > 0) { cid = mCid[1].slice(k + 1); url = url || mCid[1].slice(0, k); }
+      else cid = mCid[1];
       lastHeaderIdx = i;
       continue;
     }

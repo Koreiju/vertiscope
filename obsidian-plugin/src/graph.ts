@@ -8856,7 +8856,7 @@ export class GraphView extends ItemView {
       const pay: any = await this.chunkPayload(cid);
       const body = pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "";
       const title = mdTitle(String(pay?.lines?.[0]?.text || "")) || String(cid).slice(0, 16);
-      await vault.create(path, chunkFenceNote(String(cid), body, title)).catch(() => undefined);
+      await vault.create(path, chunkFenceNote(String(cid), body, title, String(pay?.url || ""))).catch(() => undefined);
       this.hoverPreviewStats.notes_made++;
     }
     return path;
@@ -10082,10 +10082,10 @@ export class GraphView extends ItemView {
     const rawTitle = mdTitle(String((pay?.lines?.[0]?.text) || entry.node?.name || entry.node?.title || "")) || realCid.slice(0, 16);
     const preHydrated = md || (pay ? ((pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim()) : "");
     if (!f) {
-      f = await vault.create(path, fenced ? chunkFenceNote(realCid, preHydrated, rawTitle) : (md || ""));
+      f = await vault.create(path, fenced ? chunkFenceNote(realCid, preHydrated, rawTitle, String(entry.node?.url || pay?.url || "")) : (md || ""));
       this.cellStats.written++;
     } else if (fenced) {
-      await vault.process(f, (t: string) => /(^|\n)\s*(`{3,})chunk\b/.test(t) ? t : chunkFenceNote(realCid, t || preHydrated, rawTitle));
+      await vault.process(f, (t: string) => /(^|\n)\s*(`{3,})chunk\b/.test(t) ? t : chunkFenceNote(realCid, t || preHydrated, rawTitle, String(entry.node?.url || pay?.url || "")));
     }
     const Leaf: any = (this.app.workspace as any).activeLeaf?.constructor ?? (this.app.workspace.getMostRecentLeaf() as any)?.constructor;
     if (!Leaf) return false;
