@@ -8864,6 +8864,7 @@ export class GraphView extends ItemView {
   /** Set by Obsidian: the popover a hover-link opened with this view as its parent. */
   hoverPopover: any = null;
   previewCid = "";
+  private previewAnchor: HTMLElement | null = null;
   /** The one hover preview, for world nodes and ego orbs alike: moving to another node
    *  REPLACES the popover (it used to stay on the first), and the popover carries the
    *  node's tools -- close, minimise, similar, ego. Planted `plantPreviewSticks`: the old
@@ -8876,7 +8877,11 @@ export class GraphView extends ItemView {
     if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
     const path = target.notePath || await this.chunkNotePath(cid);
     const ev = this.lastPointerEvent;
-    const el = this.canvasEl || this.contentEl;
+    // Obsidian places the popover beside `targetEl`: the whole canvas put it at the
+    // canvas edge, clipped (2026-12-12). A 1 px anchor at the pointer puts it by the node.
+    if (!this.previewAnchor) { this.previewAnchor = document.body.createDiv({ cls: "domvec-preview-anchor" }); this.register(() => this.previewAnchor?.remove()); }
+    const el = this.previewAnchor;
+    el.style.left = `${ev?.clientX ?? 0}px`; el.style.top = `${ev?.clientY ?? 0}px`;
     this.previewCid = cid;
     this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: el, linktext: path, sourcePath: "" });
     this.hoverPreviewStats.shown++;

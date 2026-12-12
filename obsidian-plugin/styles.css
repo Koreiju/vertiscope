@@ -1869,7 +1869,8 @@ body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer
 .domvec-pull-ghost { position: fixed; z-index: 60; pointer-events: none; max-width: 360px; padding: 4px 8px; font-family: var(--font-monospace); font-size: 11px; background: rgba(40, 140, 70, 0.22); border-left: 2px solid rgba(60, 180, 90, 0.8); color: var(--text-normal); white-space: pre; overflow: hidden; }
 
 /* The hover preview's own tools (2026-12-11): close, minimise, similar, ego. */
-.popover.hover-popover .domvec-pop-tools { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--background-modifier-border); font-size: var(--font-ui-smaller); }
+.popover.hover-popover .domvec-pop-tools { position: absolute; top: 6px; left: 10px; right: 44px; z-index: 3; display: flex; gap: 6px; align-items: center; height: 22px; font-size: var(--font-ui-smaller); pointer-events: none; }
+.popover.hover-popover .domvec-pop-tools > * { pointer-events: auto; }
 .popover.hover-popover .domvec-pop-tool { cursor: pointer; padding: 1px 6px; border-radius: 4px; color: var(--text-muted); }
 .popover.hover-popover .domvec-pop-tool:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .popover.hover-popover .domvec-pop-spacer { flex: 1; }
@@ -1877,3 +1878,4 @@ body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer
 
 .domvec-nb-popped { padding: 6px 10px; color: var(--text-muted); cursor: pointer; font-size: var(--font-ui-small); }
 .domvec-nb-popped:hover { color: var(--text-normal); }
+.domvec-preview-anchor { position: fixed; width: 1px; height: 1px; pointer-events: none; z-index: -1; }

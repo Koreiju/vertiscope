@@ -1520,6 +1520,7 @@ export class Craft {
     // Planted `__domvecPlantOrbHalo`: the whole sprite, as before.
     const wp = new THREE.Vector3();
     const hits = rc.intersectObjects(orbs, false).filter((h: any) => (window as any).__domvecPlantOrbHalo
+      || h.object.isMesh   // a glass orb has no halo: its sphere IS the core (a hit lies on its surface)
       || h.point.distanceTo(h.object.getWorldPosition(wp)) <= h.object.scale.x / 6);
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;
