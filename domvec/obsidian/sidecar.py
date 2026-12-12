@@ -6329,6 +6329,18 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, dict(BROWSER_STATE, age_s=round(time.time() - BROWSER_STATE.get("at", 0), 1) if BROWSER_STATE.get("at") else None))
             return
 
+        if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "patches":
+            # PLUGIN_GOAL 260: the activation atlas as patches, each naming its nearest
+            # chunks; ego patches marked from the ego set. Read from the atlas server.
+            try:
+                from .atlas_patches import fetch_points, patches as _patches
+                ego_load(self.workspace)
+                grid = int((parse_qs(parts.query).get("grid") or ["6"])[0])
+                self._send(200, _patches(fetch_points(), grid=max(1, min(grid, 16)), ego=set(EGO["cids"])))
+            except Exception as exc:            # noqa: BLE001 -- the atlas server is optional
+                self._send(200, {"patches": [], "error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+
         if segments[0] == "ego" and len(segments) > 1 and segments[1] == "projection":
             # The ego's own projection (item 76): knowledge keys -> places.
             try:

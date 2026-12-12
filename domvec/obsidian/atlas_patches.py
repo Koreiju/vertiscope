@@ -1,0 +1,66 @@
+"""Activation-atlas patches (PLUGIN_GOAL 260).
+
+The atlas server holds points in its own frame: one per chunk and one per
+token, each naming its chunk (`cid`). A PATCH is a cell of a regular grid over
+that frame; it carries the chunks whose points fall in it, ranked by how many
+of their points do. Those chunks are the patch's nearest nodes -- the reader
+sees them as PREVIEWS on the patch, not as nodes of their own.
+
+`scope` splits world from ego: a patch is ego when any of its chunks is in the
+ego set (`EGO["cids"]`), so the same atlas serves both views.
+"""
+from __future__ import annotations
+
+import json
+import urllib.request
+from collections import Counter, defaultdict
+from typing import Dict, Iterable, List, Optional
+
+ATLAS_URL = "http://127.0.0.1:8890"
+
+
+def fetch_points(url: str = ATLAS_URL, page: int = 20000, timeout: float = 20.0) -> List[dict]:
+    out: List[dict] = []
+    offset = 0
+    while True:
+        with urllib.request.urlopen(f"{url}/atlas/points?limit={page}&offset={offset}", timeout=timeout) as r:
+            d = json.loads(r.read())
+        out.extend(d.get("points") or [])
+        if not d.get("has_more"):
+            return out
+        offset = int(d.get("next_offset") or (offset + page))
+
+
+def patches(points: Iterable[dict], grid: int = 6, top: int = 6,
+            ego: Optional[set] = None) -> Dict:
+    """Bin points into a grid^3 lattice over their bounding box; one patch per
+    occupied cell with its centre, size and nearest chunks (most points first)."""
+    pts = [p for p in points if p.get("xyz") and p.get("cid")]
+    if not pts:
+        return {"patches": [], "n_points": 0, "grid": grid}
+    lo = [min(p["xyz"][k] for p in pts) for k in range(3)]
+    hi = [max(p["xyz"][k] for p in pts) for k in range(3)]
+    span = [max(hi[k] - lo[k], 1e-9) for k in range(3)]
+    cell = lambda v, k: min(grid - 1, int((v - lo[k]) / span[k] * grid))
+    members: Dict[tuple, Counter] = defaultdict(Counter)
+    sums: Dict[tuple, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0])
+    for p in pts:
+        key = tuple(cell(p["xyz"][k], k) for k in range(3))
+        members[key][str(p["cid"])] += 1
+        s = sums[key]
+        for k in range(3):
+            s[k] += p["xyz"][k]
+        s[3] += 1
+    ego = ego or set()
+    out = []
+    for key, cnt in members.items():
+        s = sums[key]
+        # Centres normalised to [-1, 1]: the view scales them into its own frame.
+        centre = [((s[k] / s[3]) - lo[k]) / span[k] * 2 - 1 for k in range(3)]
+        near = [c for c, _ in cnt.most_common(top)]
+        out.append({"id": "patch:%d.%d.%d" % key, "centre": centre, "points": s[3],
+                    "near": near, "chunks": len(cnt),
+                    "ego": any(c in ego for c in cnt)})
+    out.sort(key=lambda p: -p["points"])
+    return {"patches": out, "n_points": len(pts), "grid": grid,
+            "ego_patches": sum(1 for p in out if p["ego"])}

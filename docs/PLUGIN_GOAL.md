@@ -8262,3 +8262,9 @@ Also, the same session:
 > this means, also, managing how to task agy agents to help offload some of the work
 
 *Read as (259), mine: the 3D view's placement (today the page projector: UMAP fit, drain, OOD diffs) is to be replaced or driven by the activation atlas; first an evaluation of how, with agy agents tasked to carry parts of it.*
+
+### 260. The 3D UI balances UMAP on chunks with an activation atlas whose patches show nearby nodes as previews (2026-12-12)
+
+> i think we'll base most of our 3D UI on the balance between UMAP on chunks vs activation atlas with nearby nodes on an atlas patch showing their previews only and not their actual nodes, and we'll assume the activation atlas has been computed for both world and ego nodes that provides the nearest-node correspondence from computed patch regions. something like that. i'd really like to see the activation atlas at least there and working on our ego and world.
+
+*Read as (260), mine: two views of one corpus. UMAP places chunks as nodes. The activation atlas is a grid of patches, computed over both world and ego; each patch region maps to its nearest nodes, and those nodes are shown on the patch as previews, not drawn as nodes. First deliverable: the atlas visibly present and working for ego and world.*

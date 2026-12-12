@@ -34,6 +34,7 @@ import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./unitlayer";
+import { AtlasLayer } from "./atlaslayer";
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
@@ -8864,6 +8865,15 @@ export class GraphView extends ItemView {
   /** Set by Obsidian: the popover a hover-link opened with this view as its parent. */
   hoverPopover: any = null;
   previewCid = "";
+  atlasLayer: AtlasLayer | null = null;
+  atlasHover = "";
+  /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
+  async loadAtlas(): Promise<void> {
+    const data = await this.sidecar.atlasPatches().catch(() => null);
+    let R = 1;
+    for (const n of (this.graph?.graphData() as any)?.nodes || []) if (n.x != null) R = Math.max(R, Math.abs(n.x), Math.abs(n.y || 0), Math.abs(n.z || 0));
+    this.atlasLayer?.show(data, R);
+  }
   private previewAnchor: HTMLElement | null = null;
   /** The one hover preview, for world nodes and ego orbs alike: moving to another node
    *  REPLACES the popover (it used to stay on the first), and the popover carries the
@@ -9179,6 +9189,18 @@ export class GraphView extends ItemView {
     host.addEventListener("pointerleave", () => this.hover3dLeave(), { passive: true });
     this.batch = new SceneBatch(graph.scene(), graph.renderer(), (src) => this.decoded(src));
     this.unitLayer = new UnitPointLayer(graph.scene());   // 259: atlas token / patch points
+    // 260: the activation atlas as patches; a patch shows its nearest chunks as previews.
+    // Planted `__domvecPlantNoAtlas`: no atlas layer.
+    if (!(window as any).__domvecPlantNoAtlas) {
+      this.atlasLayer = new AtlasLayer(graph.scene(), (cid) => pictureFor(cid));
+      void this.loadAtlas();
+      host.addEventListener("pointermove", (e: PointerEvent) => {
+        if (!this.atlasLayer || this.hover3dId) return;
+        const p = this.atlasLayer.patchAt(e.clientX, e.clientY, graph.camera(), el);
+        if (p && p.near[0]) { this.atlasHover = p.id; window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.near[0], url: "" }); }
+        else if (this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
+      }, { passive: true });
+    }
     this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
     // Link LOD (2026-11-30): pixels per world unit at a point, from the camera.
     {
@@ -9567,6 +9589,7 @@ export class GraphView extends ItemView {
     this.batch?.dispose();
     this.batch = null;
     this.unitLayer?.dispose();
+    this.atlasLayer?.dispose(); this.atlasLayer = null;
     this.unitLayer = null;
   }
   unitLayer: UnitPointLayer | null = null;
