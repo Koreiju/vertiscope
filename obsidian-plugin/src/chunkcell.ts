@@ -27,10 +27,30 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { type App, Component, type MarkdownPostProcessorContext, MarkdownRenderer, TFile } from "obsidian";
+import * as obsidian from "obsidian";
+import { type App, Component, type MarkdownPostProcessorContext, MarkdownRenderChild, MarkdownRenderer, TFile } from "obsidian";
 import { findFences, type Fence } from "./fences";
 import { ChunkSurface, type SurfaceHost } from "./surface";
 import type { ChunkLine, ChunkPayload } from "./types";
+
+function isLivePreview(state: EditorState): boolean {
+  const lp = (obsidian as any).editorLivePreviewField;
+  return !lp || state.field(lp, false) !== false;
+}
+
+function selectionInsideFence(state: EditorState, f: Fence): boolean {
+  const doc = state.doc;
+  const openLineNo = Math.min(Math.max(f.openLine + 1, 1), doc.lines);
+  const closeLineNo = Math.min(Math.max(f.closeLine + 1, openLineNo), doc.lines);
+  const from = doc.line(openLineNo).from;
+  const to = doc.line(closeLineNo).to;
+  return state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+}
+
+function fenceTicks(body: string): string {
+  const longest = Math.max(2, ...(String(body || "").match(/`{3,}/g) || []).map((s) => s.length));
+  return "`".repeat(longest + 1);
+}
 
 export interface ParsedChunkFence {
   cid: string;
@@ -218,8 +238,9 @@ export function formatChunkFenceBody(payload: ChunkPayload): string {
 
 /** Format a complete ` ```chunk ... ``` ` block for insertion into any markdown note. */
 export function formatChunkFence(payload: ChunkPayload): string {
-  const bt = "`".repeat(3);
-  return `${bt}chunk\n${formatChunkFenceBody(payload)}\n${bt}`;
+  const body = formatChunkFenceBody(payload);
+  const bt = fenceTicks(body);
+  return `${bt}chunk\n${body}\n${bt}`;
 }
 
 export interface ChunkCellHost extends SurfaceHost {
@@ -248,11 +269,21 @@ async function hydrateFenceInVault(
       const target = fences.find((f) => f.body.replace(/\r\n/g, "\n").trim() === trimmedRaw);
       if (!target) return text;
       const lines = text.split("\n");
-      const nextBody = formatChunkFenceBody(payload).split("\n");
+      const bodyStr = formatChunkFenceBody(payload);
+      const nextBody = bodyStr.split("\n");
+      const bt = fenceTicks(bodyStr);
+      const openM = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(lines[target.openLine] || "");
+      const hasClose = target.closeLine < lines.length && /^\s*(`{3,}|~{3,})\s*$/.test(lines[target.closeLine] || "");
+      const needWider = !!openM && openM[2][0] === "`" && bt.length > openM[2].length && hasClose;
+      const openLine = needWider && openM ? `${openM[1]}${bt}${openM[3]}` : lines[target.openLine];
+      const tail = needWider && openM
+        ? [`${openM[1]}${bt}`, ...lines.slice(target.closeLine + 1)]
+        : lines.slice(target.closeLine);
       const next = [
-        ...lines.slice(0, target.openLine + 1),
+        ...lines.slice(0, target.openLine),
+        openLine,
         ...nextBody,
-        ...lines.slice(target.closeLine),
+        ...tail,
       ].join("\n");
       if (next !== text) wrote = true;
       return next;
@@ -275,10 +306,23 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
       el.createEl("pre", { cls: "domvec-chunk-planted", text: source });
       return;
     }
+    let cancelled = false;
+    let mounted = el.isConnected;
+    const life = new MarkdownRenderChild(el);
+    life.onload = () => { mounted = mounted || el.isConnected; };
+    life.onunload = () => {
+      cancelled = true;
+      const w = el.querySelector(".domvec-chunk-cell-dual") as HTMLElement | null;
+      if (w) w.dataset.drawSeq = String((Number(w.dataset.drawSeq) || 0) + 1);
+    };
+    ctx.addChild(life);
+    const alive = () => !cancelled && (!mounted || el.isConnected);
+
     const parsed = parseChunkFence(source);
     let cid = parsed.cid;
     if (!cid && parsed.url && host.resolveUrlChunk) {
       cid = (await host.resolveUrlChunk(parsed.url)) || "";
+      if (!alive()) return;
     }
     if (!cid) {
       el.createDiv({ cls: "domvec-error", text: "chunk cell: specify `cid: <id>` or `url: <https://...>`" });
@@ -290,6 +334,7 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
     el.dataset.cid = cid;
 
     const payload = await host.fetchChunk(cid);
+    if (!alive()) return;
     if (payload && !parsed.hasSeparator && ctx.sourcePath) {
       void hydrateFenceInVault(app, ctx.sourcePath, source, payload);
     }
@@ -306,6 +351,7 @@ export function chunkBlockProcessor(app: App, host: ChunkCellHost) {
     if (gv && typeof gv.drawChunkForms === "function" && !(window as any).__domvecPlantDistilledFence) {
       const wrap = el.createDiv({ cls: "domvec-chunk-cell-page domvec-chunk-cell-dual" });
       const form = await gv.drawChunkForms(wrap, cid, url);
+      if (!alive() || !wrap.isConnected) return;
       wrap.dataset.form = form || "none";
       if (!form) wrap.setText("(no lines stored for this chunk)");
       chunkCellStats.rendered_dual++;
@@ -470,24 +516,23 @@ export function chunkCellExtension(
         this.decorations = this.build(view);
       }
       update(u: ViewUpdate) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged) {
+        if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.some((tr) => tr.effects.length > 0)) {
           this.decorations = this.build(u.view);
         }
       }
       build(view: EditorView): DecorationSet {
-        if ((window as any).__domvecPlantNoChunkCell) return Decoration.none;
+        if ((window as any).__domvecPlantNoChunkCell || !isLivePreview(view.state)) return Decoration.none;
         const doc = view.state.doc;
         const text = doc.toString();
         if (!text.includes("```chunk")) return Decoration.none;
-        const curLine0 = doc.lineAt(view.state.selection.main.head).number - 1;
         const fences = findFences(text).filter((f) => /^chunk$/i.test(f.lang));
         const items: { pos: number; deco: Decoration }[] = [];
         const allowMedia = !(window as any).__domvecPlantNoChunkMedia;
 
         for (const f of fences) {
-          // Only decorate inline tool & media widgets while cursor is INSIDE this chunk fence
+          // Only decorate inline tool & media widgets while selection overlaps this chunk fence
           // (when cursor is outside, Live Preview renders `chunkBlockProcessor` page view).
-          if (curLine0 < f.openLine || curLine0 > f.closeLine) continue;
+          if (!selectionInsideFence(view.state, f)) continue;
           const parsed = parseChunkFence(f.body);
           // 233 (b): inside the fence, the markdown reads as the panel's
           // markdown form did -- the note's text face, not a code block's.
@@ -606,17 +651,18 @@ class ChunkMarkdownWidget extends WidgetType {
     el.dataset.cid = this.cid;
     const gv: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     if (gv && typeof gv.drawChunkMarkdown === "function") {
-      void gv.drawChunkMarkdown(el, this.cid).then(() => { chunkCellStats.md_inside++; });
+      void gv.drawChunkMarkdown(el, this.cid).then(() => { if (el.isConnected) chunkCellStats.md_inside++; });
     } else {
       const pl: any = (this.app as any).plugins?.getPlugin?.("domvec-bridge");
       void Promise.resolve(pl?.sidecar?.chunk?.(this.cid)).then(async (pay: any) => {
+        if (!el.isConnected) return;
         const md = ((pay && pay.lines) || []).map((l: any) => String(l.text || "")).join("\n").trim();
         el.empty();
         if (!md) { el.setText("(no lines stored for this chunk)"); return; }
         const box = el.createDiv({ cls: "domvec-bb-md markdown-rendered" });
         await MarkdownRenderer.render(this.app, md, box, "", pl || (new Component()));
-        chunkCellStats.md_inside++;
-      }).catch(() => { el.setText("(no lines stored for this chunk)"); });
+        if (el.isConnected) chunkCellStats.md_inside++;
+      }).catch(() => { if (el.isConnected) el.setText("(no lines stored for this chunk)"); });
     }
     return el;
   }
@@ -625,13 +671,12 @@ class ChunkMarkdownWidget extends WidgetType {
 
 export function chunkMarkdownInsideField(app: App) {
   const build = (state: EditorState): DecorationSet => {
-    if ((window as any).__domvecPlantFenceRawInside || (window as any).__domvecPlantNoChunkCell) return Decoration.none;
+    if ((window as any).__domvecPlantFenceRawInside || (window as any).__domvecPlantNoChunkCell || !isLivePreview(state)) return Decoration.none;
     const doc = state.doc, text = doc.toString();
     if (!text.includes("```chunk")) return Decoration.none;
-    const cur = doc.lineAt(state.selection.main.head).number - 1;
     const b = new RangeSetBuilder<Decoration>();
     for (const f of findFences(text).filter((x) => /^chunk$/i.test(x.lang))) {
-      if (cur < f.openLine || cur > f.closeLine) continue;
+      if (!selectionInsideFence(state, f)) continue;
       const parsed = parseChunkFence(f.body);
       if (!parsed.cid) continue;
       // Body lines are 1-based openLine+2 .. closeLine; the first `---` ends the header.
@@ -645,17 +690,17 @@ export function chunkMarkdownInsideField(app: App) {
         continue;
       }
       if (sep + 1 > f.closeLine) continue;
-      // The cursor ON a body line would be swallowed: keep it on the header.
-      if (cur + 1 > sep) continue;
       const from = doc.line(sep + 1).from, to = doc.line(Math.min(f.closeLine, doc.lines)).to;
       if (to <= from) continue;
+      // The cursor ON a body line would be swallowed: keep it on the header.
+      if (state.selection.ranges.some((r) => r.from <= to && r.to >= from)) continue;
       b.add(from, to, Decoration.replace({ block: true, widget: new ChunkMarkdownWidget(app, parsed.cid) }));
     }
     return b.finish();
   };
   return StateField.define<DecorationSet>({
     create: (s) => build(s),
-    update: (v, tr) => (tr.docChanged || tr.selection ? build(tr.state) : v),
+    update: (v, tr) => (tr.docChanged || tr.selection || tr.effects.length ? build(tr.state) : v),
     provide: (f) => EditorView.decorations.from(f),
   });
 }

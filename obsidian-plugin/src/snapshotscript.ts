@@ -61,14 +61,43 @@ export function snapshotScript(xpaths: string[],
     if (!(w > 0 && h > 0)) return "";
     return "width:" + w + "px;max-width:100%;height:auto;aspect-ratio:" + w + " / " + h + ";";
   }
+  function safeFont(ff) {
+    ff = String(ff || "").trim();
+    if (!ff) return "system-ui, -apple-system, sans-serif";
+    if (!/(^|,)\\s*(serif|sans-serif|monospace|system-ui|cursive|fantasy|ui-sans-serif|ui-serif|ui-monospace)\\s*(,|$)/i.test(ff)) {
+      return ff + ", system-ui, -apple-system, sans-serif";
+    }
+    return ff;
+  }
+  function firstSrcset(ss) {
+    if (!ss) return "";
+    var parts = String(ss).split(",");
+    for (var i = 0; i < parts.length; i++) {
+      var u = parts[i].trim().split(/\\s+/)[0];
+      if (u) return u;
+    }
+    return "";
+  }
   function styleOf(el, cs) {
     var s = "";
     for (var i = 0; i < PROPS.length; i++) {
       var p = PROPS[i], v = cs.getPropertyValue(p);
       if (!v || (SKIP[v] && !KEEP_ZERO[p]) ) continue;
+      if (p === "position" && (v === "absolute" || v === "fixed")) continue;
+      if ((p === "overflow-x" || p === "overflow-y") && (v === "hidden" || v === "clip")) {
+        var disp = cs.getPropertyValue("display") || "";
+        var hasMedia = !!(el.querySelector && el.querySelector("img,picture,video"));
+        var clamp = cs.getPropertyValue("text-overflow") === "ellipsis" ||
+                    (cs.getPropertyValue("-webkit-line-clamp") && cs.getPropertyValue("-webkit-line-clamp") !== "none");
+        if (/flex|grid/.test(disp) || hasMedia || !clamp) {
+          if (p === "overflow-x" && /flex/.test(disp) && hasMedia) s += "flex-wrap:wrap;";
+          continue;
+        }
+      }
       if (p === "background-image" && !/url\\(/.test(v) && !/gradient/.test(v)) continue;
       if (p.indexOf("border-") === 0 && p.slice(-6) === "-color" && !/solid|dashed|dotted|double/.test(
           cs.getPropertyValue(p.replace("-color", "-style")))) continue;
+      if (p === "font-family") v = safeFont(v);
       s += p + ":" + v.replace(/"/g, "'") + ";";
     }
     return s;
@@ -160,6 +189,14 @@ export function snapshotScript(xpaths: string[],
   for (i = 0; i < list.length; i++) {
     for (var p = list[i]; p && p !== root; p = up(p)) path.add(p);
   }
+  var bg = "", q = root;
+  while (q && q.nodeType === 1) {
+    var b = getComputedStyle(q).backgroundColor;
+    if (b && b !== "rgba(0, 0, 0, 0)" && b !== "transparent") { bg = b; break; }
+    q = up(q);
+  }
+  if (!bg) bg = (document.body && getComputedStyle(document.body).backgroundColor) || "rgb(255, 255, 255)";
+  if (bg === "rgba(0, 0, 0, 0)") bg = "rgb(255, 255, 255)";
   function kids(el) {
     if (el.shadowRoot) return Array.from(el.shadowRoot.childNodes);
     if (el.tagName === "SLOT" && el.assignedNodes) {
@@ -197,10 +234,16 @@ export function snapshotScript(xpaths: string[],
     if (name.indexOf("-") > 0 || name === "slot") name = /inline/.test(cs.display) ? "span" : "div";
     if (name === "form") name = "div";
     var s = styleOf(el, cs), extra = "";
-    if (name !== "img" && name !== "video" && !(el.textContent || "").trim()
-        && (/url\\(/.test(cs.backgroundImage) || cs.borderTopLeftRadius !== "0px"
-            || cs.borderTopStyle !== "none" || cs.backgroundColor !== "rgba(0, 0, 0, 0)")) {
-      s += ratio(el.getBoundingClientRect());
+    var bgImg = cs.backgroundImage || "";
+    var hasBgUrl = /url\\(/.test(bgImg);
+    var hasDroppedEmbed = !!(el.querySelector && el.querySelector("iframe,object,embed"));
+    var txtTrim = (el.textContent || "").trim();
+    var ownFill = cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent" && cs.backgroundColor !== bg;
+    var ownBox = (cs.borderTopLeftRadius && cs.borderTopLeftRadius !== "0px") || (cs.borderTopStyle && cs.borderTopStyle !== "none") || ownFill;
+    if (name !== "img" && name !== "video" && !hasDroppedEmbed
+        && ((hasBgUrl && txtTrim.length < 80 && !(el.querySelector && el.querySelector("img,picture,video")))
+            || (!txtTrim && ownBox))) {
+      s += el.getBoundingClientRect ? ratio(el.getBoundingClientRect()) : "";
     }
     var ta = tagged.get(el), act = ta ? actOf(el, ta[1]) : "";
     if (ta) {
@@ -210,16 +253,42 @@ export function snapshotScript(xpaths: string[],
     if (name === "a") { var h = safe(el.href); if (h) extra += ' href="' + attr(h) + '" data-href="' + attr(h) + '"'; }
     if (name === "img") {
       // A lazy image not yet loaded has no currentSrc (and often a placeholder src):
-      // its real source sits in a data attribute or the srcset (2026-12-11, canadianliving
-      // chunks drew as blank boxes). Planted SNAPSHOT_PLANTS-style: window.__domvecPlantNoLazySrc.
-      var lazy = window.__domvecPlantNoLazySrc ? "" : (el.getAttribute("data-src") || el.getAttribute("data-lazy-src") ||
-                 el.getAttribute("data-original") || ((el.getAttribute("data-srcset") || el.getAttribute("srcset") || "").trim().split(" ")[0]) || "");
-      if (lazy) { try { lazy = new URL(lazy, document.baseURI).href; } catch (e) { lazy = ""; } }
-      var cur = el.currentSrc || "";
-      var src = safe((el.complete && el.naturalWidth > 1 && cur) ? cur : (lazy || cur || el.src)), r = el.getBoundingClientRect();
+      // its real source sits in a data attribute, srcset, or sibling <picture><source>
+      // (2026-12-11, canadianliving chunks drew as blank boxes). Planted: window.__domvecPlantNoLazySrc.
+      var noLazy = typeof window !== "undefined" && window.__domvecPlantNoLazySrc;
+      var explicitLazy = noLazy ? "" : (el.getAttribute("data-src") || el.getAttribute("data-lazy") ||
+                         el.getAttribute("data-lazy-src") || el.getAttribute("data-original") ||
+                         el.getAttribute("data-flickity-lazyload") || el.getAttribute("data-splide-lazy") || "");
+      var picLazy = "";
+      if (!noLazy && !explicitLazy && el.parentElement && el.parentElement.tagName === "PICTURE") {
+        var srcs = el.parentElement.querySelectorAll ? el.parentElement.querySelectorAll("source") : [];
+        for (var si = 0; si < srcs.length && !picLazy; si++) {
+          picLazy = firstSrcset(srcs[si].getAttribute("data-srcset") || srcs[si].getAttribute("srcset"));
+        }
+      }
+      var lazy = explicitLazy || (noLazy ? "" : firstSrcset(el.getAttribute("data-srcset") || el.getAttribute("srcset"))) || picLazy;
+      var resolveUrl = function (u) {
+        if (!u) return "";
+        try { return new URL(u, document.baseURI).href; } catch (e) { return u; }
+      };
+      explicitLazy = safe(resolveUrl(explicitLazy));
+      lazy = safe(resolveUrl(lazy));
+      var cur = safe(el.currentSrc || "");
+      var rawAttr = el.getAttribute("src");
+      var rawSrc = safe(rawAttr ? resolveUrl(rawAttr) : (rawAttr === "" ? "" : (el.src || "")));
+      var src = explicitLazy || ((el.complete && el.naturalWidth > 1 && cur) ? cur : (lazy || cur || rawSrc));
+      var r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
       if (!src) return "";
       extra += ' src="' + attr(src) + '" alt="' + attr(el.alt || "") + '"';
-      s += ratio(r);
+      var ir = ratio(r);
+      if (!ir) {
+        var fw = parseFloat(el.getAttribute("width")) || parseFloat(cs.getPropertyValue("width")) || 0;
+        var fh = parseFloat(el.getAttribute("height")) || parseFloat(cs.getPropertyValue("height")) || 0;
+        if (fw > 0 && fh > 0) ir = ratio({ width: fw, height: fh });
+        else if (fw > 0) ir = "width:" + Math.round(fw) + "px;max-width:100%;height:auto;";
+        else if (fh > 0) ir = "max-height:" + Math.round(fh) + "px;max-width:100%;height:auto;";
+      }
+      s += ir;
     }
     if (name === "picture" || name === "source") { if (name === "source") return ""; }
     if (name === "video") {
@@ -254,26 +323,28 @@ export function snapshotScript(xpaths: string[],
       inner += esc(el.value || "");
     } else {
       var ks = kids(el);
+      var hadElKid = false;
       for (var i = 0; i < ks.length; i++) {
         var c = ks[i];
+        if (c.nodeType === 1) hadElKid = true;
         if (whole || own.has(c)) inner += clone(c, true);
         else if (path.has(c)) inner += clone(c, false);
+        else if (c.nodeType === 1 && !(c.textContent || "").trim()
+                 && (c.tagName === "IMG" || c.tagName === "PICTURE"
+                     || (c.querySelector && c.querySelector("img,picture")))) {
+          inner += clone(c, true);
+        }
       }
     }
     inner += pseudo(el, "::after");
+    if (hadElKid && !inner.trim() && !hasBgUrl && name !== "select" && name !== "textarea" && name !== "button" && !ta) {
+      return "";
+    }
     return "<" + name + ' style="' + attr(s) + '"' + extra + ">" + inner + "</" + name + ">";
   }
   var html = clone(root, own.has(root));
-  var bg = "", q = root;
-  while (q && q.nodeType === 1) {
-    var b = getComputedStyle(q).backgroundColor;
-    if (b && b !== "rgba(0, 0, 0, 0)" && b !== "transparent") { bg = b; break; }
-    q = up(q);
-  }
-  if (!bg) bg = getComputedStyle(document.body).backgroundColor || "rgb(255, 255, 255)";
-  if (bg === "rgba(0, 0, 0, 0)") bg = "rgb(255, 255, 255)";
   var rc = getComputedStyle(root);
-  return { html: html, bg: bg, color: rc.color, font: rc.fontSize + " " + rc.fontFamily,
+  return { html: html, bg: bg, color: rc.color, font: (rc.fontSize || "14px") + " " + safeFont(rc.fontFamily),
            elements: count, found: found, url: location.href, at: Date.now() };
 })(${JSON.stringify(xpaths.slice(0, 600))}, ${JSON.stringify(addrs)})`;
 }
