@@ -1428,10 +1428,15 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         // not the first screen. Planted `__domvecPlantGoNoScan`: return on navigation, as built.
         if ((window as any).__domvecPlantGoNoScan) return `go: the browser sent to ${a.go}`;
         const wv: any = (browser as any).webview;
-        await new Promise<void>((res) => {
-          const t = window.setTimeout(res, 20000);
-          wv?.addEventListener?.("did-stop-loading", () => { window.clearTimeout(t); res(); }, { once: true });
-        });
+        // Poll, not an event: "did-stop-loading" can fire for the page being left, and a scan
+        // started then read 0 passes (2026-12-12). Wait until the cell shows the new address
+        // and has stopped loading, up to 20 s.
+        const want = a.go.replace(/[#?].*$/, "").replace(/\/+$/, "");
+        for (let t0 = Date.now(); Date.now() - t0 < 20000; await new Promise((r) => window.setTimeout(r, 250))) {
+          let at = "", loading = true;
+          try { at = String(wv?.getURL?.() || ""); loading = !!wv?.isLoading?.(); } catch { /* not attached yet */ }
+          if (!loading && at.replace(/[#?].*$/, "").replace(/\/+$/, "").startsWith(want.slice(0, 40))) break;
+        }
         await (browser as any).scan();
         const sc: any = (browser as any).lastScan || {};
         this.askStats.scanned = (this.askStats.scanned || 0) + 1;
