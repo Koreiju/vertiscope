@@ -8371,6 +8371,8 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 
 > i.e. tracebacks etc
 
+> not sure how well soup-like our code modules, library, objects, and accessibility are
+
 > i also notice the code cells likely show that we need to greatly improve the interpretability and useability of our code tools so that each step is only 1-5 lines at most, all in all. this, again, is for our small language models to be accommodating to their receptive fields.
 
 *Read as (273), mine: (a) every feature and factor of the notebook example -- runs, readouts, tracebacks, kernel exits, lint marks -- must be observable to the harness, not only to the reader; (b) the kernel's tools (`world`, `ego`, `browser`) must be good enough that each notebook step is 1-5 lines, so a small model can read and write a whole step within its receptive field.*

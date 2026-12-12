@@ -157,6 +157,28 @@ def pages(contains=""):
     got = _domvec_get("/pages" + ("?contains=" + _up.quote(str(contains), safe="") if contains else "")) or {}
     return list(got.get("urls") or [])
 
+_OPENED = set()
+_NOISE = r"^(?:!\[|\[[ x]\]|\[[^\]]*\]\([^)]*\)$|[A-Z ]{6,}$|[0-9/.]+x$)"
+
+
+def page_sections(lines, names):
+    """The pure part of `world.sections`: title (first `# ` heading) plus, per name, the
+    lines under headings matching it (case-insensitive), cleaned."""
+    import re as _r
+    out, at = {"title": ""}, None
+    out.update({n: [] for n in names})
+    for t in lines:
+        t = t.strip()
+        h = _r.match(r"^#+\s*(.*)", t)
+        if h:
+            if t.startswith("# ") and not out["title"]:
+                out["title"] = h.group(1).strip()
+            at = next((n for n in names if _r.search(n, h.group(1), _r.I)), None)
+        elif at and t and not _r.match(_NOISE, t):
+            out[at].append(_r.sub(r"^(?:[-*]|\d+[.)])\s+", "", t))
+    return out
+
+
 class _Scope:
     """272: one side of the map, with its own search and tooling for notebook cells.
     `world` is the web the browser has captured; `ego` is the reader's own notes, cells
@@ -183,6 +205,45 @@ class _Scope:
     def attach(self, cid):
         """Tag a chunk into the ego (from either side)."""
         return attach(cid)
+
+    # -- 273: steps of 1-5 lines. Each tool does one job a small model can name. --
+
+    def web(self, query, k=5):
+        """The web's result links for a query: the browser cell opens the search page
+        (full scan) and its result links are read back. [url, ...]"""
+        page = "https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query))
+        Browser.go(page)
+        out = []
+        for c in Browser.chunks(page):
+            for l in c.links:
+                u = _up.parse_qs(_up.urlparse(l.get("href", "")).query).get("uddg", [""])[0]
+                if u.startswith("http") and u not in out:
+                    out.append(u)
+        return out[:int(k)]
+
+    def links(self, url, like=""):
+        """A captured page's links on its own site, optionally matching a regex. [url, ...]"""
+        host, out = _up.urlparse(url).netloc, []
+        for c in Browser.chunks(url):
+            for l in c.links:
+                u = _up.urljoin(url, l.get("href", "")).split("#")[0]
+                if _up.urlparse(u).netloc == host and u != url and u not in out and (not like or _gym_re.search(like, u, _gym_re.I)):
+                    out.append(u)
+        return out
+
+    def sections(self, url, *names):
+        """A captured page's title and the lines under headings matching each name:
+        sections(url, "ingredient", "method") -> {"title", "ingredient": [...], "method": [...]}.
+        Images, checkboxes, bare links and scaler buttons are dropped; list markers are
+        stripped but quantities ("1-1/2 cups") are kept."""
+        return page_sections([t for c in Browser.chunks(url) for t in (c.md or "").splitlines()], names)
+
+    def note(self, path, title, **fields):
+        """Write a notebook object into the vault: `# title`, then one python cell binding
+        each field (`name = value`), so the note is itself runnable. Returns the path."""
+        cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False)) for k, v in fields.items())
+        __main__.Vault.write("/" + str(path).lstrip("/"), "# %s\n\n```python\n%s\n```\n" % (title, cell))
+        return str(path)
 
     def __call__(self):
         return (_domvec_get("/ego") or {}) if self.where == "ego" else {"pages": len(self.pages())}
@@ -778,6 +839,16 @@ class _GymBrowser:
 
     def go(self, url):
         return WebBrowser.go(url)
+
+    def open(self, urls, at_most=3):
+        """273: open (and full-scan) up to `at_most` pages not opened before; returns the
+        urls still waiting, so a cell re-runs until it returns []. One page is ~5-20 s."""
+        urls = [urls] if isinstance(urls, str) else list(urls)
+        todo = [u for u in urls if u not in _OPENED]
+        for u in todo[:int(at_most)]:
+            self.go(u)
+            _OPENED.add(u)
+        return todo[int(at_most):]
 
     def search(self, query, chunks=True):
         return _TOOLS.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})

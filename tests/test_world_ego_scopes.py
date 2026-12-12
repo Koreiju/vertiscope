@@ -20,3 +20,18 @@ def test_pages_split_and_ego_still_callable(monkeypatch):
     assert fa.world.pages() == ["https://a.com/"] and fa.ego.pages() == ["vault://n.md", "code://x.py"]
     assert fa.ego() == {"notes": 3} and fa.world() == {"pages": 1}
     assert "world" in fa.EXPORTS and "ego" in fa.EXPORTS
+
+
+def test_273_sections_clean_and_titled():
+    got = fa.page_sections(["# Cherry Snowballs", "## Sign up", "x", "## Ingredients", "- 1-1/2 cups butter",
+                            "![img](u)", "[ ] 0.5", "1/2x", "## Directions", "1. Mix."], ("ingredient", "direction"))
+    assert got == {"title": "Cherry Snowballs", "ingredient": ["1-1/2 cups butter"], "direction": ["Mix."]}
+
+
+def test_273_open_at_most_and_remembers(monkeypatch):
+    fa._OPENED.clear()
+    went = []
+    b = fa._GymBrowser("http://x")
+    monkeypatch.setattr(b, "go", lambda u: went.append(u))
+    assert b.open(["a", "b", "c", "d"], at_most=3) == ["d"] and went == ["a", "b", "c"]
+    assert b.open(["a", "b", "c", "d"]) == [] and went == ["a", "b", "c", "d"]
