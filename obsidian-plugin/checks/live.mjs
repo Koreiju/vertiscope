@@ -23035,7 +23035,7 @@ export function makeChecks(env) {
             const b = cur ? cur.getBoundingClientRect() : null;
             const tools = cur ? (cur.querySelector(".domvec-pop-tools")?.textContent || "") : "";
             const bar = cur ? cur.querySelector(".domvec-pop-tools")?.getBoundingClientRect() : null;
-            const path = cur ? (cur.querySelector("[data-path]")?.getAttribute("data-path") || "") : "";
+            const path = cur ? (cur.querySelector("[data-path]")?.getAttribute("data-path") || cur.querySelector(".inline-title")?.textContent || "") : "";
             v.hoverPanel(null);
             let closed = false;
             for (let k = 0; k < 10; k++) { await sleep(100); if (![...document.querySelectorAll(".hover-popover")].some((p) => p.offsetWidth > 0)) { closed = true; break; } }
@@ -23052,7 +23052,7 @@ export function makeChecks(env) {
         const clean = await arm(false), planted = await arm(true);
         const ok = !clean.error && clean.visible === 1 && clean.first_gone && clean.on_second
           && /similar/.test(clean.tools) && /ego/.test(clean.tools) && clean.near_pointer && clean.bar_is_row && clean.closed_on_leave;
-        const caught = !planted.error && !planted.first_gone;
+        const caught = !planted.error && !planted.on_second;
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },

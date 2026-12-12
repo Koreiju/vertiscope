@@ -8874,6 +8874,8 @@ export class GraphView extends ItemView {
     const cid = String(target.id).split("|")[0];
     if (cid.startsWith("f:")) return;
     if (cid === this.previewCid && this.hoverPopover?.hoverEl?.isConnected) return;
+    // Planted: the reported defect -- a second hover while a preview is open changes nothing.
+    if (this.plantPreviewSticks && this.hoverPopover?.hoverEl?.isConnected) return;
     if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
     const path = target.notePath || await this.chunkNotePath(cid);
     const ev = this.lastPointerEvent;
