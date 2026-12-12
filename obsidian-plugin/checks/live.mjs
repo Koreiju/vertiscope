@@ -23010,6 +23010,53 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "HOVER-REPLACE",
+      asks: "the hover preview follows the pointer node to node (2026-12-11: 'hovering over nodes doesn't continuously update the note previews, and the x and _ buttons are missing'): previewing two nodes in turn leaves ONE visible popover, on the second node's note, opened beside the pointer and carrying the tools row (similar, ego, minimise, close); hover-off closes it within 1 s; planted plantPreviewSticks: the first popover is kept",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { planted: ${planted}, error: "no graph" };
+          const ns = v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id))).slice(0, 2);
+          if (ns.length < 2) return { planted: ${planted}, error: "fewer than two stored chunk nodes" };
+          document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
+          v.hoverPopover = null; v.previewCid = "";
+          v.plantPreviewSticks = ${planted};
+          const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
+          const px = r.left + r.width * 0.4, py = r.top + r.height * 0.5;
+          v.lastPointerEvent = new MouseEvent("mousemove", { clientX: px, clientY: py });
+          try {
+            await v.previewNode(ns[0]);
+            const first = v.hoverPopover && v.hoverPopover.hoverEl;
+            await v.previewNode(ns[1]);
+            await sleep(300);
+            const shown = [...document.querySelectorAll(".hover-popover")].filter((p) => p.offsetWidth > 0);
+            const cur = v.hoverPopover && v.hoverPopover.hoverEl;
+            const b = cur ? cur.getBoundingClientRect() : null;
+            const tools = cur ? (cur.querySelector(".domvec-pop-tools")?.textContent || "") : "";
+            const bar = cur ? cur.querySelector(".domvec-pop-tools")?.getBoundingClientRect() : null;
+            const path = cur ? (cur.querySelector("[data-path]")?.getAttribute("data-path") || "") : "";
+            v.hoverPanel(null);
+            let closed = false;
+            for (let k = 0; k < 10; k++) { await sleep(100); if (![...document.querySelectorAll(".hover-popover")].some((p) => p.offsetWidth > 0)) { closed = true; break; } }
+            return { planted: ${planted}, visible: shown.length, first_gone: !!first && !first.isConnected,
+                     on_second: path.includes(String(ns[1].id)), tools,
+                     near_pointer: !!b && Math.abs(b.left - px) < 60 && Math.abs(b.top - py) < 60,
+                     bar_is_row: !!bar && bar.height < 40 && bar.width > 100, closed_on_leave: closed };
+          } finally {
+            v.plantPreviewSticks = false;
+            document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
+            v.hoverPopover = null; v.previewCid = "";
+          }
+        })()`, { timeout: 40000 });
+        const clean = await arm(false), planted = await arm(true);
+        const ok = !clean.error && clean.visible === 1 && clean.first_gone && clean.on_second
+          && /similar/.test(clean.tools) && /ego/.test(clean.tools) && clean.near_pointer && clean.bar_is_row && clean.closed_on_leave;
+        const caught = !planted.error && !planted.first_gone;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-481",
       asks: "2D plane cards stack cleanly above the 3D floor search bar (.domvec-search3d:not(.is-panel)) without 'search' bleeding over open cards, while uncovered .domvec-search3d controls remain interactive (screenshot audit; PLUGIN_GOAL 208): planted (domvec-plant-search-over-cards) paints .domvec-search3d on top of overlapping 2D plane cards",
       run: async () => {
