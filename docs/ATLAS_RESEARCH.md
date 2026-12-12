@@ -40,6 +40,19 @@ searches"; "stay as pragmatic and realistic ... as we can".
    (2B/4B dense, Qwen3.5 backbone, Qwen2.5-Omni audio encoder) is the alternative.
    No source confirms MUSIC coverage for either; code is text through the same model.
 
+## Embedding atlas vs activation atlas
+
+The user, the same day: "embedding atlas is what we're basically building already
+(note if you have deviated to include this)". Right: the UMAP chunk view IS an
+embedding atlas -- chunk embeddings projected, drawn with density and links -- and
+Apple's Embedding Atlas does the same in 2D. No Embedding Atlas code is in domvec; this
+note borrows only its display ideas (density instead of tiles, labels at density peaks).
+
+The activation atlas differs in WHAT it maps, not how it is drawn: the model's own
+activations per token, image patch, audio frame and code token -- what LFM3-Omni
+sees, reads and hears inside a chunk -- not one embedding per chunk. If it only
+re-drew chunk embeddings it would duplicate the UMAP view. The two stay toggled (261).
+
 ## Pragmatic design
 
 - **One model, one layer, one space.** LFM3-Omni-2B residual activations at one
