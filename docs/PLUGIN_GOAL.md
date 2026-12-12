@@ -8392,3 +8392,15 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > 3. umap projector fallback chords/pad and materials/textures on notes (high-detail, from all our research, as much texture detail as well)
 
 *Read as (275), mine: this ordering binds over earlier build-order lists. 1 is the notebook/readout layer and its speed and smallness; 2 the atlas, fed by those readouts; 3 the projector's pad and textures.*
+
+### 276. Play, pause and stop, for the whole notebook and for each cell (2026-12-12)
+
+> there should be a play, pause, and stop button on notebook runs (full) and per-cell, same button, one for global and the other for local cell scopes.
+
+*Read as (276), mine: one control (play / pause / stop) in two scopes -- the whole notebook run top to bottom, and a single cell (including its re-run-until-[] cycle). Same button shape in both.*
+
+### 277. A browser open becomes an interactive fence in the readout (2026-12-12)
+
+> new browser opens should show as produced interactive fences from the code eval to keep the readouts on interactive interfaces compacted yet dynamic and expressive in their note fence cells.
+
+*Read as (277), mine: when a cell's code opens a page (`browser.open`, `Browser.go`), its readout is not a line of text but a produced interactive fence (the ```browser / ```chunk cell kinds) in the note, compact but live.*
