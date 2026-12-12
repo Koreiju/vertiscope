@@ -66,6 +66,8 @@ def carter_cell(c: dict, extent: float) -> dict:
         "resolution": int(c.get("level") or 8),
         # 265: the cell as a splat (mean, covariance, latent), in the unit frame like xyz.
         "splat": _unit_splat(c.get("splat"), extent),
+        # 265 step 3: the radius field reads how many modalities share the cell.
+        "mix": {k: float(v) for k, v in (c.get("modality_mix") or {}).items()},
     }
 
 

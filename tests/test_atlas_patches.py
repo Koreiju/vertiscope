@@ -69,3 +69,10 @@ def test_carter_cell_carries_splat_in_unit_frame():
                      "cov": [900.0, 0, 0, 900.0, 0, 900.0], "n": 3, "latent": [0.1] * 16}}, 300.0)
     assert c["splat"]["mean"] == [0.5, 0.0, -1.0] and c["splat"]["cov"][0] == 0.01 and len(c["splat"]["latent"]) == 16
     assert carter_cell({"key": "k", "exemplar": {}}, 300.0)["splat"] is None
+
+
+def test_carter_cell_passes_modality_mix():
+    from domvec.obsidian.atlas_patches import carter_cell
+    c = carter_cell({"key": "k", "centre": [1, 0, 0], "modality_mix": {"text": 0.5, "vision": 0.5}}, 2.0)
+    assert c["mix"] == {"text": 0.5, "vision": 0.5}
+    assert carter_cell({"key": "k"}, 1.0)["mix"] == {}

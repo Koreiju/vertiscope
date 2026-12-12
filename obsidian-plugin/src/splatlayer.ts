@@ -15,7 +15,7 @@ import { selectLodLevel } from "./atlaslayer";
 
 export interface Splat { mean: number[]; cov: number[]; n: number; latent: number[] | null }
 export interface SplatCell { id: string; cid: string; text?: string; preview?: string; count: number;
-  modality: string; resolution: number; xyz: number[]; splat: Splat | null }
+  modality: string; resolution: number; xyz: number[]; splat: Splat | null; mix?: Record<string, number> }
 
 /** Latent -> colour: the first three latent axes as OKLab (L from axis 0, a/b from 1/2),
  *  so close activations get close colours. Planted `plantShuffle` (the null arm of the
@@ -42,6 +42,16 @@ export function splatRadius(sp: Splat | null, pitch: number): number {
   const tr = (sp.cov[0] + sp.cov[3] + sp.cov[5]) / 3;
   // At least about a cell, so neighbouring splats overlap and blend into one field.
   return Math.max(pitch * 0.9, 2 * Math.sqrt(Math.max(tr, 0)));
+}
+
+/** Radius field (265 step 3): normalised entropy of the cell's modality mix, 0 for a
+ *  one-modality cell, 1 for an even four-way mix. Where modalities meet, the splat grows.
+ *  shortcut: modality mix stands in for cross-modal MNN agreement; swap when the server serves MNN. */
+export function modalAgreement(mix: Record<string, number> | null | undefined): number {
+  const v = Object.values(mix || {}).filter((x) => x > 0);
+  if (v.length < 2) return 0;
+  const s = v.reduce((a, b) => a + b, 0);
+  return -v.reduce((h, x) => h + (x / s) * Math.log(x / s), 0) / Math.log(4);
 }
 
 const VERT = `
@@ -107,7 +117,7 @@ export class SplatLayer {
         pos.set([p.x, p.y, p.z], i * 3);
         latentColour(cells[order[i]].splat?.latent, tmp);
         col.set([tmp.r, tmp.g, tmp.b], i * 3);
-        const r = splatRadius(c.splat, pitch) * radius;
+        const r = splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * modalAgreement(c.mix));
         radii.push(r); sc[i] = r;
         mesh.setMatrixAt(i, new THREE.Matrix4());
       });
