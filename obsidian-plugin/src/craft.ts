@@ -106,6 +106,7 @@ const CRAFT_COLOUR = 0xa882ff;       // Obsidian's link purple: the variables' c
 const CELL_COLOUR = 0xe8e8e8;
 const IO_COLOUR = 0xffd27a;          // the signal's colour (G-292)
 /** A signal in flight (G-331): bright, drawn over what it passes. */
+const ORB_GEO = new THREE.IcosahedronGeometry(1, 3);
 const PULSE_MAT = new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.95, depthTest: false });
 
 /** A unit direction for the k-th of n, spread evenly on the sphere. */
@@ -1206,14 +1207,22 @@ export class Craft {
         const cid = webOrb ? n.id.slice("craft:web:".length) : "";
         const w: any = webOrb ? this.host.worldNode?.(cid) : this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
         const own = ownColour(n); if (own) this.colourStats.own++; else this.colourStats.world++;
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: own || new THREE.Color(w?.color || (webOrb ? IO_COLOUR : CRAFT_COLOUR)),
-          transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        const tint = own || new THREE.Color(w?.color || (webOrb ? IO_COLOUR : CRAFT_COLOUR));
+        // Glass, not glow (2026-12-11): the colour lives in the body, clearcoat and
+        // iridescence give the reflection. Planted `__domvecPlantCraftGlow`: the old sprite.
+        const s: any = (window as any).__domvecPlantCraftGlow
+          ? new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+          : new THREE.Mesh(ORB_GEO, new THREE.MeshPhysicalMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.28,
+              roughness: 0.12, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05,
+              iridescence: 0.7, iridescenceIOR: 1.4, sheen: 0.4, sheenColor: tint,
+              transparent: true, opacity: 0.88 }));
+        if (s.isMesh) this.bodyStats.glass = (this.bodyStats.glass || 0) + 1;
         // 175 b in 3D (2026-12-07: the fold "landed in only the deprecated purple graph"): an orb
         // holding k folded nodes is drawn sqrt(1 + k) larger -- the fold seen without a label.
         // Planted `__domvecPlantFoldUnseen`: drawn at its own size.
         const folded = (window as any).__domvecPlantFoldUnseen ? 0 : Number((/\(\+(\d+)\)$/.exec(n.label || "") || [])[1] || 0);
         const base = R * (webOrb ? 0.19 : 0.22) * Math.sqrt(1 + folded);
-        s.scale.setScalar(base); (s as any).__base = base; (s as any).__folded = folded;
+        s.scale.setScalar(s.isMesh ? base / 2 : base); (s as any).__base = base; (s as any).__folded = folded;
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
         // The orb IS the node's drawn body now that the circles are gone: zoom-into, the panel
@@ -1246,7 +1255,7 @@ export class Craft {
   /** 227: the glowing orbs of the ego's notes, and whether they show. */
   body: any = null;
   plantNoBody = false;
-  bodyStats = { orbs: 0, shown: false, capped: 0, twiceSkips: 0 };
+  bodyStats = { orbs: 0, glass: 0, shown: false, capped: 0, twiceSkips: 0 };
   /** Batch 95 (219: nodes "sized and separated"): an orb that drifts near the
    *  camera grew to a third of the pane (screen 200722). Each frame its world
    *  scale is held so it draws at most `maxPx` across. Planted
@@ -1263,7 +1272,7 @@ export class Craft {
       const px = base / (2 * d * tanH) * viewH;
       const k = px > maxPx ? maxPx / px : 1;
       if (k < 1) capped++;
-      s.scale.setScalar(base * k);
+      s.scale.setScalar(base * k * ((s as any).isMesh ? 0.5 : 1));
     }
     this.bodyStats.capped = capped;
   }

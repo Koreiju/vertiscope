@@ -1309,6 +1309,7 @@ export class GraphView extends ItemView {
     this.payloadCache.clear();
     this.forceSpecs.clear();
     this.reopen.clear();
+    this.egoUrls = new Set(); this.batchDirty = true;
     if (this.graph) this.graph.graphData({ nodes: [], links: [] });
   }
 

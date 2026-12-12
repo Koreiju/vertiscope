@@ -2208,6 +2208,7 @@ def ego_load(workspace) -> None:
     if EGO["loaded"] == str(f):
         return
     EGO["loaded"] = str(f)
+    EGO["urls"] = set()  # the craft's notes belong to the workspace left behind
     try:
         EGO["cids"] = set(json.loads(f.read_text(encoding="utf-8")).get("cids") or [])
     except Exception:                               # noqa: BLE001 -- none yet
