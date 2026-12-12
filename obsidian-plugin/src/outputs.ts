@@ -126,7 +126,7 @@ export interface CellResult {
  * output block means "never run" and a reader needs to tell that from "ran, said
  * nothing".
  */
-export function renderOutput(result: CellResult, hash: string): string[] {
+export function renderOutput(result: CellResult, hash: string, opened: string[] = []): string[] {
   const parts: string[] = [];
   if (result.stdout && result.stdout.trim()) parts.push(result.stdout.replace(/\n+$/, ""));
   if (result.stderr && result.stderr.trim()) parts.push(result.stderr.replace(/\n+$/, ""));
@@ -146,11 +146,19 @@ export function renderOutput(result: CellResult, hash: string): string[] {
   const attrs = [`hash=${hash}`, `count=${result.count ?? 0}`,
                  `status=${status}`, "format=text"];
   const head = `<!-- nb-output ${attrs.join(" ")} -->`;
-  if (!parts.length) return [head, "<!-- /nb-output -->"];
+  // 277: pages the cell opened are produced as an interactive fence, not a line of text --
+  // the last one live (```browser, its url on line 1), any earlier ones as links above it.
+  const live: string[] = [];
+  const pages = Array.from(new Set(opened.filter((u) => /^https?:/i.test(u))));
+  if (pages.length) {
+    if (pages.length > 1) live.push(pages.slice(0, -1).map((u) => `[${u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}](${u})`).join(" · "));
+    live.push("```browser", pages[pages.length - 1], "```");
+  }
+  if (!parts.length) return [head, ...live, "<!-- /nb-output -->"];
 
   const body = parts.join("\n");
   const fence = fenceFor(body);
-  return [head, `${fence}text`, ...body.split("\n"), fence, "<!-- /nb-output -->"];
+  return [head, `${fence}text`, ...body.split("\n"), fence, ...live, "<!-- /nb-output -->"];
 }
 
 /**

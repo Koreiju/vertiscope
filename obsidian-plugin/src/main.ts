@@ -1422,6 +1422,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       const browser = this.activeBrowser() as BrowserView | undefined;
       if (browser && typeof (browser as any).go === "function" && !this.plantNoBrowserAsk) {
         (browser as any).go(a.go);
+        this.runOpened?.push(a.go);         // 277: the running cell's readout produces this page's fence
         // The "full scan" (2026-12-12: "skeptical if the web scraping ... is respectful of the
         // full scan approach"): a cell's go waits for the page to load, then scans it to the
         // bottom until the trie stops changing, so what the cell reads next is the whole page,
@@ -1552,6 +1553,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   slots: Slots = new Slots(() => ((this as any).settings?.disabledExtensions as string[]) || []);
   /** 273: the last 50 cell runs, for the harness. */
   runLog: any[] = [];
+  /** 277: pages a go opened during the cell run in flight (null between runs). */
+  runOpened: string[] | null = null;
   async onRunFence(req: RunRequest): Promise<any> {
     const note = req.path || this.app.workspace.getActiveFile()?.path || "";
     if (!note) {
@@ -1562,6 +1565,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
     const isQuiet = !!(req as any).quiet;
     const runT0 = Date.now();
+    this.runOpened = [];
     const running = isQuiet ? null : new Notice(`domvec: running ${req.lang}…`, 0);
     let reply;
     // The computation, LIT while it runs (PLUGIN_GOAL 99): the panel's header
@@ -1610,7 +1614,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (reply.kernel) notes.push(reply.kernel);
     if (reply.evicted) notes.push(`retired ${reply.evicted}'s kernel`);
 
-    const stored = await this.storeOutput(note, req, reply);
+    const opened = this.runOpened || [];
+    this.runOpened = null;
+    const stored = await this.storeOutput(note, req, reply, opened);
     // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.
     const errLast = String(reply.error || "").trim().split("\n").filter((x: string) => x.trim()).pop() || "";
     this.runLog.push({ at: Date.now(), note, line: req.line, ok: !!reply.ok, count: reply.count ?? null,
@@ -1672,7 +1678,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    * the source is what stops an output landing under the wrong cell.
    */
   private async storeOutput(note: string, req: RunRequest,
-                            reply: KernelReply): Promise<string> {
+                            reply: KernelReply, opened: string[] = []): Promise<string> {
     const file = this.app.vault.getAbstractFileByPath(note);
     if (!(file instanceof TFile)) return "";
     const hash = await hashCell(req.code);
@@ -1693,7 +1699,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         outcome = "output not stored: the cell moved or changed";
         return text;
       }
-      return withOutput(text, target.closeLine, renderOutput(reply, hash));
+      return withOutput(text, target.closeLine, renderOutput(reply, hash, opened));
     };
     try {
       // **Into the open editor when there is one.** A note open in an editor
