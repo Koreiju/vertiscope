@@ -8901,7 +8901,8 @@ export class GraphView extends ItemView {
     let fg: any = ((this.graph?.graphData() as any)?.nodes || []).find((n: any) => n.__threeObj)?.__threeObj;
     while (fg?.parent && fg.parent !== this.graph?.scene()) fg = fg.parent;
     for (const o of this.graph?.scene()?.children || []) {
-      if (o === fg || String(o.name).startsWith("domvec-pbr-glyphs")) o.visible = !on;
+      // Planted `__domvecPlantAtlasOverlay`: the reported defect, UMAP orbs drawn over the atlas.
+      if ((o === fg || String(o.name).startsWith("domvec-pbr-glyphs")) && !(window as any).__domvecPlantAtlasOverlay) o.visible = !on;
     }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }

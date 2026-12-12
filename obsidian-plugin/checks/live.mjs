@@ -22954,6 +22954,29 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-TOGGLE",
+      asks: "the atlas is toggled AGAINST the UMAP view (261; 2026-12-12 screenshot: orbs drawn over the atlas): with the atlas on, nothing but the atlas and the ego craft draws; off restores the graph; planted __domvecPlantAtlasOverlay: graph orbs stay drawn over the atlas",
+      async run() {
+        const got = await evaluate(`(() => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph || !v.setAtlasOn) return { error: "no graph" };
+          const was = v.atlasOn;
+          const drawn = () => v.graph.scene().children.filter((o) => o.visible && o.name !== "domvec-atlas" && o.name !== "domvec-craft")
+            .filter((o) => { let n = 0; o.traverse((x) => { if (x.isMesh || x.isPoints || x.isSprite) n++; }); return n > 0; }).length;
+          const arm = (planted) => {
+            window.__domvecPlantAtlasOverlay = planted;
+            try { v.setAtlasOn(true); const on = drawn(); v.setAtlasOn(false); return { planted, drawn_with_atlas: on, drawn_without: drawn() }; }
+            finally { window.__domvecPlantAtlasOverlay = false; v.setAtlasOn(false); }
+          };
+          const out = { clean: arm(false), planted: arm(true) };
+          v.setAtlasOn(was);
+          return out;
+        })()`);
+        const pass = !got.error && got.clean.drawn_with_atlas === 0 && got.clean.drawn_without > 0 && got.planted.drawn_with_atlas > 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
