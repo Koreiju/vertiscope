@@ -5015,7 +5015,18 @@ export class GraphView extends ItemView {
         if (await this.mountCell(entry, body, cellMd)) { (entry.formLog = entry.formLog || []).push({ form: "markdown-cell", fresh, fallback, at: Math.round(performance.now() - (entry.openedAt || 0)), form_was: entry.form }); return true; }
       }
       const host = body.createDiv({ cls: "domvec-bb-md markdown-rendered" });
-      const md = this.chunkMarkdown(entry.payload);
+      let md = this.chunkMarkdown(entry.payload);
+      // A chunk still being saved has no lines yet: say so and ask again for a few
+      // seconds instead of a dead "(no lines stored)" panel (2026-12-12 screenshot).
+      // Planted `plantNoSaveRetry`: the old message at once.
+      for (let k = 0; !md.trim() && !this.plantNoSaveRetry && k < 6 && entry.el.isConnected; k++) {
+        host.setText("saving this chunk\u2026");
+        await new Promise((r) => window.setTimeout(r, 1500));
+        this.payloadCache.delete(String(entry.node.id));
+        const again: any = await this.chunkPayload(String(entry.node.id));
+        if (again?.lines?.length) { entry.payload = again; md = this.chunkMarkdown(again); }
+      }
+      host.empty();
       if (!md.trim()) host.setText("(no lines stored for this chunk)");
       else await MarkdownRenderer.render(this.app, md, host, "", this);
       // A hover shows this light render AT ONCE, and becomes the editor when
@@ -10095,6 +10106,7 @@ export class GraphView extends ItemView {
   }
   /** Planted (133): stuck panels' markdown the static render, as before. */
   plantStaticMarkdown = false;
+  plantNoSaveRetry = false;
   plantStuckWaitsBlank = false;
   plantChunkHeadButtons = false;
   plantLegacyFlipButton = false;
