@@ -7592,7 +7592,22 @@ def serve(workspace, port: int = 8787, *, block: bool = True,
             # stays selectable. DOMVEC_PROJECTOR=chunk brings back the fit on
             # a sample of chunks.
             import os as _os
-            if _os.environ.get("DOMVEC_PROJECTOR", "page") == "page":
+            _which = _os.environ.get("DOMVEC_PROJECTOR", "page")
+            if _which == "atlas":
+                # 259: the activation atlas as the projector, a separate server
+                # (DOMVEC_ATLAS_URL, default :8890). Down at start -> the page
+                # projector below, as the user chose (legacy stays the fallback).
+                from .atlas_projector import AtlasProjector as _AP
+                _ap = _AP()
+                _ok = bool(_ap.health_check().get("ok")) and not _ap.fallback_to_legacy
+                _profile("projector_choice", {"asked": "atlas", "atlas_ok": _ok, "why": getattr(_ap, "fallback_reason", "")})
+                if _ok:
+                    _projector.PROJECTOR = _ap
+                else:
+                    _which = "page"
+            if _projector.PROJECTOR is not None:
+                pass
+            elif _which == "page":
                 _projector.PROJECTOR = _projector.PageProjector(
                     dims=3, centroid=_os.environ.get("DOMVEC_PAGE_CENTROID", "semantic"))
             else:
