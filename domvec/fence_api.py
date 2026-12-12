@@ -747,19 +747,19 @@ class _GymBrowser:
         return WebBrowser.go(url)
 
     def search(self, query, chunks=True):
-        return Tools.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})
+        return _TOOLS.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})
 
     def click(self, target):
-        return Tools.call({"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}})
+        return _TOOLS.call({"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}})
 
     def fill(self, target, value):
         return self.chain().fill(target, value).perform()
 
     def next_chunk(self):
-        return Tools.call({"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}})
+        return _TOOLS.call({"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}})
 
     def prev_chunk(self):
-        return Tools.call({"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}})
+        return _TOOLS.call({"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}})
 
     def controls(self, url=None):
         return self.chunks(url).controls()
@@ -859,13 +859,13 @@ def connect(base):
 
 
 def gym():
-    """The gym API (`Browser`, `Tools`) over the connected sidecar."""
-    global Browser, Tools, browser
+    """The gym API (`browser`) over the connected sidecar."""
+    global Browser, browser, _TOOLS
+    _TOOLS = _Tools(BASE)  # the browser's backend (/tool_cell); not a name a cell sees (252, 255)
     Browser = browser = _GymBrowser(BASE)  # 255: `browser`, lowercase
-    Tools = _Tools(BASE)
     WebBrowser.chain = Browser.chain
     WebBrowser.soup = lambda url=None: Browser.chunks(url)
-    return {"Browser": Browser, "Tools": Tools, "browser": browser}
+    return {"Browser": Browser, "browser": browser}
 
 
 _OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN"}

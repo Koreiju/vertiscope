@@ -100,7 +100,7 @@ def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path
         exec(kernel_objects.vault_boot(str(tmp_path), "domvec/graph/test.md"), ns)
 
         Browser = ns["Browser"]
-        Tools = ns["Tools"]
+        assert "Tools" not in ns  # 252: the tool library IS the fence API; no separate Tools
         Search = ns["Search"]
         Chat = ns["Chat"]
 
@@ -134,7 +134,7 @@ def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path
         # 3. Symmetric Search, Tools, and Chat.ask interfaces
         hits = Search.query("trie", k=3, model="nomic-embed-text-v1.5")
         assert hits[0]["cid"] == "cid-alpha" and hits[0]["embedding_model"] == "nomic-embed-text-v1.5"
-        assert "browser" in Tools.schemas()
+        assert "Tools" not in dir()  # 252: not a name a cell sees
         assert Chat.ask("hi") == "Hello gym!"
 
         # Drain asks recorded by inlaid interactions + ActionChain

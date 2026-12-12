@@ -22250,7 +22250,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-457",
-      asks: "minimal Python gym API mirroring every ```tool cell on BOTH the 2D plane card and a tab (PLUGIN_GOAL 207 b, 212): Browser.chunks (BeautifulSoup-style find/select/.text/.links/.controls + .to_cell()), Browser.chain()...to_tool_calls()/.perform(), Tools.schemas()/Tools.cell(), and Search.query() run in the note kernel; planted (no-gym-api) omits Browser/Tools and is caught",
+      asks: "minimal Python gym API on BOTH the 2D plane card and a tab (PLUGIN_GOAL 207 b, 212): Browser.chunks (BeautifulSoup-style find/select/.text/.links/.controls + .to_cell()), Browser.chain()...to_tool_calls()/.perform(), no Tools (252: the tool cell is deprecated) and the lowercase browser, model, settings, search (255), and Search.query() run in the note kernel; planted (no-gym-api) omits Browser/Tools and is caught",
       async run() {
         const setPlant = async (on) => {
           const sbase = await evaluate(`(() => app.plugins.getPlugin("domvec-bridge").settings.sidecar.replace(/\\/+$/, ""))()`);
@@ -22275,10 +22275,8 @@ export function makeChecks(env) {
                 "import json",
                 "hits = Search.query('trie', k=3)",
                 "chain_calls = Browser.chain().search('patricia trie').next_chunk().to_tool_calls()",
-                "schemas = Tools.schemas()",
-                "cell_md = Tools.cell({'search': {'query': 'trie', 'k': 3}})",
                 "chunk_cell = Browser.chunks[0].to_cell() if len(Browser.chunks) else (Browser.chunk(hits[0]['cid']).to_cell() if hits else '')",
-                "print(json.dumps({'hits': len(hits), 'chain': chain_calls, 'has_browser': 'browser' in schemas, 'has_code': 'code' in schemas, 'tool_fence': cell_md.startswith(chr(96)*3 + 'tool'), 'chunk_fence': chunk_cell.startswith(chr(96)*3 + 'chunk')}))"
+                "print(json.dumps({'hits': len(hits), 'chain': chain_calls, 'tools_gone': 'Tools' not in globals(), 'lower': all(n in globals() for n in ('browser', 'model', 'settings', 'search')), 'chunk_fence': chunk_cell.startswith(chr(96)*3 + 'chunk')}))"
               ].join(NL);
               const f = await app.vault.create(path, "# Gym API check" + NL + NL + F + "python" + NL + code + NL + F + NL);
               let leaf = null, view = null;
@@ -22323,8 +22321,7 @@ export function makeChecks(env) {
           && Array.isArray(c.parsed.chain) && c.parsed.chain.length === 2
           && c.parsed.chain[0]?.browser?.search === "patricia trie"
           && c.parsed.chain[1]?.browser?.next_chunk === true
-          && c.parsed.has_browser && c.parsed.has_code
-          && c.parsed.tool_fence && c.parsed.chunk_fence;
+          && c.parsed.tools_gone && c.parsed.lower && c.parsed.chunk_fence;
         const caught = !!planted && !planted.ok && /NameError.*Browser/.test(planted.error || "");
         return { pass: good(plane) && good(tab) && caught, evidence: { plane, tab, planted } };
       },
