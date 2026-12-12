@@ -64,7 +64,18 @@ def carter_cell(c: dict, extent: float) -> dict:
         "image_url": urljoin(ex.get("url") or ex.get("source") or "", ex["image_url"]) if ex.get("image_url") else None,
         "crop": list(box) if box else None, "scope": c.get("scope"),
         "resolution": int(c.get("level") or 8),
+        # 265: the cell as a splat (mean, covariance, latent), in the unit frame like xyz.
+        "splat": _unit_splat(c.get("splat"), extent),
     }
+
+
+def _unit_splat(sp: Optional[dict], extent: float) -> Optional[dict]:
+    if not sp:
+        return None
+    e = float(extent) or 1.0
+    return {"mean": [float(v) / e for v in sp.get("mean") or [0, 0, 0]],
+            "cov": [float(v) / (e * e) for v in sp.get("cov") or [0] * 6],
+            "n": int(sp.get("n") or 0), "latent": sp.get("latent")}
 
 
 def cells(url: str = ATLAS_URL, levels=(8, 16, 32), scope: Optional[str] = None,

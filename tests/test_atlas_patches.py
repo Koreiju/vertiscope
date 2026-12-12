@@ -61,3 +61,11 @@ def test_clean_label_keeps_words_drops_markdown():
     assert clean_label("site](?q=noetic%20sciences [Redo search without this") == "site Redo search without this"
     assert clean_label("[Institute of Noetic Sciences](https://en.wikipedia.org/wiki/x)") == "Institute of Noetic Sciences"
     assert clean_label("( button Close menu ) - Search") == "button Close menu - Search"
+
+
+def test_carter_cell_carries_splat_in_unit_frame():
+    from domvec.obsidian.atlas_patches import carter_cell
+    c = carter_cell({"key": "k", "exemplar": {}, "splat": {"mean": [150.0, 0.0, -300.0],
+                     "cov": [900.0, 0, 0, 900.0, 0, 900.0], "n": 3, "latent": [0.1] * 16}}, 300.0)
+    assert c["splat"]["mean"] == [0.5, 0.0, -1.0] and c["splat"]["cov"][0] == 0.01 and len(c["splat"]["latent"]) == 16
+    assert carter_cell({"key": "k", "exemplar": {}}, 300.0)["splat"] is None
