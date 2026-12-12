@@ -35,6 +35,7 @@ import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
 import { AtlasLayer } from "./atlaslayer";
+const ATLAS_RADIUS = 300;
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
@@ -495,7 +496,7 @@ export class GraphView extends ItemView {
     // node -- its note, or its pinned chunk -- with the same tools. Planted
     // `__domvecPlantEgoBoard`: the old board of ours.
     const unified = !(window as any).__domvecPlantEgoBoard;
-    if (!cn) { if (unified) this.leavePreview(); return; }
+    if (!cn) { if (unified && !this.atlasHover) this.leavePreview(); return; }
     if (unified) {
       window.clearTimeout(this.previewLeaveTimer);
       const web = cn.kind === "web" ? String(cn.id).replace(/^craft:web:/, "") : "";
@@ -3835,7 +3836,7 @@ export class GraphView extends ItemView {
       if (!this.plantCloseOnLeave) this.expireHoverPanels();
     };
     if (!isChunk) {
-      if (!this.plantHoverBillboard) this.leavePreview();
+      if (!this.plantHoverBillboard && !this.atlasHover) this.leavePreview();   // an atlas cell owns the preview
       if (this.hoverBbPending === "-" || !this.hoverBb) return;
       window.clearTimeout(this.hoverBbTimer);
       this.hoverBbPending = "-";
@@ -8894,6 +8895,8 @@ export class GraphView extends ItemView {
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
     this.atlasLayer?.setVisible(on);
+    // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
+    if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn));
     if (on) this.hideUnderAtlas();
     else { for (const o of this.underAtlas) o.visible = true; this.underAtlas.clear(); }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
@@ -8914,9 +8917,9 @@ export class GraphView extends ItemView {
   }
   async loadAtlas(): Promise<void> {
     const data = await this.sidecar.atlasCells().catch(() => null);
-    let R = 1;
-    for (const n of (this.graph?.graphData() as any)?.nodes || []) if (n.x != null) R = Math.max(R, Math.abs(n.x), Math.abs(n.y || 0), Math.abs(n.z || 0));
-    this.atlasLayer?.show(data, R);
+    // 261: object-permanent -- the atlas has its own fixed frame and size, not the
+    // momentary spread of the graph's nodes (20 units right after a reload drew it as a dot).
+    this.atlasLayer?.show(data, ATLAS_RADIUS);
   }
   private previewAnchor: HTMLElement | null = null;
   /** The one hover preview, for world nodes and ego orbs alike: moving to another node
