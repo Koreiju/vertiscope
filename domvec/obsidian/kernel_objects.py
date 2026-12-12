@@ -40,7 +40,7 @@ if not %(plant_no_gym)r:
     if "Browser" not in globals():
         globals().update(_domvec_fa.gym())
 else:
-    for _nm in ("Browser", "Tools"):
+    for _nm in ("Browser", "Tools", "browser"):
         globals().pop(_nm, None)
 '''
 
@@ -119,6 +119,7 @@ if "Vault" not in globals():
             return "Vault(here=%%r)" %% self.here.relative_to(self.root).as_posix()
 
     Vault = _Vault(%(root)r)
+    vault = Vault  # 255: lowercase
 Vault.here = Vault._at("/" + %(folder)r) if %(folder)r else Vault.root
 _os.chdir(Vault.here if Vault.here.is_dir() else Vault.root)
 

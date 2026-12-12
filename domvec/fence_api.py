@@ -825,6 +825,7 @@ class _AtlasCell:
 
 
 Atlas = _AtlasCell()
+atlas = Atlas  # 255: one case, lowercase
 
 def connect(base):
     """Bind to the sidecar at `base`; the names a cell sees."""
@@ -843,12 +844,12 @@ def connect(base):
 
 def gym():
     """The gym API (`Browser`, `Tools`) over the connected sidecar."""
-    global Browser, Tools
-    Browser = _GymBrowser(BASE)
+    global Browser, Tools, browser
+    Browser = browser = _GymBrowser(BASE)  # 255: `browser`, lowercase
     Tools = _Tools(BASE)
     WebBrowser.chain = Browser.chain
     WebBrowser.soup = lambda url=None: Browser.chunks(url)
-    return {"Browser": Browser, "Tools": Tools}
+    return {"Browser": Browser, "Tools": Tools, "browser": browser}
 
 
 _OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN"}
