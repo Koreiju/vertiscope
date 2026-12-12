@@ -15,6 +15,7 @@
  * and draws them.
  */
 
+import { playNode } from "./projsound";
 import { extractNotePyDefsRefs } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
@@ -3739,7 +3740,7 @@ export class GraphView extends ItemView {
   hoverPanelCap = 1;
   /** Planted: the old close-on-hover-end behaviour. */
   plantCloseOnLeave = false;
-  hoverStats: { empty_skipped: number; units?: number; stale_stored?: number; moved_on?: number; foreign_lead?: number; lead_page_unknown?: number; own_copy_drawn?: number } = { empty_skipped: 0 };
+  hoverStats: { empty_skipped: number; units?: number; stale_stored?: number; moved_on?: number; foreign_lead?: number; lead_page_unknown?: number; own_copy_drawn?: number; tones?: number; lastHz?: number } = { empty_skipped: 0 };
   private hoverSweep = 0;
 
   private expireHoverPanels(): void {
@@ -3904,6 +3905,7 @@ export class GraphView extends ItemView {
       const pay: any = await this.chunkPayload(target.id);
       if (!(pay && pay.lines && pay.lines.length) && !getSnapshot(target.id)) { this.hoverStats.empty_skipped++; return; }
       if (this.hoverBbPending) { this.hoverStats.moved_on = (this.hoverStats.moved_on || 0) + 1; return; }   // the pointer moved on meanwhile
+      { const t = playNode(target.hsv); if (t) { this.hoverStats.tones = (this.hoverStats.tones || 0) + 1; this.hoverStats.lastHz = t.hz; } }   // 268
       if (!this.plantHoverBillboard) { await this.previewNode(target); return; }
       this.hoverBb = target.id;
       await this.openBillboard(target, false, true);
