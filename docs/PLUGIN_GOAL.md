@@ -8352,3 +8352,9 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > of course, I'm sure the reservoir computation graph and getting those readouts precise and perfectly defined are the first step, then the artifacts and readouts and all the notebooks in the ego with the new readouts are then the samples of the activation atlas that we'll continue trying to understand best how gaussian rasterizing and activation distributions in continuous 3D multimodal stimulacra substances really are represented as a singular, integrated, synesthetic digital interface of perception-based-knowledge.
 
 *Read as (270), mine: (1) first, the reservoir computation graph and its readouts, precise and fully defined; (2) then the ego's artifacts, readouts and notebooks, carrying those readouts, are the atlas's samples; (3) the atlas then studies how Gaussian rasterization of activation distributions represents those continuous 3D multimodal stimuli as one integrated, synesthetic interface.*
+
+### 271. Memory efficiency, and robustness to quantized multimodal models (2026-12-12)
+
+> we're most keenly interested in memory efficiency and *also* staying robust to the quantized aspect of our multimodal models.
+
+*Read as (271), mine: two standing criteria for the atlas and readout work: (a) memory efficiency first; (b) results must hold up when the multimodal models are quantized -- a splat, label or readout that only works at full precision does not count.*
