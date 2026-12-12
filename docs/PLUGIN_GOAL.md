@@ -7895,7 +7895,8 @@ them when it was written. Their bearing on the 2D editor is assessed in
 
 **2026-11-25 (while G-400 was being read)**
 
-> batch means several features and tests in the same commit and push
+> batch means several features and tests in the same commit and push
+
 ### 218. Live hover and stream latency judged at what the console channel delivers (2026-11-29)
 
 > [Q: D-35/D-40 (live Julia forum latency) now miss only on the tail of the page→Obsidian message channel: hover p50 ~11 ms, but p95 35–55 ms against a 30 ms bar, while Obsidian's main thread is idle. That channel is the webview's console messages. A faster one would be a preload script using ipcRenderer.sendToHost -- isolated-world, invisible to the page, but code injected into every guest, which brushes rule 7 ('nothing is written into the page'). Which way?]
@@ -8338,4 +8339,4 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 
 > not sure if fourier spectra for sound could be the umap embedding projector equivalent of multimodal, along with the various parameters for materials and textures we've been trying to add as projector dimensions as well.
 
-*Read as (268), mine, a question rather than a decision: could sound's Fourier spectrum be the UMAP projector's multimodal channel, in the same way the material and texture parameters (`hsv` 6-channel `matPack`) are extra projector dimensions? I.e. each point gets a spectrum (sound) as well as a material, both read off the same embedding. Left open.*
+*Read as (268), mine, a question rather than a decision: could sound's Fourier spectrum be the UMAP projector's multimodal channel, in the same way the material and texture parameters (`hsv` 6-channel `matPack`) are extra projector dimensions? I.e. each point gets a spectrum (sound) as well as a material, both read off the same embedding. Left open. User, same day: "these items on materials and sound are for the umap projector, not the activation atlas, which is its own research and merits." So 268 is about the UMAP projector's chunk nodes only.*
