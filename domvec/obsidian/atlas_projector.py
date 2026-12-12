@@ -891,6 +891,28 @@ class AtlasProjector:
                 pass
         return record
 
+    def place_run(self, note: str, line: int, code: str, readout: str) -> Dict[str, Any]:
+        """264: a notebook cell's run feeds the atlas -- its code (modality code, by
+        its `code://` url) and its readout (ego, the note's own) placed for good,
+        so running a note-program lights the regions its steps occupy. Returns the
+        placed ids; the caller records the forward path inputs -> code -> readout."""
+        import hashlib as _hl
+        key = _hl.sha1(f"{note}:{line}".encode("utf-8")).hexdigest()[:16]
+        items = []
+        if str(code or "").strip():
+            items.append({"cid": "cell_" + key, "url": f"code://note/{note}#L{line}",
+                          "xpath": f"/cell/{line}", "text": str(code)[:4000], "scope": "ego", "image_urls": []})
+        if str(readout or "").strip():
+            items.append({"cid": "out_" + key, "url": f"vault://{note}#out{line}",
+                          "xpath": f"/readout/{line}", "text": str(readout)[:4000], "scope": "ego", "image_urls": []})
+        if not items:
+            return {"placed": []}
+        try:
+            self._http_json("POST", self.place_path, {"chunks": items})
+        except AtlasProjectorError as exc:
+            return {"placed": [], "error": str(exc)}
+        return {"placed": [it["cid"] for it in items]}
+
     def project_transient(self, url: str, items_or_vec: Any) -> Dict[str, Any]:
         """Transient pre-store placement (`sidecar.py:3265-3308`, `projector.py:1814`)."""
         if isinstance(items_or_vec, (list, tuple)):

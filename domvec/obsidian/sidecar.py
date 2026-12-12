@@ -248,6 +248,10 @@ _PLUGIN_LAG_SNAPSHOT: List[Dict] = [{}]
 PLANT_NO_REF_BINDING = [False]
 #: Planted (G-279): no base objects in a cell's kernel.
 PLANT_NO_BASE_OBJECTS = [False]
+# 264: a notebook cell's run places its code and readout into the atlas; planted, it does not.
+PLANT_NO_RUN_FEED = [False]
+# The forward paths of recent runs (bound inputs -> cell -> readout), newest last.
+ATLAS_PATHS: List[Dict] = []
 #: Planted (P-N4): no vault facade -- a cell sees neither `Vault` nor its note's folder.
 #: Agent runs started by `POST /agent_run` (G-384), by note: done, steps written, error.
 AGENT_RUNS: dict = {}
@@ -5034,6 +5038,29 @@ class _Handler(BaseHTTPRequestHandler):
                             bool(reply.get("ok")), out)
             except Exception as exc:                # noqa: BLE001
                 reply["run_error"] = "%s: %s" % (type(exc).__name__, exc)
+        # 264: the note-program seeds the atlas -- every run places its code and readout,
+        # and the forward path (bound inputs -> cell -> readout) is kept for drawing.
+        # Off the request thread: a run's reply never waits on the model. Planted
+        # `PLANT_NO_RUN_FEED`: runs reach the atlas no more.
+        if isinstance(reply, dict) and not PLANT_NO_RUN_FEED[0]:
+            try:
+                from .projector import projector as _get
+                feed = getattr(_get(), "atlas_feed", None)
+            except Exception:                       # noqa: BLE001
+                feed = None
+            if feed is not None:
+                _out = "\n".join(str(reply.get(k) or "") for k in ("stdout", "value")).strip()
+                _ins = [str(i.get("cid") if isinstance(i, dict) else i) for i in (bound.get("inputs") or [])]
+                _line = int(body.get("line") or -1)
+
+                def _feed_run(feed=feed, note=note, line=_line, code=code, out=_out, ins=_ins):
+                    got = feed.place_run(note, line, code, out)
+                    if got.get("placed"):
+                        ATLAS_PATHS.append({"note": note, "line": line, "inputs": ins,
+                                            "steps": got["placed"], "at": time.time()})
+                        del ATLAS_PATHS[:-500]
+                threading.Thread(target=_feed_run, name="domvec-atlas-run", daemon=True).start()
+                reply["atlas_feed"] = True
         self._send(200, reply)
 
     def _post_chunk_preview(self) -> None:
@@ -6370,6 +6397,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, _rock(fetch_points()))
             except Exception as exc:            # noqa: BLE001 -- the atlas server is optional
                 self._send(200, {"points": [], "error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+
+        if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "paths":
+            # 264: the note-program's forward paths, for drawing across the atlas.
+            self._send(200, {"paths": ATLAS_PATHS[-int((parse_qs(parts.query).get("n") or ["100"])[0]):]})
             return
 
         if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "cells":
