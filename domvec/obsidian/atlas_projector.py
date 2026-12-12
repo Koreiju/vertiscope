@@ -159,7 +159,7 @@ class AtlasProjector:
         timeout_s: float = 5.0,
         poll_interval_s: float = 0.5,
         extent: float = DEFAULT_EXTENT,
-        point_kinds: Sequence[str] = ("token", "patch"),
+        point_kinds: Sequence[str] = ("chunk", "token", "patch"),  # chunks too: the layout reads bare cids
         include_orphan_chunks: bool = True,
         health_path: str = "/atlas/health",
         place_path: str = "/atlas/place",
@@ -363,7 +363,9 @@ class AtlasProjector:
 
     # -- applying SEAM-A Contract v1.7 responses ----------------------------
 
-    def _remove_node_locked(self, nid: str, touched_urls: Set[str]) -> bool:
+    def _remove_node_locked(
+        self, nid: str, touched_urls: Set[str], *, keep_chunk_node: bool = False
+    ) -> bool:
         existed = nid in self.pos
         self.pos.pop(nid, None)
         self.raw_pos.pop(nid, None)
@@ -382,7 +384,8 @@ class AtlasProjector:
                 cset.discard(nid)
                 if not cset:
                     self.points_by_cid.pop(pc, None)
-        self.chunk_nodes.pop(nid, None)
+        if not keep_chunk_node:
+            self.chunk_nodes.pop(nid, None)
         if existed:
             self.seq += 1
             self.log.append((self.seq, "gone", nid))
@@ -516,19 +519,21 @@ class AtlasProjector:
                 continue
             nid_s = str(nid)
             kind = str(entry.get("kind") or "chunk").strip().lower()
-            if kind in self.point_kinds:
-                unit_entries[nid_s] = entry
-                pc = str(entry.get("parent_cid") or entry.get("cid") or "")
-                if pc:
-                    cids_with_units.add(pc)
-            else:
+            if kind == "chunk":
                 chunk_entries[nid_s] = entry
+                if "chunk" in self.point_kinds:
+                    unit_entries[nid_s] = entry
                 for child in entry.get("children") or ():
                     if isinstance(child, dict) and child.get("id"):
                         ck = str(child.get("kind") or "token").strip().lower()
                         if ck in self.point_kinds:
                             unit_entries[str(child["id"])] = child
                             cids_with_units.add(nid_s)
+            elif kind in self.point_kinds:
+                unit_entries[nid_s] = entry
+                pc = str(entry.get("parent_cid") or entry.get("cid") or "")
+                if pc:
+                    cids_with_units.add(pc)
 
         touched_urls: Set[str] = set()
         placed = 0
@@ -576,8 +581,13 @@ class AtlasProjector:
             # Store parent chunk records and drop any prior orphan chunk node once unit children arrive
             for cid, centry in chunk_entries.items():
                 self.chunk_nodes[cid] = dict(centry)
-                if cid in cids_with_units and cid in self.pos and (self.point_meta.get(cid) or {}).get("kind") == "chunk":
-                    self._remove_node_locked(cid, touched_urls)
+                if (
+                    "chunk" not in self.point_kinds
+                    and cid in cids_with_units
+                    and cid in self.pos
+                    and (self.point_meta.get(cid) or {}).get("kind") == "chunk"
+                ):
+                    self._remove_node_locked(cid, touched_urls, keep_chunk_node=True)
 
             # Upsert all token & image-patch nodes into `self.pos`
             for pid, pentry in unit_entries.items():
@@ -784,12 +794,15 @@ class AtlasProjector:
             if redundant or (group_of and group_of != cid):
                 retired.append(cid)
                 continue
+            url = str(getattr(ch, "url", "") or "").strip()
+            if not url:
+                continue
             md = str(getattr(ch, "md", "") or "")
             img_urls = list(getattr(ch, "image_urls", ()) or ()) or _extract_image_urls(md)
             live.append(
                 {
                     "cid": str(cid),
-                    "url": str(getattr(ch, "url", "") or ""),
+                    "url": url,
                     "xpath": str(getattr(ch, "xpath", "") or f"/chunk/{cid}"),
                     "text": md,
                     "image_urls": img_urls,
@@ -965,11 +978,8 @@ class AtlasProjector:
                     "fallback_reason": self.fallback_reason,
                     "ms": round((time.perf_counter() - started) * 1000.0, 2),
                 }
-            # Hydrate from the store on a refit AND on a first start with nothing held: the
-            # atlas knows none of this workspace's chunks until they are sent (2026-12-12:
-            # 0 of 3,571 placed, an empty graph).
             if (fresh or not self.pos) and workspace is not None and getattr(workspace, "store", None) is not None:
-                # Re-send drawable chunks with `refit=True` if workspace is supplied
+                # Hydrate drawable chunks in 256-chunk batches; first batch sets `refit=True`.
                 store = workspace.store
                 cids: List[str] = []
                 if hasattr(store, "lead_vectors"):
@@ -977,19 +987,25 @@ class AtlasProjector:
                 live, _ = self._read_workspace_chunks(workspace, cids) if cids else ([], [])
                 if live:
                     try:
-                        # Batched: one request of every chunk timed out on a real store.
-                        # The first batch is a refit: the atlas builds its envelope there and
-                        # refuses any placement before one exists. Model-bound, so the HTTP
-                        # timeout is lifted for the hydration.
                         was_t, self.timeout_s = self.timeout_s, max(self.timeout_s, 600.0)
                         try:
                             for k in range(0, len(live), 256):
+                                prev_ep = self._remote_epoch
                                 _, resp = self._http_json(
                                     "POST",
                                     self.place_path,
-                                    {"chunks": live[k:k + 256], "refit": k == 0, "transient": False},
+                                    {"chunks": live[k : k + 256], "refit": k == 0, "transient": False},
                                 )
-                                self._apply_v17_response(resp, full_reset=k == 0)
+                                self._apply_v17_response(resp, full_reset=(k == 0))
+                                # Guard against older servers that bump `epoch` on refit without returning
+                                # earlier batches in `resp["chunks"]`.
+                                if (
+                                    k > 0
+                                    and prev_ep is not None
+                                    and resp.get("epoch") != prev_ep
+                                    and len(resp.get("chunks") or {}) < k + min(256, len(live) - k)
+                                ):
+                                    self.sync_delta(force_full=True)
                         finally:
                             self.timeout_s = was_t
                     except AtlasProjectorError:

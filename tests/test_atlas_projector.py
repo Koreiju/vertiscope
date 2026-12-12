@@ -442,15 +442,15 @@ class TestSeamBAtlasProjector(unittest.TestCase):
             self.assertIsNotNone(rec)
             assert rec is not None
             self.assertFalse(rec["fallback"])
-            self.assertEqual(rec["placed"], 7)  # 3 tokens + 1 patch for cid_alpha + 3 tokens for cid_beta
+            self.assertEqual(rec["placed"], 9)  # the 2 parent chunks + 3 tokens + 1 patch (alpha) + 3 tokens (beta)
             self.assertEqual(len(batches_seen), 1)
 
             # Tokens AND image patches are drawn directly as nodes in `pos` & `raw_pos` (NOT pooled chunk)
-            self.assertEqual(len(proj.pos), 7)
-            self.assertEqual(len(proj.raw_pos), 7)
+            self.assertEqual(len(proj.pos), 9)  # parent chunks drawn too
+            self.assertEqual(len(proj.raw_pos), 9)
             self.assertIn("cid_alpha|t0", proj.pos)
             self.assertIn("cid_alpha|p0", proj.pos)
-            self.assertNotIn("cid_alpha", proj.pos)
+            self.assertIn("cid_alpha", proj.pos)  # 260: the parent chunk is drawn alongside its units
             self.assertEqual(proj.point_meta["cid_alpha|p0"]["kind"], "patch")
             self.assertEqual(proj.point_meta["cid_alpha|p0"]["image_url"], "https://example.org/okapi.png")
             self.assertEqual(len(proj.page_pos), 2)
@@ -464,7 +464,7 @@ class TestSeamBAtlasProjector(unittest.TestCase):
             metrics["delta_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
             self.assertFalse(d_all["reload"])
             self.assertFalse(d_all["fallback"])
-            self.assertEqual(len(d_all["chunks"]), 7)
+            self.assertEqual(len(d_all["chunks"]), 9)
             self.assertEqual(d_all["chunks"]["cid_alpha|p0"]["kind"], "patch")
             self.assertEqual(len(d_all["pages"]), 2)
 
@@ -485,8 +485,8 @@ class TestSeamBAtlasProjector(unittest.TestCase):
             lay_pg = proj.layout(level="page", workspace=ws)
             metrics["layout_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
             self.assertEqual(lay_ch["source"], "atlas")
-            self.assertEqual(lay_ch["n"], 7)
-            self.assertEqual({n["kind"] for n in lay_ch["nodes"]}, {"token", "patch"})
+            self.assertEqual(lay_ch["n"], 9)
+            self.assertEqual({n["kind"] for n in lay_ch["nodes"]}, {"chunk", "token", "patch"})
             self.assertEqual(lay_pg["n"], 2)
             pf = proj.page_frame()
             self.assertEqual(pf["fit"]["rank_1"], 1.0)
@@ -507,17 +507,17 @@ class TestSeamBAtlasProjector(unittest.TestCase):
             seq_before_retire = proj.seq
             ws.store.retire("cid_beta")
             dropped = proj.reconcile_drawable(ws)
-            self.assertEqual(dropped, 3)
-            self.assertEqual(len(proj.pos), 4)
+            self.assertEqual(dropped, 4)  # cid_beta and its 3 tokens
+            self.assertEqual(len(proj.pos), 5)  # alpha, its 3 tokens and patch
             d_gone = proj.delta(since=seq_before_retire, epoch=proj.epoch)
-            self.assertEqual(set(d_gone["gone"]), {"cid_beta|t0", "cid_beta|t1", "cid_beta|t2"})
+            self.assertEqual(set(d_gone["gone"]), {"cid_beta", "cid_beta|t0", "cid_beta|t1", "cid_beta|t2"})
 
             # 7. Stats / status / brief / save_if_dirty
             st = proj.stats(ws, url="https://example.org/okapi")
             self.assertEqual(st["kind"], "atlas")
             self.assertFalse(st["fallback"])
-            self.assertEqual(st["points_by_kind"], {"token": 3, "patch": 1, "chunk": 0})
-            self.assertEqual(st["page"]["projected"], 4)
+            self.assertEqual(st["points_by_kind"], {"token": 3, "patch": 1, "chunk": 1})
+            self.assertEqual(st["page"]["projected"], 5)
             self.assertFalse(proj.save_if_dirty(ws))
 
             # 8. Live server shutdown -> mid-session hard fallback!
