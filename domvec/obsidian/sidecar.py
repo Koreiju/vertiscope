@@ -5058,7 +5058,8 @@ class _Handler(BaseHTTPRequestHandler):
                     got = feed.place_run(note, line, code, out)
                     if got.get("placed"):
                         ATLAS_PATHS.append({"note": note, "line": line, "inputs": ins,
-                                            "steps": got["placed"], "at": time.time()})
+                                            "steps": got["placed"], "pos": got.get("pos") or {},
+                                            "at": time.time()})
                         del ATLAS_PATHS[:-500]
                 threading.Thread(target=_feed_run, name="domvec-atlas-run", daemon=True).start()
                 reply["atlas_feed"] = True

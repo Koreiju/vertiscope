@@ -83,14 +83,14 @@ def _unit_splat(sp: Optional[dict], extent: float) -> Optional[dict]:
 def cells(url: str = ATLAS_URL, levels=(8, 16, 32), scope: Optional[str] = None,
           timeout: float = 30.0) -> Dict:
     """The Carter atlas (PLUGIN_GOAL 263): every occupied cell at each zoom level."""
-    out = []
+    out, ext = [], 300.0
     for L in levels:
         q = f"{url}/atlas/cells?level={L}" + (f"&scope={scope}" if scope else "")
         with urllib.request.urlopen(q, timeout=timeout) as r:
             d = json.loads(r.read())
         ext = float(d.get("extent") or 300.0)
         out.append({"resolution": L, "cells": [carter_cell(c, ext) for c in d.get("cells") or []]})
-    return {"levels": out}
+    return {"levels": out, "extent": ext}   # paths divide by the same extent
 
 
 def patches(points: Iterable[dict], grid: int = 6, top: int = 6,

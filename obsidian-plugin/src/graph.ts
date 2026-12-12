@@ -8921,6 +8921,8 @@ export class GraphView extends ItemView {
     // 261: object-permanent -- the atlas has its own fixed frame and size, not the
     // momentary spread of the graph's nodes (20 units right after a reload drew it as a dot).
     this.atlasLayer?.show(data, ATLAS_RADIUS);
+    const paths = await this.sidecar.atlasPaths().catch(() => null);
+    this.atlasLayer?.showTrails(paths?.paths || [], Number(data?.extent) || 300);
   }
   private previewAnchor: HTMLElement | null = null;
   /** The one hover preview, for world nodes and ego orbs alike: moving to another node

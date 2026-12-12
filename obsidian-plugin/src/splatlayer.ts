@@ -77,7 +77,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -190,6 +190,25 @@ export class SplatLayer {
   }
 
   setVisible(on: boolean): void { this.group.visible = on; }
+
+  /** Readout trails (265 step 6): each cell run as a line from its code to its readout,
+   *  in the cells' frame (server positions / extent * radius). */
+  private trails: THREE.LineSegments | null = null;
+  showTrails(paths: { steps: string[]; pos?: Record<string, number[]> }[], extent: number): void {
+    if (this.trails) { this.group.remove(this.trails); this.trails.geometry.dispose(); (this.trails.material as THREE.Material).dispose(); this.trails = null; }
+    const k = this.radius / (extent || 1), pts: number[] = [];
+    for (const p of paths) {
+      const at = (p.steps || []).map((s) => p.pos?.[s]).filter((v): v is number[] => !!v && v.length >= 3);
+      for (let i = 1; i < at.length; i++) pts.push(...at[i - 1].map((v) => v * k), ...at[i].map((v) => v * k));
+    }
+    this.stats.trails = pts.length / 6;
+    if (!pts.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    this.trails = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+    this.trails.name = "domvec-atlas-trails";
+    this.group.add(this.trails);
+  }
 
   clear(): void {
     for (const l of this.levels) if (l.mesh) { this.group.remove(l.mesh); l.mesh.geometry.dispose(); (l.mesh.material as THREE.Material).dispose(); }

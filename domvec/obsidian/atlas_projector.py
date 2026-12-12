@@ -908,10 +908,13 @@ class AtlasProjector:
         if not items:
             return {"placed": []}
         try:
-            self._http_json("POST", self.place_path, {"chunks": items})
+            _, res = self._http_json("POST", self.place_path, {"chunks": items})
         except AtlasProjectorError as exc:
             return {"placed": [], "error": str(exc)}
-        return {"placed": [it["cid"] for it in items]}
+        got = (res.get("chunks") or {}) if isinstance(res, dict) else {}
+        # 265 step 6: where each step landed, so the plugin can draw the readout trail.
+        pos = {c: list(got[c]["pos"]) for c in got if isinstance(got[c], dict) and got[c].get("pos")}
+        return {"placed": [it["cid"] for it in items], "pos": pos}
 
     def project_transient(self, url: str, items_or_vec: Any) -> Dict[str, Any]:
         """Transient pre-store placement (`sidecar.py:3265-3308`, `projector.py:1814`)."""

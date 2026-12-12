@@ -39,3 +39,11 @@ def test_planted_dead_server_reports_error_and_places_nothing():
     p._http_json = dead
     got = p.place_run("n.md", 1, "a", "b")
     assert got["placed"] == [] and "down" in got["error"]
+
+
+def test_run_returns_where_each_step_landed():
+    p = _proj([])
+    p._http_json = lambda m, path, body: (200, {"chunks": {c["cid"]: {"pos": [1.0, 2.0, 3.0]} for c in body["chunks"]}})
+    got = p.place_run("n.md", 1, "a", "b")
+    assert set(got["pos"]) == set(got["placed"]) and got["pos"][got["placed"][0]] == [1.0, 2.0, 3.0]
+    assert _proj([]).place_run("n.md", 1, "a", "b")["pos"] == {}   # server sent no positions
