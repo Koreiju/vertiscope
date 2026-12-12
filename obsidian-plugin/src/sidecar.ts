@@ -594,6 +594,8 @@ export class Sidecar {
   /** The ego's own projection (item 76): knowledge key -> place. */
   /** PLUGIN_GOAL 260: the activation atlas as patches with their nearest chunks. */
   async atlasPatches(grid = 6): Promise<any | null> { return this.get(`/atlas/patches?grid=${grid}`); }
+  /** PLUGIN_GOAL 261: the atlas's points for the rock, in its fixed frame. */
+  async atlasRock(): Promise<any | null> { return this.get("/atlas/rock"); }
   async egoProjection(): Promise<{ method: string; n: number; places: Record<string, number[]>; missing: string[] } | null> { return this.get("/ego/projection"); }
   /** A cell's or a selection's lines as a black box (G-328/G-329): imports as boxes, definitions typed. */
   async unfoldSource(base: string, source: string): Promise<{ kind: string; lines: string[] } | null> {

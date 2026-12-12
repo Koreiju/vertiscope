@@ -6329,6 +6329,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, dict(BROWSER_STATE, age_s=round(time.time() - BROWSER_STATE.get("at", 0), 1) if BROWSER_STATE.get("at") else None))
             return
 
+        if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "rock":
+            # PLUGIN_GOAL 261: the atlas's points for the solid, in its fixed frame.
+            try:
+                from .atlas_patches import fetch_points, rock as _rock
+                self._send(200, _rock(fetch_points()))
+            except Exception as exc:            # noqa: BLE001 -- the atlas server is optional
+                self._send(200, {"points": [], "error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+
         if segments[0] == "atlas" and len(segments) > 1 and segments[1] == "patches":
             # PLUGIN_GOAL 260: the activation atlas as patches, each naming its nearest
             # chunks; ego patches marked from the ego set. Read from the atlas server.

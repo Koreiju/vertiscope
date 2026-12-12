@@ -639,6 +639,9 @@ export class GraphView extends ItemView {
     // Pages or chunks (`G-53`). A switch, because the collapsed view is the
     // one a reader can hold and the expanded one is where the detail is, and
     // neither is a setting you choose once.
+    // 261: the activation atlas, toggled against the UMAP view.
+    const atlasBtn = bar.createEl("button", { text: "umap" });
+    atlasBtn.onclick = () => { this.setAtlasOn(!this.atlasOn); atlasBtn.setText(this.atlasOn ? "atlas" : "umap"); };
     const unit = bar.createEl("button", { text: "pages" });
     unit.onclick = () => {
       this.level = this.level === "chunk" ? "" : "chunk";
@@ -8868,8 +8871,18 @@ export class GraphView extends ItemView {
   atlasLayer: AtlasLayer | null = null;
   atlasHover = "";
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
+  /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
+  atlasOn = false;
+  setAtlasOn(on: boolean): void {
+    this.atlasOn = on;
+    this.atlasLayer?.setVisible(on);
+    const b: any = this.batch;
+    for (const m of [b?.opaque?.mesh, b?.clear?.mesh, b?.glass?.mesh, b?.halo, b?.lines]) if (m) m.visible = !on;
+    if (this.unitLayer) (this.unitLayer as any).group && ((this.unitLayer as any).group.visible = !on);
+    if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
+  }
   async loadAtlas(): Promise<void> {
-    const data = await this.sidecar.atlasPatches().catch(() => null);
+    const data = await this.sidecar.atlasRock().catch(() => null);
     let R = 1;
     for (const n of (this.graph?.graphData() as any)?.nodes || []) if (n.x != null) R = Math.max(R, Math.abs(n.x), Math.abs(n.y || 0), Math.abs(n.z || 0));
     this.atlasLayer?.show(data, R);
@@ -9192,12 +9205,12 @@ export class GraphView extends ItemView {
     // 260: the activation atlas as patches; a patch shows its nearest chunks as previews.
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
     if (!(window as any).__domvecPlantNoAtlas) {
-      this.atlasLayer = new AtlasLayer(graph.scene(), (cid) => pictureFor(cid));
+      this.atlasLayer = new AtlasLayer(graph.scene());
       void this.loadAtlas();
       host.addEventListener("pointermove", (e: PointerEvent) => {
-        if (!this.atlasLayer || this.hover3dId) return;
-        const p = this.atlasLayer.patchAt(e.clientX, e.clientY, graph.camera(), el);
-        if (p && p.near[0]) { this.atlasHover = p.id; window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.near[0], url: "" }); }
+        if (!this.atlasLayer || !this.atlasOn) return;
+        const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
+        if (p) { if (p.cid !== this.atlasHover) { this.atlasHover = p.cid; window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.cid, url: "" }); } }
         else if (this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
       }, { passive: true });
     }

@@ -27,3 +27,12 @@ def test_planted_one_cell_is_caught():
     got = patches(_pts(), grid=1)
     assert len(got["patches"]) == 1
     assert len(patches(_pts(), grid=4)["patches"]) == 2
+
+
+def test_rock_is_the_same_on_every_visit_and_in_the_atlas_frame():
+    from domvec.obsidian.atlas_patches import rock
+    pts = [{"xyz": [i, 2 * i, -i], "cid": "c%d" % (i % 5)} for i in range(100)]
+    a, b = rock(pts, n=20), rock(list(pts), n=20)
+    assert a == b                                   # object permanence: same atlas, same rock
+    assert all(-1 <= v <= 1 for p in a["points"] for v in p["xyz"])
+    assert max(abs(v) for p in a["points"] for v in p["xyz"]) == 1.0

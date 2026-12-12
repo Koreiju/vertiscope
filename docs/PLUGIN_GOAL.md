@@ -8268,3 +8268,11 @@ Also, the same session:
 > i think we'll base most of our 3D UI on the balance between UMAP on chunks vs activation atlas with nearby nodes on an atlas patch showing their previews only and not their actual nodes, and we'll assume the activation atlas has been computed for both world and ego nodes that provides the nearest-node correspondence from computed patch regions. something like that. i'd really like to see the activation atlas at least there and working on our ego and world.
 
 *Read as (260), mine: two views of one corpus. UMAP places chunks as nodes. The activation atlas is a grid of patches, computed over both world and ego; each patch region maps to its nearest nodes, and those nodes are shown on the patch as previews, not drawn as nodes. First deliverable: the atlas visibly present and working for ego and world.*
+
+### 261. The atlas is an orientable, object-permanent 3D rock; toggled against UMAP (2026-12-12)
+
+Asked whether the atlas should be a tiled sheet, a 3D voxel atlas or a hover-only patch, after the first version drew blank squares ("blank square patches seems like a glitch. if this is the activation atlas, it means we need to pay a lot closer attention to detail on what the ideal activation atlas looks like"):
+
+> 3D orientable voxel-free volume (no tiles, but still like Carter et al for multimodal vision-language-audio activations). the orientable volume means on consistent and object-permanent activation atlas. tiles aren't billboarded but more like a "rock" of activations in 3D. if UMAP and activation atlases can't be made proximal to each other, then we'll just use the atlas and toggle umap, similar to pages vs chunk view, so we can still have the completed UMAP product with its material additions while also being able to work on and see the activation atlas. text preview always, since we're assuming a fully multimodal atlas (vision, language, audio).
+
+*Read as (261), mine: no tiles and no billboards. The atlas is one continuous solid in 3D, in a fixed frame that does not move between visits, and the reader can turn it. Its surface carries the activations. The atlas and the UMAP chunk view are two views toggled like pages vs chunks, since they are not proximal; the UMAP view keeps its materials. A hovered region previews its nearest node as text, always.*

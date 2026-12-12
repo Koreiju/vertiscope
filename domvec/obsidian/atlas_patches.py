@@ -64,3 +64,21 @@ def patches(points: Iterable[dict], grid: int = 6, top: int = 6,
     out.sort(key=lambda p: -p["points"])
     return {"patches": out, "n_points": len(pts), "grid": grid,
             "ego_patches": sum(1 for p in out if p["ego"])}
+
+
+def rock(points: Iterable[dict], n: int = 3000) -> Dict:
+    """PLUGIN_GOAL 261: the atlas as one solid. A deterministic sample of the atlas
+    points (every k-th, in the server's own order, so the same atlas gives the same
+    rock on every visit), each with its chunk, in the atlas's fixed frame scaled to
+    [-1, 1] by the atlas's own bounds -- never by what the view happens to draw."""
+    pts = [p for p in points if p.get("xyz") and p.get("cid")]
+    if not pts:
+        return {"points": [], "n_points": 0}
+    lo = [min(p["xyz"][k] for p in pts) for k in range(3)]
+    hi = [max(p["xyz"][k] for p in pts) for k in range(3)]
+    half = max(max(hi[k] - lo[k] for k in range(3)) / 2, 1e-9)
+    mid = [(hi[k] + lo[k]) / 2 for k in range(3)]
+    step = max(1, len(pts) // n)
+    out = [{"xyz": [round((p["xyz"][k] - mid[k]) / half, 4) for k in range(3)],
+            "cid": str(p["cid"]), "kind": p.get("kind", "")} for p in pts[::step]]
+    return {"points": out, "n_points": len(pts)}
