@@ -15,7 +15,7 @@
  * and draws them.
  */
 
-import { padTo } from "./projsound";
+import { padStop, padTo, padStats } from "./projsound";
 import { extractNotePyDefsRefs } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
@@ -38,6 +38,7 @@ import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, 
 import { SplatLayer as AtlasLayer } from "./splatlayer";
 import { TileAtlas } from "./tileatlas";   // 282: Carter in 3D, sharp dataset-example tiles   // 265: splats, not cards (264)
 const ATLAS_RADIUS = 300;
+const ATLAS_DWELL = 300;  // ms the pointer rests on an atlas cell before its note previews
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
@@ -4117,7 +4118,7 @@ export class GraphView extends ItemView {
 
   /** Planted by the focus check: hover rings only, the camera stays. */
   plantNoFocus = false;
-  focusStats = { asked: 0, flown: 0, followed: 0, released: 0, last: "", zoomed: 0, kept_zoom: 0, last_d: 0, clamped: 0, agent: 0 };
+  focusStats = { asked: 0, flown: 0, followed: 0, released: 0, last: "", zoomed: 0, kept_zoom: 0, last_d: 0, clamped: 0, agent: 0, atlas_held: 0 };
   /** A flight never ends with its target smaller than this radius on screen (px). */
   minTargetPx = 6;
   /** Planted: the reader's zoom kept whatever the target's size (the speck flights). */
@@ -4150,6 +4151,9 @@ export class GraphView extends ItemView {
    */
   private focusOn(target: any): void {
     if (this.plantNoFocus || !this.graph) return;
+    // Under the atlas the graph is hidden: a flight to a browsed page carried the view off the
+    // atlas ("empty atlas", user 2026-12-13). Planted `__domvecPlantFlyUnderAtlas`.
+    if (this.atlasOn && target && !(window as any).__domvecPlantFlyUnderAtlas) { this.focusStats.atlas_held++; return; }
     this.focusWant = target || null;
     if (!target) { window.clearTimeout(this.focusTimer); this.focusPending = null; return; }
     // The SAME target asked again (every pushed and every polled hover asks)
@@ -8892,6 +8896,160 @@ export class GraphView extends ItemView {
     }
     return path;
   }
+  /** 285 h: an atlas cell's own multimodal note -- its strongest samples of every kind (the
+   *  picture crop with its patch outlined, the sentence, the recording), each linking to the web
+   *  chunk note it came from, so Obsidian's own nested hover previews the originating chunks
+   *  beside it. Written once per cell, when first hovered, as chunk notes are. Planted
+   *  `__domvecPlantNoCellNote`: no note, the hover falls back to the single sample's chunk. */
+  async atlasCellNotePath(cell: any, base: string): Promise<string | null> {
+    const ms: any[] = cell?.members || [];
+    if (!ms.length || (window as any).__domvecPlantNoCellNote) return null;
+    const key = String(cell.tile || "").replace(/\.png$/, "").replace(/[^\w.-]+/g, "_");
+    const folder = "domvec/atlas", path = `${folder}/${key}.md`;
+    const vault = this.app.vault;
+    if (vault.getAbstractFileByPath(path)) return path;
+    if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
+    const lines: string[] = [`# atlas cell ${key}`, ""];
+    for (const e of ms) {
+      if (e.img) lines.push(`![](${base}/${e.img})`);
+      if (e.text) lines.push(`> ${String(e.text).replace(/\n+/g, " ")}`);
+      if (e.sound) lines.push(`<audio controls src="${base}/${e.sound}"></audio>`);
+      if (e.cid) {
+        // The link's path is known without the note existing: write the cell note NOW and make the
+        // chunk notes behind it. Awaiting each (a sidecar call per member) took >5 s a cell, and the
+        // previews arrived late for cells already left -- the flicker. Planted `__domvecPlantSlowCellNote`.
+        const note = (window as any).__domvecPlantSlowCellNote ? await this.chunkNotePath(String(e.cid), String(e.text || ""))
+          : `domvec/chunks/${String(e.cid).replace(/[^\w.-]+/g, "_")}.md`;
+        if (!(window as any).__domvecPlantSlowCellNote) void this.chunkNotePath(String(e.cid), String(e.text || ""));
+        let host = ""; try { host = new URL(String(e.url || "")).hostname; } catch { /* no url */ }
+        lines.push(`from [[${note.replace(/\.md$/, "")}|${host || e.cid}]]`);
+      }
+      lines.push("");
+    }
+    await vault.create(path, lines.join("\n")).catch(() => undefined);
+    for (let i = 0; i < 30; i++) {
+      const f: any = vault.getAbstractFileByPath(path);
+      if (f && this.app.metadataCache.getFileCache(f)) break;
+      await new Promise((r) => window.setTimeout(r, 50));
+    }
+    this.hoverPreviewStats.cell_notes = (this.hoverPreviewStats.cell_notes || 0) + 1;
+    return path;
+  }
+  /** 285 h: the cell note's originating chunk notes, shown AROUND it as small linked previews --
+   *  a preview-only graph (lines from the cell to each source). They close with the cell's
+   *  popover; nothing persists unless the reader presses keep. Planted
+   *  `__domvecPlantNoPeripheral`: no ring. */
+  peripheralStats = { rings: 0, cards: 0, kept: 0 };
+  private async peripheralPreviews(hel: HTMLElement, cellPath: string): Promise<void> {
+    if ((window as any).__domvecPlantNoPeripheral) return;
+    const f: any = this.app.vault.getAbstractFileByPath(cellPath);
+    if (!f) return;
+    const links = [...new Set([...(await this.app.vault.cachedRead(f)).matchAll(/\[\[([^|\]]+)/g)].map((m) => m[1] + ".md"))].slice(0, 6);
+    if (!links.length) return;
+    const ring = document.body.createDiv({ cls: "domvec-peri-ring" });
+    ring.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:var(--layer-popover)";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("style", "position:absolute;inset:0;width:100%;height:100%;overflow:visible");
+    ring.appendChild(svg);
+    const cards: HTMLElement[] = [];
+    for (const p of links) {
+      const nf: any = this.app.vault.getAbstractFileByPath(p);
+      if (!nf) continue;
+      const card = ring.createDiv({ cls: "domvec-peri-card popover hover-popover" });
+      card.style.cssText = "position:absolute;width:240px;max-height:150px;overflow:hidden;padding:6px 10px;font-size:11px;pointer-events:auto;cursor:pointer;opacity:0.94";
+      card.dataset.path = p;
+      card.createDiv({ cls: "domvec-peri-title", text: nf.basename }).style.cssText = "font-weight:600;margin-bottom:3px;opacity:0.7";
+      const body = card.createDiv();
+      await MarkdownRenderer.render(this.app, (await this.app.vault.cachedRead(nf)).slice(0, 700), body, p, this);
+      card.onclick = () => void this.app.workspace.openLinkText(p, cellPath, "tab");
+      cards.push(card);
+    }
+    this.peripheralStats.rings++; this.peripheralStats.cards += cards.length;
+    const place = () => {
+      if (!hel.isConnected) { ring.remove(); return false; }
+      const r = hel.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const rx = r.width / 2 + 150, ry = r.height / 2 + 95;
+      svg.replaceChildren();
+      cards.forEach((c, i) => {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / cards.length;
+        const x = Math.min(innerWidth - 250, Math.max(10, cx + rx * Math.cos(a) - 120));
+        const y = Math.min(innerHeight - 160, Math.max(10, cy + ry * Math.sin(a) - 75));
+        c.style.left = `${x}px`; c.style.top = `${y}px`;
+        const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        ln.setAttribute("x1", String(cx)); ln.setAttribute("y1", String(cy));
+        ln.setAttribute("x2", String(x + 120)); ln.setAttribute("y2", String(y + 75));
+        ln.setAttribute("stroke", "var(--text-faint)"); ln.setAttribute("stroke-width", "1");
+        svg.appendChild(ln);
+      });
+      return true;
+    };
+    place();
+    // Follows the cell popover when it is dragged; leaves with it.
+    const tick = window.setInterval(() => { if (!place()) window.clearInterval(tick); }, 120);
+    this.register(() => { window.clearInterval(tick); ring.remove(); });
+  }
+  /** The atlas never stays empty (user 2026-12-13, 'empty atlas', 'all glitches still persist'):
+   *  the projector refit, the view's own placement and browse flights all move the camera, and
+   *  gating each one missed the next. One guard: atlas on, no tile in view for ~1 s and the reader
+   *  idle 2 s -> re-frame. Deliberate navigation is never fought. Planted `__domvecPlantNoHold`. */
+  atlasHold = { emptySince: 0, reframed: 0, frame: 0 };
+  holdAtlas(): void {
+    if ((window as any).__domvecPlantNoHold || !this.tileAtlas?.stats.tiles || ++this.atlasHold.frame % 15) return;
+    const cam = this.graph?.camera(); if (!cam) return;
+    cam.updateMatrixWorld();
+    const L = this.tileAtlas.levels[Math.max(0, this.tileAtlas.active)], v = new THREE.Vector3();
+    const kids = L?.group.children || [], step = Math.max(1, Math.floor(kids.length / 200));
+    for (let i = 0; i < kids.length; i += step) {
+      v.copy(kids[i].position).project(cam);
+      if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) { this.atlasHold.emptySince = 0; return; }
+    }
+    const now = performance.now();
+    if (!this.atlasHold.emptySince) { this.atlasHold.emptySince = now; return; }
+    const idle = Date.now() - ((window as any).__domvecReaderAt || 0);
+    if (now - this.atlasHold.emptySince > 1000 && idle > 2000 && this.frameAtlas()) { this.atlasHold.reframed++; this.atlasHold.emptySince = 0; }
+  }
+  /** Flicker (user 2026-12-13: 'hovering on activations flickers several different previews at a
+   *  time'): every tile the pointer crossed wrote its note (159 in one sweep) and previewed it when
+   *  the write finished -- late, for a tile long left. Now a cell is previewed only after the
+   *  pointer rests on it ATLAS_DWELL ms, and a result that comes back for a tile no longer under
+   *  the pointer is dropped. Planted `__domvecPlantPreviewEveryTile`: the old path. */
+  private atlasDwell = 0;
+  atlasPreviewStats = { asked: 0, shown: 0, dropped_stale: 0 };
+  /** The projector pad's counters, for the harness: under the atlas it must not sound. */
+  padStats = padStats;
+  private atlasPreviewSoon(t: any, key: string): void {
+    const go = async () => {
+      if (this.atlasHover !== key) return;
+      this.atlasPreviewStats.asked++;
+      const notePath = await this.atlasCellNotePath(t, (this.tileAtlas as any).base);
+      if (this.atlasHover !== key && !(window as any).__domvecPlantPreviewEveryTile) { this.atlasPreviewStats.dropped_stale++; return; }
+      this.atlasPreviewStats.shown++;
+      await this.previewNode(notePath ? { id: key, notePath } : { id: (t.cid && !(window as any).__domvecPlantTilePreview) ? t.cid : key, url: t.url, text: t.text });
+    };
+    window.clearTimeout(this.atlasDwell);
+    if ((window as any).__domvecPlantPreviewEveryTile) { void go(); return; }
+    this.atlasDwell = window.setTimeout(() => void go(), ATLAS_DWELL);
+  }
+  /** keep: the preview graph made real -- an Obsidian canvas of the cell note and its sources. */
+  async keepCellGraph(cellPath: string): Promise<string | null> {
+    const f: any = this.app.vault.getAbstractFileByPath(cellPath);
+    if (!f) return null;
+    const links = [...new Set([...(await this.app.vault.cachedRead(f)).matchAll(/\[\[([^|\]]+)/g)].map((m) => m[1] + ".md"))].slice(0, 6);
+    const nodes: any[] = [{ id: "cell", type: "file", file: cellPath, x: 0, y: 0, width: 420, height: 400 }];
+    const edges: any[] = [];
+    links.forEach((p, i) => {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, links.length);
+      nodes.push({ id: `src${i}`, type: "file", file: p, x: Math.round(Math.cos(a) * 620 + 90), y: Math.round(Math.sin(a) * 480 + 100), width: 320, height: 240 });
+      edges.push({ id: `e${i}`, fromNode: "cell", fromSide: "right", toNode: `src${i}`, toSide: "left" });
+    });
+    const path = cellPath.replace(/\.md$/, ".canvas");
+    const text = JSON.stringify({ nodes, edges }, null, 1);
+    const had: any = this.app.vault.getAbstractFileByPath(path);
+    if (had) await this.app.vault.modify(had, text); else await this.app.vault.create(path, text);
+    this.peripheralStats.kept++;
+    await this.app.workspace.openLinkText(path, "", "tab");
+    return path;
+  }
   /** Set by Obsidian: the popover a hover-link opened with this view as its parent. */
   hoverPopover: any = null;
   plantPopNoDrag = false;
@@ -8910,7 +9068,11 @@ export class GraphView extends ItemView {
     this.tileAtlas?.setVisible(on);
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
     if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn && !this.tileAtlas?.stats.tiles));
-    if (on) { this.hideUnderAtlas(); this.frameAtlas(); }
+    if (on && !(window as any).__domvecPlantPadUnderAtlas) padStop();  // 'arps are still present' (user 2026-12-13)
+    // A hover flight already under way kept steering the camera off the atlas, fighting the
+    // hold (5 re-frames in 2.5 s, never in view). Keys still fly. Planted `__domvecPlantFlyUnderAtlas`.
+    if (on && !(window as any).__domvecPlantFlyUnderAtlas) { this.agent.target = null; (this.agent as any).focus = null; }
+    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(); }
     else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }
@@ -9014,6 +9176,10 @@ export class GraphView extends ItemView {
       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
       this.hoverPreviewStats.dragged = (this.hoverPreviewStats.dragged || 0) + 1;
     });
+    if (String(target.notePath || "").startsWith("domvec/atlas/")) {
+      btn("keep", "keep this cell and its source chunks as a graph (a canvas)", () => void this.keepCellGraph(String(target.notePath)));
+      void this.peripheralPreviews(hel, String(target.notePath));
+    }
     btn("–", "minimise", () => hel.toggleClass("is-minimised", !hel.hasClass("is-minimised")));
     btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
     this.hoverPreviewStats.tools = (this.hoverPreviewStats.tools || 0) + 1;
@@ -9291,17 +9457,17 @@ export class GraphView extends ItemView {
       this.tileAtlas = new TileAtlas(graph.scene());
       void this.tileAtlas.load(ATLAS_RADIUS).then(() => this.setAtlasOn(this.atlasOn));
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
         if (this.tileAtlas?.stats.tiles) {
           const t = this.tileAtlas.pick(e.clientX, e.clientY, graph.camera(), el), key = t ? t.tile : "";
-          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: (t.cid && !(window as any).__domvecPlantTilePreview) ? t.cid : key, url: t.url, text: t.text }); }  /* 285 h: the sample's own web chunk */ else this.leavePreview(); }
+          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); this.atlasPreviewSoon(t, key); }  /* 285 h: the sample's own web chunk */ else this.leavePreview(); }
           return;
         }
         const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
-        if (p) { if (p.cid !== this.atlasHover) { this.atlasHover = p.cid; this.atlasLayer.sound(p); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.cid, url: "", text: p.preview || p.text || "" }); } }
+        if (p) { if (p.cid !== this.atlasHover) { this.atlasHover = p.cid; if ((window as any).__domvecPlantPadUnderAtlas) this.atlasLayer.sound(p);  /* no synthesized tone under the atlas (285) */ window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: p.cid, url: "", text: p.preview || p.text || "" }); } }
         else if (this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
       }, { passive: true });
     }

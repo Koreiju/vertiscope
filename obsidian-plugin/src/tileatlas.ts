@@ -14,6 +14,7 @@ type Level = { resolution: number; cells: Cell[] };
 
 const WORD_PX = 200;  // CSS width of one word block; scaled to one voxel in the scene
 const MIN_FONT = 9;  // px: the smallest a word is ever drawn on screen
+const MAX_WORDS = 160;  // words drawn at once, nearest the camera first
 
 export class TileAtlas {
   group = new THREE.Group();
@@ -23,8 +24,9 @@ export class TileAtlas {
    *  pictures. Planted `__domvecPlantTextCards`: words drawn as rendered card images again. */
   words = new THREE.Scene();
   private css: CSS3DRenderer | null = null;
+  private wordPose = "";
   active = -1;
-  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, played: 0, lastSound: "", error: "" };
+  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, wordRenders: 0, played: 0, lastSound: "", error: "" };
 
   constructor(scene: THREE.Scene, private base = "http://127.0.0.1:8890/atlas/carter3d") {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
@@ -51,7 +53,7 @@ export class TileAtlas {
           sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
           const blur = (window as any).__domvecPlantBlurTiles;
           sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
-          (sp as any).userData = { tile: c.tile, count: c.count, sound: c.sound || null, text: c.text || "", url: c.url || "", modality: c.modality || "", cid: (c as any).cid || "" };
+          (sp as any).userData = { tile: c.tile, count: c.count, sound: c.sound || null, text: c.text || "", url: c.url || "", modality: c.modality || "", cid: (c as any).cid || "", members: (c as any).members || [] };
           g.add(sp);
           if (asText && c.modality === "text" && c.text) {
             // The words themselves. The sprite stays, drawing nothing, so hover and sound still find the cell.
@@ -157,11 +159,23 @@ export class TileAtlas {
     // activations" (user, 2026-12-13). Floor: never under MIN_FONT px on screen. Planted
     // `__domvecPlantTinyWords`: no floor.
     const L = this.levels[this.active], cam = camera as THREE.PerspectiveCamera;
+    // Lag (ATLAS-IN-VIEW frames p95 195 ms with 1,487 words): the DOM is only touched when the
+    // camera, size or level changed, and only the MAX_WORDS nearest words are drawn.
+    // Planted `__domvecPlantWordsEveryFrame`: every frame, every word, as before.
+    const tiny = !!(window as any).__domvecPlantTinyWords, every = !!(window as any).__domvecPlantWordsEveryFrame;
+    const pose = cam.matrixWorld.elements.map((x) => x.toFixed(1)).join(",") + `|${w}x${h}|${this.active}|${tiny}`;
+    if (!every && pose === this.wordPose) return;
+    this.wordPose = pose;
+    this.stats.wordRenders++;
     if (L && cam.isPerspectiveCamera) {
-      const tiny = !!(window as any).__domvecPlantTinyWords;
+      const near = every ? L.words.children : [...L.words.children]
+        .map((o) => [o, o.position.distanceToSquared(cam.position)] as const).sort((a, b) => a[1] - b[1]);
+      if (!every) (near as any[]).forEach(([o], i) => (o.visible = i < MAX_WORDS));
+      else for (const o of L.words.children) o.visible = true;
       const k = h / (2 * Math.tan((cam.fov * Math.PI) / 360));  // screen px per world unit at distance 1
       const edge = (2 * 300) / L.resolution;
       for (const o of L.words.children) {
+        if (!o.visible) continue;
         const d = Math.max(1, o.position.distanceTo(cam.position));
         o.scale.setScalar(tiny ? edge / WORD_PX : Math.max(edge / WORD_PX, (MIN_FONT / 13) * (d / k)));
       }

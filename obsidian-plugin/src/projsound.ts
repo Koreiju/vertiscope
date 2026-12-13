@@ -41,7 +41,12 @@ export function nodeChord(hsv: number[] | null | undefined): { root: number; sem
  *  The voices' timbre is the node's spectrum. Constant DSP cost, whatever the pointer does. */
 let pad: { osc: OscillatorNode[]; gain: GainNode; filt: BiquadFilterNode } | null = null;
 let padIdle = 0;
-export const padStats = { chords: 0, built: 0 };
+export const padStats = { chords: 0, built: 0, stopped: 0 };
+/** Silence the pad now (the atlas has its own sound, 285). */
+export function padStop(): void {
+  window.clearTimeout(padIdle);
+  if (pad && ac) { pad.gain.gain.cancelScheduledValues(ac.currentTime); pad.gain.gain.setTargetAtTime(0, ac.currentTime, 0.05); padStats.stopped++; }
+}
 export function padTo(hsv: number[] | null | undefined): { root: number; semis: number[] } | null {
   const c = nodeChord(hsv);
   if (!c) return null;
@@ -57,7 +62,8 @@ export function padTo(hsv: number[] | null | undefined): { root: number; semis: 
     const t = a.currentTime, sp = nodeSpectrum(hsv)!;
     const wave = a.createPeriodicWave(new Float32Array(sp.amp.length + 1), Float32Array.from([0, ...sp.amp.map((x, i) => x / (i + 1))]));
     pad.osc.forEach((o, i) => { o.setPeriodicWave(wave); o.frequency.setTargetAtTime(c.root * Math.pow(2, c.semis[i] / 12), t, 0.6); });
-    pad.gain.gain.setTargetAtTime(0.03, t, 0.8);
+    // Checks drive the pad to prove it stops; they must not be heard doing it ('arps are still present').
+    pad.gain.gain.setTargetAtTime((window as any).__domvecMuteChecks ? 0 : 0.03, t, 0.8);
     padStats.chords++;
     window.clearTimeout(padIdle);
     padIdle = window.setTimeout(() => { if (pad && ac) pad.gain.gain.setTargetAtTime(0, ac.currentTime, 1.2); }, 2000);

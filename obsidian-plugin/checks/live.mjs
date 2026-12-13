@@ -23240,6 +23240,154 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-HOLDS-VIEW",
+      asks: "the atlas stays in view while on (user 2026-12-13 'empty atlas issue persisting': browsing a page flew the camera to that page's hidden graph nodes, off the atlas): a browse focus on a far node with the atlas on leaves the tiles in view; planted __domvecPlantFlyUnderAtlas: the camera flies away and the tiles leave the view",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas, g = v?.graph;
+          if (!T?.stats.tiles) return { error: "no tiles" };
+          const far = { id: "zzfar-browse-target", x: 0, y: 3000, z: 0 };  // a browsed page's node, far from the atlas
+          const cam = g.camera();
+          const inView = () => { cam.updateMatrixWorld(); let n = 0; const P = cam.position.constructor;
+            for (const s of T.levels[Math.max(0, T.active)].group.children) { const q = new P().copy(s.position).project(cam);
+              if (s.visible && q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1) n++; } return n; };
+          const arm = async (p) => {
+            window.__domvecPlantFlyUnderAtlas = p;
+            try {
+              v.setAtlasOn(false); v.setAtlasOn(true); g.cameraPosition({ x: 0, y: 0, z: 720 }, { x: 0, y: 0, z: 0 }, 0);
+              await new Promise((r) => setTimeout(r, 300));
+              const before = inView();
+              v.focusOn(far);
+              await new Promise((r) => setTimeout(r, 2500));
+              return { before, after: inView(), farAt: [far.x, far.y, far.z || 0].map(Math.round) };
+            } finally { window.__domvecPlantFlyUnderAtlas = false; v.focusOn(null); }
+          };
+          const clean = await arm(false), planted = await arm(true);
+          v.setAtlasOn(false); v.setAtlasOn(true);
+          return { clean, planted };
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.before > 50 && c.after >= c.before * 0.9 && p.after < p.before * 0.5;
+        return { pass, evidence: got };
+      },
+    },
+    {
+      id: "ATLAS-WORDS-LAG",
+      lagExempt: "the planted arm re-places every word every frame on purpose; the clean arm's p95 is asserted inside the check",
+      asks: "atlas words cost no lag (ATLAS-IN-VIEW measured frames p95 195 ms with 1,487 DOM words re-placed every frame): orbiting the framed atlas for 2 s keeps frame p95 under 50 ms and words are re-placed only when the camera moves; planted __domvecPlantWordsEveryFrame: every word every frame, measurably slower",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas, g = v?.graph;
+          if (!T?.stats.textCells) return { error: "no words" };
+          const orbit = async (p) => {
+            window.__domvecPlantWordsEveryFrame = p;
+            try {
+              v.setAtlasOn(false); v.setAtlasOn(true);
+              const dt = []; let last = performance.now(), t0 = last, a = 0;
+              await new Promise((done) => { const f = (now) => { dt.push(now - last); last = now; a += 0.01;
+                g.cameraPosition({ x: 720 * Math.sin(a), y: 120, z: 720 * Math.cos(a) }, { x: 0, y: 0, z: 0 }, 0);
+                if (now - t0 < 2000) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+              await new Promise((r) => setTimeout(r, 1500));  // controls damping settles
+              const still0 = T.stats.wordRenders; await new Promise((r) => setTimeout(r, 1000));
+              dt.sort((x, y) => x - y);
+              return { frames: dt.length, p50: Math.round(dt[dt.length >> 1]), p95: Math.round(dt[Math.floor(dt.length * 0.95)]),
+                       rendersWhileStill: T.stats.wordRenders - still0 };
+            } finally { window.__domvecPlantWordsEveryFrame = false; }
+          };
+          return { textCells: T.stats.textCells, clean: await orbit(false), planted: await orbit(true) };
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.p95 < 50 && c.rendersWhileStill === 0 && p.p95 > c.p95;
+        return { pass, evidence: got };
+      },
+    },
+    {
+      id: "ATLAS-HOLD",
+      asks: "the atlas never stays empty while on (user 2026-12-13 'all glitches still persist': after the checks the camera sat 2,350 out facing away, 0 tiles in view -- refits and the view's own placement move it): with the reader idle, a camera moved off the atlas is re-framed within ~2 s; planted __domvecPlantNoHold: it stays empty",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas, g = v?.graph;
+          if (!T?.stats.tiles) return { error: "no tiles" };
+          const cam = g.camera();
+          const inView = () => { cam.updateMatrixWorld(); let n = 0; const P = cam.position.constructor;
+            for (const s of T.levels[Math.max(0, T.active)].group.children) { const q = new P().copy(s.position).project(cam);
+              if (s.visible && q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1) n++; } return n; };
+          const was = window.__domvecReaderAt;
+          const arm = async (p) => {
+            window.__domvecPlantNoHold = p;
+            try {
+              v.setAtlasOn(true);
+              window.__domvecReaderAt = 0;  // the reader idle
+              await new Promise((r) => setTimeout(r, 600));
+              const ctl = g.controls(); const damp = ctl.enableDamping; ctl.enableDamping = false;
+              g.cameraPosition({ x: 195, y: 728, z: 2232 }, { x: 195, y: 728, z: 4000 }, 0);  // the pose found: facing away
+              ctl.update?.(); ctl.enableDamping = damp;
+              await new Promise((r) => setTimeout(r, 100));
+              const before = inView();
+              await new Promise((r) => setTimeout(r, 2500));
+              return { before, after: inView(), reframed: v.atlasHold.reframed };
+            } finally { window.__domvecPlantNoHold = false; }
+          };
+          try { return { clean: await arm(false), planted: await arm(true) }; }
+          finally { window.__domvecReaderAt = was; v.frameAtlas(); }
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.before === 0 && c.after > 100 && p.before === 0 && p.after === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
+      id: "ATLAS-HOVER-STEADY",
+      asks: "287 a: hovering across the atlas shows one steady preview, for the cell the pointer rests on (user 2026-12-13: 'hovering on activations flickers several different previews at a time, some almost totally out of view'): a sweep over 12 cells at 90 ms each previews only the cell rested on, and late results for cells left behind are dropped; planted __domvecPlantPreviewEveryTile: every crossed cell is previewed",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas, g = v?.graph;
+          if (!T?.stats.tiles) return { error: "no tiles" };
+          v.setAtlasOn(true); await new Promise((r) => setTimeout(r, 400));
+          const cam = g.camera(), el = g.renderer().domElement, R = el.getBoundingClientRect(); cam.updateMatrixWorld();
+          const P = cam.position.constructor, pts = [];
+          for (const s of T.levels[Math.max(0, T.active)].group.children) {
+            if (!s.visible || !s.userData?.members?.length) continue;
+            const q = new P().copy(s.position).project(cam);
+            if (q.z < 1 && Math.abs(q.x) < 0.7 && Math.abs(q.y) < 0.7) pts.push([R.left + (q.x + 1) / 2 * R.width, R.top + (1 - q.y) / 2 * R.height]);
+            if (pts.length >= 12) break;
+          }
+          if (pts.length < 6) return { error: "too few cells on screen", n: pts.length };
+          const made = [];
+          const arm = async (p) => {
+            window.__domvecPlantPreviewEveryTile = p;
+            const s0 = { ...v.atlasPreviewStats }; v.atlasHover = "";
+            try {
+              for (const [x, y] of pts) { el.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })); await new Promise((r) => setTimeout(r, 90)); }
+              await new Promise((r) => setTimeout(r, 5000));
+              const pops = [...document.querySelectorAll(".hover-popover:not(.domvec-peri-card)")].filter((x) => x.offsetWidth > 0);
+              const inView = pops.filter((x) => { const b = x.getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }).length;
+              return { cells: pts.length, asked: v.atlasPreviewStats.asked - s0.asked, shown: v.atlasPreviewStats.shown - s0.shown,
+                       dropped: v.atlasPreviewStats.dropped_stale - s0.dropped_stale, popovers: pops.length, popoversInView: inView };
+            } finally {
+              window.__domvecPlantPreviewEveryTile = false;
+              try { v.hoverPopover?.hide?.(); } catch {}
+              document.querySelectorAll(".domvec-peri-ring").forEach((r) => r.remove());
+              el.dispatchEvent(new PointerEvent("pointermove", { clientX: R.left + 2, clientY: R.top + 2, bubbles: true }));
+              await new Promise((r) => setTimeout(r, 600));
+            }
+          };
+          const clean = await arm(false), planted = await arm(true);
+          // the check's own cell notes are not the reader's
+          await new Promise((r) => setTimeout(r, 1500));  // a note still being written when the arm returned
+          for (const f of app.vault.getFiles().filter((f) => f.path.startsWith("domvec/atlas/") && f.stat.ctime > Date.now() - 90000)) await app.vault.trash(f, false);
+          return { clean, planted };
+        })()`, { timeout: 60000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.shown <= 1 && c.popovers <= 1 && c.popovers === c.popoversInView && p.shown >= 6;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "ATLAS-WORDS-VISIBLE",
       asks: "285 e: atlas words are the actual text, drawn as DOM type in the scene and readable where the atlas is framed (user 2026-12-13: 'invisible activations' -- 0 of 485 words showed, then 1-2 px type): every word on screen in the framed atlas is at least 9 px; planted __domvecPlantTinyWords: words shrink to their voxel, under 3 px",
       async run() {
@@ -23275,26 +23423,72 @@ export function makeChecks(env) {
         const arm = (planted) => evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { error: "no graph" };
-          const node = v.graph.graphData().nodes.find((n) => n.hsv && /^[0-9a-f]{16}$/.test(String(n.id)));
-          if (!node) return { error: "no chunk node with a colour" };
-          v.setAtlasOn(true); window.__domvecPlantPadUnderAtlas = ${planted};
+          const base = v.graph.graphData().nodes.find((n) => /^[0-9a-f]{16}$/.test(String(n.id)));
+          if (!base) return { error: "no chunk node" };
+          const node = { ...base, hsv: base.hsv || [200, 0.5, 0.5, 0.5, 0.5, 0.5] };
+          window.__domvecPlantPadUnderAtlas = ${planted}; window.__domvecMuteChecks = true;
           const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
           v.lastPointerEvent = new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+          // A pad already sounding when the atlas turns on must stop ('arps are still present').
+          v.setAtlasOn(false); const c0 = v.padStats.chords;
+          v.hoverPanel(node);
+          for (let k = 0; k < 20 && v.padStats.chords === c0; k++) await new Promise((r) => setTimeout(r, 150));
+          const padStarted = v.padStats.chords > c0, s0 = v.padStats.stopped;
+          try { v.hoverPanel(null); } catch {}
+          v.setAtlasOn(true);
+          const padStopped = v.padStats.stopped > s0;
+          v.atlasHover = ""; await new Promise((r) => setTimeout(r, 300));
           const t0 = v.hoverStats.tones || 0;
           try {
             v.hoverPanel(node);
             for (let k = 0; k < 20 && (v.hoverStats.tones || 0) === t0; k++) await new Promise((r) => setTimeout(r, 150));
-            return { planted: ${planted}, atlasOn: v.atlasOn, tones: (v.hoverStats.tones || 0) - t0 };
+            return { planted: ${planted}, atlasOn: v.atlasOn, tones: (v.hoverStats.tones || 0) - t0, padStarted, padStopped };
           } finally {
-            window.__domvecPlantPadUnderAtlas = false;
+            window.__domvecPlantPadUnderAtlas = false; window.__domvecMuteChecks = false;
             try { v.hoverPanel(null); } catch {}
             document.querySelectorAll(".hover-popover").forEach((p) => p.dispatchEvent(new MouseEvent("mouseleave")));
             await new Promise((r) => setTimeout(r, 400));
           }
         })()`, { timeout: 30000 });
         const clean = await arm(false), planted = await arm(true);
-        const pass = !clean.error && clean.atlasOn && clean.tones === 0 && planted.tones > 0;
+        const pass = !clean.error && clean.atlasOn && clean.tones === 0 && clean.padStarted && clean.padStopped && planted.tones > 0 && !planted.padStopped;
         return { pass, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "ATLAS-CELL-NOTE",
+      asks: "285 h: hovering an atlas cell previews the cell's OWN multimodal note -- its samples (picture crops, sentences, recordings) each linked to the web chunk note it came from -- not the tile file ('L64/...png (no lines stored)'): the note exists, embeds the cell's samples, every link resolves to a chunk note, and the hover popover shows it; planted __domvecPlantNoCellNote: no note is made",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas;
+          if (!T) return { error: "no tile atlas" };
+          const cells = []; T.group.traverse((o) => { if (o.userData?.members?.length) cells.push(o.userData); });
+          if (!cells.length) return { error: "manifest has no cell members" };
+          const mixed = cells.find((c) => new Set(c.members.map((m) => m.modality)).size > 1) || cells[0];
+          const arm = async (p) => {
+            window.__domvecPlantNoCellNote = p;
+            try {
+              const path = await v.atlasCellNotePath(mixed, T.base);
+              if (!path) return { note: null };
+              const f = app.vault.getAbstractFileByPath(path), body = f ? await app.vault.read(f) : "";
+              const links = [...body.matchAll(/\\[\\[([^|\\]]+)/g)].map((m) => m[1]);
+              const resolved = links.filter((l) => app.vault.getAbstractFileByPath(l + ".md")).length;
+              await v.previewNode({ id: path, notePath: path });
+              let pop = null; for (let k = 0; k < 60 && !pop; k++) { await new Promise((r) => setTimeout(r, 150)); pop = [...document.querySelectorAll(".hover-popover")].find((x) => x.offsetWidth > 0); }
+              const shown = !!pop && !!pop.querySelector("img, blockquote, audio");
+              try { v.hoverPopover?.hide?.(); } catch {}
+              document.querySelectorAll(".domvec-peri-ring").forEach((r) => r.remove());
+              if (f) await app.vault.trash(f, false);  // the check's own note, not the reader's
+              return { note: path, images: (body.match(/!\\[\\]\\(/g) || []).length, quotes: (body.match(/^> /gm) || []).length,
+                       audio: (body.match(/<audio /g) || []).length, links: links.length, resolved, shown };
+            } finally { window.__domvecPlantNoCellNote = false; }
+          };
+          return { cells: cells.length, kinds: [...new Set(mixed.members.map((m) => m.modality))], clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 60000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && !!c.note && (c.images + c.quotes + c.audio) > 0 && c.links > 0 && c.resolved === c.links && c.shown && p.note === null;
+        return { pass, evidence: got };
       },
     },
     {
