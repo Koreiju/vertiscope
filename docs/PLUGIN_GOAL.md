@@ -8459,3 +8459,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > b, go ahead, but with things more closer to the humanities, anthropology and mythology, archaeology and museology, social trend feeds, christmas baking recipes, deep learning knowledge graph, vintage hipster moodboard
 
 *Read as (283), mine: the atlas's samples are the reservoir rollouts and nothing else (270) -- each notebook run's code, readout words and the images of the pages it opened, through our quantized model. Rollouts are generated at scale over several notebook families so the map has distinct continents: humanities; anthropology and mythology; archaeology and museology; social trend feeds; Christmas baking recipes; a deep-learning knowledge graph; a vintage hipster moodboard. Tiles show what the samples are: readout words as readable cards, opened images as pictures.*
+
+### 284. Atlas sound = the sounds associated with the activations; much finer granularity (2026-12-13)
+
+> the audio for the atlas is supposed to be the associated sounds with activations. granularity needs to be much much finer.
+
+*Read as (284), mine: a cell's sound is not a tone synthesised from its latent; it is the real audio whose activations fall in that cell (dataset examples, as the tiles are for images and words) -- so rollouts must also capture audio (sounds on the pages they open) through the model's audio path. And the grid must go much finer than 6/12/24 or 8/16/32 per side: more samples, finer voxels, smaller tiles, closer to Carter's dense mosaic.*
