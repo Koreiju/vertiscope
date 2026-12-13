@@ -8585,3 +8585,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the other thing is "granularity" here means the most-activated attention tokens from our original samples when atlased
 
 *Read as (295 b), mine: the fine-grained unit placed in the atlas is the TOKEN -- for each original sample, its most-activated tokens (attention-level activation), each atlased at its own activation, and shown as the original content around that token (the word in its snippet; for an image, its most-activated patches).*
+
+> when I say "attention" we should still be general to the activation-token if our multimodal fusion does it differently but still subsumed by "activation"
+
+*Read as (295 c), mine: "attention" names the per-token ACTIVATION in general, not one tensor. The token readout is a parameter (the residual l_out-k the atlas is built on, an attention block's attn_out-k, or whatever tap the fusion uses for a modality); "most-activated" is measured on whichever is chosen, and the choice is compared, not assumed.*
