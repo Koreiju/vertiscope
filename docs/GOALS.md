@@ -36,7 +36,7 @@ Source: 264-267, 270, 271, 275 (2). Ledger: `docs/ATLAS_SPLATTING.md` section 7.
 |---|---|---|---|
 | 2.1 | **Readouts are the samples**: every notebook run places code and readout in the atlas | live (ATLAS-RUN-FEED) | the recipes loop's runs form trails over its cells |
 | 2.2 | **Continuous field** (Carter's average kept continuous) | live (SPLAT-CONTINUITY 0.17) | stays green at 1,000+ cells |
-| 2.3 | **Splat = activation distribution** (size from activation spread) | built; spread live on 440 cells | ATLAS-SPREAD check: high-spread cells larger, planted flat arm = 1 |
+| 2.3 | **Splat = activation distribution** (size from activation spread) | live (ATLAS-SPREAD: 1.39 clean, 1.00 planted, 501 cells) | stays green |
 | 2.4 | **Modality respect**: radius field from cross-modal agreement | live (ATLAS-RADIUS-FIELD 1.35) using the modality mix | true MNN agreement from the server replaces the mix |
 | 2.5 | **Representations**: labels from the model (logit lens), map-style | built (exemplar text stands in) | logit-lens words at `l_out-16`, legibility measured, no overlaps |
 | 2.6 | **Synesthetic channel**: sound under the pointer from the same latent | built | continuity check: tone varies smoothly along a pointer path, random arm does not |
