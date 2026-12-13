@@ -8441,3 +8441,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the arp attack/sustain/decay and wavetables should be another differentiating factor on sound, but with all sounds getting a roomy reverb.
 
 *Read as: envelope (attack/decay/sustain) and wavetable choice become sound dimensions that tell nodes apart; one shared roomy reverb on everything. Same deferral.*
+
+### 282. Reproduce Carter first, in 3D (2026-12-13)
+
+> the visual precision of the atlas is significantly lower than carter's. perhaps we at least start with reproducing the original work in 3D.
+
+*Read as (282), mine: before more of our own extensions, reproduce Carter et al. 2019 faithfully -- the same kind of model (InceptionV1 / GoogLeNet, mixed4c), many images, UMAP, a grid of cells, each cell drawn as the feature visualization of its averaged activation -- but with UMAP to 3D and a voxel grid; that reproduction is the precision baseline our multimodal atlas is then held to.*
