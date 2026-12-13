@@ -8907,7 +8907,6 @@ export class GraphView extends ItemView {
     const key = String(cell.tile || "").replace(/\.png$/, "").replace(/[^\w.-]+/g, "_");
     const folder = "domvec/atlas", path = `${folder}/${key}.md`;
     const vault = this.app.vault;
-    if (vault.getAbstractFileByPath(path)) return path;
     if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
     const lines: string[] = [`# atlas cell ${key}`, ""];
     for (const e of ms) {
@@ -8926,12 +8925,13 @@ export class GraphView extends ItemView {
       }
       lines.push("");
     }
-    await vault.create(path, lines.join("\n")).catch(() => undefined);
-    for (let i = 0; i < 30; i++) {
-      const f: any = vault.getAbstractFileByPath(path);
-      if (f && this.app.metadataCache.getFileCache(f)) break;
-      await new Promise((r) => window.setTimeout(r, 50));
-    }
+    // 289: a rebuild re-uses cell keys for different samples -- an existing note is REWRITTEN
+    // when its text differs, never served stale. No wait on the metadata cache: the popover
+    // resolves the path itself, and the wait put ~1.7 s between dwell and preview.
+    const text = lines.join("\n"), f: any = vault.getAbstractFileByPath(path);
+    if (!f) await vault.create(path, text).catch(() => undefined);
+    else if ((await vault.cachedRead(f)) !== text) await vault.modify(f, text);
+    else return path;
     this.hoverPreviewStats.cell_notes = (this.hoverPreviewStats.cell_notes || 0) + 1;
     return path;
   }
@@ -9144,11 +9144,22 @@ export class GraphView extends ItemView {
     const el = this.previewAnchor;
     el.style.left = `${ev?.clientX ?? 0}px`; el.style.top = `${ev?.clientY ?? 0}px`;
     this.previewCid = cid;
-    this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: el, linktext: path, sourcePath: "" });
+    // 289: Obsidian hides a popover ~0.8 s after the pointer is on neither its target nor it, and
+    // the 1 px anchor can never be under the pointer -- every preview closed itself. The target is
+    // the canvas the pointer IS on; the popover is then placed by the pointer ourselves.
+    // Planted `__domvecPlantAnchorTarget`: the 1 px anchor as target, the reported defect.
+    const canvasEl: HTMLElement | undefined = (this.graph as any)?.renderer?.()?.domElement;
+    const tgt = canvasEl && !(window as any).__domvecPlantAnchorTarget ? canvasEl : el;
+    this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: tgt, linktext: path, sourcePath: "" });
     this.hoverPreviewStats.shown++;
     // Obsidian opens the popover after its own delay and sets `hoverPopover` on us.
     for (let i = 0; i < 60 && !this.hoverPopover?.hoverEl?.isConnected; i++) await new Promise((r) => window.setTimeout(r, 75));
     const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
+    if (hel && tgt !== el && ev) {
+      const b = hel.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+      const x = ev.clientX + 24 + b.width > W ? ev.clientX - 24 - b.width : ev.clientX + 24;
+      hel.style.left = `${Math.max(4, x)}px`; hel.style.top = `${Math.max(4, Math.min(H - b.height - 4, ev.clientY - b.height / 2))}px`;
+    }
     if (!hel || hel.querySelector(".domvec-pop-tools") || this.previewCid !== cid) return;
     const bar = createDiv({ cls: "domvec-pop-tools" });
     hel.prepend(bar);
