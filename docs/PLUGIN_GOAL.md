@@ -8404,3 +8404,14 @@ Asked for my own insights on how well the agy agents' interpretations align, and
 > new browser opens should show as produced interactive fences from the code eval to keep the readouts on interactive interfaces compacted yet dynamic and expressive in their note fence cells.
 
 *Read as (277), mine: when a cell's code opens a page (`browser.open`, `Browser.go`), its readout is not a line of text but a produced interactive fence (the ```browser / ```chunk cell kinds) in the note, compact but live.*
+
+### 278. A new goal-set from the priorities, with bug fixes as a fourth (2026-12-12)
+
+> please generate a new goal-set following our main priorities: 
+>
+> 1. readout, notebooks, examples, observability and lag optimizations, code-smolity and code perplexity minimization 
+> 2. activation atlas from the readouts, well-researched and informed on representations, synesthetic activation, splatting and continuous activation raster efficiency, modality-respect, generative enhancements from activations to their model
+> 3. umap projector fallback chords/pad and materials/textures on notes (high-detail, from all our research, as much texture detail as well)
+> 4. bug fixes regularly
+
+*Read as (278), mine: 275's three priorities plus (4) bug fixes on a regular cadence; the goal-set is `docs/GOALS.md`.*
