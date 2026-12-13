@@ -8525,3 +8525,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > fix the hover previews and invisible atlas while also working on the continuity and carter-3D reproducability with millisecond streaming latency on activation atlas diff updates
 
 *Read as (289), mine: (a) hover previews and the invisible-atlas defect are fixed and live-checked; (b) the atlas stays one continuous 3D volume (287 b) and a rebuild reproduces it -- same seed, same inputs, same cells; (c) when new activations arrive, the atlas updates by DIFF -- only the changed cells are re-sent and re-drawn -- with the stream-to-screen latency in milliseconds, measured, not a full rebuild and reload.*
+
+### 290. No downloads; improve the readout samples (2026-12-13)
+
+> no downloads, run all tests using working readout samples; so work to improve readout examples and also our own activation atlas goals
+
+*Read as (290), mine: nothing new is downloaded (no checkpoints, no web fetches) -- the Carter-icon route that needed the BF16 checkpoint is off the table. Every test runs on readout samples we already capture with the working quantized model. The work is to make those samples better (more, more varied, more faithful, from domvec's own cache) and to keep advancing the atlas goals (Carter-closest in 3D, continuous, millisecond diffs).*
