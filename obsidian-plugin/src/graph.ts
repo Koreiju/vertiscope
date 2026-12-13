@@ -9073,9 +9073,11 @@ export class GraphView extends ItemView {
     // A hover flight already under way kept steering the camera off the atlas, fighting the
     // hold (5 re-frames in 2.5 s, never in view). Keys still fly. Planted `__domvecPlantFlyUnderAtlas`.
     if (on && !(window as any).__domvecPlantFlyUnderAtlas) { this.agent.target = null; (this.agent as any).focus = null; }
-    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(true); }
+    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(true); void this.craftIntoAtlas(); }
     else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
+    (window as any).__domvecAtlasOn = on;
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
+    if (!on && (this.craft as any)?.body) (this.craft as any).body.visible = true;
   }
   /** The atlas sits around the origin; a camera left facing a page's chunks out at y~800 had
    *  all 606 tiles BEHIND it (user screenshot: "invisible atlases"). If no tile is in front of
@@ -9107,8 +9109,39 @@ export class GraphView extends ItemView {
    *  batch rebuilds its meshes as new objects. Lights stay. Planted
    *  `__domvecPlantAtlasOverlay`: the reported defect, UMAP orbs drawn over the atlas. */
   private underAtlas = new Set<any>();
+  /** 291 a: the craft is an atlas too. Under the atlas its glass orbs are not drawn; each ego
+   *  note is read out by the model (the stream server's add_text), streamed into the atlas as a
+   *  sample, and its cell is marked -- the craft drawn in the atlas's own form. A note already
+   *  placed is not re-read. Planted `__domvecPlantCraftOrbs`: the orbs stay, nothing is placed. */
+  craftAtlasStats = { asked: 0, placed: 0, failed: 0, captureMs: [] as number[], marked: 0 };
+  private craftPlaced = new Set<string>();
+  async craftIntoAtlas(): Promise<void> {
+    const C: any = this.craft, T = this.tileAtlas;
+    if (!C || !T || (window as any).__domvecPlantCraftOrbs) return;
+    if (C.body) C.body.visible = false;
+    const vault = this.app.vault;
+    for (const n of C.nodes || []) {
+      if (n.kind !== "note" && n.kind !== "ego" && n.kind !== "web") continue;
+      if (this.craftPlaced.has(n.id)) continue;
+      this.craftPlaced.add(n.id);
+      let text = "", cid = "";
+      if (n.kind === "web") { cid = n.id.slice("craft:web:".length); const w: any = C.host?.worldNode?.(cid); text = String(w?.text || w?.preview || w?.name || n.label || ""); }
+      else { const f: any = vault.getAbstractFileByPath(n.path); text = f ? (await vault.cachedRead(f)).replace(/^---[\s\S]*?---/, "").slice(0, 600) : String(n.label || ""); }
+      this.craftAtlasStats.asked++;
+      try {
+        const r = await fetch(`${T.base}/add_text`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, cid, url: n.path ? `vault://${vault.getName()}/${n.path}` : "", family: "ego", note: n.path || "" }) }).then((x) => x.json());
+        if (!r?.ijk) { this.craftAtlasStats.failed++; continue; }
+        this.craftAtlasStats.placed++; if (r.ms?.capture) this.craftAtlasStats.captureMs.push(r.ms.capture);
+        if (T.markCell(r.ijk, String(n.label || n.path || cid))) this.craftAtlasStats.marked++;
+      } catch { this.craftAtlasStats.failed++; }
+    }
+  }
   hideUnderAtlas(): void {
     if ((window as any).__domvecPlantAtlasOverlay) return;
+    // 291 a: the craft rebuilds its orbs; under the atlas they stay hidden every frame.
+    const body: any = (this.craft as any)?.body;
+    if (body && !(window as any).__domvecPlantCraftOrbs) body.visible = false;
     for (const o of this.graph?.scene()?.children || []) {
       if (!o.visible || o.name === "domvec-atlas" || o.name === "domvec-craft" || (o as any).isLight) continue;
       let draws = false;

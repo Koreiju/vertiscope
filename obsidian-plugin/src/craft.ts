@@ -1326,7 +1326,9 @@ export class Craft {
     // not the craft). Planted `__domvecPlantCraftTwice` now means the OLD
     // fault: hidden in the ego view.
     const twice = !egoView || !(window as any).__domvecPlantCraftTwice;
-    const bodyOn = twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    // 291 a: under the atlas the craft IS atlas cells (rings on its notes' cells), not orbs.
+    const underAtlas = !!(window as any).__domvecAtlasOn && !(window as any).__domvecPlantCraftOrbs;
+    const bodyOn = twice && !underAtlas && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
     if (!twice) this.bodyStats.twiceSkips++;
     this.group.visible = bodyOn;
     const keepSel = !(window as any).__domvecPlantSelRingFlicker && Boolean(this.selected) && bodyOn;

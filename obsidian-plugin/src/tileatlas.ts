@@ -139,6 +139,21 @@ export class TileAtlas {
     sp.visible = sp.visible || c.modality === "text";
     this.wordPose = "";  // words re-placed on the next frame
   }
+  /** 291 a: a ring on the cell an ego note landed in -- the craft drawn as atlas cells. */
+  marks = new Map<string, THREE.Sprite>();
+  markCell(ijk: number[], label: string): boolean {
+    const li = this.levels.length - 1, e = this.byKey.get(`${li}:${ijk.join("_")}`);
+    if (!e) return false;
+    const key = ijk.join("_");
+    if (this.marks.has(key)) return true;
+    const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+    const g = cv.getContext("2d")!; g.strokeStyle = "#ffd75e"; g.lineWidth = 5; g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.stroke();
+    const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+    ring.position.copy(e.sp.position); ring.scale.copy(e.sp.scale).multiplyScalar(1.6); ring.renderOrder = 10;
+    (ring as any).userData = { craft: label };
+    this.levels[li].group.add(ring); this.marks.set(key, ring);
+    return true;
+  }
   private setActive(i: number): void { this.active = i; this.levels.forEach((L, k) => { L.group.visible = k === i; L.words.visible = k === i; }); }
 
   /** The tile under the pointer, in the active level. */
@@ -147,7 +162,7 @@ export class TileAtlas {
     const L = this.levels[this.active]; if (!L) return null;
     const r = el.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
-    const hit = this.ray.intersectObjects(L.group.children.filter((o) => o.visible), false)[0];
+    const hit = this.ray.intersectObjects(L.group.children.filter((o) => o.visible && o.userData?.tile), false)[0];
     return hit ? hit.object.userData : null;
   }
 
