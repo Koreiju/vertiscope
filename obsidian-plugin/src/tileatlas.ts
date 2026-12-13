@@ -96,7 +96,7 @@ export class TileAtlas {
   /** 289 c: one streamed diff -> one cell replaced in place. The tile comes INSIDE the diff
    *  (base64), so applying it costs no fetch. Planted `__domvecPlantDiffReload`: every diff
    *  re-fetches the whole manifest, the full-rebuild path this replaces. */
-  streamStats = { diffs: 0, newCells: 0, lastApplyMs: 0, applyMs: [] as number[], latencyMs: [] as number[], reloads: 0, connected: false };
+  streamStats = { refines: 0, fades: 0, diffs: 0, newCells: 0, lastApplyMs: 0, applyMs: [] as number[], latencyMs: [] as number[], reloads: 0, connected: false };
   private es: EventSource | null = null;
   stream(radius: number): void {
     if (this.es) return;
@@ -114,7 +114,8 @@ export class TileAtlas {
         void this.load(radius).then(() => { this.setActive(this.levels.length - 1); this.streamStats.diffs++; });
         return;
       }
-      this.applyDiff(d.cell, d.png_b64, this.levels.length - 1);
+      this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
+      if (d.kind === "refine") this.streamStats.refines++;
       const ms = performance.now() - t0;
       this.streamStats.diffs++; if (d.new_cell) this.streamStats.newCells++;
       this.streamStats.lastApplyMs = ms; this.streamStats.applyMs.push(ms);
@@ -123,7 +124,22 @@ export class TileAtlas {
     });
     this.es.onerror = () => { this.streamStats.connected = false; };
   }
-  applyDiff(c: Cell, png: string | undefined, li: number): void {
+  /** 294 / r3: a refined cell cross-fades (old out, new in, smoothstep over fade_ms) instead of a
+   *  hard swap -- r3's motion audit: hard swaps gave 45 blank gaps and 458 hard pops. The new
+   *  sprite is added at opacity 0; the old one stays until its fade ends. Planted
+   *  `__domvecPlantHardSwap`: the old hard swap. */
+  private fades: { sp: THREE.Sprite; from: number; to: number; t0: number; ms: number; drop: boolean }[] = [];
+  tickFades(now = performance.now()): void {
+    if (!this.fades.length) return;
+    this.fades = this.fades.filter((f) => {
+      const k = Math.min(1, (now - f.t0) / f.ms), e = k * k * (3 - 2 * k);
+      (f.sp.material as THREE.SpriteMaterial).opacity = f.from + (f.to - f.from) * e;
+      if (k < 1) return true;
+      if (f.drop) { f.sp.parent?.remove(f.sp); (f.sp.material as THREE.SpriteMaterial).map?.dispose(); f.sp.material.dispose(); }
+      return false;
+    });
+  }
+  applyDiff(c: Cell, png: string | undefined, li: number, fadeMs = 0): void {
     const key = `${li}:${c.ijk.join("_")}`, old = this.byKey.get(key), Lv = this.levels[li];
     if (!Lv) return;
     if (old) {
@@ -131,11 +147,28 @@ export class TileAtlas {
         Object.assign((old.sp as any).userData, { count: c.count, members: (c as any).members || [], cid: (c as any).cid || "", url: c.url || "" });
         return;
       }
-      Lv.group.remove(old.sp); (old.sp.material as THREE.SpriteMaterial).map?.dispose(); old.sp.material.dispose();
-      if (old.w) { Lv.words.remove(old.w); old.w.element.remove(); this.stats.textCells--; }
+      const fade = fadeMs > 0 && !(window as any).__domvecPlantHardSwap && c.modality !== "text";
+      if (fade) { (old.sp as any).userData = {}; this.fades.push({ sp: old.sp, from: (old.sp.material as THREE.SpriteMaterial).opacity, to: 0, t0: performance.now(), ms: fadeMs, drop: true }); this.streamStats.fades++; }
+      else { Lv.group.remove(old.sp); (old.sp.material as THREE.SpriteMaterial).map?.dispose(); old.sp.material.dispose(); }
+      if (old.w) {
+        const w = old.w; this.stats.textCells--;
+        if (fadeMs > 0 && !(window as any).__domvecPlantHardSwap) {  // words cross-fade too (CSS), no pop
+          w.element.style.transition = `opacity ${fadeMs}ms ease`; w.element.style.opacity = "0"; this.streamStats.fades++;
+          setTimeout(() => { Lv.words.remove(w); w.element.remove(); }, fadeMs);
+        } else { Lv.words.remove(w); w.element.remove(); }
+      }
     } else this.stats.tiles++;
     this.addCell(c, li, png);
     const sp = this.byKey.get(key)!.sp;
+    if (old && fadeMs > 0 && !(window as any).__domvecPlantHardSwap && c.modality !== "text") {
+      const m = sp.material as THREE.SpriteMaterial, target = m.opacity; m.opacity = 0;
+      this.fades.push({ sp, from: 0, to: target, t0: performance.now(), ms: fadeMs, drop: false });
+    }
+    const nw = this.byKey.get(key)!.w;
+    if (old && nw && fadeMs > 0 && !(window as any).__domvecPlantHardSwap) {
+      const el = nw.element; el.style.opacity = "0"; el.style.transition = `opacity ${fadeMs}ms ease`;
+      requestAnimationFrame(() => { el.style.opacity = ""; });
+    }
     sp.visible = sp.visible || c.modality === "text";
     this.wordPose = "";  // words re-placed on the next frame
   }
@@ -276,6 +309,7 @@ export class TileAtlas {
   /** Carter's zoom: coarse grid far away, finer as the camera comes in. */
   updateLod(camera: THREE.Camera, radius: number): void {
     if (!this.levels.length) return;
+    this.tickFades();
     const d = camera.position.length() / radius;
     const want = d > 3 ? 0 : d > 1.6 ? Math.min(1, this.levels.length - 1) : this.levels.length - 1;
     if (want === this.active) return;
