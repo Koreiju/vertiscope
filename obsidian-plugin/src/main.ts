@@ -1565,7 +1565,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           return findFences(text).filter((x) => /^py/.test(x.lang)).map((x) => ({ line: x.openLine, code: cellSource(x.body) }));
         },
         run: (n: string, c: { line: number; code: string }) => this.onRunFence({ lang: "python", code: c.code, line: c.line, path: n, quiet: true } as any),
-        interrupt: (n: string) => this.sidecar.interruptKernel(n),
+        interrupt: (n: string) => (window as any).__domvecPlantStopNoInterrupt ? Promise.resolve(false) : this.sidecar.interruptKernel(n),
       };
       rc = new RunControl(host, note, line);
       rc.onChange = (st) => {
@@ -1652,7 +1652,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (reply.kernel) notes.push(reply.kernel);
     if (reply.evicted) notes.push(`retired ${reply.evicted}'s kernel`);
 
-    const opened = this.runOpened || [];
+    const opened = (window as any).__domvecPlantNoOpenedFence ? [] : (this.runOpened || []);   // planted: opens stay text
     this.runOpened = null;
     const stored = await this.storeOutput(note, req, reply, opened);
     // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.

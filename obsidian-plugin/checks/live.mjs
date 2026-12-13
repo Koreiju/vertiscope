@@ -23071,6 +23071,41 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "NB-PLAY-STOP-FENCE",
+      asks: "276/277: the notebook's play runs every python cell top to bottom; a cell that opens a page gets a live browser fence in its readout; stop interrupts the running cell (KeyboardInterrupt stored) and the control returns to idle. Planted __domvecPlantNoOpenedFence: no fence; planted __domvecPlantStopNoInterrupt: the sleeping cell runs to its end",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const p = app.plugins.plugins["domvec-bridge"];
+          const F = String.fromCharCode(96).repeat(3);
+          const arm = async (plant) => {
+            const path = "domvec-checks/nb play " + (plant || "clean") + " " + Date.now() + ".md";
+            const NL = String.fromCharCode(10);
+            const f = await app.vault.create(path, ["# play", "", F + "python", "browser.go('https://en.wikipedia.org/wiki/Stollen')", F, "", F + "python", "import time", "time.sleep(20)", F, ""].join(NL));
+            if (plant) window[plant] = true;
+            const rc = p.runControl(path, null), t0 = Date.now();
+            try {
+              const play = rc.play();
+              // cells counts FINISHED runs: once the go cell is done, the sleep is running.
+              for (let i = 0; i < 120 && rc.stats.cells < 1; i++) await new Promise((r) => setTimeout(r, 500));
+              await new Promise((r) => setTimeout(r, 3000));
+              await rc.stop(); await play;
+            } finally { if (plant) window[plant] = false; }
+            const ms = Date.now() - t0;
+            await new Promise((r) => setTimeout(r, 600));
+            const text = await app.vault.read(f);
+            await app.vault.trash(f, false);
+            return { plant, ms, cells: rc.stats.cells, state: rc.state,
+                     fence: text.includes(F + "browser" + String.fromCharCode(10) + "https://en.wikipedia.org/wiki/Stollen"),
+                     interrupted: text.includes("KeyboardInterrupt") };
+          };
+          return { clean: await arm(""), noFence: await arm("__domvecPlantNoOpenedFence"), noStop: await arm("__domvecPlantStopNoInterrupt") };
+        })()`, { timeout: 300000 });
+        const pass = !got.error && got.clean.cells === 2 && got.clean.fence && got.clean.interrupted && got.clean.state === "idle"
+          && !got.noFence.fence && !got.noStop.interrupted;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "NB-CRLF-OUTPUT",
       asks: "a cell's readout is written into its note even when the note was saved with CRLF line endings (2026-12-12: the recipe notebook ran every cell and stored nothing, 'i don't see the cell open in the plugin'): onRunFence on a CRLF note leaves an nb-output block under the cell; planted __domvecPlantCrlfStrict: none",
       async run() {
