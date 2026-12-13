@@ -8589,3 +8589,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > when I say "attention" we should still be general to the activation-token if our multimodal fusion does it differently but still subsumed by "activation"
 
 *Read as (295 c), mine: "attention" names the per-token ACTIVATION in general, not one tensor. The token readout is a parameter (the residual l_out-k the atlas is built on, an attention block's attn_out-k, or whatever tap the fusion uses for a modality); "most-activated" is measured on whichever is chosen, and the choice is compared, not assumed.*
+
+### 296. Every original's full detail, deduplicated, in the atlas's volume (2026-12-13)
+
+> so i will note our tesselation and voxel aspect will be replaced so that we have deduplicated and unique features throughout the activation atlas's volume. a key distinction to be made is that we're after an atlas of *all the original detail* from the token activations, meaning the full unique map of each original sample, but in the atlas' 3D topos/field/topography. if speedups (i.e. texture) are advantageous though, somehow (maybe yes/no depending on the nuances of the real aim), you can build them in too
+
+*Read as (296), mine: the voxel tiles go. What is drawn is every original sample's token activations -- ALL its detail, not a top-k: each text token as its word in its snippet, each image patch as its crop -- each placed once at its own activation in the atlas's 3D field/topography, and deduplicated so every feature in the volume is unique (one drawn item per distinct original feature, never the same original repeated across cells). The field stays the foundation that places them. A texture atlas / batched draw is built in only if it serves this aim.*
