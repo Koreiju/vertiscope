@@ -8537,3 +8537,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the craft needs to be an atlas too. accuracy of the atlas itself (consistent with carter's work on continuous feature volumes) must be continuously balanced with real-time/millisecond latency diff streaming of new samples to the activation atlas, researching as necessary
 
 *Read as (291), mine: (a) the ego craft is not left drawn as UMAP orbs over the atlas: its samples are read out like any others, streamed INTO the atlas, and the craft is drawn in the atlas's own form -- the cells its samples occupy; (b) every accuracy gain (Carter-consistent continuous feature volume) is weighed against what it costs the diff stream's latency, measured on both sides, and research fills the gaps.*
+
+> the ego craft has since disappeared, perhaps because you confused the request to mean blending it into the atlas, but I'd rather it still be its own thing like as we had in the umap projector, just with the activation atlas analogue.
+
+*Read as (291 a, corrected), mine: the craft stays its own vehicle with its own orbs, exactly as in the UMAP projector -- not dissolved into the atlas. What changes under the atlas is the SPACE it is laid out in: where the projector placed and coloured each orb by its UMAP place, the atlas analogue places and colours it by the note's place in the ACTIVATION ATLAS (its readout's 3D atlas coordinate).*
