@@ -200,6 +200,22 @@ def release_lease() -> None:
         LEASE.update(held=False, mode="released")
 
 
+def gpu_ok(timeout: float = 5.0) -> bool:
+    """True when the driver can see the GPU (`nvidia-smi -L` answers, exit 0, within
+    `timeout`). Planted `PLANT_GPU_LOST`: reported lost."""
+    if PLANT_GPU_LOST[0]:
+        return False
+    import subprocess
+    try:
+        r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, timeout=timeout)
+        return r.returncode == 0 and b"GPU" in r.stdout
+    except Exception:                                   # noqa: BLE001 -- no driver, no tool, a hang
+        return False
+
+
+PLANT_GPU_LOST = [False]
+
+
 def model(path: Optional[str] = None):
     with _LOCK:
         if _MODEL[0] is None:
@@ -207,12 +223,19 @@ def model(path: Optional[str] = None):
             _free_gpt4all()
             if acquire_lease()["mode"] == "denied":
                 raise RuntimeError("the GPU arbiter did not grant the chat model memory (render or a waiting job holds it)")
+            # A GPU the driver has lost ("Unable to determine the device handle", 2026-12-12)
+            # hangs the CUDA load forever, holding _LOCK, and every chat cell after it
+            # froze on "stop". Probe first; on failure load on the CPU (slow, but answers).
+            gpu = gpu_ok()
+            if not gpu:
+                STATS["cpu_fallback"] = STATS.get("cpu_fallback", 0) + 1
             _MODEL[0] = LlamaCppModel(path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE),
-                                      grammar=None, temperature=0.3, n_ctx=CHAT_CTX)
+                                      grammar=None, temperature=0.3, n_ctx=CHAT_CTX,
+                                      **({} if gpu else {"n_gpu_layers": 0}))
             _t0 = __import__("time").time()
             _MODEL[0]._load()
             STATS["loads"] += 1
-            EVENTS.append(["load", round(_t0 * 1000), round((__import__("time").time() - _t0) * 1000), round(free_vram_mib())]); del EVENTS[:-40]
+            EVENTS.append(["load", round(_t0 * 1000), round((__import__("time").time() - _t0) * 1000), (lambda v: round(v) if v == v and abs(v) != float("inf") else -1)(free_vram_mib())]); del EVENTS[:-40]   # a lost GPU reads inf
             _start_reaper()
         import time
         _LAST_USE[0] = time.time()

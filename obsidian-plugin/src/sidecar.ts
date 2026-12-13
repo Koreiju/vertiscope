@@ -10,6 +10,7 @@
  * goes unnoticed.
  */
 
+import { toolCallIn } from "./chattool";
 import { CaptureResult, ChunkPayload, ChunkPreview, EnactPlan, EnactResult, Health,
          SearchResults, UnfoldResult,
          PlaceResult,
@@ -89,8 +90,30 @@ export class Sidecar {
     try {
       for (;;) { const { done, value } = await rd.read(); if (done) break; const t = dec.decode(value, { stream: true }); if (t) { all += t; onToken(t); } }
     } catch (e) { if (!signal?.aborted) throw e; }
+    // One tool round (2026-12-12: "chat responses are incorrect/inaccurate" -- the model wrote
+    // `Tool: {"browser": {...}}` as text and then described results it never got). A reply
+    // holding a tool call is RUN through /tool_cell, and the model answers again from the
+    // real results. Planted `__domvecPlantChatNoTools`: the call stays text, as before.
+    const call = signal?.aborted || (window as any).__domvecPlantChatNoTools || (opts as any)?.toolRound ? null : toolCallIn(all);
+    if (call) {
+      this.chatToolStats.calls++;
+      let got: any = null;
+      try {
+        const res = await fetch(base + "/tool_cell", { method: "POST", headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
+          body: JSON.stringify({ spec: call, note: opts?.session || "chat" }), signal });
+        got = res.ok ? await res.json() : { error: "tool_cell " + res.status };
+      } catch (e) { got = { error: String(e).slice(0, 200) }; }
+      const results = JSON.stringify(got).slice(0, 6000);
+      onToken("\n\n\u2192 ran " + Object.keys(call)[0] + "\n\n");
+      const again = await this.chatStream(
+        "Tool results for " + JSON.stringify(call) + ":\n" + results +
+        "\n\nAnswer the user's last question from these results only. Quote what they say; if they do not answer it, say so.",
+        context, onToken, signal, { ...(opts || {}), toolRound: true } as any);
+      return all + "\n\n\u2192 ran " + Object.keys(call)[0] + "\n\n" + again;
+    }
     return all;
   }
+  chatToolStats = { calls: 0 };
 
   private url(path: string): string | null {
     const base = this.base().trim().replace(/\/+$/, "");
@@ -986,3 +1009,4 @@ export class Sidecar {
     } catch { return null; }
   }
 }
+
