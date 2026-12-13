@@ -23165,6 +23165,22 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PIC-REST-FLOOR",
+      asks: "2026-12-12 'a lot of chunk nodes are very small': no resting picture draws under 10 px on screen, however far; planted __domvecPlantTinyRest: the floor is off and distant pictures fall below it",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const b = v?.batch || v?.sceneBatch;
+          if (!b?.picturePx) return { error: "no batch" };
+          const cam = v.graph.camera();
+          const arm = async (p) => { window.__domvecPlantTinyRest = p; try { await new Promise((r) => setTimeout(r, 400)); const a = b.picturePx(cam).filter((x) => x.tier === 1).map((x) => x.px).sort((x, y) => x - y); return { n: a.length, min: a[0] }; } finally { window.__domvecPlantTinyRest = false; } };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 20000 });
+        const pass = !got.error && got.clean.n > 0 && got.clean.min >= 10 && got.planted.min < 10;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
