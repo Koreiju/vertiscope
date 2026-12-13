@@ -8507,3 +8507,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > (asked: weighted blend / gradient-free optimisation / unquantized model + gradients) -- clearly this is why I repeat we merit research on this for appropriate time profile while still achieving the base vision
 
 *Read as (287), mine: (a) one preview at a time, steady, in view; (b) the atlas is a single continuous 3D volume -- dense, neighbours joined -- not scattered one-sample voxels; (c) a cell's picture should depict the cell's AVERAGE activation as Carter's icons do, not one dataset image; HOW (blend, gradient-free optimisation, unquantized gradients) is a research question to be answered with a time profile per method before building, while the base vision stands.*
+
+> i'd have ideally chosen the second option, closest to carter's, but we need to keep things in real tim e
+
+*Read as (287 d), mine: the icon method is chosen by Carter-fidelity UNDER a real-time constraint. Measured: one forward pass of the quantized model is ~0.7 s per image (64-patch floor), so per-cell gradient-free optimisation (XDream-style, 500-2,000 passes) is 6-23 min a cell -- not real time. The real-time route is to amortize it: a decoder trained once on our own (activation, patch) pairs maps a cell's mean activation to its icon in milliseconds, scored as Carter's are by re-capturing the icon and measuring how close it lands to the cell mean; optional gradient-free refinement only on the cell being hovered.*
