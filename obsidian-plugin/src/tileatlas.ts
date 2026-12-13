@@ -26,7 +26,7 @@ export class TileAtlas {
   private css: CSS3DRenderer | null = null;
   private wordPose = "";
   active = -1;
-  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, wordRenders: 0, played: 0, lastSound: "", error: "" };
+  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, wordRenders: 0, wordsShown: 0, played: 0, lastSound: "", error: "" };
 
   constructor(scene: THREE.Scene, private base = "http://127.0.0.1:8890/atlas/carter3d") {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
@@ -170,15 +170,26 @@ export class TileAtlas {
     if (L && cam.isPerspectiveCamera) {
       const near = every ? L.words.children : [...L.words.children]
         .map((o) => [o, o.position.distanceToSquared(cam.position)] as const).sort((a, b) => a[1] - b[1]);
-      if (!every) (near as any[]).forEach(([o], i) => (o.visible = i < MAX_WORDS));
-      else for (const o of L.words.children) o.visible = true;
       const k = h / (2 * Math.tan((cam.fov * Math.PI) / 360));  // screen px per world unit at distance 1
       const edge = (2 * 300) / L.resolution;
-      for (const o of L.words.children) {
-        if (!o.visible) continue;
+      // 288: nearest first, a word block is drawn only if its screen box misses every block
+      // already drawn -- stacked blocks read as a grey smear. Planted `__domvecPlantWordOverlap`.
+      const overlap = !!(window as any).__domvecPlantWordOverlap, boxes: number[][] = [], v = new THREE.Vector3();
+      let shown = 0;
+      if (every) for (const o of L.words.children) { o.visible = true; o.scale.setScalar(edge / WORD_PX); }
+      else for (const [o] of near as any[]) {
+        o.visible = false;
+        if (shown >= MAX_WORDS) continue;
+        v.copy(o.position).project(cam);
+        if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
         const d = Math.max(1, o.position.distanceTo(cam.position));
-        o.scale.setScalar(tiny ? edge / WORD_PX : Math.max(edge / WORD_PX, (MIN_FONT / 13) * (d / k)));
+        const s = tiny ? edge / WORD_PX : Math.max(edge / WORD_PX, (MIN_FONT / 13) * (d / k));
+        o.scale.setScalar(s);
+        const bw = WORD_PX * s * k / d, bh = bw * 0.4, x = (v.x + 1) / 2 * w - bw / 2, y = (1 - v.y) / 2 * h - bh / 2;
+        if (!overlap && boxes.some((b) => x < b[2] && b[0] < x + bw && y < b[3] && b[1] < y + bh)) continue;
+        boxes.push([x, y, x + bw, y + bh]); o.visible = true; shown++;
       }
+      this.stats.wordsShown = shown;
     }
     this.css.render(this.words, camera);
   }
