@@ -23240,6 +23240,64 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-WORDS-VISIBLE",
+      asks: "285 e: atlas words are the actual text, drawn as DOM type in the scene and readable where the atlas is framed (user 2026-12-13: 'invisible activations' -- 0 of 485 words showed, then 1-2 px type): every word on screen in the framed atlas is at least 9 px; planted __domvecPlantTinyWords: words shrink to their voxel, under 3 px",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas;
+          if (!T?.stats.textCells) return { error: "no text cells" };
+          const arm = async (p) => {
+            window.__domvecPlantTinyWords = p;
+            try {
+              v.setAtlasOn(false); v.graph.cameraPosition({ x: 56, y: 470, z: 39 }, { x: 0, y: 900, z: 0 }, 0); v.setAtlasOn(true);
+              await new Promise((r) => setTimeout(r, 800));
+              const lay = document.querySelector(".domvec-atlas-wordlayer")?.getBoundingClientRect();
+              if (!lay) return { error: "no word layer" };
+              const on = [...document.querySelectorAll(".domvec-atlas-words")].filter((d) => { const r = d.getBoundingClientRect();
+                return r.width > 0 && r.right > lay.left && r.left < lay.right && r.bottom > lay.top && r.top < lay.bottom; });
+              const px = on.map((d) => d.getBoundingClientRect().width / 200 * 13).sort((a, b) => a - b);
+              return { onScreen: on.length, minFontPx: +(px[0] || 0).toFixed(1), medianFontPx: +(px[px.length >> 1] || 0).toFixed(1),
+                       inLayer: document.querySelector(".domvec-atlas-wordlayer").parentElement.tagName };
+            } finally { window.__domvecPlantTinyWords = false; }
+          };
+          return { textCells: T.stats.textCells, clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.onScreen > 10 && c.minFontPx >= 8.5 && c.inLayer !== "CANVAS" && p.medianFontPx < 3;
+        return { pass, evidence: got };
+      },
+    },
+    {
+      id: "ATLAS-NO-PAD",
+      asks: "285: under the atlas the only sound is a cell's own recording (user 2026-12-13: 'the audio is ... still incorrectly coming from the umap-projected arps'): hovering a graph node with the atlas on plays no UMAP pad chord; planted __domvecPlantPadUnderAtlas: it plays",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { error: "no graph" };
+          const node = v.graph.graphData().nodes.find((n) => n.hsv && /^[0-9a-f]{16}$/.test(String(n.id)));
+          if (!node) return { error: "no chunk node with a colour" };
+          v.setAtlasOn(true); window.__domvecPlantPadUnderAtlas = ${planted};
+          const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
+          v.lastPointerEvent = new MouseEvent("mousemove", { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+          const t0 = v.hoverStats.tones || 0;
+          try {
+            v.hoverPanel(node);
+            for (let k = 0; k < 20 && (v.hoverStats.tones || 0) === t0; k++) await new Promise((r) => setTimeout(r, 150));
+            return { planted: ${planted}, atlasOn: v.atlasOn, tones: (v.hoverStats.tones || 0) - t0 };
+          } finally {
+            window.__domvecPlantPadUnderAtlas = false;
+            try { v.hoverPanel(null); } catch {}
+            document.querySelectorAll(".hover-popover").forEach((p) => p.dispatchEvent(new MouseEvent("mouseleave")));
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        })()`, { timeout: 30000 });
+        const clean = await arm(false), planted = await arm(true);
+        const pass = !clean.error && clean.atlasOn && clean.tones === 0 && planted.tones > 0;
+        return { pass, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "ATLAS-CELL-SOUND",
       asks: "284: an atlas cell sounds as the REAL audio associated with its activations -- a cell holding an audio window serves that recording and hovering it plays it (not a synthesized tone); planted __domvecPlantToneOnly: the recording is ignored, nothing plays",
       async run() {

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { requestUrl } from "obsidian";
+import { CSS3DRenderer, CSS3DSprite } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 
 /**
  * 282: Carter et al. 2019 reproduced in 3D on our quantized model (activation-atlas
@@ -8,14 +9,22 @@ import { requestUrl } from "obsidian";
  * Carter's precision is the tiles, and a Gaussian over them is what lost it.
  * Planted `__domvecPlantBlurTiles`: tiles drawn with mipmapped linear filtering at half size.
  */
-type Cell = { ijk: number[]; centre: number[]; count: number; density: number; tile: string };
+type Cell = { ijk: number[]; centre: number[]; count: number; density: number; tile: string; modality?: string; text?: string; sound?: string; url?: string };
 type Level = { resolution: number; cells: Cell[] };
+
+const WORD_PX = 200;  // CSS width of one word block; scaled to one voxel in the scene
+const MIN_FONT = 9;  // px: the smallest a word is ever drawn on screen
 
 export class TileAtlas {
   group = new THREE.Group();
-  levels: { resolution: number; group: THREE.Group }[] = [];
+  levels: { resolution: number; group: THREE.Group; words: THREE.Group }[] = [];
+  /** 285 e: words are drawn as the ACTUAL text (DOM type placed in 3D), never as a picture of
+   *  a card -- the cards read as a third kind of image. Pictures that contain lettering stay
+   *  pictures. Planted `__domvecPlantTextCards`: words drawn as rendered card images again. */
+  words = new THREE.Scene();
+  private css: CSS3DRenderer | null = null;
   active = -1;
-  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, played: 0, lastSound: "", error: "" };
+  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, played: 0, lastSound: "", error: "" };
 
   constructor(scene: THREE.Scene, private base = "http://127.0.0.1:8890/atlas/carter3d") {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
@@ -31,20 +40,37 @@ export class TileAtlas {
       const half = Math.max(...[0, 1, 2].map((k) => (ext[k + 3] - ext[k]) / 2)) || 1;
       for (const L of man.levels as Level[]) {
         const g = new THREE.Group(); g.visible = false;
+        const words = new THREE.Group(); words.visible = false;
         const edge = (2 * radius) / L.resolution;  // one voxel, edge to edge like Carter's grid
+        const asText = !(window as any).__domvecPlantTextCards;
         for (const c of L.cells) {
-          const mat = new THREE.SpriteMaterial({ transparent: true, opacity: 0.35 + 0.65 * Math.sqrt(c.density), depthWrite: false });
+          const opacity = 0.35 + 0.65 * Math.sqrt(c.density);
+          const mat = new THREE.SpriteMaterial({ transparent: true, opacity, depthWrite: false });
           const sp = new THREE.Sprite(mat);
           sp.visible = false;  // shown when its picture lands
           sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
           const blur = (window as any).__domvecPlantBlurTiles;
           sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
-          (sp as any).userData = { tile: c.tile, count: c.count, sound: (c as any).sound || null, text: (c as any).text || "", url: (c as any).url || "" };
+          (sp as any).userData = { tile: c.tile, count: c.count, sound: c.sound || null, text: c.text || "", url: c.url || "", modality: c.modality || "", cid: (c as any).cid || "" };
           g.add(sp);
-          void this.texture(c.tile, sp, !!blur);
+          if (asText && c.modality === "text" && c.text) {
+            // The words themselves. The sprite stays, drawing nothing, so hover and sound still find the cell.
+            mat.opacity = 0; sp.visible = true;
+            const div = document.createElement("div");
+            div.className = "domvec-atlas-words";
+            div.textContent = c.text.split(/\s+/).slice(0, 12).join(" ") + (c.text.split(/\s+/).length > 12 ? " …" : "");
+            div.style.cssText = `width:${WORD_PX}px;font:13px/1.25 var(--font-text, serif);color:#f2efe8;opacity:${opacity.toFixed(2)};` +
+              "pointer-events:none;overflow:hidden;max-height:" + WORD_PX + "px;text-shadow:0 0 3px #000";
+            const w = new CSS3DSprite(div);
+            w.position.copy(sp.position);
+            w.scale.setScalar(edge / WORD_PX);  // the text block spans one voxel, like a tile
+            words.add(w);
+            this.stats.textCells++;
+          } else void this.texture(c.tile, sp, !!blur);
         }
         this.group.add(g);
-        this.levels.push({ resolution: L.resolution, group: g });
+        this.words.add(words);
+        this.levels.push({ resolution: L.resolution, group: g, words });
         this.stats.tiles += L.cells.length;
       }
       this.stats.levels = this.levels.length;
@@ -106,7 +132,44 @@ export class TileAtlas {
     } catch { this.stats.failed++; }
   }
 
-  setVisible(on: boolean): void { this.group.visible = on; }
+  setVisible(on: boolean): void {
+    this.group.visible = on;
+    if (this.css) this.css.domElement.style.display = on ? "" : "none";
+  }
+
+  /** Draw the words over the WebGL canvas, from the same camera, every atlas frame. */
+  renderWords(camera: THREE.Camera, host: HTMLElement): void {
+    if (!this.stats.textCells) return;
+    if (!this.css) {
+      this.css = new CSS3DRenderer();
+      const d = this.css.domElement;
+      d.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
+      d.className = "domvec-atlas-wordlayer";
+      // Beside the canvas, never inside it: a <canvas> renders none of its children (0 of 485 words showed).
+      const box = host.tagName === "CANVAS" ? host.parentElement! : host;
+      if (getComputedStyle(box).position === "static") box.style.position = "relative";
+      box.appendChild(d);
+    }
+    const w = host.clientWidth, h = host.clientHeight;
+    const sz = this.css.getSize();
+    if (sz.width !== w || sz.height !== h) this.css.setSize(w, h);
+    // A word block shrinks with its voxel to 1-2 px type at the framed distance -- "invisible
+    // activations" (user, 2026-12-13). Floor: never under MIN_FONT px on screen. Planted
+    // `__domvecPlantTinyWords`: no floor.
+    const L = this.levels[this.active], cam = camera as THREE.PerspectiveCamera;
+    if (L && cam.isPerspectiveCamera) {
+      const tiny = !!(window as any).__domvecPlantTinyWords;
+      const k = h / (2 * Math.tan((cam.fov * Math.PI) / 360));  // screen px per world unit at distance 1
+      const edge = (2 * 300) / L.resolution;
+      for (const o of L.words.children) {
+        const d = Math.max(1, o.position.distanceTo(cam.position));
+        o.scale.setScalar(tiny ? edge / WORD_PX : Math.max(edge / WORD_PX, (MIN_FONT / 13) * (d / k)));
+      }
+    }
+    this.css.render(this.words, camera);
+  }
+
+  dispose(): void { this.css?.domElement.remove(); this.css = null; }
 
   /** Carter's zoom: coarse grid far away, finer as the camera comes in. */
   updateLod(camera: THREE.Camera, radius: number): void {
@@ -114,7 +177,7 @@ export class TileAtlas {
     const d = camera.position.length() / radius;
     const want = d > 3 ? 0 : d > 1.6 ? Math.min(1, this.levels.length - 1) : this.levels.length - 1;
     if (want === this.active) return;
-    this.levels.forEach((l, i) => (l.group.visible = i === want));
+    this.levels.forEach((l, i) => { l.group.visible = i === want; l.words.visible = i === want; });
     this.active = want;
     this.stats.activeResolution = this.levels[want].resolution;
     this.stats.visibleTiles = this.levels[want].group.children.length;

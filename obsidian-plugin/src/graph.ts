@@ -3907,7 +3907,8 @@ export class GraphView extends ItemView {
       const pay: any = await this.chunkPayload(target.id);
       if (!(pay && pay.lines && pay.lines.length) && !getSnapshot(target.id)) { this.hoverStats.empty_skipped++; return; }
       if (this.hoverBbPending) { this.hoverStats.moved_on = (this.hoverStats.moved_on || 0) + 1; return; }   // the pointer moved on meanwhile
-      { const t = padTo(target.hsv); if (t) { this.hoverStats.tones = (this.hoverStats.tones || 0) + 1; this.hoverStats.lastHz = t.root; } }   // 268, 274: the pad glides to this node's chord
+      // Under the atlas the only sound is a cell's own recording (285): the UMAP pad stays silent. Planted `__domvecPlantPadUnderAtlas`.
+      if (!this.atlasOn || (window as any).__domvecPlantPadUnderAtlas) { const t = padTo(target.hsv); if (t) { this.hoverStats.tones = (this.hoverStats.tones || 0) + 1; this.hoverStats.lastHz = t.root; } }   // 268, 274: the pad glides to this node's chord
       if (!this.plantHoverBillboard) { await this.previewNode(target); return; }
       this.hoverBb = target.id;
       await this.openBillboard(target, false, true);
@@ -9290,13 +9291,13 @@ export class GraphView extends ItemView {
       this.tileAtlas = new TileAtlas(graph.scene());
       void this.tileAtlas.load(ATLAS_RADIUS).then(() => this.setAtlasOn(this.atlasOn));
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
         if (this.tileAtlas?.stats.tiles) {
           const t = this.tileAtlas.pick(e.clientX, e.clientY, graph.camera(), el), key = t ? t.tile : "";
-          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: key, url: t.url, text: t.text }); } else this.leavePreview(); }
+          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: (t.cid && !(window as any).__domvecPlantTilePreview) ? t.cid : key, url: t.url, text: t.text }); }  // 285 h: the sample's own web chunk else this.leavePreview(); }
           return;
         }
         const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
