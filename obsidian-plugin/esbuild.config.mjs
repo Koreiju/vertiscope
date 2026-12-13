@@ -121,6 +121,7 @@ const CODEMIRROR = [
 const ctx = await esbuild.context({
   entryPoints: ["src/main.ts"],
   bundle: true,
+  loader: { ".md": "text" },
   external: ["obsidian", "electron", ...CODEMIRROR, ...builtins],
   format: "cjs",
   target: "es2018",

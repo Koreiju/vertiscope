@@ -28,16 +28,7 @@ PLANT_NO_TOOL_CELL = [False]
 
 #: Default system prompt carried in `domvec/ego.md` (`## System prompt`) and
 #: inherited by every ` ```chat ` cell unless overridden (`G-452`, PLUGIN_GOAL 201).
-DEFAULT_EGO_SYSTEM_PROMPT = (
-    "You operate inside an interactive Obsidian markdown + 3D/2D cell graph.\n"
-    "Fences are the tools (252): write ```python cells that call the fence API "
-    "(domvec/fence_api.py) -- Search.query('...', k=5), Browser.go(url), Browser.chunks, "
-    "chunk.find('search').fill('...'), .click(), Browser.wait_for('...'), Vault.read('/note.md'), Chat.ask('...').\n"
-    "- ```browser\\nhttps://...\\n``` for a live web browser cell.\n"
-    "- ```chat ... ``` for a multi-turn local model cell.\n"
-    "Never write ```tool or ```chunk blocks: they are deprecated.\n"
-    "Link cells in prose with standard markdown links `[cell title](path/to/cell.md)`."
-)
+DEFAULT_EGO_SYSTEM_PROMPT = (__import__("pathlib").Path(__file__).with_name("ego_prompt.md")).read_text(encoding="utf8").strip()  # 279: one prompt, shared with the plugin
 
 TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
     "browser": {

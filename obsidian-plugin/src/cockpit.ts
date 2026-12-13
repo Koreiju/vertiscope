@@ -20,15 +20,9 @@ const DOCKED_KEY = "domvec-cockpit-on-plane";
 
 /** Default ego system prompt (`G-452`): how a model writes cells. Fences are the
  *  tooling (252): a routine is code in an ordinary fence over the plugin's API. */
-export const DEFAULT_EGO_SYSTEM_PROMPT = [
-  "You operate inside an Obsidian markdown notebook.",
-  "Interactive cells are plain fenced blocks:",
-  "- ```python : code cell with minimal APIs (`Browser.chunks`, `Browser.chain()`, `Search.query()`, `Chat.ask()`) and cross-notebook variables.",
-  "- ```chunk : a patricia-trie web chunk (the page form with the cursor outside, its markdown inside).",
-  "- ```browser : an embedded web browser (`url` on line 1).",
-  "- ```chat : a multi-turn local chat grounded in pinned chunks and upstream cells.",
-  "Act on the workspace by writing one short ```python routine.",
-].join("\n");
+// 279: one prompt, shared with the sidecar (bundled as text).
+import EGO_PROMPT from "../../domvec/ego_prompt.md";
+export const DEFAULT_EGO_SYSTEM_PROMPT = String(EGO_PROMPT).trim();
 
 const BT3 = "`".repeat(3);
 
