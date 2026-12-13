@@ -55,6 +55,10 @@ Source: 268, 269, 274, 275 (3). State: `docs/PROJECTOR_SOUND.md`.
 | 3.2 | **Embedding spectrum** (16 bands) as timbre | built, live in data (215 nodes) | heard; int8 robustness test green (it is) |
 | 3.3 | **Materials** from the projector's channels | live (hsv 3..5 -> PBR) | material check on the fallback path (user: "missing the materials projector addon") |
 | 3.4 | **High-detail textures** from the spectrum and research | open | per-node procedural texture from hsv[10..25]; two nodes with different spectra render visibly different textures (pixel diff), planted uniform arm identical |
+| 3.6 | (after the atlas -- user, 2026-12-12) **Colours pop** (281: "the bland color issue") | open | saturation/value spread per modality measured; planted desaturate arm reads lower |
+| 3.7 | **Arpeggiated pad** over the chord (281) | open | notes stepped from projector dims; constant voice count |
+| 3.8 | **Reflectiveness and luminosity as dimensions** (281) | open | metalness/roughness and emissive each driven by a projector channel; check reads them back per node |
+| 3.9 | **Glass, never transparent** (281) | open | no node with opacity < 0.9; glassy nodes use transmission + IOR (dense lensing); planted transparent arm caught |
 | 3.5 | **Colours stay true** | live (spectrum moved out of pattern slots) | a check that hsv[6..9] stay null or glyph-derived |
 
 ## 4. Bug fixes, regularly
