@@ -8565,3 +8565,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > I'm also still not seeing activation atlas-ness from the set of pictures, and I have continued to specify that we're looking for a continuous volume field like carter's
 
 *Read as (293), mine: the atlas must read as a FIELD -- every voxel in the occupied region filled, neighbouring icons touching and changing smoothly, as Carter's grid is filled with the averaged activation of each cell -- not scattered sample tiles over black (64^3 left 99% of voxels empty: 2,339 of 262,144). Each field voxel shows the sample nearest the kernel-weighted MEAN activation around it. "The finest grid" (286) is read as the finest grid at which the field is still continuous.*
+
+> rasterized gaussian splats vs kernel weighted means?
+
+> furthermore, how we could possibly explore efficient diffusion-based activation-seeking (precision, accuracy, fullness, centeredness, in multimodal and continuous volume-fields) at runtime for diff-based streaming etc, where we could watch the feature diffusion optimizing/happening in real time as it refines its updates.
+
+*Read as (294), mine: (a) compare blending in activation space (kernel-weighted means, Carter's) against blending in pixel space (rasterized Gaussian splats), on fidelity, continuity and diff cost; (b) research an iterative, diffusion-style activation-seeking process that runs at runtime over the multimodal volume field -- each step refining cells toward precision (icon lands on its activation), accuracy, fullness (no empty interior), centeredness (icon near the cell's mean) -- emitting each step as streamed diffs so the reader WATCHES the field refine. No downloads (290): only our own model, samples and code.*
