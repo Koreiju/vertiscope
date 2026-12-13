@@ -119,6 +119,12 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
+  /** ATLAS_SYNESTHESIA S2: what one cell IS to each sense, from the app's own mappings (for checks). */
+  senses(c: SplatCell): { rgb: number[]; hz: number; latent: number[] } {
+    const z = (c.splat?.latent as number[]) || [];
+    const col = latentColour(z);
+    return { rgb: [col.r, col.g, col.b], hz: toneHz(z), latent: z };
+  }
   stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0, spreadRadiusRatio: 0, lensLabels: 0 };
   cells: SplatCell[] = [];
   radius = 1;
