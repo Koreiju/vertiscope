@@ -23208,6 +23208,30 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-CELL-SOUND",
+      asks: "284: an atlas cell sounds as the REAL audio associated with its activations -- a cell holding an audio window serves that recording and hovering it plays it (not a synthesized tone); planted __domvecPlantToneOnly: the recording is ignored, nothing plays",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas;
+          if (!T) return { error: "no tile atlas" };
+          const cells = []; T.group.traverse((o) => { if (o.userData?.sound) cells.push(o.userData); });
+          if (!cells.length) return { error: "no cell carries a recording", tiles: T.stats.tiles };
+          const c = cells[0], res = await fetch(T.base + "/" + c.sound), bytes = (await res.arrayBuffer()).byteLength;
+          const arm = async (p) => {
+            window.__domvecPlantToneOnly = p;
+            try { const n0 = T.stats.played, ok = T.play(c); await new Promise((r) => setTimeout(r, 400));
+                  return { played: ok, counted: T.stats.played - n0, running: ok ? !T.playing.paused : false }; }
+            finally { window.__domvecPlantToneOnly = false; T.playing?.pause(); }
+          };
+          return { withSound: cells.length, http: res.status, bytes, clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && got.http === 200 && got.bytes > 1000 && c.played && c.counted === 1 && c.running && !p.played && p.counted === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
