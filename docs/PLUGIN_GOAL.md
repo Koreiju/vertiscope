@@ -8511,3 +8511,11 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > i'd have ideally chosen the second option, closest to carter's, but we need to keep things in real tim e
 
 *Read as (287 d), mine: the icon method is chosen by Carter-fidelity UNDER a real-time constraint. Measured: one forward pass of the quantized model is ~0.7 s per image (64-patch floor), so per-cell gradient-free optimisation (XDream-style, 500-2,000 passes) is 6-23 min a cell -- not real time. The real-time route is to amortize it: a decoder trained once on our own (activation, patch) pairs maps a cell's mean activation to its icon in milliseconds, scored as Carter's are by re-capturing the icon and measuring how close it lands to the cell mean; optional gradient-free refinement only on the cell being hovered.*
+
+### 288. A visual-feature atlas, not image billboards; fidelity needs research (2026-12-13)
+
+> hover previews are broken, and we can still improve the quality of our carter-like alignment VS latency based speedups
+
+> weird bounding boxes on images, I'm not seeing the visual feature atlas, still a bunch of image billboards, and the images seem to be inaccurate to their activation samples, thus meriting deeper research
+
+*Read as (288), mine: (a) the yellow patch outlines go; (b) a cell must draw the FEATURE its activation encodes -- Carter's icon of the cell mean -- not a photo crop; (c) how faithfully a drawn image matches its activation is measured (re-capture cosine against the cell mean, with a null of random images) before any picture method is trusted; (d) alignment arms are chosen by quality per unit of build time.*
