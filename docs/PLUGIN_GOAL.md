@@ -8487,3 +8487,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > chunk previews incorrect for their assigned patches, they're supposed to be the originally sampled web chunks... if there is an opportunity to create a multimodal note previous from the activation atlas samples themselves (image, text, and audio in a notebook cell, if these are regularly computed), that might be worth a preview as the attached image would suggest, with the originating chunk samples as linked note preview peripheral to the activation chunk's note, but as linked notes (basically a preview form of graph-based multi-note links but only for preview, persisting the graph if selected)
 
 *Read as (285 f-h), mine: (f) a picture tile must show what its activation saw (the exact patch); (g) research, ours and new, is cross-checked before choosing an alignment; (h) hovering an atlas cell previews the ORIGINAL web chunk(s) its samples came from -- not the tile file -- and, where the cell's samples are computed, a multimodal note of the cell itself (its image, text and audio together, as a notebook cell would hold them), with the originating chunks shown as linked note previews around it: a preview-only graph of note links that persists as a real graph only if the reader selects it.*
+
+### 286. One atlas grid: the finest (2026-12-13)
+
+> is it true our activation atlas presents different chunks at different zoom scales? Let's constrain to just the finest-most zoom scale going forward for compute efficiency and staying the purest as we can to Carter for now.
+
+*Read as (286), mine: yes -- each of the 16/32/64 grids showed its own representative per voxel and zoom swapped between them. From now on the atlas is built and drawn at the finest grid only: one sample per voxel, the same at every zoom.*
