@@ -8909,9 +8909,26 @@ export class GraphView extends ItemView {
     this.tileAtlas?.setVisible(on);
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
     if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn && !this.tileAtlas?.stats.tiles));
-    if (on) this.hideUnderAtlas();
+    if (on) { this.hideUnderAtlas(); this.frameAtlas(); }
     else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
+  }
+  /** The atlas sits around the origin; a camera left facing a page's chunks out at y~800 had
+   *  all 606 tiles BEHIND it (user screenshot: "invisible atlases"). If no tile is in front of
+   *  the camera, fly to face the atlas from where the camera is. Planted `__domvecPlantNoAtlasFrame`. */
+  frameAtlas(): boolean {
+    const T = this.tileAtlas, g = this.graph;
+    if (!T?.stats.tiles || !g || (window as any).__domvecPlantNoAtlasFrame) return false;
+    const cam = g.camera(); cam.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    for (const L of T.levels) for (const s of L.group.children) {
+      v.copy(s.position).project(cam);
+      if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) return false;  // some tile already in view
+    }
+    const p = cam.position.clone(), d = p.length() > 1 ? p.normalize() : new THREE.Vector3(0, 0, 1);
+    d.multiplyScalar(ATLAS_RADIUS * 2.4);
+    g.cameraPosition({ x: d.x, y: d.y, z: d.z }, { x: 0, y: 0, z: 0 }, 0);
+    return true;
   }
   /** 261: the atlas is toggled AGAINST the UMAP view. Everything drawn in the scene but
    *  the atlas and the ego craft is hidden -- re-applied every atlas frame, because the

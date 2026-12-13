@@ -23208,6 +23208,38 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-IN-VIEW",
+      asks: "the atlas is never invisible when on (user screenshot 2026-12-13: a page's chunk view left the camera facing away, all 606 tiles behind it): turning it on with the camera looking away puts tiles in view; planted __domvecPlantNoAtlasFrame: none in view",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = v?.tileAtlas, g = v?.graph;
+          if (!T?.stats.tiles) return { error: "no tiles loaded" };
+          const cam = g.camera(), was = { p: cam.position.clone(), on: v.atlasOn };
+          const inView = () => { cam.updateMatrixWorld(); let n = 0; const P = cam.position.constructor;
+            for (const s of T.levels[T.active >= 0 ? T.active : 0].group.children) { const q = new P().copy(s.position).project(cam);
+              if (s.visible && q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1) n++; } return n; };
+          const arm = async (p) => {
+            window.__domvecPlantNoAtlasFrame = p;
+            try {
+              v.setAtlasOn(false);
+              g.cameraPosition({ x: 56, y: 470, z: 39 }, { x: 0, y: 900, z: 0 }, 0);  // the screenshot's pose: facing away
+              await new Promise((r) => setTimeout(r, 300));
+              const before = inView();
+              v.setAtlasOn(true); T.updateLod(cam, 300);
+              await new Promise((r) => setTimeout(r, 300));
+              return { before, after: inView() };
+            } finally { window.__domvecPlantNoAtlasFrame = false; }
+          };
+          try { return { clean: await arm(false), planted: await arm(true) }; }
+          finally { v.setAtlasOn(was.on); }
+        })()`, { timeout: 30000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.before === 0 && c.after > 50 && p.after === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "ATLAS-CELL-SOUND",
       asks: "284: an atlas cell sounds as the REAL audio associated with its activations -- a cell holding an audio window serves that recording and hovering it plays it (not a synthesized tone); planted __domvecPlantToneOnly: the recording is ignored, nothing plays",
       async run() {
