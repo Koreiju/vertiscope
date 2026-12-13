@@ -8437,3 +8437,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > sorry, didn't mean to stop, just wanted to remind of the bland color issue and the pivot to the arp pad chord sound embedding projector dimensions along with material-textures from *all* of our research (macromaterials and material effects like reflectiveness, luminosity will be a dimension, and assurances that glassy replaces fully transparent with very dense lensing, things that make the modalities of our materials and overall projector really 'pop')
 
 *Read as (281), mine: on the UMAP projector (not the atlas): colours are still bland (open bug); sound is an arpeggiated pad over chords from projector dims; materials span macromaterials with reflectiveness and luminosity (emissive) as their own dimensions; no node is fully transparent -- "glassy" means transmission with strong refraction (dense lensing); the goal is modalities that read apart at a glance. User, same day: "just an addendum for after we're done completely with the activation atlas."*
+
+> the arp attack/sustain/decay and wavetables should be another differentiating factor on sound, but with all sounds getting a roomy reverb.
+
+*Read as: envelope (attack/decay/sustain) and wavetable choice become sound dimensions that tell nodes apart; one shared roomy reverb on everything. Same deferral.*
