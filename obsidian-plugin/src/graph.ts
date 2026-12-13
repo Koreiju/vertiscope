@@ -7777,7 +7777,10 @@ export class GraphView extends ItemView {
       // sphere `pageScale`, and EVERY drawn picture is capped on screen by
       // `presentMaxPx` so distant page icons and detail images never blow up.
       const picPs = n.level === "page" && !this.plantSmallPages ? Math.min(this.pageScale, 1.4) : 1;
-      const half = billboardEdge(shown && !this.plantTinyReveal ? n : sized, relSize) / 2 * this.nodeScale * picPs;
+      let half = billboardEdge(shown && !this.plantTinyReveal ? n : sized, relSize) / 2 * this.nodeScale * picPs;
+      // A picture never draws smaller than the orb it replaces (2026-12-12: "a lot of chunk nodes
+      // are very small" -- revealed panels at their own val were ~4x under the one-size orbs).
+      if (!this.plantTinyReveal) half = Math.max(half, Math.cbrt(Math.max(sized.val ?? 1, 1e-9)) * relSize * this.nodeScale * ps);
       if (willShow)
         return { half, translucent: false, alpha: 0.95, color: n.color || "#888888", picture: src };
       if (one) return { half: Math.cbrt(sized.val) * relSize * this.nodeScale * ps, translucent: false, alpha: 1, color: n.color || "#888888" };

@@ -730,6 +730,185 @@ class _ChunkCollection:
         u = self._url or self._browser.url or "(no active page)"
         return f"ChunkCollection(url={u!r}, count={len(self)})"
 
+# -- 280: a page as a BeautifulSoup tree. The trie IS the tree: a tag's children are the
+# captured addresses one xpath step below it. Chunks stay underneath; nothing here is new state.
+_LINK = _gym_re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
+_IMG = _gym_re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+_STEP = _gym_re.compile(r"\[\d+\]$")
+
+
+def _plain(t):
+    """A trie line as a reader sees it: link and image syntax, heading marks, button parens gone."""
+    t = _IMG.sub(lambda m: m.group(1), str(t or ""))
+    t = _LINK.sub(lambda m: m.group(1), t)
+    t = _gym_re.sub(r"^#{1,6}\s+|^\[[ xX]?\]\s*", "", t.strip())
+    m = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
+    return m.group(1) if m else t
+
+
+def _hit(want, got):
+    """bs4 matching: None matches all, a list any of, a str case-insensitive regex search."""
+    if want is None:
+        return True
+    if isinstance(want, (list, tuple, set)):
+        return any(_hit(w, got) for w in want)
+    return got is not None and _gym_re.search(str(want), str(got), _gym_re.I) is not None
+
+
+class Tag:
+    """One element of a captured page. Read it like BeautifulSoup (name, text, ["href"],
+    find, find_all, parent, children); act on it with click() and fill(value)."""
+
+    def __init__(self, page, xpath):
+        self.page, self.xpath = page, xpath
+        self.name = _STEP.sub("", xpath.rsplit("/", 1)[-1]) or "html"
+
+    @property
+    def lines(self):
+        return self.page._own.get(self.xpath, [])
+
+    @property
+    def address(self):
+        return self.page.url + "|" + self.xpath
+
+    @property
+    def attrs(self):
+        a = {}
+        for l in self.lines:
+            t = str(l.get("text") or "")
+            m = _IMG.search(t)
+            if m:
+                a.setdefault("src", m.group(2)); a.setdefault("alt", m.group(1))
+            m = _LINK.search(t)
+            if m:
+                a.setdefault("href", _up.urljoin(self.page.url, m.group(2)))
+        return a
+
+    def __getitem__(self, k):
+        return self.attrs[k]
+
+    def get(self, k, default=None):
+        return self.attrs.get(k, default)
+
+    @property
+    def string(self):
+        """This element's own text, without its children's."""
+        return "\n".join(p for p in (_plain(l.get("text")) for l in self.lines) if p)
+
+    @property
+    def text(self):
+        return self.get_text()
+
+    def get_text(self, sep="\n"):
+        return sep.join(s for s in (t.string for t in [self, *self.descendants]) if s)
+
+    @property
+    def children(self):
+        return [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])]
+
+    @property
+    def descendants(self):
+        for c in self.children:
+            yield c
+            yield from c.descendants
+
+    @property
+    def parent(self):
+        up = self.xpath.rsplit("/", 1)[0]
+        return self.page._tags.get(up)
+
+    def find_all(self, name=None, string=None, limit=None, **attrs):
+        """Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes")."""
+        out = []
+        for t in self.descendants:
+            if _hit(name, t.name) and _hit(string, t.string if string is not None else "") and all(_hit(v, t.get(k)) for k, v in attrs.items()):
+                out.append(t)
+                if limit and len(out) >= limit:
+                    break
+        return out
+
+    def find(self, name=None, string=None, **attrs):
+        got = self.find_all(name, string, 1, **attrs)
+        return got[0] if got else None
+
+    def _control(self):
+        for t in [self, *self.descendants]:
+            for l in t.lines:
+                if l.get("control"):
+                    return str(l.get("key") or "")
+        raise LookupError("nothing to act on under " + repr(self))
+
+    def click(self):
+        """Press this element (or the first control inside it) on the live page."""
+        return _domvec_live({"act": {"address": self._control(), "value": None}})
+
+    def fill(self, value):
+        """Type `value` into this field (or the first field inside it)."""
+        return _domvec_live({"act": {"address": self._control(), "value": str(value)}})
+
+    def __repr__(self):
+        t = self.text.replace("\n", " ")
+        return "<%s %r>" % (self.name, t[:60] + ("..." if len(t) > 60 else ""))
+
+
+def _order(xpath):
+    # shortcut: xpath indices count per tag name, so siblings of different tags sort by name, not document order
+    return [(s.split("[")[0], int(s.split("[")[1][:-1]) if "[" in s else 1) for s in xpath.strip("/").split("/")]
+
+
+class Page(Tag):
+    """A captured page as a tree of Tags, plus search(q): its passages ranked by meaning."""
+
+    def __init__(self, url):
+        self.url = url
+        self._own, self._kids, self._tags = {}, {}, {}
+        got = _domvec_get("/page_map?url=" + _up.quote(url, safe=""), missing={}) or {}
+        # shortcut: one /chunk call per chunk (~140 on a recipe page); add a bulk route if pages grow
+        for cid in (got.get("chunks") or {}):
+            for l in (_domvec_get("/chunk/" + _up.quote(cid, safe="")) or {}).get("lines") or []:
+                parts = str(l.get("key") or "").split("|")
+                if len(parts) > 1 and parts[1].startswith("/"):
+                    self._own.setdefault(parts[1], []).append(dict(l, cid=cid))
+        for x in sorted(self._own, key=_order):
+            while x and x not in self._tags:
+                self._tags[x] = None
+                up = x.rsplit("/", 1)[0]
+                if up:
+                    self._kids.setdefault(up, []).append(x)
+                x = up
+        for k in self._kids:
+            self._kids[k].sort(key=_order)
+        root = "/html" if "/html" in self._tags else (min(self._tags, key=len) if self._tags else "/html")
+        Tag.__init__(self, self, root)
+        self._tags = {x: (self if x == root else Tag(self, x)) for x in self._tags}
+
+    @property
+    def title(self):
+        t = self.find("title")
+        return t.text if t else ""
+
+    def search(self, query, k=5):
+        """This page's passages closest in meaning to `query`, as Tags."""
+        hits = [h for h in Database.search(query, max(20, k * 4)) if h.get("url") == self.url]
+        out = []
+        for h in hits:
+            c = _domvec_get("/chunk/" + _up.quote(str(h.get("cid")), safe="")) or {}
+            t = self._tags.get(c.get("xpath"))
+            if t is not None and t not in out:
+                out.append(t)
+        return out[:k]
+
+    def __repr__(self):
+        return "<Page %s: %d tags>" % (self.url, len(self._tags))
+
+
+def soup(url):
+    """A web page as a BeautifulSoup-style tree (opened and full-scanned first if new)."""
+    if url not in pages():
+        Browser.go(url)
+    return Page(url)
+
+
 class _ActionChain:
     """Selenium-style fluent browser routine builder mirroring `{\"browser\": ...}` tool calls (`G-457`)."""
     def __init__(self, base, note_fn):
@@ -979,4 +1158,4 @@ def gym():
 
 
 _OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN"}
-EXPORTS = ['Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'world', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']
+EXPORTS = ['soup', 'Tag', 'Page', 'Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'world', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']
