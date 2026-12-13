@@ -642,8 +642,9 @@ export class GraphView extends ItemView {
     // one a reader can hold and the expanded one is where the detail is, and
     // neither is a setting you choose once.
     // 261: the activation atlas, toggled against the UMAP view.
-    const atlasBtn = bar.createEl("button", { text: "umap" });
-    atlasBtn.onclick = () => { this.setAtlasOn(!this.atlasOn); atlasBtn.setText(this.atlasOn ? "atlas" : "umap"); };
+    const atlasBtn = bar.createEl("button", { text: this.atlasOn ? "atlas" : "umap" });
+    this.atlasBtn = atlasBtn;
+    atlasBtn.onclick = () => this.setAtlasOn(!this.atlasOn);
     const unit = bar.createEl("button", { text: "pages" });
     unit.onclick = () => {
       this.level = this.level === "chunk" ? "" : "chunk";
@@ -8897,9 +8898,11 @@ export class GraphView extends ItemView {
   atlasHover = "";
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
   /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
-  atlasOn = false;
+  atlasOn = true;  // 2026-12-13: the atlas is the priority view (user: "i dont see an atlas yet")
+  atlasBtn: HTMLElement | null = null;
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
+    this.atlasBtn?.setText(on ? "atlas" : "umap");
     this.atlasLayer?.setVisible(on);
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
     if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn));
@@ -9266,7 +9269,7 @@ export class GraphView extends ItemView {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
         sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); } }; }
-      void this.loadAtlas();
+      void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
         const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
