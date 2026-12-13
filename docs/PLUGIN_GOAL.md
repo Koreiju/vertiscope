@@ -8479,3 +8479,11 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > there's a concerning distinction that shouldn't be necessarily made between text-based images (incorrect, should be 'actual text itself' vs images of text, vs the 'correct' image-based representations in the top left vs bottom right
 
 *Read as (285), mine: (a) the atlas must never be off-screen when on; (b) every patch must show what its activation saw, consistently cropped and complete; (c) far more and finer samples, Carter-like density; (d) before going finer, audit what the rollout readout feeds the atlas against what the pages hold, and widen it so the activation space is diverse; (e) a text sample is drawn as the actual words (type in the scene), not a rendered card that reads as a third kind of picture; pictures that contain lettering stay pictures; and words and pictures must not sit in two separate islands.*
+
+> the "image" based representations are also likely in crucial need of alignment with their actual activation samples.
+
+> cross-reference with anything related in our research or in new research
+
+> chunk previews incorrect for their assigned patches, they're supposed to be the originally sampled web chunks... if there is an opportunity to create a multimodal note previous from the activation atlas samples themselves (image, text, and audio in a notebook cell, if these are regularly computed), that might be worth a preview as the attached image would suggest, with the originating chunk samples as linked note preview peripheral to the activation chunk's note, but as linked notes (basically a preview form of graph-based multi-note links but only for preview, persisting the graph if selected)
+
+*Read as (285 f-h), mine: (f) a picture tile must show what its activation saw (the exact patch); (g) research, ours and new, is cross-checked before choosing an alignment; (h) hovering an atlas cell previews the ORIGINAL web chunk(s) its samples came from -- not the tile file -- and, where the cell's samples are computed, a multimodal note of the cell itself (its image, text and audio together, as a notebook cell would hold them), with the originating chunks shown as linked note previews around it: a preview-only graph of note links that persists as a real graph only if the reader selects it.*
