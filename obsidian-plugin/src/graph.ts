@@ -35,7 +35,8 @@ import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
-import { SplatLayer as AtlasLayer } from "./splatlayer";   // 265: splats, not cards (264)
+import { SplatLayer as AtlasLayer } from "./splatlayer";
+import { TileAtlas } from "./tileatlas";   // 282: Carter in 3D, sharp dataset-example tiles   // 265: splats, not cards (264)
 const ATLAS_RADIUS = 300;
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
@@ -8898,14 +8899,16 @@ export class GraphView extends ItemView {
   atlasHover = "";
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
   /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
+  tileAtlas: TileAtlas | null = null;
   atlasOn = true;  // 2026-12-13: the atlas is the priority view (user: "i dont see an atlas yet")
   atlasBtn: HTMLElement | null = null;
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
     this.atlasBtn?.setText(on ? "atlas" : "umap");
-    this.atlasLayer?.setVisible(on);
+    this.atlasLayer?.setVisible(on && !this.tileAtlas?.stats.tiles);
+    this.tileAtlas?.setVisible(on);
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
-    if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn));
+    if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn && !this.tileAtlas?.stats.tiles));
     if (on) this.hideUnderAtlas();
     else { for (const o of this.underAtlas) o.visible = true; this.underAtlas.clear(); }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
@@ -9267,8 +9270,10 @@ export class GraphView extends ItemView {
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
     if (!(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
+      this.tileAtlas = new TileAtlas(graph.scene());
+      void this.tileAtlas.load(ATLAS_RADIUS).then(() => this.setAtlasOn(this.atlasOn));
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;

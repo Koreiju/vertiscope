@@ -346,3 +346,19 @@ top-1 agrees with the model's argmax 50/50 (planted skip-norm 30/50); 31% of cel
 with their exemplar vs 4.8% shuffled; 6 ms/cell, 500 MiB CPU. The plugin draws whole lens words
 (`lens_words`: word-initial tokens, 3+ Latin letters); live check ATLAS-LENS-LABELS: 24 lens
 labels clean, 0 planted.
+
+## 8. Carter reproduced in 3D on our quantized model (282 / 282 b, 2026-12-13)
+
+User: "the visual precision of the atlas is significantly lower than carter's" -- the splat view drew
+blurred latent-coloured blobs with logit-lens words (junk: lens of a cell MEAN), over cells sampled
+mostly from page chrome. Reproduction instead, on OUR model: LFM3-Omni-2B Q8_0 vision path,
+l_out-16 patch activations (4,743 real patches, 18 captured pages, NEXT13 snapshot) -> UMAP cosine to
+3D -> voxel grids 8/16/32 -> per voxel the mean activation -> its tile. No gradients through a
+quantized llama.cpp model, so each tile is Carter's DATASET EXAMPLES: a 2x2 mosaic of the real
+patches nearest the voxel mean (activation-atlas `atlas/carter3d.py`; 58/184/505 tiles).
+Contact sheet (16/side, top-down) organises like Carter's: baked goods, skin and hair, red check
+fabric, white plates, dark chocolate each in their own region. Plugin: `TileAtlas` draws each voxel
+as a sharp camera-facing tile (nearest-filter, no mipmap smear) edge to edge, opacity by density,
+Carter's zoom by camera distance; it replaces the splats when loaded. Live: 747 tiles loaded, 0
+failed; 184 drawn at 16/side from 700 units. Not yet: a planted-arm live check, text cells (need
+content-only sampling, not chrome), and more images.
