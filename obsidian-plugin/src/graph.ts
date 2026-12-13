@@ -9073,8 +9073,8 @@ export class GraphView extends ItemView {
     // A hover flight already under way kept steering the camera off the atlas, fighting the
     // hold (5 re-frames in 2.5 s, never in view). Keys still fly. Planted `__domvecPlantFlyUnderAtlas`.
     if (on && !(window as any).__domvecPlantFlyUnderAtlas) { this.agent.target = null; (this.agent as any).focus = null; }
-    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(true); void this.craftIntoAtlas(); }
-    else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
+    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(true); void this.craftIntoAtlas(); void this.chunksIntoAtlas(); }
+    else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.restoreChunkPlaces(); this.batchDirty = true; }
     (window as any).__domvecAtlasOn = on;
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
     if (!on) (this.craft as any)?.setAtlasPlaces?.(null);
@@ -9132,6 +9132,71 @@ export class GraphView extends ItemView {
   craftAtlasStats = { asked: 0, placed: 0, failed: 0, captureMs: [] as number[] };
   private craftPlaced = new Set<string>();
   private craftAtlasPlaces: Record<string, number[]> = {};
+  /** 297 foreground: the SAME chunk nodes as the UMAP view (same hover, same notes), drawn at their
+   *  place in the activation atlas while it is on. Each chunk is read out once by the atlas server and
+   *  arrives as ONE diff (its coordinates and most-unique activated tokens), then its matched image crop. */
+  chunkAtlas = new Map<string, number[]>();
+  private chunkAsked = new Set<string>();
+  chunkAtlasStats: any = { asked: 0, placed: 0, images: 0, failed: 0, moves: 0 };
+  chunkDiff(d: any): void {
+    if (d.kind === "chunk") {
+      if (Array.isArray(d.y)) { this.chunkAtlas.set(d.cid, d.y); this.chunkAtlasStats.placed = this.chunkAtlas.size; }
+      this.tileAtlas?.setChunkPreview(d.cid, d.tokens || []);
+    } else if (d.kind === "chunk_move") {  // 297 b: gridless diffusion settling the chunk's placement, a step at a time
+      if (Array.isArray(d.y)) { this.chunkAtlas.set(d.cid, d.y); this.chunkAtlasStats.moves = (this.chunkAtlasStats.moves || 0) + 1; }
+    } else if (d.kind === "chunk_image") { this.chunkAtlasStats.images++; this.tileAtlas?.setChunkPreview(d.cid, undefined, d.png_b64); }
+  }
+  async chunksIntoAtlas(): Promise<void> {
+    const T = this.tileAtlas; if (!T || !this.graph) return;
+    for (const n of this.graph.graphData().nodes as any[]) {
+      if (n.force || this.chunkAsked.has(n.id)) continue;
+      this.chunkAsked.add(n.id); this.chunkAtlasStats.asked++;
+      try {
+        // a chunk is read out from its own lines; a page or a path (no lines of its own) from its name and address
+        const c: any = n.level === "chunk" ? await this.sidecar.chunk(n.id) : null;
+        const text = ((c?.lines || []).map((l: any) => l.text || "").join(" ").slice(0, 600) || `${n.name || ""} ${n.url || n.path || ""}`).trim();
+        const r = await fetch(`${T.base}/chunk`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cid: n.id, text, url: n.url || "", image: n.image?.src || "" }) }).then((x) => x.json());
+        if (r?.error) this.chunkAtlasStats.failed++;
+        else if (r?.cached) { this.chunkDiff(r); if (r.image) this.chunkDiff({ kind: "chunk_image", cid: n.id, png_b64: r.image }); }  // streamed before this view opened
+      } catch { this.chunkAtlasStats.failed++; }
+    }
+  }
+  /** Each atlas frame: a placed chunk node is drawn at its atlas place (its data keeps its UMAP place,
+   *  restored when the atlas turns off). Planted `__domvecPlantChunkUmap`: nodes stay where UMAP put them. */
+  placeChunksInAtlas(): void {
+    const T = this.tileAtlas, g = this.graph; if (!T || !g) return;
+    if ((window as any).__domvecPlantChunkUmap) return;
+    const nodes = g.graphData().nodes as any[], sum = new Map<string, number[]>();
+    let moved = false;
+    const pin = (n: any, p: number[]) => {
+      if (!n.__umapAt) n.__umapAt = [n.x, n.y, n.z ?? 0, n.fx, n.fy, n.fz];
+      if (n.fx === p[0] && n.fy === p[1] && n.fz === p[2]) return;
+      n.x = n.fx = p[0]; n.y = n.fy = p[1]; n.z = n.fz = p[2]; n.vx = n.vy = n.vz = 0; moved = true;
+    };
+    for (const n of nodes) {
+      const y = this.chunkAtlas.get(n.id); if (!y || n.level !== "chunk") continue;
+      const p = T.toWorld(y); pin(n, p);
+      for (const k of [n.url, n.path]) if (k) { const a = sum.get(k) || [0, 0, 0, 0]; a[0] += p[0]; a[1] += p[1]; a[2] += p[2]; a[3]++; sum.set(k, a); }
+      T.placePreview(n.id, new THREE.Vector3(p[0], p[1] + (n.__threeObj?.scale?.y || 8), p[2]));
+    }
+    // a page or path follows the mean of its chunks' atlas places, so its links stay short
+    for (const n of nodes) {
+      if (n.level !== "page" && n.level !== "path") continue;
+      const a = sum.get(n.level === "page" ? n.url : n.path), own = this.chunkAtlas.get(n.id);
+      if (a) pin(n, [a[0] / a[3], a[1] / a[3], a[2] / a[3]]);
+      else if (own) pin(n, T.toWorld(own));  // no opened chunks: the page's own readout places it
+      if (own) T.placePreview(n.id, new THREE.Vector3(n.x, n.y + (n.__threeObj?.scale?.y || 8), n.z));
+    }
+    if (moved) { this.posDirty = true; this.batch?.positions(nodes); this.batchDirty = true; }
+  }
+  restoreChunkPlaces(): void {
+    for (const n of (this.graph?.graphData().nodes || []) as any[]) {
+      const u = n.__umapAt; if (!u) continue;
+      n.x = u[0]; n.y = u[1]; n.z = u[2]; n.fx = u[3]; n.fy = u[4]; n.fz = u[5]; n.__umapAt = undefined;
+    }
+    this.posDirty = true; this.batch?.positions(this.graph?.graphData().nodes || []); this.batchDirty = true;
+  }
   async craftIntoAtlas(): Promise<void> {
     const C: any = this.craft, T = this.tileAtlas;
     if (!C || !T || (window as any).__domvecPlantCraftOrbs) return;
@@ -9157,6 +9222,9 @@ export class GraphView extends ItemView {
   }
   hideUnderAtlas(): void {
     if ((window as any).__domvecPlantAtlasOverlay) return;
+    // 297: the graph IS the atlas's foreground -- its nodes are moved to their atlas places and stay
+    // drawn by the graph's own code. Planted `__domvecPlantHideGraphUnderAtlas`: hidden, as before 297.
+    if (!(window as any).__domvecPlantHideGraphUnderAtlas) return;
     for (const o of this.graph?.scene()?.children || []) {
       if (!o.visible || o.name === "domvec-atlas" || o.name === "domvec-craft" || (o as any).isLight) continue;
       let draws = false;
@@ -9526,9 +9594,10 @@ export class GraphView extends ItemView {
     if (!(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       this.tileAtlas = new TileAtlas(graph.scene());
-      void this.tileAtlas.load(ATLAS_RADIUS).then(() => { this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
+      this.tileAtlas.onChunk = (d) => this.chunkDiff(d);
+      void this.tileAtlas.load(ATLAS_RADIUS).then(async () => { await this.tileAtlas?.loadFeatures(); this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       // 291 c: selecting the hovered cell (a click with no drag) opens its chunk links around the preview.
       let downAt: [number, number] | null = null;

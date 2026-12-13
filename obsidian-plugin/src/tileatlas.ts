@@ -32,6 +32,98 @@ export class TileAtlas {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
     this.group.visible = false;
     scene.add(this.group);
+    this.chunkGroup.name = "domvec-atlas-chunks"; this.group.add(this.chunkGroup);
+  }
+
+  /** 297 foreground: chunk diffs go to the graph, which owns the chunk nodes; their previews are drawn here. */
+  onChunk: ((d: any) => void) | null = null;
+  chunkGroup = new THREE.Group();
+  private previews = new Map<string, { sp: THREE.Sprite; tokens: string[]; png: string }>();
+  /** Atlas coordinates (the build's 3D layout) -> world, the same map the cells use. */
+  toWorld(y: number[]): [number, number, number] {
+    const { mid, half, radius } = this.frame;
+    return [0, 1, 2].map((k) => ((y[k] - mid[k]) / half) * radius) as [number, number, number];
+  }
+  /** One sprite per chunk: its matched image crop (when it has one) above its most-unique activated tokens. */
+  setChunkPreview(cid: string, tokens?: string[], png?: string): void {
+    const old = this.previews.get(cid);
+    const t = tokens ?? old?.tokens ?? [], img = png ?? old?.png ?? "";
+    const draw = (im: HTMLImageElement | null) => {
+      const W = 256, ih = im ? Math.round((W * im.height) / Math.max(1, im.width)) : 0, lines = Math.max(1, Math.ceil(t.length / 3));
+      const H = ih + 30 * lines + 8, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const g = cv.getContext("2d")!;
+      if (im) g.drawImage(im, 0, 0, W, ih);
+      g.fillStyle = "rgba(10,10,14,0.72)"; g.fillRect(0, ih, W, H - ih);
+      g.fillStyle = "#e8e8ee"; g.font = "22px sans-serif"; g.textBaseline = "top";
+      for (let i = 0; i < lines; i++) g.fillText(t.slice(i * 3, i * 3 + 3).join(" · "), 6, ih + 4 + 30 * i, W - 12);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      let sp = old?.sp;
+      if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); (sp as any).userData = { chunk: cid }; this.chunkGroup.add(sp); }
+      else (sp.material as THREE.SpriteMaterial).map?.dispose();
+      (sp.material as THREE.SpriteMaterial).map = tex; sp.material.needsUpdate = true;
+      const w = (2 * this.frame.radius) / 22; sp.scale.set(w, (w * H) / W, 1);  // about two features wide: a label, not a poster
+      this.previews.set(cid, { sp, tokens: t, png: img });
+    };
+    if (!img) return draw(null);
+    const im = new Image(); im.onload = () => draw(im); im.onerror = () => draw(null); im.src = `data:image/png;base64,${img}`;
+  }
+  /** Each frame: previews sit just above their node, wherever the node is drawn. */
+  placePreview(cid: string, p: THREE.Vector3): void {
+    const e = this.previews.get(cid); if (!e) return;
+    e.sp.position.set(p.x, p.y + e.sp.scale.y / 2 + 4, p.z);
+  }
+  chunkPreviews(): number { return this.previews.size; }
+
+  /** 297 b background: the model's most-activated FEATURES (image regions, words), each a soft-edged splat
+   *  at its own continuous activation coordinate -- no voxel grid, no colour wash. Texture pages hold the
+   *  crops, so every page is one draw call. Planted `__domvecPlantVoxelTiles`: the voxel picture tiles. */
+  field: THREE.Group | null = null;
+  fieldStats = { features: 0, pages: 0, diffs: 0, moved: 0 };
+  private featPts: { pts: THREE.Points; idx: number[] }[] = [];
+  private featAt = new Map<number, [number, number]>();  // feature -> (page object, vertex)
+  async loadFeatures(): Promise<boolean> {
+    if ((window as any).__domvecPlantVoxelTiles) return false;
+    try {
+      const f = (await requestUrl({ url: `${this.base}/features/features.json` })).json;
+      const grid = f.page / f.slot, grp = new THREE.Group(); grp.name = "domvec-atlas-features";
+      const size = (2 * this.frame.radius) / 38;  // a feature's world width: fine, many to a view
+      for (let p = 0; p < f.pages; p++) {
+        const mine = f.features.map((x: any, k: number) => [x, k]).filter(([x]: any) => x.p === p);
+        const pos = new Float32Array(mine.length * 3), slot = new Float32Array(mine.length);
+        mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; this.featAt.set(k, [this.featPts.length, v]); });
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
+        const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png`); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
+        tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+        const mat = new THREE.ShaderMaterial({
+          uniforms: { map: { value: tex }, grid: { value: grid }, size: { value: size }, scale: { value: 600 } },
+          vertexShader: `attribute float slot; varying vec2 vO; uniform float grid, size, scale;
+            void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) / grid; vec4 mv = modelViewMatrix * vec4(position,1.0);
+            gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
+          fragmentShader: `uniform sampler2D map; uniform float grid; varying vec2 vO;
+            void main(){ vec4 c = texture2D(map, vO + gl_PointCoord / grid);
+            vec2 d = abs(gl_PointCoord - 0.5); float e = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));  // a rounded-square soft edge: the whole crop reads, its rim blends
+            float a = c.a * e; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
+          transparent: true, depthWrite: false,
+        });
+        const pts = new THREE.Points(g, mat); pts.frustumCulled = false; grp.add(pts);
+        this.featPts.push({ pts, idx: mine.map(([, k]: any) => k) });
+      }
+      if (this.field) this.group.remove(this.field);
+      this.field = grp; this.group.add(grp);
+      for (const L of this.levels) { L.group.visible = false; L.words.visible = false; }  // no voxel tiles
+      this.fieldStats.features = f.features.length; this.fieldStats.pages = f.pages;
+      return true;
+    } catch { return false; }
+  }
+  /** Gridless diffusion's diff: features whose placement relaxed, moved in place. */
+  applyFeatureDiff(d: any): void {
+    d.i.forEach((k: number, j: number) => {
+      const at = this.featAt.get(k); if (!at) return;
+      const P = this.featPts[at[0]].pts.geometry.getAttribute("position") as THREE.BufferAttribute;
+      P.setXYZ(at[1], ...this.toWorld(d.y.slice(j * 3, j * 3 + 3))); P.needsUpdate = true;
+    });
+    this.fieldStats.diffs++; this.fieldStats.moved += d.i.length;
   }
 
   private loadGen = 0;
@@ -101,7 +193,7 @@ export class TileAtlas {
   /** 289 c: one streamed diff -> one cell replaced in place. The tile comes INSIDE the diff
    *  (base64), so applying it costs no fetch. Planted `__domvecPlantDiffReload`: every diff
    *  re-fetches the whole manifest, the full-rebuild path this replaces. */
-  streamStats = { refines: 0, fades: 0, diffs: 0, newCells: 0, lastApplyMs: 0, applyMs: [] as number[], latencyMs: [] as number[], reloads: 0, connected: false };
+  streamStats = { chunks: 0, refines: 0, fades: 0, diffs: 0, newCells: 0, lastApplyMs: 0, applyMs: [] as number[], latencyMs: [] as number[], reloads: 0, connected: false };
   private es: EventSource | null = null;
   stream(radius: number): void {
     if (this.es) return;
@@ -119,6 +211,8 @@ export class TileAtlas {
         void this.load(radius).then(() => { this.setActive(this.levels.length - 1); this.streamStats.diffs++; });
         return;
       }
+      if (d.kind === "features") { this.applyFeatureDiff(d); this.noteApplied(d, t0); return; }
+      if (d.kind === "chunk" || d.kind === "chunk_image" || d.kind === "chunk_move") { this.streamStats.chunks++; this.onChunk?.(d); this.noteApplied(d, t0); return; }
       if (d.kind === "refine" && !(window as any).__domvecPlantRefineBurst) { this.refineQ.push(d); return; }  // drained per frame
       this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
       this.noteApplied(d, t0);
@@ -210,12 +304,12 @@ export class TileAtlas {
     this.levels[li].group.add(ring); this.marks.set(key, ring);
     return true;
   }
-  private setActive(i: number): void { this.active = i; this.levels.forEach((L, k) => { L.group.visible = k === i; L.words.visible = k === i; }); }
+  private setActive(i: number): void { this.active = i; this.levels.forEach((L, k) => { L.group.visible = k === i && !this.field; L.words.visible = k === i && !this.field; }); }
 
   /** The tile under the pointer, in the active level. */
   private ray = new THREE.Raycaster();
   pick(x: number, y: number, camera: THREE.Camera, el: HTMLElement): any | null {
-    const L = this.levels[this.active]; if (!L) return null;
+    const L = this.levels[this.active]; if (!L || !L.group.visible) return null;  // 297 b: hidden voxel tiles are not hovered; the graph's nodes are
     const r = el.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
     const hit = this.ray.intersectObjects(L.group.children.filter((o) => o.visible && o.userData?.tile), false)[0];
@@ -336,7 +430,7 @@ export class TileAtlas {
     const d = camera.position.length() / radius;
     const want = d > 3 ? 0 : d > 1.6 ? Math.min(1, this.levels.length - 1) : this.levels.length - 1;
     if (want === this.active) return;
-    this.levels.forEach((l, i) => { l.group.visible = i === want; l.words.visible = i === want; });
+    this.levels.forEach((l, i) => { l.group.visible = i === want && !this.field; l.words.visible = i === want && !this.field; });  // 297 b: no voxel tiles under the features
     this.active = want;
     this.stats.activeResolution = this.levels[want].resolution;
     this.stats.visibleTiles = this.levels[want].group.children.length;
