@@ -8451,3 +8451,11 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > i was hoping you'd have known to use our original multimodal model with quantized constraints
 
 *Correction (282 b): the reproduction uses OUR model -- LFM3-Omni-2B Q8_0 through llama.cpp, vision path, l_out-16 -- not GoogLeNet. Quantized and run without gradients, so Carter's gradient feature visualization is out; each tile is Carter's other instrument, dataset examples: the real image patches nearest the cell's mean activation. Everything else as Carter: 3D UMAP, voxel grid, sharp tiles faded by density.*
+
+### 283. The atlas is sampled from rollouts only, over seven notebook families (2026-12-13)
+
+> meh, none of it makes sense still. words are missing. the images are there but dont make sense. im not sure if any of this is coming from the reservoir rollouts
+
+> b, go ahead, but with things more closer to the humanities, anthropology and mythology, archaeology and museology, social trend feeds, christmas baking recipes, deep learning knowledge graph, vintage hipster moodboard
+
+*Read as (283), mine: the atlas's samples are the reservoir rollouts and nothing else (270) -- each notebook run's code, readout words and the images of the pages it opened, through our quantized model. Rollouts are generated at scale over several notebook families so the map has distinct continents: humanities; anthropology and mythology; archaeology and museology; social trend feeds; Christmas baking recipes; a deep-learning knowledge graph; a vintage hipster moodboard. Tiles show what the samples are: readout words as readable cards, opened images as pictures.*
