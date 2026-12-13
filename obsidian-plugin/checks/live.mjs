@@ -23543,7 +23543,7 @@ export function makeChecks(env) {
         })()`, { timeout: 90000 });
         const c = got.clean || {}, p = got.planted || {};
         const pass = !got.error && c.applied >= 20 && c.reloads === 0 && c.latencyP95 < 100 && c.applyP95 < 5
-          && p.applied >= 3 && p.reloads >= 3 && p.msPerDiff > 2 * c.msPerDiff;  // refine diffs (294) reload too in the planted arm
+          && p.applied >= 3 && p.reloads >= 3;  // refine diffs (294) reload too; superseded loads now quit early, so no time ratio
         return { pass, evidence: got };
       },
     },

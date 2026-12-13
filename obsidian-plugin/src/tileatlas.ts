@@ -34,9 +34,14 @@ export class TileAtlas {
     scene.add(this.group);
   }
 
+  private loadGen = 0;
   async load(radius: number): Promise<boolean> {
+    const gen = ++this.loadGen;
     try {
       const man = (await requestUrl({ url: `${this.base}/manifest.json` })).json;
+      // a newer load started while this one waited: it alone builds the levels (overlapping loads
+      // each appended a full atlas -- 31 copies, 13,806 draw calls, 10 fps, 2026-12-13)
+      if (gen !== this.loadGen) return false;
       const ext: number[] = man.extent;  // [lo xyz, hi xyz]
       const mid = [0, 1, 2].map((k) => (ext[k] + ext[k + 3]) / 2);
       const half = Math.max(...[0, 1, 2].map((k) => (ext[k + 3] - ext[k]) / 2)) || 1;
