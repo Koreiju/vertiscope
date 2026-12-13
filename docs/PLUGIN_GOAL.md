@@ -8551,3 +8551,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > text and images in the world atlas are misaligned and don't associate at all, likely dominated by "food" or something. this is why we need extra careful research and authentic thought and innovation put into this specific new technology; precise, accurate, and real-time activation atlas with diff streaming.
 
 *Read as (292), mine: in the atlas a picture's neighbouring words must be ABOUT what the picture shows -- today they are not, and the picture set may be skewed to one subject (food). The fix is research first: measure the association with a metric that can fail, find why it fails, and only then change the method -- while keeping the atlas precise, accurate, real-time and diff-streamed.*
+
+> if we're on LFM, I'd be curious to see how the multimodal matching set of features affects alignment vs integrations with their extended per-mode layers?
+
+*Read as (292 b), mine: LFM3-Omni reads each modality through its own encoder (vision tower + projector, audio encoder) into a shared backbone. Compare atlas alignment when the readout is taken from the SHARED (multimodal-matched) layers versus from each mode's own extended layers before fusion -- and from mixtures of the two -- scored on the same association yardstick, with each readout's capture cost.*
