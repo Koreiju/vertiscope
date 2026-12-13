@@ -49,7 +49,7 @@ export function splatRadius(sp: Splat | null, pitch: number): number {
  *  level's median, clamped 0.6x..1.8x. No spread (or no median): 1. */
 export function spreadScale(spread: number | null | undefined, median: number): number {
   const s = Number(spread);
-  if (!(median > 0) || !Number.isFinite(s)) return 1;
+  if (!(median > 0) || !Number.isFinite(s) || (globalThis as any).__domvecPlantNoSpread) return 1;
   return Math.min(1.8, Math.max(0.6, 0.6 + 0.4 * s / median));
 }
 
@@ -116,7 +116,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0, spreadRadiusRatio: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -188,6 +188,10 @@ export class SplatLayer {
         };
         const pure = rel((a) => a === 0);
         this.stats.mixedRadiusRatio = pure && mixed.length ? rel((a) => a > 0.2) / pure : 0;
+        // 266 check: drawn radius over the spread-free radius, top spread quartile over bottom.
+        const byS = cells.map((c, i) => [Number(c.splat?.spread), radii[i] / (splatRadius(c.splat, pitch) * radius * (0.75 + 0.75 * modalAgreement(c.mix)) || 1)]).filter(([s]) => Number.isFinite(s)).sort((a, b) => a[0] - b[0]);
+        const q = byS.length >> 2, avg = (v: number[][]) => v.reduce((a, b) => a + b[1], 0) / v.length;
+        this.stats.spreadRadiusRatio = q ? avg(byS.slice(-q)) / avg(byS.slice(0, q)) : 0;
         let sum = 0, n = 0;
         for (let i = 0; i < centres.length; i++) {
           let bj = -1, bd = Infinity;

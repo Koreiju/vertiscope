@@ -23147,6 +23147,24 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-SPREAD",
+      asks: "266: a splat is its activation distribution -- cells whose members spread widely draw larger than tight ones (top-quartile spread over bottom, spreadRadiusRatio > 1.3); planted __domvecPlantNoSpread: sizing ignores spread and the ratio falls to 1",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const L = v?.atlasLayer;
+          if (!L) return { error: "no atlas layer" };
+          const data = await v.sidecar.atlasCells().catch(() => null);
+          const arm = (planted) => { window.__domvecPlantNoSpread = planted; try { L.show(data, L.radius || 300); return { planted, ratio: +L.stats.spreadRadiusRatio.toFixed(3), cells: L.stats.cells }; } finally { window.__domvecPlantNoSpread = false; } };
+          const clean = arm(false), planted = arm(true);
+          L.show(data, L.radius || 300); L.setVisible(v.atlasOn);
+          return { clean, planted };
+        })()`, { timeout: 30000 });
+        const pass = !got.error && got.clean.ratio > 1.3 && Math.abs(got.planted.ratio - 1) < 0.05;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
