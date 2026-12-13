@@ -114,15 +114,33 @@ export class TileAtlas {
         void this.load(radius).then(() => { this.setActive(this.levels.length - 1); this.streamStats.diffs++; });
         return;
       }
+      if (d.kind === "refine" && !(window as any).__domvecPlantRefineBurst) { this.refineQ.push(d); return; }  // drained per frame
       this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
+      this.noteApplied(d, t0);
+    });
+    this.es.onerror = () => { this.streamStats.connected = false; };
+  }
+  /** 294 / NEXT19 r3: refine diffs are spread over frames -- at most 4 pictures and 12 words a frame --
+   *  so a refine burst never stalls one. Planted `__domvecPlantRefineBurst`: applied as they arrive. */
+  private refineQ: any[] = [];
+  drainRefines(): void {
+    let pics = 0, words = 0;
+    while (this.refineQ.length) {
+      const d = this.refineQ[0], text = d.cell.modality === "text";
+      if (text ? words >= 12 : pics >= 4) break;
+      this.refineQ.shift(); text ? words++ : pics++;
+      const t0 = performance.now();
+      this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
+      this.noteApplied(d, t0);
+    }
+  }
+  private noteApplied(d: any, t0: number): void {
       if (d.kind === "refine") this.streamStats.refines++;
       const ms = performance.now() - t0;
       this.streamStats.diffs++; if (d.new_cell) this.streamStats.newCells++;
       this.streamStats.lastApplyMs = ms; this.streamStats.applyMs.push(ms);
       this.streamStats.latencyMs.push(Date.now() - d.t_server + ms);
       if (this.streamStats.applyMs.length > 500) { this.streamStats.applyMs.shift(); this.streamStats.latencyMs.shift(); }
-    });
-    this.es.onerror = () => { this.streamStats.connected = false; };
   }
   /** 294 / r3: a refined cell cross-fades (old out, new in, smoothstep over fade_ms) instead of a
    *  hard swap -- r3's motion audit: hard swaps gave 45 blank gaps and 458 hard pops. The new
@@ -309,7 +327,7 @@ export class TileAtlas {
   /** Carter's zoom: coarse grid far away, finer as the camera comes in. */
   updateLod(camera: THREE.Camera, radius: number): void {
     if (!this.levels.length) return;
-    this.tickFades();
+    this.drainRefines(); this.tickFades();
     const d = camera.position.length() / radius;
     const want = d > 3 ? 0 : d > 1.6 ? Math.min(1, this.levels.length - 1) : this.levels.length - 1;
     if (want === this.active) return;
