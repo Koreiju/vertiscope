@@ -275,3 +275,25 @@ Next, in order: planted check for step 3; per-cell activation covariance
 
 UMAP projector items (268, 269) are recorded in `docs/PROJECTOR_SOUND.md`,
 not here: they are the projector's, not the atlas's.
+
+### 7.x Continuous vs tessellated clarity, measured (2026-12-12, PLUGIN_GOAL 279)
+
+`activation-atlas/atlas/clarity.py`: 60,000 atlas points (text 53,980, vision 6,020), 20% held out.
+Each held-out point's modality is read from the rendering alone: **grid** = its cell's majority
+(Carter), **splat** = argmax over modalities of summed per-cell gaussians (mean + covariance of
+members). Both read prior-free (divided by modality share), scored by balanced accuracy.
+Null arm: training labels shuffled.
+
+| cells/side | cells | grid | splat | null (grid / splat) |
+|---|---|---|---|---|
+| 8 | 77 | 0.631 | 0.630 | 0.494 / 0.488 |
+| 16 | 280 | 0.675 | 0.673 | 0.465 / 0.483 |
+| 32 | 1,190 | 0.762 | **0.781** | 0.480 / 0.485 |
+| 64 | 4,416 | 0.788 | **0.857** | 0.452 / 0.475 |
+
+Reading: at coarse levels the two are the same; continuity pays from 32/side up, +7 points at 64,
+where cells are sparse and a grid cell's vote rests on few members while overlapping splats pool
+neighbours. The live layer currently serves 16/side (88 occupied), where the gain is zero --
+the next step is serving a finer level to the splat layer. First version without the prior
+correction had splat below grid (0.62 vs 0.65 at 32): raw-count splats let the 90% text majority
+bleed into every region. Only text and vision were present in the sample (no audio/code points).
