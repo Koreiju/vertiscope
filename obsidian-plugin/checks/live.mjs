@@ -23391,7 +23391,7 @@ export function makeChecks(env) {
   // back to back as one session of that use. A check not named here keeps its code family.
   const SCENARIOS = {
     "scenario:agent searches the web": ["AGENT-SEARCH", "B-244", "G-205", "G-441", "G-457", "G-459"],
-    "scenario:chat in a notebook": ["CHAT-CONTINUITY", "B-250-resend", "B-241", "B-243", "G-422", "G-444"],
+    "scenario:chat in a notebook": ["CHAT-CONTINUITY", "B-250-resend", "B-243", "G-422", "G-444"],   // B-241 deleted in 899790a
     "scenario:pull a notebook apart": ["PULL-DRAG", "G-427", "G-426", "G-448", "G-420", "B-250-bar"],
     "scenario:fold and fly the ego": ["G-389", "G-339", "G-338", "G-367", "G-355", "G-496"],
     "scenario:edit and run code": ["P-C1", "P-C2", "P-C5", "G-234"],
