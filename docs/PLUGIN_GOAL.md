@@ -8447,3 +8447,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the visual precision of the atlas is significantly lower than carter's. perhaps we at least start with reproducing the original work in 3D.
 
 *Read as (282), mine: before more of our own extensions, reproduce Carter et al. 2019 faithfully -- the same kind of model (InceptionV1 / GoogLeNet, mixed4c), many images, UMAP, a grid of cells, each cell drawn as the feature visualization of its averaged activation -- but with UMAP to 3D and a voxel grid; that reproduction is the precision baseline our multimodal atlas is then held to.*
+
+> i was hoping you'd have known to use our original multimodal model with quantized constraints
+
+*Correction (282 b): the reproduction uses OUR model -- LFM3-Omni-2B Q8_0 through llama.cpp, vision path, l_out-16 -- not GoogLeNet. Quantized and run without gradients, so Carter's gradient feature visualization is out; each tile is Carter's other instrument, dataset examples: the real image patches nearest the cell's mean activation. Everything else as Carter: 3D UMAP, voxel grid, sharp tiles faded by density.*
