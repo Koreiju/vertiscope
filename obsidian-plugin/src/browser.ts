@@ -1584,6 +1584,14 @@ export class BrowserView extends ItemView {
       String(it.snap.html || "").replace(/<(?:img|video|audio|source)\b[^>]*?\bsrc=["'](https?:\/\/[^"']+)["']/gi,
         (_m: string, u: string) => { if (!this.mediaSaved.has(u)) this.mediaQueue.add(u); return ""; });
     }
+    // 284: the page's own sounds too. Forms rarely hold an <audio>, so the atlas had pictures
+    // and never a recording. Read-only query; at most three per page. Plant `no-page-audio`.
+    if (!this.plant.has("no-page-audio")) {
+      try {
+        const aud: string[] = await wv.executeJavaScript(`[...new Set([...document.querySelectorAll("audio[src],audio source[src]")].map(e=>e.src).concat([...document.querySelectorAll("a[href]")].filter(a=>/[.](ogg|oga|opus|mp3|wav|flac)$/i.test(a.pathname)&&!/[/]wiki[/]/.test(a.pathname)).map(a=>a.href)))].filter(u=>/^https?:/.test(u)).slice(0,3)`);
+        for (const u of aud || []) if (!this.mediaSaved.has(u)) this.mediaQueue.add(u);
+      } catch { /* page gone */ }
+    }
     if (items.length) {
       const got: any = await this.sidecar.saveSnapshots(items);
       if (got && !got.error) this.saverStats.saved += got.mapped || 0;

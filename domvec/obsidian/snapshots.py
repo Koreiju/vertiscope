@@ -180,7 +180,7 @@ def coverage(workspace, url: str) -> Dict:
 
 #: One picture at most this large; a page's pictures at most this many bytes.
 MEDIA_MAX = 8 << 20
-_MEDIA_TYPES = ("image/", "video/", "audio/")
+_MEDIA_TYPES = ("image/", "video/", "audio/", "application/ogg")  # Wikimedia serves .ogg recordings as application/ogg (284)
 
 
 #: G-145 (2026-11-16): new pictures go to a HIDDEN directory. The workspace
