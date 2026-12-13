@@ -9096,7 +9096,15 @@ export class GraphView extends ItemView {
     if (seen && !force) return false;  // some tile already in view
     // Fit the tiles' own bounding sphere to the view: a fixed 2.4 R left the atlas a
     // small block at the bottom of the screen when the tiles sit off-centre.
-    const sph = box.getBoundingSphere(new THREE.Sphere()), c = sph.center;
+    // The bulk, not the outliers: a few far tiles set the bounding sphere and drew the rest small
+    // (screenshot 2026-12-13). Centre = median, radius = 90th-percentile distance.
+    // Planted `__domvecPlantFrameOutliers`: the full bounding sphere, as before.
+    const P: THREE.Vector3[] = []; for (const L of T.levels) for (const s of L.group.children) if ((s as any).userData?.tile) P.push(s.position);
+    const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
+    const c = (window as any).__domvecPlantFrameOutliers ? box.getBoundingSphere(new THREE.Sphere()).center
+      : new THREE.Vector3(med(P.map((p) => p.x)), med(P.map((p) => p.y)), med(P.map((p) => p.z)));
+    const ds = P.map((p) => p.distanceTo(c)).sort((x, y) => x - y);
+    const sph = { center: c, radius: (window as any).__domvecPlantFrameOutliers ? box.getBoundingSphere(new THREE.Sphere()).radius : ds[Math.floor(ds.length * 0.9)] || 1 };
     const fov = ((cam as any).fov || 50) * Math.PI / 360;
     const p = cam.position.clone().sub(c), d = p.length() > 1 ? p.normalize() : new THREE.Vector3(0, 0, 1);
     d.multiplyScalar(sph.radius / Math.sin(fov) * 1.05).add(c);
