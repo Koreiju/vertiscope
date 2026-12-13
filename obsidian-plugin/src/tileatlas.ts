@@ -35,12 +35,13 @@ export class TileAtlas {
         for (const c of L.cells) {
           const mat = new THREE.SpriteMaterial({ transparent: true, opacity: 0.35 + 0.65 * Math.sqrt(c.density), depthWrite: false });
           const sp = new THREE.Sprite(mat);
+          sp.visible = false;  // shown when its picture lands
           sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
           const blur = (window as any).__domvecPlantBlurTiles;
           sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
           (sp as any).userData = { tile: c.tile, count: c.count };
           g.add(sp);
-          void this.texture(c.tile, mat, !!blur);
+          void this.texture(c.tile, sp, !!blur);
         }
         this.group.add(g);
         this.levels.push({ resolution: L.resolution, group: g });
@@ -54,9 +55,20 @@ export class TileAtlas {
     }
   }
 
-  private async texture(path: string, mat: THREE.SpriteMaterial, blur: boolean): Promise<void> {
+  /** At most 8 tile requests in flight: 2,634 at once failed 1,284 (white squares, user screenshot). */
+  private inFlight = 0;
+  private waiting: (() => void)[] = [];
+  private async slot<T>(f: () => Promise<T>): Promise<T> {
+    if (this.inFlight >= 8) await new Promise<void>((r) => this.waiting.push(r));
+    this.inFlight++;
+    try { return await f(); } finally { this.inFlight--; this.waiting.shift()?.(); }
+  }
+
+  private async texture(path: string, sp: THREE.Sprite, blur: boolean): Promise<void> {
+    const mat = sp.material as THREE.SpriteMaterial;
     try {
-      const buf = (await requestUrl({ url: `${this.base}/${path}` })).arrayBuffer;
+      const get = () => this.slot(() => requestUrl({ url: `${this.base}/${path}` }));
+      const buf = (await get().catch(() => get())).arrayBuffer;
       // three ignores flipY for an ImageBitmap: flip at decode, or every tile draws upside down (user screenshot)
       const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }), { imageOrientation: (window as any).__domvecPlantFlippedTiles ? "none" : "flipY" });
       const tex = new THREE.Texture(bmp as any);
@@ -67,6 +79,7 @@ export class TileAtlas {
       tex.generateMipmaps = blur;
       tex.needsUpdate = true;
       mat.map = tex; mat.needsUpdate = true;
+      sp.visible = true;
       this.stats.loaded++;
     } catch { this.stats.failed++; }
   }

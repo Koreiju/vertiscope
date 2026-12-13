@@ -743,7 +743,11 @@ def _plain(t):
     t = _LINK.sub(lambda m: m.group(1), t)
     t = _gym_re.sub(r"^#{1,6}\s+|^\[[ xX]?\]\s*", "", t.strip())
     m = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
-    return m.group(1) if m else t
+    t = m.group(1) if m else t
+    # a path, url or srcset line is markup a page leaked, not text a reader reads (283)
+    if _gym_re.match(r"^(/|https?://|\S+\s+\dx\b)", t) or len(_gym_re.findall(r"[A-Za-z]{2,}", t)) < 2:
+        return ""
+    return t
 
 
 def _hit(want, got):
