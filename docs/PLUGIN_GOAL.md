@@ -8531,3 +8531,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > no downloads, run all tests using working readout samples; so work to improve readout examples and also our own activation atlas goals
 
 *Read as (290), mine: nothing new is downloaded (no checkpoints, no web fetches) -- the Carter-icon route that needed the BF16 checkpoint is off the table. Every test runs on readout samples we already capture with the working quantized model. The work is to make those samples better (more, more varied, more faithful, from domvec's own cache) and to keep advancing the atlas goals (Carter-closest in 3D, continuous, millisecond diffs).*
+
+### 291. The craft is an atlas too; accuracy balanced against ms streaming (2026-12-13)
+
+> the craft needs to be an atlas too. accuracy of the atlas itself (consistent with carter's work on continuous feature volumes) must be continuously balanced with real-time/millisecond latency diff streaming of new samples to the activation atlas, researching as necessary
+
+*Read as (291), mine: (a) the ego craft is not left drawn as UMAP orbs over the atlas: its samples are read out like any others, streamed INTO the atlas, and the craft is drawn in the atlas's own form -- the cells its samples occupy; (b) every accuracy gain (Carter-consistent continuous feature volume) is weighed against what it costs the diff stream's latency, measured on both sides, and research fills the gaps.*
