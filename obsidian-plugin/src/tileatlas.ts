@@ -15,7 +15,7 @@ export class TileAtlas {
   group = new THREE.Group();
   levels: { resolution: number; group: THREE.Group }[] = [];
   active = -1;
-  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, error: "" };
+  stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, played: 0, lastSound: "", error: "" };
 
   constructor(scene: THREE.Scene, private base = "http://127.0.0.1:8890/atlas/carter3d") {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
@@ -39,7 +39,7 @@ export class TileAtlas {
           sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
           const blur = (window as any).__domvecPlantBlurTiles;
           sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
-          (sp as any).userData = { tile: c.tile, count: c.count };
+          (sp as any).userData = { tile: c.tile, count: c.count, sound: (c as any).sound || null, text: (c as any).text || "", url: (c as any).url || "" };
           g.add(sp);
           void this.texture(c.tile, sp, !!blur);
         }
@@ -53,6 +53,28 @@ export class TileAtlas {
       this.stats.error = String(e).slice(0, 160);
       return false;
     }
+  }
+
+  /** The tile under the pointer, in the active level. */
+  private ray = new THREE.Raycaster();
+  pick(x: number, y: number, camera: THREE.Camera, el: HTMLElement): any | null {
+    const L = this.levels[this.active]; if (!L) return null;
+    const r = el.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const hit = this.ray.intersectObjects(L.group.children.filter((o) => o.visible), false)[0];
+    return hit ? hit.object.userData : null;
+  }
+
+  /** 284: a cell sounds as the real audio nearest its activation, not a synthesized tone.
+   *  Planted `__domvecPlantToneOnly`: native audio ignored (stats.played stays 0). */
+  private playing: HTMLAudioElement | null = null;
+  play(cell: any): boolean {
+    if (!cell?.sound || (window as any).__domvecPlantToneOnly) return false;
+    this.playing?.pause();
+    this.playing = new Audio(`${this.base}/${cell.sound}`); this.playing.volume = 0.5;
+    void this.playing.play().catch(() => {});
+    this.stats.played++; this.stats.lastSound = cell.sound;
+    return true;
   }
 
   /** At most 8 tile requests in flight: 2,634 at once failed 1,284 (white squares, user screenshot). */
