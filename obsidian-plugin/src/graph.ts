@@ -9297,7 +9297,7 @@ export class GraphView extends ItemView {
         if (!this.atlasLayer || !this.atlasOn) return;
         if (this.tileAtlas?.stats.tiles) {
           const t = this.tileAtlas.pick(e.clientX, e.clientY, graph.camera(), el), key = t ? t.tile : "";
-          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: (t.cid && !(window as any).__domvecPlantTilePreview) ? t.cid : key, url: t.url, text: t.text }); }  // 285 h: the sample's own web chunk else this.leavePreview(); }
+          if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); void this.previewNode({ id: (t.cid && !(window as any).__domvecPlantTilePreview) ? t.cid : key, url: t.url, text: t.text }); }  /* 285 h: the sample's own web chunk */ else this.leavePreview(); }
           return;
         }
         const p = this.atlasLayer.pointAt(e.clientX, e.clientY, graph.camera(), el);
