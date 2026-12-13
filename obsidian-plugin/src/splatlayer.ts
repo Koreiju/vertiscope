@@ -73,7 +73,9 @@ export function labelPicks(cells: SplatCell[], resolution: number): number[] {
 function labelGroup(cells: SplatCell[], centres: THREE.Vector3[], radii: number[], resolution: number): THREE.Group {
   const g = new THREE.Group(); g.visible = false; g.name = "domvec-atlas-labels";
   for (const i of labelPicks(cells, resolution)) {
-    const lens = (window as any).__domvecPlantExemplarLabels ? [] : ((cells[i] as any).lens || []);
+    // 2026-12-13: OFF. The lens of a cell MEAN collapses to generic tokens (user screenshot: "demonst fucki",
+    // "desperately fucking der"); back on only when a contrastive lens beats exemplar text on a reading test.
+    const lens = (window as any).__domvecLensLabels ? ((cells[i] as any).lens || []) : [];
     const word = (lens.length ? lens.join(" ") : (cells[i].text || "").trim().split(/\s+/).slice(0, 3).join(" ")).slice(0, 28);
     if (lens.length) g.userData.lensUsed = (g.userData.lensUsed || 0) + 1;
     g.userData.words = [...(g.userData.words || []), word];
