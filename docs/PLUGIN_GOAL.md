@@ -8465,3 +8465,17 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the audio for the atlas is supposed to be the associated sounds with activations. granularity needs to be much much finer.
 
 *Read as (284), mine: a cell's sound is not a tone synthesised from its latent; it is the real audio whose activations fall in that cell (dataset examples, as the tiles are for images and words) -- so rollouts must also capture audio (sounds on the pages they open) through the model's audio path. And the grid must go much finer than 6/12/24 or 8/16/32 per side: more samples, finer voxels, smaller tiles, closer to Carter's dense mosaic.*
+
+### 285. Invisible atlas; still too coarse; readout completeness; words are text, not pictures of text (2026-12-13)
+
+> We can improve the quality of the activation atlas greatly still, and also fix invisble atlases
+
+> you will also have to pay closer and more careful attention to the quality, completeness, and consistency of multimodal atlas patches
+
+> we're still too coarse and few to be close to reproducing something close to Carter's work
+
+> go ahead with the finer granularity, but consider the completeness of our readout sampling for correctness and completeness first to diversify the activation space
+
+> there's a concerning distinction that shouldn't be necessarily made between text-based images (incorrect, should be 'actual text itself' vs images of text, vs the 'correct' image-based representations in the top left vs bottom right
+
+*Read as (285), mine: (a) the atlas must never be off-screen when on; (b) every patch must show what its activation saw, consistently cropped and complete; (c) far more and finer samples, Carter-like density; (d) before going finer, audit what the rollout readout feeds the atlas against what the pages hold, and widen it so the activation space is diverse; (e) a text sample is drawn as the actual words (type in the scene), not a rendered card that reads as a third kind of picture; pictures that contain lettering stay pictures; and words and pictures must not sit in two separate islands.*
