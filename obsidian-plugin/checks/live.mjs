@@ -23181,6 +23181,33 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-CARTER-TILES",
+      asks: "282: the atlas reproduces Carter in 3D on our quantized model -- every voxel a SHARP dataset-example tile (nearest-filtered, no mipmap smear) sized edge to edge to its voxel; planted __domvecPlantBlurTiles: tiles load blurred (linear mipmaps) at half size",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v?.tileAtlas) return { error: "no tile atlas" };
+          const C = v.tileAtlas.constructor, sc = v.graph.scene();
+          const arm = async (p) => {
+            window.__domvecPlantBlurTiles = p;
+            const T = new C(sc);
+            try {
+              await T.load(300);
+              for (let k = 0; k < 40 && T.stats.loaded + T.stats.failed < T.stats.tiles; k++) await new Promise((r) => setTimeout(r, 250));
+              const L = T.levels[1] || T.levels[0], edge = 600 / L.resolution;
+              const sp = L.group.children, tex = sp.map((s) => s.material.map).filter(Boolean);
+              return { tiles: T.stats.tiles, loaded: T.stats.loaded, sharp: tex.filter((t) => t.magFilter === 1003 && !t.generateMipmaps).length, of: tex.length,
+                       edgeRatio: +(sp[0].scale.x / edge).toFixed(3) };
+            } finally { window.__domvecPlantBlurTiles = false; sc.remove(T.group); }
+          };
+          return { clean: await arm(false), planted: await arm(true) };
+        })()`, { timeout: 60000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.loaded > 0 && c.sharp === c.of && Math.abs(c.edgeRatio - 1) < 0.01 && p.sharp === 0 && p.edgeRatio < 0.6;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
