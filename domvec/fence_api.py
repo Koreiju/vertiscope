@@ -884,8 +884,8 @@ class Page(Tag):
 
     @property
     def title(self):
-        t = self.find("title")
-        return t.text if t else ""
+        t = self.find("title") or self.find("h1")  # the trie rarely holds <title>
+        return t.text.split("\n")[0] if t else ""
 
     def search(self, query, k=5):
         """This page's passages closest in meaning to `query`, as Tags."""

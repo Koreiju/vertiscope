@@ -42,7 +42,7 @@ import os, pytest
 
 @pytest.mark.skipif(not os.environ.get("DOMVEC_LIVE"), reason="live sidecar")
 def test_live_recipe_page_reads_as_soup():
-    f.connect("http://localhost:8797")
+    f.connect("http://127.0.0.1:8797")
     url = next(u for u in f.pages() if "/recipes/" in u)
     p = f.Page(url)
     print(p, p.title, p.find_all("h2")[:5], p.find_all("a", limit=3), p.search("ingredients", k=2))
