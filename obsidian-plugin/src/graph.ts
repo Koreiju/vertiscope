@@ -9077,7 +9077,7 @@ export class GraphView extends ItemView {
     else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
     (window as any).__domvecAtlasOn = on;
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
-    if (!on && (this.craft as any)?.body) (this.craft as any).body.visible = true;
+    if (!on) (this.craft as any)?.setAtlasPlaces?.(null);
   }
   /** The atlas sits around the origin; a camera left facing a page's chunks out at y~800 had
    *  all 606 tiles BEHIND it (user screenshot: "invisible atlases"). If no tile is in front of
@@ -9117,16 +9117,24 @@ export class GraphView extends ItemView {
    *  batch rebuilds its meshes as new objects. Lights stay. Planted
    *  `__domvecPlantAtlasOverlay`: the reported defect, UMAP orbs drawn over the atlas. */
   private underAtlas = new Set<any>();
+  private periFor: { hel: HTMLElement; path: string } | null = null;
+  selectStats = { selected: 0, rings: 0 };
+  selectAtlasCell(): void {
+    const f = this.periFor;
+    if (!f || !f.hel.isConnected || document.querySelector(".domvec-peri-ring")) return;
+    this.selectStats.selected++;
+    void this.peripheralPreviews(f.hel, f.path).then(() => { this.selectStats.rings++; });
+  }
   /** 291 a: the craft is an atlas too. Under the atlas its glass orbs are not drawn; each ego
    *  note is read out by the model (the stream server's add_text), streamed into the atlas as a
    *  sample, and its cell is marked -- the craft drawn in the atlas's own form. A note already
    *  placed is not re-read. Planted `__domvecPlantCraftOrbs`: the orbs stay, nothing is placed. */
-  craftAtlasStats = { asked: 0, placed: 0, failed: 0, captureMs: [] as number[], marked: 0 };
+  craftAtlasStats = { asked: 0, placed: 0, failed: 0, captureMs: [] as number[] };
   private craftPlaced = new Set<string>();
+  private craftAtlasPlaces: Record<string, number[]> = {};
   async craftIntoAtlas(): Promise<void> {
     const C: any = this.craft, T = this.tileAtlas;
     if (!C || !T || (window as any).__domvecPlantCraftOrbs) return;
-    if (C.body) C.body.visible = false;
     const vault = this.app.vault;
     for (const n of C.nodes || []) {
       if (n.kind !== "note" && n.kind !== "ego" && n.kind !== "web") continue;
@@ -9141,15 +9149,14 @@ export class GraphView extends ItemView {
           body: JSON.stringify({ text, cid, url: n.path ? `vault://${vault.getName()}/${n.path}` : "", family: "ego", note: n.path || "" }) }).then((x) => x.json());
         if (!r?.ijk) { this.craftAtlasStats.failed++; continue; }
         this.craftAtlasStats.placed++; if (r.ms?.capture) this.craftAtlasStats.captureMs.push(r.ms.capture);
-        if (T.markCell(r.ijk, String(n.label || n.path || cid))) this.craftAtlasStats.marked++;
+        const key = n.kind === "web" ? cid : `vault://${vault.getName()}/${n.path}`;
+        if (Array.isArray(r.y)) this.craftAtlasPlaces[key] = r.y;
       } catch { this.craftAtlasStats.failed++; }
     }
+    if (this.atlasOn && Object.keys(this.craftAtlasPlaces).length) C.setAtlasPlaces?.({ ...this.craftAtlasPlaces });
   }
   hideUnderAtlas(): void {
     if ((window as any).__domvecPlantAtlasOverlay) return;
-    // 291 a: the craft rebuilds its orbs; under the atlas they stay hidden every frame.
-    const body: any = (this.craft as any)?.body;
-    if (body && !(window as any).__domvecPlantCraftOrbs) body.visible = false;
     for (const o of this.graph?.scene()?.children || []) {
       if (!o.visible || o.name === "domvec-atlas" || o.name === "domvec-craft" || (o as any).isLight) continue;
       let draws = false;
@@ -9239,7 +9246,10 @@ export class GraphView extends ItemView {
     });
     if (String(target.notePath || "").startsWith("domvec/atlas/")) {
       btn("keep", "keep this cell and its source chunks as a graph (a canvas)", () => void this.keepCellGraph(String(target.notePath)));
-      void this.peripheralPreviews(hel, String(target.notePath));
+      // 291 c: hover shows the ONE cell note; its chunk links come only when the cell is
+      // selected (a click, below). Planted `__domvecPlantPeriOnHover`: drawn on hover, as before.
+      this.periFor = { hel, path: String(target.notePath) };
+      if ((window as any).__domvecPlantPeriOnHover) void this.peripheralPreviews(hel, String(target.notePath));
     }
     btn("–", "minimise", () => hel.toggleClass("is-minimised", !hel.hasClass("is-minimised")));
     btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
@@ -9520,6 +9530,14 @@ export class GraphView extends ItemView {
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
         sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
+      // 291 c: selecting the hovered cell (a click with no drag) opens its chunk links around the preview.
+      let downAt: [number, number] | null = null;
+      host.addEventListener("pointerdown", (e: PointerEvent) => { downAt = [e.clientX, e.clientY]; });
+      host.addEventListener("pointerup", (e: PointerEvent) => {
+        const moved = downAt ? Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) : 99; downAt = null;
+        if (!this.atlasOn || moved > 4 || !this.atlasHover) return;
+        this.selectAtlasCell();
+      });
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
         if (this.tileAtlas?.stats.tiles) {

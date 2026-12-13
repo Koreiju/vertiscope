@@ -358,6 +358,19 @@ export class Craft {
   private stale = true;
   /** Knowledge key -> place, from the ego's own projection (item 76). */
   private places: Record<string, number[]> = {};
+  /** 291 a (corrected): the craft stays its own vehicle; under the atlas it is laid out and
+   *  coloured in ATLAS space -- each note at its readout's atlas coordinate -- as the projector
+   *  laid it out in UMAP space. null = the UMAP places. Planted
+   *  `__domvecPlantCraftUmapUnderAtlas`: UMAP places kept under the atlas. */
+  private umapPlaces: Record<string, number[]> = {};
+  atlasPlaces: Record<string, number[]> | null = null;
+  setAtlasPlaces(p: Record<string, number[]> | null): void {
+    this.atlasPlaces = p;
+    this.places = p && !(window as any).__domvecPlantCraftUmapUnderAtlas ? p : this.umapPlaces;
+    this.stats.projection = p ? "atlas" : (this.stats.projection === "atlas" ? "umap" : this.stats.projection);
+    if (!this.nodes.length) return;
+    this.layout(); this.rebuildScene();
+  }
   private builtAt = -1e9;
   building = false;
   private key = "";
@@ -716,7 +729,8 @@ export class Craft {
       this.allNodes = nodes;
       this.allEdges = this.plantNoLinks ? [] : edges;
       this.applyFolds();              // G-389: the reader's folds survive the rebuild
-      this.places = proj?.places || {};
+      this.umapPlaces = proj?.places || {};
+      this.places = this.atlasPlaces && !(window as any).__domvecPlantCraftUmapUnderAtlas ? this.atlasPlaces : this.umapPlaces;
       this.stats.projection = proj?.method || "none";
       this.layout();
       this.rebuildScene();
@@ -1326,9 +1340,7 @@ export class Craft {
     // not the craft). Planted `__domvecPlantCraftTwice` now means the OLD
     // fault: hidden in the ego view.
     const twice = !egoView || !(window as any).__domvecPlantCraftTwice;
-    // 291 a: under the atlas the craft IS atlas cells (rings on its notes' cells), not orbs.
-    const underAtlas = !!(window as any).__domvecAtlasOn && !(window as any).__domvecPlantCraftOrbs;
-    const bodyOn = twice && !underAtlas && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
+    const bodyOn = twice && !!this.body && this.body.children.length > 0 && !this.plantNoBody;
     if (!twice) this.bodyStats.twiceSkips++;
     this.group.visible = bodyOn;
     const keepSel = !(window as any).__domvecPlantSelRingFlicker && Boolean(this.selected) && bodyOn;
