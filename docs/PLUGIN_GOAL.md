@@ -8559,3 +8559,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > the question was more to fusing matching vs modal layers
 
 *Read as (292 b, corrected), mine: the question is FUSION -- a readout that combines the shared matching layers' features with the mode's own (pre-fusion) layers' features, compared against either alone, on association, accuracy and per-sample streaming cost.*
+
+### 293. A continuous volume FIELD, as Carter's (2026-12-13)
+
+> I'm also still not seeing activation atlas-ness from the set of pictures, and I have continued to specify that we're looking for a continuous volume field like carter's
+
+*Read as (293), mine: the atlas must read as a FIELD -- every voxel in the occupied region filled, neighbouring icons touching and changing smoothly, as Carter's grid is filled with the averaged activation of each cell -- not scattered sample tiles over black (64^3 left 99% of voxels empty: 2,339 of 262,144). Each field voxel shows the sample nearest the kernel-weighted MEAN activation around it. "The finest grid" (286) is read as the finest grid at which the field is still continuous.*
