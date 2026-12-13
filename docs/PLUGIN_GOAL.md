@@ -8519,3 +8519,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > weird bounding boxes on images, I'm not seeing the visual feature atlas, still a bunch of image billboards, and the images seem to be inaccurate to their activation samples, thus meriting deeper research
 
 *Read as (288), mine: (a) the yellow patch outlines go; (b) a cell must draw the FEATURE its activation encodes -- Carter's icon of the cell mean -- not a photo crop; (c) how faithfully a drawn image matches its activation is measured (re-capture cosine against the cell mean, with a null of random images) before any picture method is trusted; (d) alignment arms are chosen by quality per unit of build time.*
+
+### 289. Streaming atlas diffs in milliseconds (2026-12-13)
+
+> fix the hover previews and invisible atlas while also working on the continuity and carter-3D reproducability with millisecond streaming latency on activation atlas diff updates
+
+*Read as (289), mine: (a) hover previews and the invisible-atlas defect are fixed and live-checked; (b) the atlas stays one continuous 3D volume (287 b) and a rebuild reproduces it -- same seed, same inputs, same cells; (c) when new activations arrive, the atlas updates by DIFF -- only the changed cells are re-sent and re-drawn -- with the stream-to-screen latency in milliseconds, measured, not a full rebuild and reload.*
