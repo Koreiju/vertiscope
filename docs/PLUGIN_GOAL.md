@@ -8493,3 +8493,17 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > is it true our activation atlas presents different chunks at different zoom scales? Let's constrain to just the finest-most zoom scale going forward for compute efficiency and staying the purest as we can to Carter for now.
 
 *Read as (286), mine: yes -- each of the 16/32/64 grids showed its own representative per voxel and zoom swapped between them. From now on the atlas is built and drawn at the finest grid only: one sample per voxel, the same at every zoom.*
+
+### 287. One continuous atlas, not activation chunks; Carter's icons need research (2026-12-13)
+
+> hovering on activations flickers several different previews at a time, some almost totally out of view in the top right corner. see if you can capture the flickering previews on-hover effect
+
+> then, let's see if we can actually get the carter results more purely rather than singleton images
+
+> because right now, we're basically looking at "activation chunks" and not really a unified and continuous activation atlas entity.
+
+> (asked: 2D sheet / continuous 3D volume / both) -- **Continuous 3D volume**
+
+> (asked: weighted blend / gradient-free optimisation / unquantized model + gradients) -- clearly this is why I repeat we merit research on this for appropriate time profile while still achieving the base vision
+
+*Read as (287), mine: (a) one preview at a time, steady, in view; (b) the atlas is a single continuous 3D volume -- dense, neighbours joined -- not scattered one-sample voxels; (c) a cell's picture should depict the cell's AVERAGE activation as Carter's icons do, not one dataset image; HOW (blend, gradient-free optimisation, unquantized gradients) is a research question to be answered with a time profile per method before building, while the base vision stands.*
