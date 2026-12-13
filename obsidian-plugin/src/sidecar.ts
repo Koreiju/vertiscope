@@ -70,6 +70,21 @@ export class Sidecar {
                    opts?: { session?: string; pins?: { cid: string; url: string; title?: string; markdown: string }[];
                             history?: { user: string; assistant: string }[]; system?: string; reset?: boolean }): Promise<string> {
     const base = this.base().trim().replace(/\/+$/, "");
+    // Grounded (2026-12-12, "chat responses are incorrect/inaccurate"): the question is
+    // searched in the store first and the top chunks go in as context, so a small model
+    // answers from what the world and ego actually hold instead of from its weights or by
+    // writing code. Planted `__domvecPlantChatUngrounded`: no search, as before.
+    if (!(opts as any)?.toolRound && !(window as any).__domvecPlantChatUngrounded && !(window as any).__domvecChatDryMs) {
+      try {
+        const sr = await fetch(base + "/search?q=" + encodeURIComponent(prompt) + "&k=4", { signal });
+        const hits: any[] = sr.ok ? ((await sr.json())?.hits || []) : [];
+        const lines = hits.filter((h) => h?.preview).map((h, i) => `[${i + 1}] ${h.url}\n${String(h.preview).slice(0, 600)}`);
+        if (lines.length) {
+          context = [...context, "Search results from the store (cite them by [n]; if they do not answer the question, say so and answer briefly yourself, marked as not from the store):\n" + lines.join("\n\n")];
+          this.chatToolStats.grounded++;
+        }
+      } catch { /* search down: answer ungrounded */ }
+    }
     const r = await fetch(base + "/chat_stream", { method: "POST",
       headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
       body: JSON.stringify({
@@ -113,7 +128,7 @@ export class Sidecar {
     }
     return all;
   }
-  chatToolStats = { calls: 0 };
+  chatToolStats = { calls: 0, grounded: 0 };
 
   private url(path: string): string | null {
     const base = this.base().trim().replace(/\/+$/, "");

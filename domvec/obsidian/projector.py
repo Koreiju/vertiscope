@@ -187,13 +187,31 @@ PLANT_NO_SCOPE_SWITCH = [False]
 
 
 SPECTRUM_BANDS = 16
+#: Where the spectrum sits in `hsv`. Slots 6..9 belong to the orbs' PBR pattern channels
+#: (pbrglyphs.unpackMaterialChannels: basis, freq, warp, shAmp); writing the spectrum there
+#: re-drew every new node's surface and the colours read jumbled and muted (2026-12-12).
+SPECTRUM_AT = 10
+
+
+def _migrate_hsv(hsv: dict) -> dict:
+    """States saved while the spectrum sat at 6..21 (22 channels): moved to 10..25."""
+    for c, h in hsv.items():
+        if isinstance(h, list) and len(h) == 6 + SPECTRUM_BANDS:
+            hsv[c] = h[:6] + [None] * (SPECTRUM_AT - 6) + h[6:]
+    return hsv
+
+
+def _spec_slots(v) -> list:
+    """The spectrum placed at hsv[SPECTRUM_AT..], with 6..9 left null (glyphs derive them)."""
+    sp = embedding_spectrum(v)
+    return ([None] * (SPECTRUM_AT - 6) + sp) if sp else []
 
 
 def embedding_spectrum(v, bands: int = SPECTRUM_BANDS) -> List[float]:
     """PLUGIN_GOAL 268/269: a chunk's sound and texture spectrum IS the Fourier spectrum
     of its embedding -- |rfft(v)| pooled into `bands` equal bands (RMS per band), scaled
-    so the loudest band is 1. Appended after the six colour/material channels in `hsv`
-    (positions 6..21), so every reader of hsv[0..5] is unchanged. 16 floats per chunk
+    so the loudest band is 1. Placed in `hsv` at positions
+    10..25 (6..9 are the glyphs' pattern channels), so every reader of hsv[0..5] is unchanged. 16 floats per chunk
     (271: memory); band pooling averages away per-coordinate quantisation noise."""
     x = np.asarray(v, dtype=np.float64).ravel()
     if x.size < 2 * bands:
@@ -708,7 +726,7 @@ class ChunkProjector:
                 for i, (cid, url, v) in enumerate(keep):
                     self.pos[cid] = [float(x) for x in where[i][:self.dims]]
                     if colour is not None:
-                        self.hsv[cid] = [float(x) for x in colour[i]] + embedding_spectrum(v)
+                        self.hsv[cid] = [float(x) for x in colour[i]] + _spec_slots(v)
                     self.vec[cid] = v
                     self.url_of[cid] = url
                     self.by_url.setdefault(url, set()).add(cid)
@@ -1014,7 +1032,7 @@ class ChunkProjector:
         ms_load = (time.perf_counter() - started) * 1000
         with self.lock:
             self.projection = state["projection"]
-            self.pos, self.hsv = state["pos"], state["hsv"]
+            self.pos, self.hsv = state["pos"], _migrate_hsv(state["hsv"])
             self.url_of, self.vec = state["url_of"], state["vec"]
             self.by_url = {}
             for cid, url in self.url_of.items():
@@ -1797,7 +1815,7 @@ class PageProjector(ChunkProjector):
                 else:
                     pos[c] = [float(v) for v in xyz]
                 if colour is not None:
-                    hsv[c] = [float(v) for v in colour[j]] + embedding_spectrum(vec[c])
+                    hsv[c] = [float(v) for v in colour[j]] + _spec_slots(vec[c])
         # **Drawn in the page's neighbourhood.** Measured on the corpus
         # (14,382 chunks, 126 pages, 2026-09-27): a chunk's own transform lands
         # nearest its OWN page only 19-23% of the time, at a median offset of
@@ -2582,7 +2600,7 @@ class PageProjector(ChunkProjector):
             for cid, u in self.url_of.items():
                 self.by_url.setdefault(u, set()).add(cid)
             self.page_pos, self.page_hsv = state["page_pos"], state["page_hsv"]
-            self.pos, self.hsv = dict(state.get("pos") or {}), dict(state.get("hsv") or {})
+            self.pos, self.hsv = dict(state.get("pos") or {}), _migrate_hsv(dict(state.get("hsv") or {}))
             self.raw_pos = dict(state.get("raw_pos") or {})
             reducer = getattr(self.projection, "reducer", None)
             if type(reducer).__name__ == "Whitened":

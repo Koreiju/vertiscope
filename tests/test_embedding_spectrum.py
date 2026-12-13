@@ -24,3 +24,16 @@ def test_robust_to_int8_quantisation_but_tells_chunks_apart():
     sa, sq, sb = (np.array(embedding_spectrum(x)) for x in (a, _int8(a), b))
     assert np.abs(sa - sq).max() < 0.05                 # quantised: same spectrum
     assert np.abs(sa - sb).max() > 0.3                  # planted other chunk: different
+
+
+def test_spectrum_leaves_the_glyph_pattern_slots_alone():
+    from domvec.obsidian.projector import _spec_slots, SPECTRUM_AT
+    out = [0.0] * 6 + _spec_slots(np.random.default_rng(3).normal(size=384))
+    assert out[6:10] == [None] * 4 and len(out) == SPECTRUM_AT + 16
+
+
+def test_old_states_migrate_out_of_the_pattern_slots():
+    from domvec.obsidian.projector import _migrate_hsv
+    old = {"c": [1, 2, 3, 4, 5, 6] + [0.5] * 16, "d": [1, 2, 3, 4, 5, 6]}
+    got = _migrate_hsv(old)
+    assert got["c"][6:10] == [None] * 4 and got["c"][10:] == [0.5] * 16 and got["d"] == [1, 2, 3, 4, 5, 6]

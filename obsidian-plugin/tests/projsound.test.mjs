@@ -22,7 +22,7 @@ test("269: material sets the transients -- metal rings longer, rough attacks slo
 
 test("269: with the embedding spectrum present, it is the harmonics (16 of them)", async () => {
   const spec = Array.from({ length: 16 }, (_, i) => i / 15);
-  const s = nodeSpectrum([0, 0.5, 0.5, 0, 0, 0, ...spec]);
+  const s = nodeSpectrum([0, 0.5, 0.5, 0, 0, 0, null, null, null, null, ...spec]);
   assert.equal(s.amp.length, 17);
   assert.deepEqual(s.amp.slice(1), spec);
 });
