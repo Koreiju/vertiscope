@@ -8581,3 +8581,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > well the "cluster" part is the thing because technically what this means is just the raw activation atlas of the fine-grained data samples (images, text *snippets* vs chunks or otherwise on token-wise). so, there's technically no "clustering" going on, and we're still using the activation atlas we're working on now as the topological foundation to represent the abstract and continuous feature space.
 
 *Read as (295, corrected), mine: no clustering. The continuous field we built stays as the topological foundation of the feature space. On it, the fine-grained samples THEMSELVES are drawn -- each image, each text snippet (or token), at its own activation's place -- as the originals, not as a tile per voxel. Where samples crowd one place, the one most activated toward that place's field is the one shown.*
+
+> the other thing is "granularity" here means the most-activated attention tokens from our original samples when atlased
+
+*Read as (295 b), mine: the fine-grained unit placed in the atlas is the TOKEN -- for each original sample, its most-activated tokens (attention-level activation), each atlased at its own activation, and shown as the original content around that token (the word in its snippet; for an image, its most-activated patches).*
