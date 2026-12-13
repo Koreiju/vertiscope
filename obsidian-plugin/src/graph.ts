@@ -8910,7 +8910,7 @@ export class GraphView extends ItemView {
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.
     if (on && this.atlasLayer && !this.atlasLayer.stats.cells) void this.loadAtlas().then(() => this.atlasLayer?.setVisible(this.atlasOn && !this.tileAtlas?.stats.tiles));
     if (on) this.hideUnderAtlas();
-    else { for (const o of this.underAtlas) o.visible = true; this.underAtlas.clear(); }
+    else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }
   /** 261: the atlas is toggled AGAINST the UMAP view. Everything drawn in the scene but
@@ -8924,7 +8924,7 @@ export class GraphView extends ItemView {
       if (!o.visible || o.name === "domvec-atlas" || o.name === "domvec-craft" || (o as any).isLight) continue;
       let draws = false;
       o.traverse((x: any) => { if (x.isMesh || x.isPoints || x.isLine || x.isSprite) draws = true; });
-      if (draws) { o.visible = false; this.underAtlas.add(o); }
+      if (draws) { o.visible = false; (o as any).matrixWorldAutoUpdate = false; this.underAtlas.add(o); }
     }
   }
   async loadAtlas(): Promise<void> {
@@ -9479,6 +9479,10 @@ export class GraphView extends ItemView {
       }
       this.batch.setVisible(!this.plantPerNode);
       if (this.plantPerNode) return;
+      // 2026-12-13 'significant lag': under the atlas the UMAP graph is hidden, yet its batch
+      // re-read every look per frame (rebuildUnits/lookOf/projectedPage were most of the frame).
+      // Paused while the atlas covers it; one full sync when it is shown again.
+      if (this.atlasOn && !(window as any).__domvecPlantGraphUnderAtlas) { this.batchDirty = true; return; }
       this.idleDrift(g, t);
       this.zoomTick(g);
       // The pointer's glow (item 112) is not a picture: it runs with remote media

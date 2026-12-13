@@ -57,7 +57,8 @@ export class TileAtlas {
   private async texture(path: string, mat: THREE.SpriteMaterial, blur: boolean): Promise<void> {
     try {
       const buf = (await requestUrl({ url: `${this.base}/${path}` })).arrayBuffer;
-      const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }));
+      // three ignores flipY for an ImageBitmap: flip at decode, or every tile draws upside down (user screenshot)
+      const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }), { imageOrientation: (window as any).__domvecPlantFlippedTiles ? "none" : "flipY" });
       const tex = new THREE.Texture(bmp as any);
       tex.colorSpace = THREE.SRGBColorSpace;
       // Sharp: nearest when magnified, no mipmap smear -- the tile is evidence, not a glow.
