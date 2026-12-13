@@ -745,7 +745,7 @@ def _plain(t):
     m = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
     t = m.group(1) if m else t
     # a path, url or srcset line is markup a page leaked, not text a reader reads (283)
-    if _gym_re.match(r"^(/|https?://|\S+\s+\dx\b)", t) or len(_gym_re.findall(r"[A-Za-z]{2,}", t)) < 2:
+    if _gym_re.match(r"^(/|https?://|\S+\s+\dx\b)", t):
         return ""
     return t
 
