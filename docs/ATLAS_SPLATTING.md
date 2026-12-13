@@ -317,3 +317,16 @@ cell holding no text from its page, where the grid has nothing to say and an ove
 still does. Both peak coarse (16/side), ~20x chance. That modality is ALSO separable (0.86 at 64)
 says images still sit partly apart from their text -- the modality gap (RESEARCH_r3: per-modality
 centering, mutual-NN bridging) -- which is the alignment problem to attack next, not a rendering one.
+
+**Live feed and alignment wired (2026-12-12).** The atlas server never started its domvec poller
+and pointed at 8796 (domvec is on 8797); a 194k multimodal state lived in memory only and was lost.
+Now `python -m atlas.server` starts the poller (`--no-poll` to disable) and places each new
+activation with `_AnchorPlacer`: per-modality centring, then the similarity-weighted mean of the
+store coords of its 8 nearest stored activations -- the store's own frame, no second fit
+(a separately fitted streamer mapped by Procrustes left a 0.99 residual: two UMAP fits are not a
+rotation apart). `AtlasProjector` also centres per modality at fit and transform. Tests
+(activation-atlas `tests/test_modality_centering.py`, 3 pass): synthetic paired concepts with a
+large modality gap -- centring puts unseen images by their own concept's text 1.00, planted
+centring-off and shuffled-anchor arms fail. Live: domvec's request log shows the poller reading
+`/projector/delta`; the store gains points as pages are captured. Not yet: state persistence
+(`--snapshot-dir`) and image patches from captured pages (NEXT13).
