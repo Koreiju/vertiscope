@@ -8545,3 +8545,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > hovering over cells is still quite buggy compared to the umap analogue. perhaps we stick to a single note (the activation) for the preview, and if selected, then show its closest chunk links.
 
 *Read as (291 c), mine: hovering an atlas cell previews ONE note -- the cell's activation note -- and nothing around it; the peripheral chunk-link previews appear only once the reader selects (clicks) the cell.*
+
+### 292. Text and images must associate; careful research (2026-12-13)
+
+> text and images in the world atlas are misaligned and don't associate at all, likely dominated by "food" or something. this is why we need extra careful research and authentic thought and innovation put into this specific new technology; precise, accurate, and real-time activation atlas with diff streaming.
+
+*Read as (292), mine: in the atlas a picture's neighbouring words must be ABOUT what the picture shows -- today they are not, and the picture set may be skewed to one subject (food). The fix is research first: measure the association with a metric that can fail, find why it fails, and only then change the method -- while keeping the atlas precise, accurate, real-time and diff-streamed.*
