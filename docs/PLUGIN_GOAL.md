@@ -8555,3 +8555,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > if we're on LFM, I'd be curious to see how the multimodal matching set of features affects alignment vs integrations with their extended per-mode layers?
 
 *Read as (292 b), mine: LFM3-Omni reads each modality through its own encoder (vision tower + projector, audio encoder) into a shared backbone. Compare atlas alignment when the readout is taken from the SHARED (multimodal-matched) layers versus from each mode's own extended layers before fusion -- and from mixtures of the two -- scored on the same association yardstick, with each readout's capture cost.*
+
+> the question was more to fusing matching vs modal layers
+
+*Read as (292 b, corrected), mine: the question is FUSION -- a readout that combines the shared matching layers' features with the mode's own (pre-fusion) layers' features, compared against either alone, on association, accuracy and per-sample streaming cost.*
