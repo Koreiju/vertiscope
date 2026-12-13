@@ -9072,25 +9072,33 @@ export class GraphView extends ItemView {
     // A hover flight already under way kept steering the camera off the atlas, fighting the
     // hold (5 re-frames in 2.5 s, never in view). Keys still fly. Planted `__domvecPlantFlyUnderAtlas`.
     if (on && !(window as any).__domvecPlantFlyUnderAtlas) { this.agent.target = null; (this.agent as any).focus = null; }
-    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(); }
+    if (on) { this.focusNode = null; this.focusPending = null; window.clearTimeout(this.focusTimer); this.hideUnderAtlas(); this.frameAtlas(true); }
     else { for (const o of this.underAtlas) { o.visible = true; (o as any).matrixWorldAutoUpdate = true; } this.underAtlas.clear(); this.batchDirty = true; }
     if (!on && this.atlasHover) { this.atlasHover = ""; this.leavePreview(); }
   }
   /** The atlas sits around the origin; a camera left facing a page's chunks out at y~800 had
    *  all 606 tiles BEHIND it (user screenshot: "invisible atlases"). If no tile is in front of
    *  the camera, fly to face the atlas from where the camera is. Planted `__domvecPlantNoAtlasFrame`. */
-  frameAtlas(): boolean {
+  frameAtlas(force = false): boolean {
     const T = this.tileAtlas, g = this.graph;
     if (!T?.stats.tiles || !g || (window as any).__domvecPlantNoAtlasFrame) return false;
     const cam = g.camera(); cam.updateMatrixWorld();
-    const v = new THREE.Vector3();
+    const v = new THREE.Vector3(), box = new THREE.Box3();
+    let seen = false;
     for (const L of T.levels) for (const s of L.group.children) {
+      box.expandByPoint(s.position);
       v.copy(s.position).project(cam);
-      if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) return false;  // some tile already in view
+      if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) seen = true;
     }
-    const p = cam.position.clone(), d = p.length() > 1 ? p.normalize() : new THREE.Vector3(0, 0, 1);
-    d.multiplyScalar(ATLAS_RADIUS * 2.4);
-    g.cameraPosition({ x: d.x, y: d.y, z: d.z }, { x: 0, y: 0, z: 0 }, 0);
+    if (seen && !force) return false;  // some tile already in view
+    // Fit the tiles' own bounding sphere to the view: a fixed 2.4 R left the atlas a
+    // small block at the bottom of the screen when the tiles sit off-centre.
+    const sph = box.getBoundingSphere(new THREE.Sphere()), c = sph.center;
+    const fov = ((cam as any).fov || 50) * Math.PI / 360;
+    const p = cam.position.clone().sub(c), d = p.length() > 1 ? p.normalize() : new THREE.Vector3(0, 0, 1);
+    d.multiplyScalar(sph.radius / Math.sin(fov) * 1.05).add(c);
+    g.cameraPosition({ x: d.x, y: d.y, z: d.z }, { x: c.x, y: c.y, z: c.z }, 0);
+    (g.controls() as any)?.target?.copy?.(c);
     return true;
   }
   /** 261: the atlas is toggled AGAINST the UMAP view. Everything drawn in the scene but
