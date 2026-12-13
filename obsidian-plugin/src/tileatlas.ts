@@ -28,7 +28,7 @@ export class TileAtlas {
   active = -1;
   stats = { levels: 0, tiles: 0, loaded: 0, failed: 0, activeResolution: 0, visibleTiles: 0, textCells: 0, wordRenders: 0, wordsShown: 0, played: 0, lastSound: "", error: "" };
 
-  constructor(scene: THREE.Scene, private base = "http://127.0.0.1:8890/atlas/carter3d") {
+  constructor(scene: THREE.Scene, public base = "http://127.0.0.1:8891/atlas/carter3d") {
     this.group.name = "domvec-atlas";  // drawn with the atlas, never hidden under it
     this.group.visible = false;
     scene.add(this.group);
@@ -40,39 +40,14 @@ export class TileAtlas {
       const ext: number[] = man.extent;  // [lo xyz, hi xyz]
       const mid = [0, 1, 2].map((k) => (ext[k] + ext[k + 3]) / 2);
       const half = Math.max(...[0, 1, 2].map((k) => (ext[k + 3] - ext[k]) / 2)) || 1;
+      this.frame = { mid, half, radius };
       for (const L of man.levels as Level[]) {
         const g = new THREE.Group(); g.visible = false;
         const words = new THREE.Group(); words.visible = false;
-        const edge = (2 * radius) / L.resolution;  // one voxel, edge to edge like Carter's grid
-        const asText = !(window as any).__domvecPlantTextCards;
-        for (const c of L.cells) {
-          const opacity = 0.35 + 0.65 * Math.sqrt(c.density);
-          const mat = new THREE.SpriteMaterial({ transparent: true, opacity, depthWrite: false });
-          const sp = new THREE.Sprite(mat);
-          sp.visible = false;  // shown when its picture lands
-          sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
-          const blur = (window as any).__domvecPlantBlurTiles;
-          sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
-          (sp as any).userData = { tile: c.tile, count: c.count, sound: c.sound || null, text: c.text || "", url: c.url || "", modality: c.modality || "", cid: (c as any).cid || "", members: (c as any).members || [] };
-          g.add(sp);
-          if (asText && c.modality === "text" && c.text) {
-            // The words themselves. The sprite stays, drawing nothing, so hover and sound still find the cell.
-            mat.opacity = 0; sp.visible = true;
-            const div = document.createElement("div");
-            div.className = "domvec-atlas-words";
-            div.textContent = c.text.split(/\s+/).slice(0, 12).join(" ") + (c.text.split(/\s+/).length > 12 ? " …" : "");
-            div.style.cssText = `width:${WORD_PX}px;font:13px/1.25 var(--font-text, serif);color:#f2efe8;opacity:${opacity.toFixed(2)};` +
-              "pointer-events:none;overflow:hidden;max-height:" + WORD_PX + "px;text-shadow:0 0 3px #000";
-            const w = new CSS3DSprite(div);
-            w.position.copy(sp.position);
-            w.scale.setScalar(edge / WORD_PX);  // the text block spans one voxel, like a tile
-            words.add(w);
-            this.stats.textCells++;
-          } else void this.texture(c.tile, sp, !!blur);
-        }
         this.group.add(g);
         this.words.add(words);
         this.levels.push({ resolution: L.resolution, group: g, words });
+        for (const c of L.cells) this.addCell(c, this.levels.length - 1);
         this.stats.tiles += L.cells.length;
       }
       this.stats.levels = this.levels.length;
@@ -82,6 +57,89 @@ export class TileAtlas {
       return false;
     }
   }
+
+  private frame = { mid: [0, 0, 0], half: 1, radius: 300 };
+  /** ijk key -> the cell's sprite and word block, so a diff replaces exactly one cell. */
+  private byKey = new Map<string, { sp: THREE.Sprite; w: CSS3DSprite | null }>();
+  private addCell(c: Cell, li: number, png?: string): void {
+    const Lv = this.levels[li], { mid, half, radius } = this.frame;
+    const edge = (2 * radius) / Lv.resolution;  // one voxel, edge to edge like Carter's grid
+    const asText = !(window as any).__domvecPlantTextCards;
+    const opacity = 0.35 + 0.65 * Math.sqrt(c.density);
+    const mat = new THREE.SpriteMaterial({ transparent: true, opacity, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.visible = false;  // shown when its picture lands
+    sp.position.set(...(c.centre.map((v, k) => ((v - mid[k]) / half) * radius) as [number, number, number]));
+    const blur = (window as any).__domvecPlantBlurTiles;
+    sp.scale.set(edge * (blur ? 0.5 : 1), edge * (blur ? 0.5 : 1), 1);
+    (sp as any).userData = { tile: c.tile, count: c.count, sound: c.sound || null, text: c.text || "", url: c.url || "", modality: c.modality || "", cid: (c as any).cid || "", members: (c as any).members || [] };
+    Lv.group.add(sp);
+    let w: CSS3DSprite | null = null;
+    if (asText && c.modality === "text" && c.text) {
+      // The words themselves. The sprite stays, drawing nothing, so hover and sound still find the cell.
+      mat.opacity = 0; sp.visible = true;
+      const div = document.createElement("div");
+      div.className = "domvec-atlas-words";
+      div.textContent = c.text.split(/\s+/).slice(0, 12).join(" ") + (c.text.split(/\s+/).length > 12 ? " …" : "");
+      div.style.cssText = `width:${WORD_PX}px;font:13px/1.25 var(--font-text, serif);color:#f2efe8;opacity:${opacity.toFixed(2)};` +
+        "pointer-events:none;overflow:hidden;max-height:" + WORD_PX + "px;text-shadow:0 0 3px #000";
+      w = new CSS3DSprite(div);
+      w.position.copy(sp.position);
+      w.scale.setScalar(edge / WORD_PX);  // the text block spans one voxel, like a tile
+      Lv.words.add(w);
+      this.stats.textCells++;
+    } else if (png) void this.textureFrom(Uint8Array.from(atob(png), (ch) => ch.charCodeAt(0)).buffer, sp, !!blur);
+    else void this.texture(c.tile, sp, !!blur);
+    this.byKey.set(`${li}:${c.ijk.join("_")}`, { sp, w });
+  }
+
+  /** 289 c: one streamed diff -> one cell replaced in place. The tile comes INSIDE the diff
+   *  (base64), so applying it costs no fetch. Planted `__domvecPlantDiffReload`: every diff
+   *  re-fetches the whole manifest, the full-rebuild path this replaces. */
+  streamStats = { diffs: 0, newCells: 0, lastApplyMs: 0, applyMs: [] as number[], latencyMs: [] as number[], reloads: 0, connected: false };
+  private es: EventSource | null = null;
+  stream(radius: number): void {
+    if (this.es) return;
+    // One stream per window, whatever happened to the last plugin instance: reloads leaked six,
+    // and Chromium's six connections per host then queued every tile and /add request forever.
+    (window as any).__domvecAtlasES?.close?.();
+    this.es = (window as any).__domvecAtlasES = new EventSource(`${this.base}/stream`);
+    this.es.addEventListener("hello", () => { this.streamStats.connected = true; });
+    this.es.addEventListener("diff", (ev: MessageEvent) => {
+      const t0 = performance.now(), d = JSON.parse(ev.data);
+      if ((window as any).__domvecPlantDiffReload) {
+        this.streamStats.reloads++;
+        for (const L of this.levels) { this.group.remove(L.group); this.words.remove(L.words); }
+        this.levels = []; this.byKey.clear(); this.stats.tiles = 0; this.stats.textCells = 0;
+        void this.load(radius).then(() => { this.setActive(this.levels.length - 1); this.streamStats.diffs++; });
+        return;
+      }
+      this.applyDiff(d.cell, d.png_b64, this.levels.length - 1);
+      const ms = performance.now() - t0;
+      this.streamStats.diffs++; if (d.new_cell) this.streamStats.newCells++;
+      this.streamStats.lastApplyMs = ms; this.streamStats.applyMs.push(ms);
+      this.streamStats.latencyMs.push(Date.now() - d.t_server + ms);
+      if (this.streamStats.applyMs.length > 500) { this.streamStats.applyMs.shift(); this.streamStats.latencyMs.shift(); }
+    });
+    this.es.onerror = () => { this.streamStats.connected = false; };
+  }
+  applyDiff(c: Cell, png: string | undefined, li: number): void {
+    const key = `${li}:${c.ijk.join("_")}`, old = this.byKey.get(key), Lv = this.levels[li];
+    if (!Lv) return;
+    if (old) {
+      if (!png && old.w === null && c.modality !== "text") {  // same picture: only the cell's data changed
+        Object.assign((old.sp as any).userData, { count: c.count, members: (c as any).members || [], cid: (c as any).cid || "", url: c.url || "" });
+        return;
+      }
+      Lv.group.remove(old.sp); (old.sp.material as THREE.SpriteMaterial).map?.dispose(); old.sp.material.dispose();
+      if (old.w) { Lv.words.remove(old.w); old.w.element.remove(); this.stats.textCells--; }
+    } else this.stats.tiles++;
+    this.addCell(c, li, png);
+    const sp = this.byKey.get(key)!.sp;
+    sp.visible = sp.visible || c.modality === "text";
+    this.wordPose = "";  // words re-placed on the next frame
+  }
+  private setActive(i: number): void { this.active = i; this.levels.forEach((L, k) => { L.group.visible = k === i; L.words.visible = k === i; }); }
 
   /** The tile under the pointer, in the active level. */
   private ray = new THREE.Raycaster();
@@ -115,10 +173,14 @@ export class TileAtlas {
   }
 
   private async texture(path: string, sp: THREE.Sprite, blur: boolean): Promise<void> {
-    const mat = sp.material as THREE.SpriteMaterial;
     try {
       const get = () => this.slot(() => requestUrl({ url: `${this.base}/${path}` }));
-      const buf = (await get().catch(() => get())).arrayBuffer;
+      await this.textureFrom((await get().catch(() => get())).arrayBuffer, sp, blur);
+    } catch { this.stats.failed++; }
+  }
+  private async textureFrom(buf: ArrayBuffer, sp: THREE.Sprite, blur: boolean): Promise<void> {
+    const mat = sp.material as THREE.SpriteMaterial;
+    try {
       // three ignores flipY for an ImageBitmap: flip at decode, or every tile draws upside down (user screenshot)
       const bmp = await createImageBitmap(new Blob([buf], { type: "image/png" }), { imageOrientation: (window as any).__domvecPlantFlippedTiles ? "none" : "flipY" });
       const tex = new THREE.Texture(bmp as any);
@@ -194,7 +256,7 @@ export class TileAtlas {
     this.css.render(this.words, camera);
   }
 
-  dispose(): void { this.css?.domElement.remove(); this.css = null; }
+  dispose(): void { this.css?.domElement.remove(); this.css = null; this.es?.close(); this.es = null; }
 
   /** Carter's zoom: coarse grid far away, finer as the camera comes in. */
   updateLod(camera: THREE.Camera, radius: number): void {

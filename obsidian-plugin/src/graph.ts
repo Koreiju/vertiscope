@@ -3137,6 +3137,7 @@ export class GraphView extends ItemView {
     // Planted (G-175): the view is never closed -- nothing torn down -- as a
     // view the workspace dropped without closing it.
     if ((window as any).__domvecPlantSkipClose) return;
+    this.tileAtlas?.dispose();  // 289: closes the diff stream, or every reload leaves a subscriber
     this.clearEgoBoard();
     // `_destructor` releases the WebGL context. Without it, reopening the
     // pane a few times exhausts the browser's context limit and every graph
@@ -9474,7 +9475,7 @@ export class GraphView extends ItemView {
     if (!(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       this.tileAtlas = new TileAtlas(graph.scene());
-      void this.tileAtlas.load(ATLAS_RADIUS).then(() => this.setAtlasOn(this.atlasOn));
+      void this.tileAtlas.load(ATLAS_RADIUS).then(() => { this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
         sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));

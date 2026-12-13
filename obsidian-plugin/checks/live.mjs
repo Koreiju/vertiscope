@@ -23516,6 +23516,38 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-STREAM",
+      lagExempt: "the planted arm reloads the whole atlas per diff on purpose; the clean arm's latency is asserted inside the check",
+      asks: "289 c: new activations update the atlas by DIFF -- the stream server places each, sends only its cell, and the plugin replaces that one cell in place; stream-to-screen p95 under 100 ms, apply p95 under 5 ms, no reload; planted __domvecPlantDiffReload: every diff re-fetches the whole atlas (the reload path), caught by its reloads and at least 2x slower per diff",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const T = () => v?.tileAtlas;
+          if (!T()) return { error: "no tile atlas" };
+          for (let i = 0; i < 40 && !T().streamStats.connected; i++) await new Promise((r) => setTimeout(r, 250));
+          if (!T().streamStats.connected) return { error: "stream not connected", base: T().base };
+          const post = (b) => fetch(T().base + "/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+          const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return +(s[Math.floor(s.length * 0.95)] ?? NaN).toFixed(2); };
+          const arm = async (planted, n) => {
+            window.__domvecPlantDiffReload = planted;
+            try {
+              const S = T().streamStats, d0 = S.diffs, r0 = S.reloads, t0 = performance.now();
+              await post({ replay: n });
+              for (let i = 0; i < 300 && T().streamStats.diffs < d0 + n; i++) await new Promise((r) => setTimeout(r, 50));
+              const S2 = T().streamStats;
+              return { applied: S2.diffs - d0, reloads: S2.reloads - r0, msPerDiff: +((performance.now() - t0) / n).toFixed(1),
+                       applyP95: p95(S2.applyMs.slice(-n)), latencyP95: p95(S2.latencyMs.slice(-n)) };
+            } finally { window.__domvecPlantDiffReload = false; }
+          };
+          return { clean: await arm(false, 20), planted: await arm(true, 3) };
+        })()`, { timeout: 90000 });
+        const c = got.clean || {}, p = got.planted || {};
+        const pass = !got.error && c.applied === 20 && c.reloads === 0 && c.latencyP95 < 100 && c.applyP95 < 5
+          && p.applied === 3 && p.reloads === 3 && p.msPerDiff > 2 * c.msPerDiff;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {
