@@ -297,3 +297,23 @@ neighbours. The live layer currently serves 16/side (88 occupied), where the gai
 the next step is serving a finer level to the splat layer. First version without the prior
 correction had splat below grid (0.62 vs 0.65 at 32): raw-count splats let the 90% text majority
 bleed into every region. Only text and vision were present in the sample (no audio/code points).
+
+**Correction, same day (user: "for text-mostly samples, i would expect the image component to still
+relate to what the text represents").** Modality separability is the wrong denominator for a
+multimodal atlas: an aligned atlas puts a picture beside the text it illustrates, so modality
+*should* be hard to read off the map. The question the rendering is answerable for is what a point is
+ABOUT, across modalities. Cross-modal arm: 86 pages holding both text (>= 20 points) and vision;
+the field is built from text points only, and each of the 6,020 vision points is read for its
+source page. Chance 0.012; shuffled arms 0.013-0.024.
+
+| cells/side | grid | splat |
+|---|---|---|
+| 16 | 0.213 | **0.251** |
+| 32 | 0.092 | **0.166** |
+| 64 | 0.037 | **0.105** |
+
+Splats beat the grid at every level, and the gap widens with resolution: an image often lands in a
+cell holding no text from its page, where the grid has nothing to say and an overlapping splat
+still does. Both peak coarse (16/side), ~20x chance. That modality is ALSO separable (0.86 at 64)
+says images still sit partly apart from their text -- the modality gap (RESEARCH_r3: per-modality
+centering, mutual-NN bridging) -- which is the alignment problem to attack next, not a rendering one.
