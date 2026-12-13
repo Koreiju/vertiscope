@@ -330,3 +330,19 @@ large modality gap -- centring puts unseen images by their own concept's text 1.
 centring-off and shuffled-anchor arms fail. Live: domvec's request log shows the poller reading
 `/projector/delta`; the store gains points as pages are captured. Not yet: state persistence
 (`--snapshot-dir`) and image patches from captured pages (NEXT13).
+
+**RETRACTION (2026-12-13): the cross-modal table above is not evidence of alignment.** The atlas's
+placement engine was built with no model capturer, so every chunk domvec placed was a 128-d
+hashed word vector, and every image became four "patches" equal to the page's own text vector
+plus noise, labelled vision. "An image sits by its page's text" was true by construction. The
+6,020 vision points scored above were very likely those. Fixed: no vision point without a vision
+model (planted `plant_placeholder_patches` restores the old behaviour; test asserts both); the
+server builds one real `ActivationCapturer` (vision loaded) shared by placement and the poller.
+The cross-modal measurement has to be rerun once real image activations exist in the store.
+The modality-separability table is suspect for the same reason.
+
+Logit-lens labels (GOALS 2.5) live: activation-atlas NEXT12 (agy r1; I re-ran its 6 tests):
+top-1 agrees with the model's argmax 50/50 (planted skip-norm 30/50); 31% of cells share a word
+with their exemplar vs 4.8% shuffled; 6 ms/cell, 500 MiB CPU. The plugin draws whole lens words
+(`lens_words`: word-initial tokens, 3+ Latin letters); live check ATLAS-LENS-LABELS: 24 lens
+labels clean, 0 planted.

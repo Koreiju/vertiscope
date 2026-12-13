@@ -38,7 +38,7 @@ Source: 264-267, 270, 271, 275 (2). Ledger: `docs/ATLAS_SPLATTING.md` section 7.
 | 2.2 | **Continuous field** (Carter's average kept continuous) | live (SPLAT-CONTINUITY 0.17) | stays green at 1,000+ cells |
 | 2.3 | **Splat = activation distribution** (size from activation spread) | live (ATLAS-SPREAD: 1.39 clean, 1.00 planted, 501 cells) | stays green |
 | 2.4 | **Modality respect**: radius field from cross-modal agreement | live (ATLAS-RADIUS-FIELD 1.35) using the modality mix | true MNN agreement from the server replaces the mix |
-| 2.5 | **Representations**: labels from the model (logit lens), map-style | built (exemplar text stands in) | logit-lens words at `l_out-16`, legibility measured, no overlaps |
+| 2.5 | **Representations**: labels from the model (logit lens), map-style | live (ATLAS-LENS-LABELS 24 vs 0 planted; lens 50/50 vs model argmax) | logit-lens words at `l_out-16`, legibility measured, no overlaps |
 | 2.6 | **Synesthetic channel**: sound under the pointer from the same latent | built | continuity check: tone varies smoothly along a pointer path, random arm does not |
 | 2.6b | **Continuous beats tessellated where it matters** | measured: splat 0.857 vs grid 0.788 at 64/side, equal at 8-16 (ATLAS_SPLATTING 7.x) | the live layer serves a level where the gain exists, frame budget held |
 | 2.7 | **Raster efficiency**: splat rendering cost bounded | open | frame p95 < 16 ms at 5,000 splats; memory per cell <= 16 floats + covariance (271) |

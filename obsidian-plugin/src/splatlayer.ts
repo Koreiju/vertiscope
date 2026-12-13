@@ -67,13 +67,16 @@ export function modalAgreement(mix: Record<string, number> | null | undefined): 
  *  names as the zoom gets finer (resolution 8 -> 6 names, 32 -> 24), each sized to its splat. */
 export function labelPicks(cells: SplatCell[], resolution: number): number[] {
   const k = Math.max(4, Math.round(resolution * 0.75));
-  return cells.map((c, i) => [c.count || 1, i]).filter(([, i]) => (cells[i].text || "").trim())
+  return cells.map((c, i) => [c.count || 1, i]).filter(([, i]) => (cells[i].text || "").trim() || ((cells[i] as any).lens || []).length)
     .sort((a, b) => b[0] - a[0]).slice(0, k).map(([, i]) => i);
 }
 function labelGroup(cells: SplatCell[], centres: THREE.Vector3[], radii: number[], resolution: number): THREE.Group {
   const g = new THREE.Group(); g.visible = false; g.name = "domvec-atlas-labels";
   for (const i of labelPicks(cells, resolution)) {
-    const word = (cells[i].text || "").trim().split(/\s+/).slice(0, 3).join(" ").slice(0, 28);
+    const lens = (window as any).__domvecPlantExemplarLabels ? [] : ((cells[i] as any).lens || []);
+    const word = (lens.length ? lens.join(" ") : (cells[i].text || "").trim().split(/\s+/).slice(0, 3).join(" ")).slice(0, 28);
+    if (lens.length) g.userData.lensUsed = (g.userData.lensUsed || 0) + 1;
+    g.userData.words = [...(g.userData.words || []), word];
     const cv = document.createElement("canvas"); cv.width = 256; cv.height = 64;
     const x = cv.getContext("2d"); if (!x) continue;
     x.font = "600 30px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
@@ -116,7 +119,7 @@ interface Level { resolution: number; cells: SplatCell[]; mesh: THREE.InstancedM
 export class SplatLayer {
   group = new THREE.Group();
   plantShuffle = false;
-  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0, spreadRadiusRatio: 0 };
+  stats = { levels: 0, activeResolution: 0, cells: 0, visibleCells: 0, splats: 0, byModality: {} as Record<string, number>, imagesLoaded: 0, imagesFailed: 0, error: "", nnColourDelta: 0, trails: 0, labels: 0, tones: 0, lastHz: 0, mixedRadiusRatio: 0, spreadRadiusRatio: 0, lensLabels: 0 };
   cells: SplatCell[] = [];
   radius = 1;
   private levels: Level[] = [];
@@ -172,6 +175,7 @@ export class SplatLayer {
       mesh.visible = false;
       this.group.add(mesh);
       const labels = labelGroup(cells, centres, radii, l.resolution);
+      this.stats.lensLabels = labels.userData.lensUsed || 0;
       this.group.add(labels);
       this.levels.push({ resolution: l.resolution, cells, mesh, centres, radii, labels });
       // Continuity (265): the mean colour difference between each splat and its nearest

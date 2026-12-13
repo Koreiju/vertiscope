@@ -23181,6 +23181,24 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-LENS-LABELS",
+      asks: "GOALS 2.5: atlas map labels are the model's own words for each cell (logit lens of its mean activation at l_out-16, whole words only), not exemplar text; planted __domvecPlantExemplarLabels: every label falls back to exemplar text",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          const L = v?.atlasLayer;
+          if (!L) return { error: "no atlas layer" };
+          const data = await v.sidecar.atlasCells().catch(() => null);
+          const arm = (p) => { window.__domvecPlantExemplarLabels = p; try { L.show(data, L.radius || 300); return { labels: L.stats.labels, lens: L.stats.lensLabels }; } finally { window.__domvecPlantExemplarLabels = false; } };
+          const clean = arm(false), planted = arm(true);
+          L.show(data, L.radius || 300); L.setVisible(v.atlasOn);
+          return { clean, planted };
+        })()`, { timeout: 30000 });
+        const pass = !got.error && got.clean.labels > 0 && got.clean.lens >= Math.ceil(got.clean.labels / 2) && got.planted.lens === 0;
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "UNIT-NO-ORIGIN",
       asks: "a streamed or dead-link node with no placed parent and no position of its own is not drawn at the origin with its links fanning from the craft's spot (2026-12-11: 'the broken links are attached to the *craft*'): ensureUnitNode on such a node adds nothing; planted plantUnitAtOrigin: it is added at (0,0,0)",
       async run() {

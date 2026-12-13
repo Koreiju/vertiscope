@@ -68,7 +68,21 @@ def carter_cell(c: dict, extent: float) -> dict:
         "splat": _unit_splat(c.get("splat"), extent),
         # 265 step 3: the radius field reads how many modalities share the cell.
         "mix": {k: float(v) for k, v in (c.get("modality_mix") or {}).items()},
+        # GOALS 2.5: the model's own words for the cell (logit lens of its mean activation).
+        "lens": lens_words(c.get("lens")),
     }
+
+
+def lens_words(lens, k: int = 3) -> list:
+    """Readable lens tokens: whole Latin-letter words of 3+ letters, deduplicated, best first.
+    Byte fragments, punctuation and sub-word pieces ('ged', '.png') are what a reader cannot read."""
+    out, seen = [], set()
+    for t in lens or []:
+        raw = str(t[0] if isinstance(t, (list, tuple)) else t)
+        w = raw.strip()
+        if raw[:1] == " " and len(w) >= 3 and w.isascii() and w.isalpha() and w.lower() not in seen:
+            seen.add(w.lower()); out.append(w)
+    return out[:k]
 
 
 def _unit_splat(sp: Optional[dict], extent: float) -> Optional[dict]:
