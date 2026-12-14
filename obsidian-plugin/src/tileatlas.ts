@@ -93,7 +93,7 @@ export class TileAtlas {
         mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; this.featAt.set(k, [this.featPts.length, v]); });
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
-        const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png`); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
+        const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png?v=${f.features.length}-${f.features[0]?.w || ""}`);  // a rebuilt layer is never served from cache tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
         const mat = new THREE.ShaderMaterial({
           uniforms: { map: { value: tex }, grid: { value: grid }, size: { value: size }, scale: { value: 600 } },
