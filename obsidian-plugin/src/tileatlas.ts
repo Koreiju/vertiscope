@@ -100,26 +100,37 @@ export class TileAtlas {
       const size = (2 * this.frame.radius) / 20;  // a feature's world width: fine, many to a view
       for (let p = 0; p < f.pages; p++) {
         const mine = f.features.map((x: any, k: number) => [x, k]).filter(([x]: any) => x.p === p);
-        const pos = new Float32Array(mine.length * 3), slot = new Float32Array(mine.length);
-        mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; this.featAt.set(k, [this.featPts.length, v]); });
+        const pos = new Float32Array(mine.length * 3), slot = new Float32Array(mine.length), sz = new Float32Array(mine.length);
+        mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; sz[v] = Math.min(size * 1.4, Math.max(size / 3, 2.6 * (x.d ?? 0.1) / this.frame.half * this.frame.radius)); this.featAt.set(k, [this.featPts.length, v]); });
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
-        g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(mine.length).fill(1), 1));
+        g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(mine.length).fill(1), 1)); g.setAttribute("sz", new THREE.BufferAttribute(sz, 1));
         const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png?v=${f.features.length}-${f.features[0]?.w || ""}`);  // a rebuilt layer is never served from cache
         tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
         const mat = new THREE.ShaderMaterial({
           uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, size: { value: size }, scale: { value: 600 } },
-          vertexShader: `attribute float slot, vis; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
+          vertexShader: `attribute float slot, vis, sz; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
             void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) * unit; vV = vis; vec4 mv = modelViewMatrix * vec4(position,1.0);
-            gl_PointSize = vis < 0.01 ? 0.0 : clamp(size * scale / -mv.z, 56.0, 96.0); gl_Position = projectionMatrix * mv; }`,
+            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * scale / -mv.z, 160.0); gl_Position = projectionMatrix * mv; }`,
           fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
             void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
             vec2 d = abs(gl_PointCoord - 0.5); float e = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));  // a rounded-square soft edge: the whole crop reads, its rim blends
             float a = c.a * e * vV; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
           transparent: true, depthWrite: false,
         });
-        const pts = new THREE.Points(g, mat); pts.frustumCulled = false; grp.add(pts);
+        const run = new THREE.ShaderMaterial({
+          uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, scale: { value: 600 }, spread: { value: (window as any).__domvecPlantNoRunoff ? 0 : 3.2 } },
+          vertexShader: `attribute float slot, vis, sz; varying vec2 vO; uniform float grid, unit, scale, spread;
+            void main(){ vO = (vec2(mod(slot, grid), floor(slot / grid)) + 0.5) * unit; vec4 mv = modelViewMatrix * vec4(position,1.0);
+            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * spread * scale / -mv.z, 256.0); gl_Position = projectionMatrix * mv; }`,
+          fragmentShader: `uniform sampler2D map; varying vec2 vO;
+            void main(){ vec4 c = texture2D(map, vO, 5.0); vec2 d = gl_PointCoord - 0.5; float e = exp(-dot(d, d) * 14.0);
+            float a = c.a * e * 0.22; if (a < 0.01) discard; gl_FragColor = vec4(c.rgb, a); }`,
+          transparent: true, depthWrite: false,
+        });
+        const cloud = new THREE.Points(g, run); cloud.frustumCulled = false; cloud.renderOrder = -2; grp.add(cloud);
+        const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = -1; grp.add(pts);
         this.featPts.push({ pts, idx: mine.map(([, k]: any) => k) });
       }
       if (this.field) this.group.remove(this.field);
@@ -177,7 +188,7 @@ export class TileAtlas {
       for (const { pts, idx } of this.featPts) {
         const P = (pts.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
         for (let j = 0; j < idx.length; j++) {
-          const k = idx[j]; if (this.featText[k] && !this.featWord[k]) continue; const q = proj(P[3 * j], P[3 * j + 1], P[3 * j + 2]); if (!q) continue;
+          const k = idx[j]; if (!this.featWord[k]) continue; /* images are the continuous field: always drawn, never occupants */ const q = proj(P[3 * j], P[3 * j + 1], P[3 * j + 2]); if (!q) continue;
           const depth = q[2]; sx[k] = q[0]; sy[k] = q[1]; r[k] = Math.min(Math.max(this.featSize * 600 / depth, 56), 96) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
           const fw = this.featWord[k]; if (fw) { fs[k] = Math.max(12, Math.min(18, 7000 / depth)); r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
           const s0 = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;
@@ -216,7 +227,7 @@ export class TileAtlas {
     }
     for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
       const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
-      idx.forEach((k, j) => { const t = this.featText[k] ? 0 : this.shown[k] || 0; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
+      idx.forEach((k, j) => { const t = this.featText[k] ? 0 : (window as any).__domvecPlantNoCull === "field" ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
       if (ch) A.needsUpdate = true;
     }
   }
