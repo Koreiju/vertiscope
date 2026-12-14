@@ -9599,7 +9599,7 @@ export class GraphView extends ItemView {
       this.tileAtlas.onChunk = (d) => this.chunkDiff(d);
       void this.tileAtlas.load(ATLAS_RADIUS).then(async () => { await this.tileAtlas?.loadFeatures(); this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.cullFeatures(graph.camera(), el.clientWidth, el.clientHeight); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.cullFeatures(graph.camera(), el); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       // 291 c: selecting the hovered cell (a click with no drag) opens its chunk links around the preview.
       let downAt: [number, number] | null = null;

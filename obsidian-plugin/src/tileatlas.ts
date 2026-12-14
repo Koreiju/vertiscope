@@ -54,26 +54,32 @@ export class TileAtlas {
     const load = (b: string) => new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `data:image/png;base64,${b}`; });
     void Promise.all(imgs.map((x) => load(x.png))).then((ims) => {
       const got = ims.filter((x): x is HTMLImageElement => !!x);
-      const W = 256, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
-      const H = ih + 30 * lines + 8, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const W = 512, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
+      if (!got.length) return;  // text-only chunk: label alone
+      const H = ih, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d")!;
       got.forEach((im, k) => g.drawImage(im, k * cw, 0, cw, ih));
-      g.fillStyle = "rgba(10,10,14,0.72)"; g.fillRect(0, ih, W, H - ih);
-      g.fillStyle = "#e8e8ee"; g.font = "22px sans-serif"; g.textBaseline = "top";
-      for (let i = 0; i < lines; i++) g.fillText(t.slice(i * 3, i * 3 + 3).join(" · "), 6, ih + 4 + 30 * i, W - 12);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       let sp = this.previews.get(cid)?.sp;
       if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); (sp as any).userData = { chunk: cid }; this.chunkGroup.add(sp); }
       else (sp.material as THREE.SpriteMaterial).map?.dispose();
       (sp.material as THREE.SpriteMaterial).map = tex; sp.material.needsUpdate = true;
-      const w = (2 * this.frame.radius) / 22; sp.scale.set(w, (w * H) / W, 1);
-      this.previews.set(cid, { sp, tokens: t, imgs });
+      const w = (2 * this.frame.radius) / 16; sp.scale.set(w, (w * H) / W, 1);
+      this.previews.set(cid, Object.assign(this.previews.get(cid) || {}, { sp, tokens: t, imgs, label: TileAtlas.label(t) }) as any);
     });
-    if (!old) this.previews.set(cid, { sp: undefined as any, tokens: t, imgs });
+    if (!old) this.previews.set(cid, { sp: undefined as any, tokens: t, imgs, label: TileAtlas.label(t) } as any);
+    else (old as any).label = TileAtlas.label(t);
   }
   /** Each frame: previews sit just above their node, wherever the node is drawn. */
+  static JUNK = new Set("wikimedia wikipedia wikidata mediawiki duckduckgo youtube google title page edit http https html www com org net jump contents toggle category retrieved public domain commons file create account".split(" "));
+  /** Up to four real words: letters only, no site chrome. */
+  static label(t: string[]): string {
+    return t.filter((x) => /^[A-Za-z][A-Za-z'-]{2,}$/.test(x) && !TileAtlas.JUNK.has(x.toLowerCase())).slice(0, 4).join(" · ");
+  }
   placePreview(cid: string, p: THREE.Vector3): void {
-    const e = this.previews.get(cid); if (!e?.sp) return;
+    const e = this.previews.get(cid) as any; if (!e) return;
+    if (!e.at || e.at.distanceToSquared(p) > 0.01) { (e.at ||= new THREE.Vector3()).copy(p); this.cullKey = ""; }  // a moved chunk re-lays its label
+    if (!e.sp) return;
     e.sp.position.set(p.x, p.y + e.sp.scale.y / 2 + 4, p.z);
   }
   chunkPreviews(): number { return this.previews.size; }
@@ -91,7 +97,7 @@ export class TileAtlas {
       const f = (await requestUrl({ url: `${this.base}/features/features.json` })).json;
       const grid = Math.floor(f.page / f.slot), unit = f.slot / f.page,  // 85 tiles a row, each 48/4096 wide: a fractional grid drifted every lookup into the next tile
         grp = new THREE.Group(); grp.name = "domvec-atlas-features";
-      const size = (2 * this.frame.radius) / 38;  // a feature's world width: fine, many to a view
+      const size = (2 * this.frame.radius) / 20;  // a feature's world width: fine, many to a view
       for (let p = 0; p < f.pages; p++) {
         const mine = f.features.map((x: any, k: number) => [x, k]).filter(([x]: any) => x.p === p);
         const pos = new Float32Array(mine.length * 3), slot = new Float32Array(mine.length);
@@ -106,7 +112,7 @@ export class TileAtlas {
           uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, size: { value: size }, scale: { value: 600 } },
           vertexShader: `attribute float slot, vis; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
             void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) * unit; vV = vis; vec4 mv = modelViewMatrix * vec4(position,1.0);
-            gl_PointSize = vis < 0.01 ? 0.0 : min(size * scale / -mv.z, 48.0); gl_Position = projectionMatrix * mv; }`,
+            gl_PointSize = vis < 0.01 ? 0.0 : clamp(size * scale / -mv.z, 56.0, 96.0); gl_Position = projectionMatrix * mv; }`,
           fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
             void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
             vec2 d = abs(gl_PointCoord - 0.5); float e = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));  // a rounded-square soft edge: the whole crop reads, its rim blends
@@ -129,62 +135,116 @@ export class TileAtlas {
         for (const i of ix) stz[i] = (f.features[i].st - m) / sd + 4;  // +4: scores stay positive for the depth product
       }
       this.featZ = stz; this.featSize = size; this.cullKey = "";
+      this.featWord = f.features.map((x: any) => x.k === "t" && TileAtlas.label([x.w]) ? x.w : "");
+      this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);  // words are never texture; non-words (":PDmaybe") draw nothing
       return true;
     } catch { return false; }
   }
   /** STATUS_20_r2 D1 + hysteresis: at any camera, show only features whose splats do not overlap on
    *  screen, strongest (per modality, nearer first) winning; positions never move, zooming in reveals more.
    *  Fades over ~120 ms. Planted `__domvecPlantNoCull`: every feature drawn (the 59x overdraw). */
+  private featWord: string[] = []; private featText = new Uint8Array(0); private labelBox: HTMLDivElement | null = null;
   private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
   private shown = new Uint8Array(0); cullStats = { shown: 0, ms: 0 };
-  cullFeatures(camera: THREE.Camera, w: number, h: number): void {
+  cullFeatures(camera: THREE.Camera, host: HTMLElement): void {
+    const w = host.clientWidth, h = host.clientHeight;
     const Z = this.featZ; if (!Z || !this.field) return;
     const plant = !!(window as any).__domvecPlantNoCull;
     const key = camera.matrixWorld.elements.map((v) => v.toFixed(2)).join() + w + h + plant;
     if (key !== this.cullKey) {
       const t0 = performance.now(); this.cullKey = key;
       const N = Z.length, prev = this.shown.length === N ? this.shown : new Uint8Array(N);
-      const sx = new Float32Array(N), sy = new Float32Array(N), r = new Float32Array(N), sc = new Float32Array(N).fill(-1);
+      // chunk nodes' previews are occupants too, placed FIRST: the foreground wins, features fill around it
+      const chunks = [...this.previews.values()].filter((e: any) => e.at), C = chunks.length, T = N + C;
+      const sx = new Float32Array(T), sy = new Float32Array(T), r = new Float32Array(T), sc = new Float32Array(N).fill(-1), ry = new Float32Array(T), fs = new Float32Array(N);
       const M = new THREE.Matrix4().multiplyMatrices((camera as THREE.PerspectiveCamera).projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld).elements;
       const V = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, this.group.matrixWorld).elements;
+      const proj = (x: number, y: number, z: number): [number, number, number] | null => {
+        const depth = -(V[2] * x + V[6] * y + V[10] * z + V[14]); if (depth <= 1) return null;
+        const cw = M[3] * x + M[7] * y + M[11] * z + M[15], nx = (M[0] * x + M[4] * y + M[8] * z + M[12]) / cw, ny = (M[1] * x + M[5] * y + M[9] * z + M[13]) / cw;
+        if (nx > 1.1 || nx < -1.1 || ny > 1.1 || ny < -1.1) return null;
+        return [(nx + 1) * w / 2, (1 - ny) * h / 2, depth];
+      };
+      const pxPerWorld = h / (2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
+      const chunkOk = new Uint8Array(C);
+      chunks.forEach((e: any, c: number) => {
+        const q = proj(e.at.x, e.at.y, e.at.z); if (!q) return;
+        const i = N + c, lw = e.label ? 13 * 0.55 * e.label.length + 12 : 0, ih = e.sp ? e.sp.scale.y * pxPerWorld / q[2] : 0, iw = e.sp ? e.sp.scale.x * pxPerWorld / q[2] : 0;
+        // box spans the image above the node and the label just below it
+        sx[i] = q[0]; sy[i] = q[1] - ih / 2 + 9; r[i] = Math.max(lw, iw) / 2 + 2; ry[i] = (ih + 20) / 2; chunkOk[c] = 1;
+      });
       let lo = Infinity, hi = -Infinity;
       for (const { pts, idx } of this.featPts) {
         const P = (pts.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
         for (let j = 0; j < idx.length; j++) {
-          const k = idx[j], x = P[3 * j], y = P[3 * j + 1], z = P[3 * j + 2];
-          const depth = -(V[2] * x + V[6] * y + V[10] * z + V[14]); if (depth <= 1) continue;
-          const cw = M[3] * x + M[7] * y + M[11] * z + M[15], nx = (M[0] * x + M[4] * y + M[8] * z + M[12]) / cw, ny = (M[1] * x + M[5] * y + M[9] * z + M[13]) / cw;
-          if (nx > 1.1 || nx < -1.1 || ny > 1.1 || ny < -1.1) continue;
-          sx[k] = (nx + 1) * w / 2; sy[k] = (1 - ny) * h / 2; r[k] = Math.min(this.featSize * 600 / depth, 48) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
-          const q = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (q < lo) lo = q; if (q > hi) hi = q;
+          const k = idx[j]; if (this.featText[k] && !this.featWord[k]) continue; const q = proj(P[3 * j], P[3 * j + 1], P[3 * j + 2]); if (!q) continue;
+          const depth = q[2]; sx[k] = q[0]; sy[k] = q[1]; r[k] = Math.min(Math.max(this.featSize * 600 / depth, 56), 96) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
+          const fw = this.featWord[k]; if (fw) { fs[k] = Math.max(12, Math.min(18, 7000 / depth)); r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
+          const s0 = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;
         }
       }
       // r2: 512-bin bucket order, O(N), no comparator sort; flat linked-list hash, no Map
       const B = 512, cnt = new Int32Array(B + 1), bin = new Int16Array(N), span = (hi - lo) || 1;
       for (let i = 0; i < N; i++) if (sc[i] > 0) { const b = B - 1 - Math.min(B - 1, ((sc[i] - lo) / span * B) | 0); bin[i] = b; cnt[b + 1]++; } else bin[i] = -1;
       for (let b = 0; b < B; b++) cnt[b + 1] += cnt[b];
-      const order = new Int32Array(cnt[B]); for (let i = 0; i < N; i++) if (bin[i] >= 0) order[cnt[bin[i]]++] = i;
-      const cell = 20, cols = Math.ceil(w / cell) + 4, rows = Math.ceil(h / cell) + 4, head = new Int32Array(cols * rows).fill(-1), next = new Int32Array(N), on = new Uint8Array(N);
-      for (let o = 0; o < order.length; o++) {
+      const order = new Int32Array(C + cnt[B]); let o0 = 0;
+      for (let c = 0; c < C; c++) if (chunkOk[c]) order[o0++] = N + c;
+      for (let i = 0; i < N; i++) if (bin[i] >= 0) order[o0 + cnt[bin[i]]++] = i;
+      const total = o0 + cnt[B - 1];
+      const cell = 20, cols = Math.ceil(w / cell) + 4, rows = Math.ceil(h / cell) + 4, head = new Int32Array(cols * rows).fill(-1), on = new Uint8Array(T);
+      // each accepted box is linked into EVERY cell it covers, so a test reads only its own cells
+      let nn = 0, nItem = new Int32Array(4096), nNext = new Int32Array(4096);
+      const cellsOf = (i: number) => [Math.max(0, Math.floor((sx[i] - r[i]) / cell) + 2), Math.min(cols - 1, Math.floor((sx[i] + r[i]) / cell) + 2), Math.max(0, Math.floor((sy[i] - ry[i]) / cell) + 2), Math.min(rows - 1, Math.floor((sy[i] + ry[i]) / cell) + 2)];
+      for (let o = 0; o < total; o++) {
         const i = order[o];
         if (!plant) {
-          const c0 = Math.max(0, Math.floor((sx[i] - r[i] - 20) / cell) + 2), c1 = Math.min(cols - 1, Math.floor((sx[i] + r[i] + 20) / cell) + 2);
-          const r0 = Math.max(0, Math.floor((sy[i] - r[i] - 20) / cell) + 2), r1 = Math.min(rows - 1, Math.floor((sy[i] + r[i] + 20) / cell) + 2);
+          const [c0, c1, r0, r1] = cellsOf(i);
           let hit = false;
           for (let a = r0; a <= r1 && !hit; a++) for (let b = c0; b <= c1 && !hit; b++)
-            for (let j = head[a * cols + b]; j >= 0; j = next[j]) if (Math.abs(sx[i] - sx[j]) < r[i] + r[j] && Math.abs(sy[i] - sy[j]) < r[i] + r[j]) { hit = true; break; }
+            for (let n = head[a * cols + b]; n >= 0; n = nNext[n]) { const j = nItem[n]; if (Math.abs(sx[i] - sx[j]) < r[i] + r[j] && Math.abs(sy[i] - sy[j]) < ry[i] + ry[j]) { hit = true; break; } }
           if (hit) continue;
-          const kk = Math.min(rows - 1, Math.max(0, Math.floor(sy[i] / cell) + 2)) * cols + Math.min(cols - 1, Math.max(0, Math.floor(sx[i] / cell) + 2)); next[i] = head[kk]; head[kk] = i;
+          for (let a = r0; a <= r1; a++) for (let b = c0; b <= c1; b++) {
+            if (nn === nItem.length) { const I = new Int32Array(nn * 2), X = new Int32Array(nn * 2); I.set(nItem); X.set(nNext); nItem = I; nNext = X; }
+            nItem[nn] = i; nNext[nn] = head[a * cols + b]; head[a * cols + b] = nn++;
+          }
         }
         on[i] = 1;
       }
-      this.shown = on; this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
+      chunks.forEach((e: any, c: number) => { e.on = !!on[N + c]; if (e.sp) e.sp.visible = e.on; });
+      this.drawLabels(host, on, sx, sy, fs, camera, w, h);
+      this.shown = on.subarray(0, N); this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
     }
     for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
       const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
-      idx.forEach((k, j) => { const t = this.shown[k] || 0; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
+      idx.forEach((k, j) => { const t = this.featText[k] ? 0 : this.shown[k] || 0; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
       if (ch) A.needsUpdate = true;
     }
+  }
+  /** Words are text, never pictures of text (user, 2026-12-13): every word the cull kept, and each
+   *  chunk preview's words under its images, as real DOM text over the canvas. Rebuilt only when the
+   *  camera moved. Planted `__domvecPlantWordTiles`: no labels (words only as texture tiles). */
+  labelStats = { words: 0, chunks: 0 };
+  private drawLabels(host: HTMLElement, on: Uint8Array, sx: Float32Array, sy: Float32Array, fs: Float32Array, camera: THREE.Camera, w: number, h: number): void {
+    if (!this.labelBox) {
+      const d = document.createElement("div"); d.className = "domvec-atlas-labels";
+      d.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;font-family:var(--font-interface);";
+      const box = host.tagName === "CANVAS" ? host.parentElement! : host;
+      if (getComputedStyle(box).position === "static") box.style.position = "relative";
+      box.appendChild(d); this.labelBox = d;
+    }
+    const parts: string[] = [], esc = (x: string) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" } as any)[c]);
+    let nw = 0, nc = 0;
+    if (!(window as any).__domvecPlantWordTiles) {
+      for (let k = 0; k < on.length; k++) if (on[k] && this.featWord[k]) {
+        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;color:#dcdce6;white-space:nowrap">${esc(this.featWord[k])}</span>`);
+      }
+      for (const e of this.previews.values() as any) {
+        if (!e.on || !e.label || !e.at) continue;
+        const v = new THREE.Vector3().copy(e.at).applyMatrix4(this.group.matrixWorld).project(camera);
+        nc++; parts.push(`<span style="position:absolute;left:${((v.x + 1) * w / 2).toFixed(0)}px;top:${((1 - v.y) * h / 2 + 2).toFixed(0)}px;transform:translateX(-50%);font-size:13px;color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:3px;white-space:nowrap">${esc(e.label)}</span>`);
+      }
+    }
+    this.labelBox.innerHTML = parts.join(""); this.labelStats = { words: nw, chunks: nc };
   }
   /** Gridless diffusion's diff: features whose placement relaxed, moved in place. */
   applyFeatureDiff(d: any): void {
