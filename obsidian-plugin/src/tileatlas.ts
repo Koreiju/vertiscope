@@ -235,6 +235,8 @@ export class TileAtlas {
    *  chunk preview's words under its images, as real DOM text over the canvas. Rebuilt only when the
    *  camera moved. Planted `__domvecPlantWordTiles`: no labels (words only as texture tiles). */
   labelStats = { words: 0, chunks: 0 };
+  /** Atlas off (UMAP view): no atlas text may stay on screen. */
+  clearLabels(): void { if (this.labelBox?.firstChild && !(window as any).__domvecPlantStaleLabels) { this.labelBox.innerHTML = ""; this.cullKey = ""; this.labelStats = { words: 0, chunks: 0 }; } }
   private drawLabels(host: HTMLElement, on: Uint8Array, sx: Float32Array, sy: Float32Array, fs: Float32Array, camera: THREE.Camera, w: number, h: number): void {
     if (!this.labelBox) {
       const d = document.createElement("div"); d.className = "domvec-atlas-labels";
