@@ -58,14 +58,27 @@ export class TileAtlas {
       if (!got.length) return;  // text-only chunk: label alone
       const H = ih, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d")!;
+      // 297: true samples are boundary conditions -- pinned, drawn at full sharpness ("mountains above the
+      // clouds"). Planted `__domvecPlantBlurSamples`: the sample itself diffused, as the field is.
+      if ((window as any).__domvecPlantBlurSamples) g.filter = "blur(6px)";
       got.forEach((im, k) => g.drawImage(im, k * cw, 0, cw, ih));
+      g.filter = "none";
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      // runoff: the same sample, diffused outward into the field under it (wide, soft, faint)
+      const rc = document.createElement("canvas"); rc.width = W; rc.height = H; const rg = rc.getContext("2d")!;
+      rg.filter = "blur(18px)"; rg.drawImage(cv, W * 0.15, H * 0.15, W * 0.7, H * 0.7);
+      const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace;
+      let halo = (this.previews.get(cid) as any)?.halo as THREE.Sprite | undefined;
+      if (!halo) { halo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.55 })); halo.renderOrder = -1; this.chunkGroup.add(halo); }
+      else (halo.material as THREE.SpriteMaterial).map?.dispose();
+      (halo.material as THREE.SpriteMaterial).map = rtex; halo.material.needsUpdate = true;
+      const srcs = got;
       let sp = this.previews.get(cid)?.sp;
       if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); (sp as any).userData = { chunk: cid }; this.chunkGroup.add(sp); }
       else (sp.material as THREE.SpriteMaterial).map?.dispose();
       (sp.material as THREE.SpriteMaterial).map = tex; sp.material.needsUpdate = true;
-      const w = (2 * this.frame.radius) / 16; sp.scale.set(w, (w * H) / W, 1);
-      this.previews.set(cid, Object.assign(this.previews.get(cid) || {}, { sp, tokens: t, imgs, label: TileAtlas.label(t) }) as any);
+      const w = (2 * this.frame.radius) / 16; sp.scale.set(w, (w * H) / W, 1); halo.scale.set(w * 3, (w * H * 3) / W, 1);
+      this.previews.set(cid, Object.assign(this.previews.get(cid) || {}, { sp, halo, cv, srcs, tokens: t, imgs, label: TileAtlas.label(t) }) as any);
     });
     if (!old) this.previews.set(cid, { sp: undefined as any, tokens: t, imgs, label: TileAtlas.label(t) } as any);
     else (old as any).label = TileAtlas.label(t);
@@ -81,8 +94,31 @@ export class TileAtlas {
     if (!e.at || e.at.distanceToSquared(p) > 0.01) { (e.at ||= new THREE.Vector3()).copy(p); this.cullKey = ""; }  // a moved chunk re-lays its label
     if (!e.sp) return;
     e.sp.position.set(p.x, p.y + e.sp.scale.y / 2 + 4, p.z);
+    if (e.halo) { e.halo.position.copy(e.sp.position); e.halo.visible = e.sp.visible; }
   }
   chunkPreviews(): number { return this.previews.size; }
+  /** Are the true samples unblurred? Laplacian energy of each drawn preview over that of its own source
+   *  image drawn at the same size: ~1 sharp, well under 1 blurred. */
+  sampleSharpness(): { n: number; min: number; median: number } {
+    const lap = (c: HTMLCanvasElement) => {
+      const { width: W, height: H } = c, d = c.getContext("2d")!.getImageData(0, 0, W, H).data; let e = 0, n = 0;
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const i = (y * W + x) * 4, v = (j: number) => d[j] + d[j + 1] + d[j + 2];
+        const l = 4 * v(i) - v(i - 4) - v(i + 4) - v(i - 4 * W) - v(i + 4 * W); e += l * l; n++;
+      }
+      return e / Math.max(1, n);
+    };
+    const r: number[] = [];
+    for (const e of this.previews.values() as any) {
+      if (!e.cv || !e.srcs?.length) continue;
+      const ref = document.createElement("canvas"); ref.width = e.cv.width; ref.height = e.cv.height;
+      const g = ref.getContext("2d")!, cw = Math.floor(ref.width / e.srcs.length);
+      e.srcs.forEach((im: HTMLImageElement, k: number) => g.drawImage(im, k * cw, 0, cw, ref.height));
+      r.push(lap(e.cv) / Math.max(1e-6, lap(ref)));
+    }
+    r.sort((a, b) => a - b);
+    return { n: r.length, min: +(r[0] ?? 0).toFixed(3), median: +(r[r.length >> 1] ?? 0).toFixed(3) };
+  }
 
   /** 297 b background: the model's most-activated FEATURES (image regions, words), each a soft-edged splat
    *  at its own continuous activation coordinate -- no voxel grid, no colour wash. Texture pages hold the
