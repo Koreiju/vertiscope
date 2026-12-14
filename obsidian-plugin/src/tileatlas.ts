@@ -38,38 +38,42 @@ export class TileAtlas {
   /** 297 foreground: chunk diffs go to the graph, which owns the chunk nodes; their previews are drawn here. */
   onChunk: ((d: any) => void) | null = null;
   chunkGroup = new THREE.Group();
-  private previews = new Map<string, { sp: THREE.Sprite; tokens: string[]; png: string }>();
+  private previews = new Map<string, { sp: THREE.Sprite; tokens: string[]; imgs: { png: string; match: number }[] }>();
   /** Atlas coordinates (the build's 3D layout) -> world, the same map the cells use. */
   toWorld(y: number[]): [number, number, number] {
     const { mid, half, radius } = this.frame;
     return [0, 1, 2].map((k) => ((y[k] - mid[k]) / half) * radius) as [number, number, number];
   }
   /** One sprite per chunk: its matched image crop (when it has one) above its most-unique activated tokens. */
-  setChunkPreview(cid: string, tokens?: string[], png?: string): void {
+  setChunkPreview(cid: string, tokens?: string[], png?: string, match = 0): void {
     const old = this.previews.get(cid);
-    const t = tokens ?? old?.tokens ?? [], img = png ?? old?.png ?? "";
-    const draw = (im: HTMLImageElement | null) => {
-      const W = 256, ih = im ? Math.round((W * im.height) / Math.max(1, im.width)) : 0, lines = Math.max(1, Math.ceil(t.length / 3));
+    const t = tokens ?? old?.tokens ?? [];
+    // a chunk may hold several images: the most-activated region of each, best-matched first, up to 4
+    const imgs = [...(old?.imgs || [])];
+    if (png && !imgs.some((x) => x.png === png)) { imgs.push({ png, match }); imgs.sort((a, b) => b.match - a.match); imgs.length = Math.min(imgs.length, 4); }
+    const load = (b: string) => new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `data:image/png;base64,${b}`; });
+    void Promise.all(imgs.map((x) => load(x.png))).then((ims) => {
+      const got = ims.filter((x): x is HTMLImageElement => !!x);
+      const W = 256, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
       const H = ih + 30 * lines + 8, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d")!;
-      if (im) g.drawImage(im, 0, 0, W, ih);
+      got.forEach((im, k) => g.drawImage(im, k * cw, 0, cw, ih));
       g.fillStyle = "rgba(10,10,14,0.72)"; g.fillRect(0, ih, W, H - ih);
       g.fillStyle = "#e8e8ee"; g.font = "22px sans-serif"; g.textBaseline = "top";
       for (let i = 0; i < lines; i++) g.fillText(t.slice(i * 3, i * 3 + 3).join(" · "), 6, ih + 4 + 30 * i, W - 12);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-      let sp = old?.sp;
+      let sp = this.previews.get(cid)?.sp;
       if (!sp) { sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); (sp as any).userData = { chunk: cid }; this.chunkGroup.add(sp); }
       else (sp.material as THREE.SpriteMaterial).map?.dispose();
       (sp.material as THREE.SpriteMaterial).map = tex; sp.material.needsUpdate = true;
-      const w = (2 * this.frame.radius) / 22; sp.scale.set(w, (w * H) / W, 1);  // about two features wide: a label, not a poster
-      this.previews.set(cid, { sp, tokens: t, png: img });
-    };
-    if (!img) return draw(null);
-    const im = new Image(); im.onload = () => draw(im); im.onerror = () => draw(null); im.src = `data:image/png;base64,${img}`;
+      const w = (2 * this.frame.radius) / 22; sp.scale.set(w, (w * H) / W, 1);
+      this.previews.set(cid, { sp, tokens: t, imgs });
+    });
+    if (!old) this.previews.set(cid, { sp: undefined as any, tokens: t, imgs });
   }
   /** Each frame: previews sit just above their node, wherever the node is drawn. */
   placePreview(cid: string, p: THREE.Vector3): void {
-    const e = this.previews.get(cid); if (!e) return;
+    const e = this.previews.get(cid); if (!e?.sp) return;
     e.sp.position.set(p.x, p.y + e.sp.scale.y / 2 + 4, p.z);
   }
   chunkPreviews(): number { return this.previews.size; }
@@ -85,7 +89,8 @@ export class TileAtlas {
     if ((window as any).__domvecPlantVoxelTiles) return false;
     try {
       const f = (await requestUrl({ url: `${this.base}/features/features.json` })).json;
-      const grid = f.page / f.slot, grp = new THREE.Group(); grp.name = "domvec-atlas-features";
+      const grid = Math.floor(f.page / f.slot), unit = f.slot / f.page,  // 85 tiles a row, each 48/4096 wide: a fractional grid drifted every lookup into the next tile
+        grp = new THREE.Group(); grp.name = "domvec-atlas-features";
       const size = (2 * this.frame.radius) / 38;  // a feature's world width: fine, many to a view
       for (let p = 0; p < f.pages; p++) {
         const mine = f.features.map((x: any, k: number) => [x, k]).filter(([x]: any) => x.p === p);
@@ -93,17 +98,19 @@ export class TileAtlas {
         mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; this.featAt.set(k, [this.featPts.length, v]); });
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
-        const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png?v=${f.features.length}-${f.features[0]?.w || ""}`);  // a rebuilt layer is never served from cache tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
+        g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(mine.length).fill(1), 1));
+        const tex = new THREE.TextureLoader().load(`${this.base}/features/p${p}.png?v=${f.features.length}-${f.features[0]?.w || ""}`);  // a rebuilt layer is never served from cache
+        tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
         const mat = new THREE.ShaderMaterial({
-          uniforms: { map: { value: tex }, grid: { value: grid }, size: { value: size }, scale: { value: 600 } },
-          vertexShader: `attribute float slot; varying vec2 vO; uniform float grid, size, scale;
-            void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) / grid; vec4 mv = modelViewMatrix * vec4(position,1.0);
-            gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-          fragmentShader: `uniform sampler2D map; uniform float grid; varying vec2 vO;
-            void main(){ vec4 c = texture2D(map, vO + gl_PointCoord / grid);
+          uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, size: { value: size }, scale: { value: 600 } },
+          vertexShader: `attribute float slot, vis; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
+            void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) * unit; vV = vis; vec4 mv = modelViewMatrix * vec4(position,1.0);
+            gl_PointSize = vis < 0.01 ? 0.0 : min(size * scale / -mv.z, 48.0); gl_Position = projectionMatrix * mv; }`,
+          fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
+            void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
             vec2 d = abs(gl_PointCoord - 0.5); float e = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));  // a rounded-square soft edge: the whole crop reads, its rim blends
-            float a = c.a * e; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
+            float a = c.a * e * vV; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
           transparent: true, depthWrite: false,
         });
         const pts = new THREE.Points(g, mat); pts.frustumCulled = false; grp.add(pts);
@@ -113,8 +120,62 @@ export class TileAtlas {
       this.field = grp; this.group.add(grp);
       for (const L of this.levels) { L.group.visible = false; L.words.visible = false; }  // no voxel tiles
       this.fieldStats.features = f.features.length; this.fieldStats.pages = f.pages;
+      // r2 B5: strength z-scored within each modality, or words (heavier tail) starve the crops
+      const stz = new Float32Array(f.features.length);
+      for (const k of ["v", "t"]) {
+        const ix = f.features.map((x: any, i: number) => x.k === k ? i : -1).filter((i: number) => i >= 0);
+        const m = ix.reduce((s: number, i: number) => s + f.features[i].st, 0) / Math.max(1, ix.length);
+        const sd = Math.sqrt(ix.reduce((s: number, i: number) => s + (f.features[i].st - m) ** 2, 0) / Math.max(1, ix.length)) || 1;
+        for (const i of ix) stz[i] = (f.features[i].st - m) / sd + 4;  // +4: scores stay positive for the depth product
+      }
+      this.featZ = stz; this.featSize = size; this.cullKey = "";
       return true;
     } catch { return false; }
+  }
+  /** STATUS_20_r2 D1 + hysteresis: at any camera, show only features whose splats do not overlap on
+   *  screen, strongest (per modality, nearer first) winning; positions never move, zooming in reveals more.
+   *  Fades over ~120 ms. Planted `__domvecPlantNoCull`: every feature drawn (the 59x overdraw). */
+  private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
+  private shown = new Uint8Array(0); cullStats = { shown: 0, ms: 0 };
+  cullFeatures(camera: THREE.Camera, w: number, h: number): void {
+    const Z = this.featZ; if (!Z || !this.field) return;
+    const plant = !!(window as any).__domvecPlantNoCull;
+    const key = camera.matrixWorld.elements.map((v) => v.toFixed(2)).join() + w + h + plant;
+    if (key !== this.cullKey) {
+      const t0 = performance.now(); this.cullKey = key;
+      const N = Z.length, prev = this.shown.length === N ? this.shown : new Uint8Array(N);
+      const sx = new Float32Array(N), sy = new Float32Array(N), r = new Float32Array(N), sc = new Float32Array(N).fill(-1);
+      const v = new THREE.Vector3(), view = camera.matrixWorldInverse, cam = camera as THREE.PerspectiveCamera;
+      for (const { pts, idx } of this.featPts) {
+        const P = pts.geometry.getAttribute("position") as THREE.BufferAttribute;
+        idx.forEach((k, j) => {
+          v.fromBufferAttribute(P, j).applyMatrix4(this.group.matrixWorld).applyMatrix4(view); const depth = -v.z; if (depth <= 1) return;
+          v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return;
+          sx[k] = (v.x + 1) * w / 2; sy[k] = (1 - v.y) * h / 2; r[k] = Math.min(this.featSize * 600 / depth, 48) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
+          sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1);
+        });
+      }
+      const order = Array.from({ length: N }, (_, i) => i).filter((i) => sc[i] > 0).sort((a, b) => sc[b] - sc[a]);
+      const cell = 20, cols = Math.ceil(w / cell) + 1, hash = new Map<number, number[]>(), on = new Uint8Array(N);
+      for (const i of order) {
+        if (!plant) {
+          const c0 = Math.floor((sx[i] - r[i] - 20) / cell), c1 = Math.floor((sx[i] + r[i] + 20) / cell);
+          const r0 = Math.floor((sy[i] - r[i] - 20) / cell), r1 = Math.floor((sy[i] + r[i] + 20) / cell);
+          let hit = false;
+          for (let a = r0; a <= r1 && !hit; a++) for (let b = c0; b <= c1 && !hit; b++)
+            for (const j of hash.get(a * cols + b) || []) if (Math.abs(sx[i] - sx[j]) < r[i] + r[j] && Math.abs(sy[i] - sy[j]) < r[i] + r[j]) { hit = true; break; }
+          if (hit) continue;
+          const kk = Math.floor(sy[i] / cell) * cols + Math.floor(sx[i] / cell); (hash.get(kk) || hash.set(kk, []).get(kk)!).push(i);
+        }
+        on[i] = 1;
+      }
+      this.shown = on; this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
+    }
+    for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
+      const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
+      idx.forEach((k, j) => { const t = this.shown[k] || 0; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
+      if (ch) A.needsUpdate = true;
+    }
   }
   /** Gridless diffusion's diff: features whose placement relaxed, moved in place. */
   applyFeatureDiff(d: any): void {

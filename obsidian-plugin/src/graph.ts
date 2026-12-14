@@ -9144,7 +9144,7 @@ export class GraphView extends ItemView {
       this.tileAtlas?.setChunkPreview(d.cid, d.tokens || []);
     } else if (d.kind === "chunk_move") {  // 297 b: gridless diffusion settling the chunk's placement, a step at a time
       if (Array.isArray(d.y)) { this.chunkAtlas.set(d.cid, d.y); this.chunkAtlasStats.moves = (this.chunkAtlasStats.moves || 0) + 1; }
-    } else if (d.kind === "chunk_image") { this.chunkAtlasStats.images++; this.tileAtlas?.setChunkPreview(d.cid, undefined, d.png_b64); }
+    } else if (d.kind === "chunk_image") { this.chunkAtlasStats.images++; this.tileAtlas?.setChunkPreview(d.cid, undefined, d.png_b64, d.match ?? 0); }
   }
   async chunksIntoAtlas(): Promise<void> {
     const T = this.tileAtlas; if (!T || !this.graph) return;
@@ -9156,9 +9156,11 @@ export class GraphView extends ItemView {
         const c: any = n.level === "chunk" ? await this.sidecar.chunk(n.id) : null;
         const text = ((c?.lines || []).map((l: any) => l.text || "").join(" ").slice(0, 600) || `${n.name || ""} ${n.url || n.path || ""}`).trim();
         const r = await fetch(`${T.base}/chunk`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cid: n.id, text, url: n.url || "", image: n.image?.src || "" }) }).then((x) => x.json());
+          // every image the chunk holds, not only its thumbnail: each one's most-activated region is shown
+          body: JSON.stringify({ cid: n.id, text, url: n.url || "", image: n.image?.src || "",
+            images: (c?.media || []).map((m: any) => (typeof m === "string" ? m : m?.src)).filter(Boolean) }) }).then((x) => x.json());
         if (r?.error) this.chunkAtlasStats.failed++;
-        else if (r?.cached) { this.chunkDiff(r); if (r.image) this.chunkDiff({ kind: "chunk_image", cid: n.id, png_b64: r.image }); }  // streamed before this view opened
+        else if (r?.cached) { this.chunkDiff(r); for (const im of r.images || []) this.chunkDiff({ kind: "chunk_image", cid: n.id, png_b64: im.png_b64, match: im.match }); }  // streamed before this view opened
       } catch { this.chunkAtlasStats.failed++; }
     }
   }
@@ -9597,7 +9599,7 @@ export class GraphView extends ItemView {
       this.tileAtlas.onChunk = (d) => this.chunkDiff(d);
       void this.tileAtlas.load(ATLAS_RADIUS).then(async () => { await this.tileAtlas?.loadFeatures(); this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
-        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
+        sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.cullFeatures(graph.camera(), el.clientWidth, el.clientHeight); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } }; }
       void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       // 291 c: selecting the hovered cell (a click with no drag) opens its chunk links around the preview.
       let downAt: [number, number] | null = null;
