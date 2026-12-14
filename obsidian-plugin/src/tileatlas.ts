@@ -145,27 +145,36 @@ export class TileAtlas {
       const t0 = performance.now(); this.cullKey = key;
       const N = Z.length, prev = this.shown.length === N ? this.shown : new Uint8Array(N);
       const sx = new Float32Array(N), sy = new Float32Array(N), r = new Float32Array(N), sc = new Float32Array(N).fill(-1);
-      const v = new THREE.Vector3(), view = camera.matrixWorldInverse, cam = camera as THREE.PerspectiveCamera;
+      const M = new THREE.Matrix4().multiplyMatrices((camera as THREE.PerspectiveCamera).projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld).elements;
+      const V = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, this.group.matrixWorld).elements;
+      let lo = Infinity, hi = -Infinity;
       for (const { pts, idx } of this.featPts) {
-        const P = pts.geometry.getAttribute("position") as THREE.BufferAttribute;
-        idx.forEach((k, j) => {
-          v.fromBufferAttribute(P, j).applyMatrix4(this.group.matrixWorld).applyMatrix4(view); const depth = -v.z; if (depth <= 1) return;
-          v.applyMatrix4(cam.projectionMatrix); if (Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return;
-          sx[k] = (v.x + 1) * w / 2; sy[k] = (1 - v.y) * h / 2; r[k] = Math.min(this.featSize * 600 / depth, 48) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
-          sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1);
-        });
+        const P = (pts.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+        for (let j = 0; j < idx.length; j++) {
+          const k = idx[j], x = P[3 * j], y = P[3 * j + 1], z = P[3 * j + 2];
+          const depth = -(V[2] * x + V[6] * y + V[10] * z + V[14]); if (depth <= 1) continue;
+          const cw = M[3] * x + M[7] * y + M[11] * z + M[15], nx = (M[0] * x + M[4] * y + M[8] * z + M[12]) / cw, ny = (M[1] * x + M[5] * y + M[9] * z + M[13]) / cw;
+          if (nx > 1.1 || nx < -1.1 || ny > 1.1 || ny < -1.1) continue;
+          sx[k] = (nx + 1) * w / 2; sy[k] = (1 - ny) * h / 2; r[k] = Math.min(this.featSize * 600 / depth, 48) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
+          const q = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (q < lo) lo = q; if (q > hi) hi = q;
+        }
       }
-      const order = Array.from({ length: N }, (_, i) => i).filter((i) => sc[i] > 0).sort((a, b) => sc[b] - sc[a]);
-      const cell = 20, cols = Math.ceil(w / cell) + 1, hash = new Map<number, number[]>(), on = new Uint8Array(N);
-      for (const i of order) {
+      // r2: 512-bin bucket order, O(N), no comparator sort; flat linked-list hash, no Map
+      const B = 512, cnt = new Int32Array(B + 1), bin = new Int16Array(N), span = (hi - lo) || 1;
+      for (let i = 0; i < N; i++) if (sc[i] > 0) { const b = B - 1 - Math.min(B - 1, ((sc[i] - lo) / span * B) | 0); bin[i] = b; cnt[b + 1]++; } else bin[i] = -1;
+      for (let b = 0; b < B; b++) cnt[b + 1] += cnt[b];
+      const order = new Int32Array(cnt[B]); for (let i = 0; i < N; i++) if (bin[i] >= 0) order[cnt[bin[i]]++] = i;
+      const cell = 20, cols = Math.ceil(w / cell) + 4, rows = Math.ceil(h / cell) + 4, head = new Int32Array(cols * rows).fill(-1), next = new Int32Array(N), on = new Uint8Array(N);
+      for (let o = 0; o < order.length; o++) {
+        const i = order[o];
         if (!plant) {
-          const c0 = Math.floor((sx[i] - r[i] - 20) / cell), c1 = Math.floor((sx[i] + r[i] + 20) / cell);
-          const r0 = Math.floor((sy[i] - r[i] - 20) / cell), r1 = Math.floor((sy[i] + r[i] + 20) / cell);
+          const c0 = Math.max(0, Math.floor((sx[i] - r[i] - 20) / cell) + 2), c1 = Math.min(cols - 1, Math.floor((sx[i] + r[i] + 20) / cell) + 2);
+          const r0 = Math.max(0, Math.floor((sy[i] - r[i] - 20) / cell) + 2), r1 = Math.min(rows - 1, Math.floor((sy[i] + r[i] + 20) / cell) + 2);
           let hit = false;
           for (let a = r0; a <= r1 && !hit; a++) for (let b = c0; b <= c1 && !hit; b++)
-            for (const j of hash.get(a * cols + b) || []) if (Math.abs(sx[i] - sx[j]) < r[i] + r[j] && Math.abs(sy[i] - sy[j]) < r[i] + r[j]) { hit = true; break; }
+            for (let j = head[a * cols + b]; j >= 0; j = next[j]) if (Math.abs(sx[i] - sx[j]) < r[i] + r[j] && Math.abs(sy[i] - sy[j]) < r[i] + r[j]) { hit = true; break; }
           if (hit) continue;
-          const kk = Math.floor(sy[i] / cell) * cols + Math.floor(sx[i] / cell); (hash.get(kk) || hash.set(kk, []).get(kk)!).push(i);
+          const kk = Math.min(rows - 1, Math.max(0, Math.floor(sy[i] / cell) + 2)) * cols + Math.min(cols - 1, Math.max(0, Math.floor(sx[i] / cell) + 2)); next[i] = head[kk]; head[kk] = i;
         }
         on[i] = 1;
       }
