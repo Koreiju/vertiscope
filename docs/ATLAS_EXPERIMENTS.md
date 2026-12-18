@@ -58,7 +58,18 @@ removes the whole atlas from the app in one line.
    is wrong, not the atlas — rebuild it on the graph's own hover path.
 5. **Streaming cost of new artifacts** (web scans, reservoir readouts) under load: stream apply p50
    0 ms, max 4.8 ms at 433 chunks; not yet measured at reservoir volume.
-6. Field diffusion held at the samples' values (today the sharp sample and its runoff are drawn above).
+6. ~~Field diffusion held at the samples' values~~ -- done 2026-12-18: a true sample is HELD at its own
+   activation coordinate (`Atlas.relax` no longer pulls it). Measured: a new chunk moves 0.0 after
+   streaming, 0.142 with the planted pull (`ATLAS_RELAX_SAMPLES=1`), 0.0 again after.
+7. **Deep dream, seeded by real samples (298 d; user: "consider the deep dream aspect as well,
+   whenever possible").** The capturer is llama.cpp (no gradients), so classic gradient ascent is out.
+   Gradient-free instead: start from the chunk's REAL image (or, image-less, from its word-imagery
+   tiles); each step perturbs it (noise / jitter / small affine), captures (~20-60 ms), and keeps the
+   step only if the target rises -- target = cosine, in the matched per-modality-centred space, between
+   the image's activation and the chunk's TEXT direction. ~200 steps ~ 10 s a dream, streamed as image
+   diffs. Null arm: the same perturbations with no selection; a dream counts only if it beats the
+   null's target AND a held-out word-match AUC (STATUS_21_r3's harness). Audio and language dreams
+   follow the same loop where a capture exists.
 
 ## Files
 
