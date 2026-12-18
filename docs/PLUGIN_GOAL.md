@@ -8643,3 +8643,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > you know what, I think we could actually develop the atlas alongside the reservoir, where starting out focuses on architecture and memory optimization.
 
 *Read as (298 b), mine: two tracks at once. Reservoir: notebooks of 1-5-line tool steps that generate many diverse readouts, streamed into the UMAP view. Atlas: architecture and memory first, so it can take those readouts at volume. Return point for the atlas experiments: `docs/ATLAS_EXPERIMENTS.md`.*
+
+## Addendum 298 c (2026-12-18)
+
+> time profile (flames or something i think is a python packages that does time profiles pretty well, something along the lines of the flame or fire side of things), total FLOPs of various main-line pipeline data streams (so that you could optimize the architecture from the point of view of fewest operations required for the main pipelines and through-code-flows to deliver the same results as described and carefully articulated. also, in the atlas, chunk billboards are off-center, misaligned in their text, could potentially be directly rendered rather than UMAP as an intermediate stream (or perhaps not since we'd ideally compute UMAP already prepared for the other view).
+
+*Read as (298 c), mine: profile the main pipelines as flame graphs (time) and count their operations (FLOPs per stream), then cut the architecture toward the fewest operations for the same results. In the atlas, chunk billboards and their text labels are off-centre from their node; and whether chunk placement should come straight from the atlas instead of passing through UMAP is an open question, since UMAP is computed for the other view anyway.*
