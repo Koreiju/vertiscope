@@ -96,7 +96,7 @@ export class TileAtlas {
     const e = this.previews.get(cid) as any; if (!e) return;
     if (!e.at || e.at.distanceToSquared(p) > 0.01) { (e.at ||= new THREE.Vector3()).copy(p); this.cullKey = ""; }  // a moved chunk re-lays its label
     if (!e.sp) return;
-    e.sp.position.set(p.x, p.y + e.sp.scale.y / 2 + 4, p.z);
+    e.sp.position.set(p.x, p.y, p.z);  // centred on its node; the label hangs under its bottom edge
     if (e.halo) { e.halo.position.copy(e.sp.position); e.halo.visible = e.sp.visible; }
   }
   chunkPreviews(): number { return this.previews.size; }
@@ -227,7 +227,7 @@ export class TileAtlas {
         const q = proj(e.at.x, e.at.y, e.at.z); if (!q) return;
         const i = N + c, lw = e.label ? 13 * 0.55 * e.label.length + 12 : 0, ih = e.sp ? e.sp.scale.y * pxPerWorld / q[2] : 0, iw = e.sp ? e.sp.scale.x * pxPerWorld / q[2] : 0;
         // box spans the image above the node and the label just below it
-        sx[i] = q[0]; sy[i] = q[1] - ih / 2 + 9; r[i] = Math.max(lw, iw) / 2 + 2; ry[i] = (ih + 20) / 2; chunkOk[c] = 1;
+        sx[i] = q[0]; sy[i] = q[1] + 10; r[i] = Math.max(lw, iw) / 2 + 2; ry[i] = ih / 2 + 10;  // image centred on the node, label under it chunkOk[c] = 1;
       });
       let lo = Infinity, hi = -Infinity;
       for (const { pts, idx } of this.featPts) {
@@ -301,7 +301,7 @@ export class TileAtlas {
       }
       for (const e of this.previews.values() as any) {
         if (!e.on || !e.label || !e.at) continue;
-        const v = new THREE.Vector3().copy(e.at).applyMatrix4(this.group.matrixWorld).project(camera);
+        const v = new THREE.Vector3().copy(e.at); v.y -= e.sp ? e.sp.scale.y / 2 : 6; v.applyMatrix4(this.group.matrixWorld).project(camera);  // the image's bottom edge
         nc++; parts.push(`<span style="position:absolute;left:${((v.x + 1) * w / 2).toFixed(0)}px;top:${((1 - v.y) * h / 2 + 2).toFixed(0)}px;transform:translateX(-50%);font-size:13px;color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:3px;white-space:nowrap">${esc(e.label)}</span>`);
       }
     }
