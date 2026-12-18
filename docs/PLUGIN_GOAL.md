@@ -8669,3 +8669,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > perhaps the gradients informing opacity of the image, activation atlas similar, but also we'll see if simple bounding box works enough
 
 *Read as (298 e, cont.), mine: the approximated gradient's per-pixel magnitude becomes the billboard's alpha (an attribution mask, as activation atlases use), measured against the simple bounding-box crop as the baseline.*
+
+### 298 f (2026-12-18)
+
+> "let's stick to the real-time and image/bbox level atlas instead"
+
+Supersedes the activation-dream transparency direction (298 e) for the atlas: billboards stay image / bounding-box crops, streamed real-time.

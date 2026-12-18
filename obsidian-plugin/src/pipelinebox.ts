@@ -246,6 +246,10 @@ export class PipelineBox {
   private async pollHover() {
     const wv = this.webview();
     if (!wv || this.hoverBusy || !this.visible() || performance.now() < this.hoverSlowUntil) return;
+    // Each read is a synchronous IPC (isolate.ts); with the pointer off the page there is nothing
+    // to hover, and these reads were 1.7 s of sendSync per 75 s idle, 400-700 ms hitches (2026-12-18).
+    // Planted `__domvecPlantHoverPollAlways`.
+    if (!this.pins.length && !wv.matches?.(":hover") && !(window as any).__domvecPlantHoverPollAlways) return;
     this.hoverBusy = true;
     try {
       if (this.pins.length) await this.placePins();

@@ -109,3 +109,10 @@ removes the whole atlas from the app in one line.
 - `obsidian-plugin/src/tileatlas.ts`, `src/graph.ts` (`chunksIntoAtlas`, `placeChunksInAtlas`).
 - Research: `activation-atlas/STATUS_20_r{1,2,3}.md`, `STATUS_21_r{1,3}.md`, `NEXT20.md`.
 - activation-atlas is NOT under git: its changes live on disk only.
+
+### Activation-dream with transparency (2026-12-18)
+- ES dream (40 steps, K=6, lr 1.5, sigma 0.08): 0.252 -> 0.395; robust 0.299 -> 0.409.
+- Alpha = per-patch matched score of the final dream (p10..p95, bicubic). Alpha from summed ES gradient was uniform (rejected).
+- Seen: the mask is patchy and follows the seed's tile seams more than the objects; it does not yet single out the activated object. Not yet compared with a plain bounding box.
+- Cost: ~45 ms/eval, ~23 s per 40-step dream: fine for background per-chunk work, not for per-frame streaming.
+- 2026-12-18: user chose real-time image/bbox billboards over dream transparency (PLUGIN_GOAL 298 f). Dream work parked.

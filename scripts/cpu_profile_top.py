@@ -27,12 +27,14 @@ try:
     live._cdp("Profiler.enable")
     live._cdp("Profiler.setSamplingInterval", {"interval": 500})
     live._cdp("Profiler.start")
-    live.evaluate("(() => { app.workspace.getLeavesOfType('domvec-browser-view')[0].view.go(%s); return 1; })()"
+    IDLE = '--idle' in sys.argv  # profile the app as it sits: no navigation, no scroll
+    if not IDLE: live.evaluate("(() => { app.workspace.getLeavesOfType('domvec-browser-view')[0].view.go(%s); return 1; })()"
                   % json.dumps(PAGE + ("&" if "?" in PAGE else "?") + "cpt=%d" % int(time.time() * 1000)))
     # the reader's scroll, as D-40 does it: wheel steps through the feed
     t0 = time.time()
     time.sleep(8)
     while time.time() - t0 < secs:
+        if IDLE: time.sleep(1); continue
         live.evaluate("(() => { const w = app.workspace.getLeavesOfType('domvec-browser-view')[0].view.webview; "
                       "w.sendInputEvent({ type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY: -500 }); "
                       "w.sendInputEvent({ type: 'mouseMove', x: 200 + Math.random() * 300, y: 200 + Math.random() * 300 }); return 1; })()")
@@ -42,7 +44,7 @@ finally:
     tele1 = live.evaluate("JSON.stringify([%s.teleRan, %s.teleSkipped])" % (GV, GV))
     if PLANT:
         live.evaluate("(() => { %s[%s] = false; return 1; })()" % (GV, json.dumps(PLANT)))
-    if was and was.startswith("http"):
+    if was and was.startswith("http") and '--idle' not in sys.argv:
         live.evaluate("(() => { app.workspace.getLeavesOfType('domvec-browser-view')[0].view.go(%s); return 1; })()" % json.dumps(was))
     live.evaluate("(()=>{window.__domvecReaderAt = %s; return 1})()" % json.dumps(stamp))
 
