@@ -125,6 +125,7 @@ export class PipelineBox {
   private statusUrl = "";
   private lastStatusPoll = 0;
   private hoverBusy = false;
+  private offPollAt = 0;
   private resolved = new Map<string, { cid: string; matched: string; walked: number; lines: number }>();
   hover: HoverState | null = null;
   /** The checks gesture opened this box; "restore" closes it again. */
@@ -260,7 +261,11 @@ export class PipelineBox {
     // entered there) the poll runs; seen elsewhere on the host, the pointer is off the page.
     const lp = (window as any).__domvecHostPointer as [number, number] | undefined, r = wv.getBoundingClientRect?.();
     const off = lp && r && (lp[0] < r.left - 30 || lp[0] > r.right + 30 || lp[1] < r.top - 30 || lp[1] > r.bottom + 30);
-    if (!this.pins.length && off && !(window as any).__domvecPlantHoverPollAlways) return;
+    // Off the page: one read a second, not none -- a pointer that jumps in leaves no host move behind.
+    if (!this.pins.length && off && !(window as any).__domvecPlantHoverPollAlways) {
+      if (performance.now() - this.offPollAt < 1000) return;
+      this.offPollAt = performance.now();
+    }
     this.hoverBusy = true;
     try {
       if (this.pins.length) await this.placePins();
