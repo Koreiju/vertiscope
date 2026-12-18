@@ -46,8 +46,10 @@ removes the whole atlas from the app in one line.
 ## Open, in order
 
 1. **Word-imagery honesty gate.** `ATLAS_WI_MIN_Z` (best-match z over the chunk's own similarity
-   spread) is wired but defaults to 0; pick the cutoff from logged z on topics with and without
-   imagery, so "motorcycle" keeps its colour instead of filler.
+   spread) is wired but defaults to 0 -- and z does NOT discriminate. Measured 2026-12-17: mythology
+   6.84 (right), cookies 3.50 (right), motorcycle 5.16 (wrong), university 4.83 (weak), lasagna 3.63,
+   trie 4.42. Needs a different signal (e.g. a held-out null: the same text's match against a
+   shuffled-modality corpus) before "motorcycle" can keep its colour instead of filler.
 2. **Corpus balance.** 81% of image features are christmas baking; diverse readouts from the reservoir
    are the fix, which is why the reservoir comes first.
 3. **Labels.** Field words still crowd; chunk labels of pure navigation chunks ("Donate · Special ·
