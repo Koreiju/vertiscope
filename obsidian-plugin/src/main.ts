@@ -2856,6 +2856,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
     this.userStoppedSidecar = false;
     if (this.sidecarStarting && !(window as any).__domvecPlantDuplicateSidecarSpawn) {
+      // a click during a start already under way (autostart holds it up to 90 s after a reboot) said
+      // nothing, so the button looked dead (user, 2026-12-17). Say it is starting; the start continues.
+      if (!(window as any).__domvecPlantSilentSidecarClick) new Notice("domvec sidecar: already starting -- waiting for it to answer ...", 4000);
+      this.setSidecarButtons("sidecar …");
       return this.sidecarStarting;
     }
 
