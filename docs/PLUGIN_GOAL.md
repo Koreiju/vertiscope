@@ -8665,3 +8665,7 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > depending on interpretation, the thinking was to keep it all multimodal on our 2B LFM, just with quantized gradient approximations
 
 *Read as (298 e), mine: deep dream stays on LFM3-Omni-2B (Q8_0) for every modality -- no second model, no download. Gradients are APPROXIMATED from the quantized model's own outputs (zeroth-order: antithetic finite differences / evolution strategies), with perturbations sized above the quantization step and scored through random transformations so the climb follows features, not rounding boundaries.*
+
+> perhaps the gradients informing opacity of the image, activation atlas similar, but also we'll see if simple bounding box works enough
+
+*Read as (298 e, cont.), mine: the approximated gradient's per-pixel magnitude becomes the billboard's alpha (an attribution mask, as activation atlases use), measured against the simple bounding-box crop as the baseline.*

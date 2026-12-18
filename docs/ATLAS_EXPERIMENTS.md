@@ -90,6 +90,18 @@ removes the whole atlas from the app in one line.
    choosing and arranging them so the composite's activation moves toward the target; every piece stays
    a true sample. The word-imagery tiles are its zero-step form.
 
+   **Quantized gradient approximation on the 2B LFM (298 e), measured 2026-12-18** (`mode: "es"`):
+   antithetic finite differences over low-frequency directions (K pairs a step), every probe scored
+   through a random rescale 0.85-1.0 + JPEG 70-95 (expectation over transformation), sigma above the
+   Q8_0 step. Same seed, ~45 ms an evaluation:
+   - 20 steps, K=4: 0.252 -> 0.307; robust check +0.019. Null (random directions): -> -0.142.
+   - 40 steps, K=6, lr 1.5, sigma 0.08: **0.252 -> 0.395; robust check 0.299 -> 0.409 (+0.110)** --
+     the first dream gain that survives the quantization check (greedy pixel search kept +0.016), and
+     still rising. To the eye: a warm/pink tint, not yet deep dream's look -- needs more steps or a
+     larger lr.
+   Next: the gradient's per-pixel magnitude as the billboard's alpha (user: "gradients informing
+   opacity of the image"), against the plain bounding-box crop as baseline.
+
 ## Files
 
 - `activation-atlas/atlas/stream.py` — server: chunk, chunk_image, word_imagery, relaxer.
