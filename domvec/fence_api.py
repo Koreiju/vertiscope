@@ -1035,6 +1035,11 @@ class _GymBrowser:
         todo = [u for u in urls if u not in _OPENED]
         for u in todo[:int(at_most)]:
             got = self.go(u)
+            # a site's bot check (Amazon redirected to /checkpoint/continue after 2 searches,
+            # 2026-12-18) is not the page: stop, never count it opened, never try to pass it
+            at = str(self.url or "")
+            if _gym_re.search(r"/checkpoint|captcha|/sorry/|robot.?check|challenge", at, _gym_re.I):
+                raise RuntimeError("bot check at %s -- stopped; not solved from here" % at[:120])
             if not isinstance(got, dict) or got.get("ok") is not False:
                 _OPENED.add(u)
         return [u for u in todo if u not in _OPENED]
