@@ -165,6 +165,12 @@ export class PipelineBox {
     // 80 ms: the poll is two small in-page reads and a map lookup now, so a
     // shorter interval costs little and is most of the hover's latency.
     this.hoverTimer = window.setInterval(() => void this.pollHover(), 80);
+    if (!(window as any).__domvecHostPointerOn) {  // once per window, read by every pane's poll gate
+      (window as any).__domvecHostPointerOn = true;
+      document.addEventListener("pointermove", (e) => { (window as any).__domvecHostPointer = [e.clientX, e.clientY]; }, { capture: true, passive: true });
+      // leaving toward the element that holds a page: the pointer went in, position unknown -> poll
+      document.addEventListener("pointerout", (e) => { const t: any = e.relatedTarget; if (t && (t.tagName === "WEBVIEW" || t.querySelector?.("webview"))) (window as any).__domvecHostPointer = undefined; }, { capture: true, passive: true });
+    }
     this.streamTimer = window.setInterval(() => void this.followStreaming(), 120);
     this.draw();
   }
@@ -249,7 +255,12 @@ export class PipelineBox {
     // Each read is a synchronous IPC (isolate.ts); with the pointer off the page there is nothing
     // to hover, and these reads were 1.7 s of sendSync per 75 s idle, 400-700 ms hitches (2026-12-18).
     // Planted `__domvecPlantHoverPollAlways`.
-    if (!this.pins.length && !wv.matches?.(":hover") && !(window as any).__domvecPlantHoverPollAlways) return;
+    // The page is another process: the host never sees `:hover` on it, and gets no moves while the
+    // pointer is inside. So the host's LAST pointer position decides: within 30 px of the page (it
+    // entered there) the poll runs; seen elsewhere on the host, the pointer is off the page.
+    const lp = (window as any).__domvecHostPointer as [number, number] | undefined, r = wv.getBoundingClientRect?.();
+    const off = lp && r && (lp[0] < r.left - 30 || lp[0] > r.right + 30 || lp[1] < r.top - 30 || lp[1] > r.bottom + 30);
+    if (!this.pins.length && off && !(window as any).__domvecPlantHoverPollAlways) return;
     this.hoverBusy = true;
     try {
       if (this.pins.length) await this.placePins();
