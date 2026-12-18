@@ -42,7 +42,7 @@ Source: 264-267, 270, 271, 275 (2). Ledger: `docs/ATLAS_SPLATTING.md` section 7.
 | 2.6 | **Synesthetic channel**: sound under the pointer from the same latent | built | continuity check: tone varies smoothly along a pointer path, random arm does not |
 | 2.6b | **Continuous beats tessellated where it matters** | measured: splat 0.857 vs grid 0.788 at 64/side, equal at 8-16 (ATLAS_SPLATTING 7.x) | the live layer serves a level where the gain exists, frame budget held |
 | 2.7 | **Raster efficiency**: splat rendering cost bounded | measured 2026-12-18: 20,001 splats drawn (41 draw calls), frame p50 8.3 / p95 17.0 / max 41.7 ms idle -- 1 ms over budget at 4x the target count; at 4,999 drawn (drawRange cut, same scene): p50 4.2 / p95 8.2 / max 25.1 ms -- **meets** the 16 ms budget | frame p95 < 16 ms at 5,000 splats; memory per cell <= 16 floats + covariance (271) |
-| 2.8 | **Quantization robustness** (271) | open | atlas cells and labels agree (> 0.9) between fp16 and int8 runs of the model |
+| 2.8 | **Quantization robustness** (271) | blocked 2026-12-18: only the Q8_0 GGUF is local and 290 forbids downloads; no fp16 run to compare. Partial: the dream robustness check (rescale+JPEG) holds +0.110 under Q8_0 | atlas cells and labels agree (> 0.9) between fp16 and int8 runs of the model |
 | 2.9 | **Generative enhancement**: activations steer their model | open | a readout steered from an atlas cell measurably shifts the model's output toward that cell's label |
 | 2.10 | **Research kept current** | ATLAS_SPLATTING 6, 7 | each step cites its prior work and states what differs |
 
