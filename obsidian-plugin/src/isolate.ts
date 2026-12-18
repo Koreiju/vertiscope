@@ -101,7 +101,14 @@ export function isolate(wv: any, planted: () => boolean = () => false): void {
     // How long the renderer is BLOCKED by this call: the remote call is a synchronous IPC to
     // main, and returns only once main has taken it (a page loading in main makes it wait).
     const t0 = performance.now();
-    const p = wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], !!gesture);
+    // The result crosses back as an @electron/remote proxy whose every property read is another
+    // synchronous IPC (650 ms of sendSync per 90 s idle inside absorbDrain, 2026-12-18). So the page
+    // returns JSON and it is parsed here, once. Indirect eval keeps the code's global scope.
+    // Planted `__domvecPlantRemoteProxyResults`: the proxy back.
+    const asJson = !(window as any).__domvecPlantRemoteProxyResults;
+    const wrapped = asJson ? "Promise.resolve((0,eval)(" + JSON.stringify(code) + ")).then(function(v){return v===undefined?'\\u0000u':JSON.stringify(v)})" : code;
+    const raw = wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: wrapped }], !!gesture);
+    const p = asJson ? Promise.resolve(raw).then((s: any) => (s === "\u0000u" ? undefined : typeof s === "string" ? JSON.parse(s) : s)) : raw;
     const blocked = performance.now() - t0;
     isolation.blockedMs = (isolation.blockedMs || 0) + blocked;
     if (blocked > (isolation.blockedMax || 0)) isolation.blockedMax = Math.round(blocked);
