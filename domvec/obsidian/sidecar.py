@@ -5571,6 +5571,10 @@ class _Handler(BaseHTTPRequestHandler):
                 # failing to say where the chunks go must not read to the
                 # caller as failing to capture them.
                 reply["place_error"] = "%s: %s" % (type(exc).__name__, exc)
+                # the line it failed on, so a named error can be found (a TypeError sat in the browser's
+                # status line with no way to tell which float() got None, 2026-12-18)
+                import traceback as _tb
+                print("place_into failed:\n" + _tb.format_exc(), flush=True)
 
         # What stage two currently makes of this page. It moves on its own,
         # after the reader pauses, so a pane watching this number is watching

@@ -8655,3 +8655,13 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > i think larger bounding boxes or mostly full-size/rescaled images that activate the 'most' in the atlas would likely be sufficient for billboards. dustbin attention patches might point to something closer to YOLO or NMS on the actual images. the breakage there, though, is that we're not really enjoying the 'deep dream' aspect while also keeping it an activation atlas. you think there's a hidden link between the two that we could find a new kind of philsopher's stone from, once we also master the memory speedups, code optimization, and streaming real-time dreams in language, audio, and vision with "real" seeds whenever present. I also think we'll have to completely rethink how activation dreams can better align in multimodality when considering similar language, sight, and sound.
 
 *Read as (298 d), mine: billboards = the most-activating image, whole or nearly whole (rescaled), not a patch; a dustbin attention patch (the high-norm "register" tokens a vision model parks attention in) is better replaced by detection-style boxes (YOLO / NMS) over the real image. Open and named by the user: the link between deep-dream (optimised, generated imagery) and the activation atlas (real samples placed by activation) -- streaming "dreams" in language, audio and vision seeded by real samples where they exist -- and a rethink of how those dreams align across modalities. After memory, code optimisation and speed.*
+
+## Addendum 298 e (2026-12-18)
+
+> please consider the deep dream aspect as well, whenever possible
+
+> also pls account for the fact that we're quantized
+
+> depending on interpretation, the thinking was to keep it all multimodal on our 2B LFM, just with quantized gradient approximations
+
+*Read as (298 e), mine: deep dream stays on LFM3-Omni-2B (Q8_0) for every modality -- no second model, no download. Gradients are APPROXIMATED from the quantized model's own outputs (zeroth-order: antithetic finite differences / evolution strategies), with perturbations sized above the quantization step and scored through random transformations so the climb follows features, not rounding boundaries.*
