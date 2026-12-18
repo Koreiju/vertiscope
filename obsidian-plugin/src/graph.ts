@@ -15,7 +15,7 @@
  * and draws them.
  */
 
-import { padStop, padTo, padStats } from "./projsound";
+import { padStop, padTo, padStats, isMuted, setMuted } from "./projsound";
 import { extractNotePyDefsRefs } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
@@ -36,7 +36,10 @@ import { BrowseCentroid } from "./browsecentroid";
 import { chunkFenceNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
 import { SplatLayer as AtlasLayer } from "./splatlayer";
-import { TileAtlas } from "./tileatlas";   // 282: Carter in 3D, sharp dataset-example tiles   // 265: splats, not cards (264)
+import { TileAtlas } from "./tileatlas";
+// 2026-12-17: parked, then un-parked the same hour (user: "it actually looks really good. let's keep it
+// in"). The switch stays so a park is one line; true = nothing of the atlas is built, loaded or shown.
+const ATLAS_PARKED = false;   // 282: Carter in 3D, sharp dataset-example tiles   // 265: splats, not cards (264)
 const ATLAS_RADIUS = 300;
 const ATLAS_DWELL = 300;  // ms the pointer rests on an atlas cell before its note previews
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
@@ -644,9 +647,14 @@ export class GraphView extends ItemView {
     // one a reader can hold and the expanded one is where the detail is, and
     // neither is a setting you choose once.
     // 261: the activation atlas, toggled against the UMAP view.
-    const atlasBtn = bar.createEl("button", { text: this.atlasOn ? "atlas" : "umap" });
-    this.atlasBtn = atlasBtn;
-    atlasBtn.onclick = () => this.setAtlasOn(!this.atlasOn);
+    // the mute switch stands where the atlas/umap toggle stood (user, 2026-12-17)
+    const muteBtn = bar.createEl("button", { text: isMuted() ? "sound off" : "sound on" });
+    muteBtn.onclick = () => { setMuted(!isMuted()); muteBtn.setText(isMuted() ? "sound off" : "sound on"); };
+    if (!ATLAS_PARKED) {
+      const atlasBtn = bar.createEl("button", { text: this.atlasOn ? "atlas" : "umap" });
+      this.atlasBtn = atlasBtn;
+      atlasBtn.onclick = () => this.setAtlasOn(!this.atlasOn);
+    }
     const unit = bar.createEl("button", { text: "pages" });
     unit.onclick = () => {
       this.level = this.level === "chunk" ? "" : "chunk";
@@ -9060,7 +9068,7 @@ export class GraphView extends ItemView {
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
   /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
   tileAtlas: TileAtlas | null = null;
-  atlasOn = true;  // 2026-12-13: the atlas is the priority view (user: "i dont see an atlas yet")
+  atlasOn = !ATLAS_PARKED;  // 2026-12-13: the atlas is the priority view (user: "i dont see an atlas yet")
   atlasBtn: HTMLElement | null = null;
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
@@ -9593,7 +9601,7 @@ export class GraphView extends ItemView {
     this.unitLayer = new UnitPointLayer(graph.scene());   // 259: atlas token / patch points
     // 260: the activation atlas as patches; a patch shows its nearest chunks as previews.
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
-    if (!(window as any).__domvecPlantNoAtlas) {
+    if (!ATLAS_PARKED && !(window as any).__domvecPlantNoAtlas) {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       this.tileAtlas = new TileAtlas(graph.scene());
       this.tileAtlas.onChunk = (d) => this.chunkDiff(d);

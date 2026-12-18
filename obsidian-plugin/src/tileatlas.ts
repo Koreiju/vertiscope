@@ -42,7 +42,8 @@ export class TileAtlas {
   /** Atlas coordinates (the build's 3D layout) -> world, the same map the cells use. */
   toWorld(y: number[]): [number, number, number] {
     const { mid, half, radius } = this.frame;
-    return [0, 1, 2].map((k) => ((y[k] - mid[k]) / half) * radius) as [number, number, number];
+    const k0 = ((window as any).__domvecAtlasSpread ?? 1.6) * radius;  // sizes are set from radius elsewhere, never from this
+    return [0, 1, 2].map((k) => ((y[k] - mid[k]) / half) * k0) as [number, number, number];
   }
   /** One sprite per chunk: its matched image crop (when it has one) above its most-unique activated tokens. */
   setChunkPreview(cid: string, tokens?: string[], png?: string, match = 0): void {
@@ -84,6 +85,8 @@ export class TileAtlas {
     else (old as any).label = TileAtlas.label(t);
   }
   /** Each frame: previews sit just above their node, wherever the node is drawn. */
+  /** Function and filler words: a field label must name something (STATUS_21_r1's _NO list, abridged). */
+  static COMMON = new Set("about after also around because been before being between both could does each even first from have here into just know like made make many more most much must never often only other over same should since some still such take than that their them then there these they thing think this those though through under until very want were what when where which while will with within without would your years always another become called come every find found further given going great help however keep known least less little look might need next once part place point rather really right seem since small sure take tell then thought together took toward turn used using various went whether whole work young".split(" "));
   static JUNK = new Set("wikimedia wikipedia wikidata mediawiki duckduckgo youtube google title page edit http https html www com org net jump contents toggle category retrieved public domain commons file create account".split(" "));
   /** Up to four real words: letters only, no site chrome. */
   static label(t: string[]): string {
@@ -159,13 +162,19 @@ export class TileAtlas {
           uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, scale: { value: 600 }, spread: { value: (window as any).__domvecPlantNoRunoff ? 0 : 3.2 } },
           vertexShader: `attribute float slot, vis, sz; varying vec2 vO; uniform float grid, unit, scale, spread;
             void main(){ vO = (vec2(mod(slot, grid), floor(slot / grid)) + 0.5) * unit; vec4 mv = modelViewMatrix * vec4(position,1.0);
-            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * spread * scale / -mv.z, 256.0); gl_Position = projectionMatrix * mv; }`,
+            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * spread * scale / -mv.z, 128.0); gl_Position = projectionMatrix * mv; }`,
           fragmentShader: `uniform sampler2D map; varying vec2 vO;
             void main(){ vec4 c = texture2D(map, vO, 5.0); vec2 d = gl_PointCoord - 0.5; float e = exp(-dot(d, d) * 14.0);
             float a = c.a * e * 0.22; if (a < 0.01) discard; gl_FragColor = vec4(c.rgb, a); }`,
           transparent: true, depthWrite: false,
         });
-        const cloud = new THREE.Points(g, run); cloud.frustumCulled = false; cloud.renderOrder = -2; grp.add(cloud);
+        const keep = mine.map((_: any, v: number) => v).filter((v: number) => mine[v][0].k !== "t" && v % 3 === 0);
+        const rg = new THREE.BufferGeometry();
+        rg.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(keep.flatMap((v: number) => [pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]])), 3));
+        rg.setAttribute("slot", new THREE.BufferAttribute(Float32Array.from(keep.map((v: number) => slot[v])), 1));
+        rg.setAttribute("sz", new THREE.BufferAttribute(Float32Array.from(keep.map((v: number) => sz[v] * 1.7)), 1));
+        rg.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(keep.length).fill(1), 1));
+        const cloud = new THREE.Points((window as any).__domvecPlantFullRunoff ? g : rg, run); cloud.frustumCulled = false; cloud.renderOrder = -2; grp.add(cloud);
         const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = -1; grp.add(pts);
         this.featPts.push({ pts, idx: mine.map(([, k]: any) => k) });
       }
@@ -182,7 +191,7 @@ export class TileAtlas {
         for (const i of ix) stz[i] = (f.features[i].st - m) / sd + 4;  // +4: scores stay positive for the depth product
       }
       this.featZ = stz; this.featSize = size; this.cullKey = "";
-      this.featWord = f.features.map((x: any) => x.k === "t" && TileAtlas.label([x.w]) ? x.w : "");
+      this.featWord = f.features.map((x: any) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : "");
       this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);  // words are never texture; non-words (":PDmaybe") draw nothing
       return true;
     } catch { return false; }
@@ -191,7 +200,7 @@ export class TileAtlas {
    *  screen, strongest (per modality, nearer first) winning; positions never move, zooming in reveals more.
    *  Fades over ~120 ms. Planted `__domvecPlantNoCull`: every feature drawn (the 59x overdraw). */
   private featWord: string[] = []; private featText = new Uint8Array(0); private labelBox: HTMLDivElement | null = null;
-  private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
+  private fading = true; private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
   private shown = new Uint8Array(0); cullStats = { shown: 0, ms: 0 };
   cullFeatures(camera: THREE.Camera, host: HTMLElement): void {
     const w = host.clientWidth, h = host.clientHeight;
@@ -259,13 +268,16 @@ export class TileAtlas {
       }
       chunks.forEach((e: any, c: number) => { e.on = !!on[N + c]; if (e.sp) e.sp.visible = e.on; });
       this.drawLabels(host, on, sx, sy, fs, camera, w, h);
-      this.shown = on.subarray(0, N); this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
+      this.fading = true; this.shown = on.subarray(0, N); this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
     }
+    if (!this.fading) return;
+    let any = false; const fieldPlant = (window as any).__domvecPlantNoCull === "field";
     for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
       const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
-      idx.forEach((k, j) => { const t = this.featText[k] ? 0 : (window as any).__domvecPlantNoCull === "field" ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } });
-      if (ch) A.needsUpdate = true;
+      for (let j = 0; j < idx.length; j++) { const k = idx[j], t = this.featText[k] ? 0 : fieldPlant ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } }
+      if (ch) { A.needsUpdate = true; any = true; }
     }
+    this.fading = any;
   }
   /** Words are text, never pictures of text (user, 2026-12-13): every word the cull kept, and each
    *  chunk preview's words under its images, as real DOM text over the canvas. Rebuilt only when the
@@ -285,7 +297,7 @@ export class TileAtlas {
     let nw = 0, nc = 0;
     if (!(window as any).__domvecPlantWordTiles) {
       for (let k = 0; k < on.length; k++) if (on[k] && this.featWord[k]) {
-        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;color:#dcdce6;white-space:nowrap">${esc(this.featWord[k])}</span>`);
+        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`);
       }
       for (const e of this.previews.values() as any) {
         if (!e.on || !e.label || !e.at) continue;

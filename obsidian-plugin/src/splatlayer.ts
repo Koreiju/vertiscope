@@ -1,3 +1,4 @@
+import { isMuted } from "./projsound";
 /**
  * Activation splatting (PLUGIN_GOAL 265, docs/ATLAS_SPLATTING.md step 2).
  *
@@ -288,6 +289,7 @@ export class SplatLayer {
   sound(c: SplatCell): void {
     const hz = toneHz(c.splat?.latent);
     this.stats.tones++; this.stats.lastHz = hz;
+    if (isMuted()) return;
     try {
       const ac = this.audio || (this.audio = new AudioContext());
       const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;

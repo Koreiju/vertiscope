@@ -4,6 +4,13 @@
 let ac: AudioContext | null = null;
 let lastAt = -1e9, voices = 0;
 export let skipped = 0;
+/** Mute (user, 2026-12-17: "add a mute button for sound"). Remembered across reloads; suspends the
+ *  context so a held pad stops too. Every voice in the plugin checks this one switch. */
+export const isMuted = (): boolean => localStorage.getItem("domvec-muted") === "1";
+export function setMuted(on: boolean): void {
+  localStorage.setItem("domvec-muted", on ? "1" : "");
+  if (ac) void (on ? ac.suspend() : ac.resume());
+}
 
 /** hsv[0] (hue, degrees 0..360) -> a pentatonic pitch over two octaves from 220 Hz; hsv[1..5] -> harmonics 2..6. */
 export interface Envelope { attack: number; decay: number; sustain: number; release: number; loopHz: number }
@@ -49,7 +56,7 @@ export function padStop(): void {
 }
 export function padTo(hsv: number[] | null | undefined): { root: number; semis: number[] } | null {
   const c = nodeChord(hsv);
-  if (!c) return null;
+  if (!c || isMuted()) return null;
   try {
     const a = ac || (ac = new AudioContext());
     if (!pad) {
@@ -79,7 +86,7 @@ export function playNode(hsv: number[] | null | undefined): { hz: number; amp: n
   // DSP budget (user, 2026-12-12: "might be sound and dsp lag too"): a sweep across a dense
   // cloud started a voice per node. One tone per 120 ms, at most 4 sounding at once.
   const now = performance.now();
-  if (now - lastAt < 120 || voices >= 4) { skipped++; return s; }
+  if (isMuted() || now - lastAt < 120 || voices >= 4) { skipped++; return s; }
   lastAt = now; voices++;
   try {
     const a = ac || (ac = new AudioContext()), o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
