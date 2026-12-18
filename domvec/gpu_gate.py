@@ -32,6 +32,22 @@ STALE_S = 1.0
 PLANT_NO_GATE = [False]
 STATS = {"waits": 0, "waited_s": 0.0, "gave_up": 0}
 
+# Inside ONE process every gpt4all model shares llama.cpp's CUDA memory pool, which frees in stack
+# order only: a chat generate and an embed on two threads crashed the sidecar with
+# GGML_ASSERT ggml-cuda.cu:415 "ptr == pool_addr + pool_used" (2026-12-18, reservoir notebook).
+# All gpt4all GPU work in a process takes this lock. Planted PLANT_NO_CUDA_LOCK: it is not taken.
+CUDA_LOCK = threading.RLock()
+PLANT_NO_CUDA_LOCK = [os.environ.get("DOMVEC_PLANT_NO_CUDA_LOCK") == "1"]
+
+
+@contextmanager
+def cuda_turn():
+    if PLANT_NO_CUDA_LOCK[0]:
+        yield
+        return
+    with CUDA_LOCK:
+        yield
+
 
 def streaming_now() -> bool:
     try:

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextlib import nullcontext as _nullcontext
 from typing import Iterable, List, Optional, Sequence
 
 import numpy as np
@@ -303,7 +304,8 @@ class EmbeddingService:
             from ..gpu_gate import wait_while_streaming
             wait_while_streaming()
         lock = _get_model_lock(self.model_name)
-        with lock:
+        from ..gpu_gate import cuda_turn
+        with lock, (cuda_turn() if getattr(self, "device", "") != "cpu" else _nullcontext()):
             try:
                 return self.model.embed(prefixed)
             except Exception as exc:

@@ -223,7 +223,9 @@ def run_triplex(text: str, entity_types: List[str], predicates: List[str], devic
                 max_tokens: int = 800) -> TypedResult:
     msg = TRIPLEX_INSTRUCTION.format(entity_types=json.dumps({"entity_types": entity_types}),
                                      predicates=json.dumps({"predicates": predicates}), text=text)
-    raw = _model("triplex", device).generate(ROLES["triplex"]["template"].format(msg=msg), max_tokens=max_tokens, temp=0.0)
+    from .gpu_gate import cuda_turn
+    with cuda_turn():
+        raw = _model("triplex", device).generate(ROLES["triplex"]["template"].format(msg=msg), max_tokens=max_tokens, temp=0.0)
     return parse_triplex(raw, predicates)
 
 
@@ -231,7 +233,9 @@ def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, r
     """A prompt -> prose + code role (chat, coder, code, plan, long), parsed to its type."""
     if ROLES.get(role, {}).get("outputs", {}).get("code") is None:
         return TypedResult(role, error="%s is not a prompt -> prose + code role" % role)
-    raw = _model(role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
+    from .gpu_gate import cuda_turn
+    with cuda_turn():  # a load and a generate never overlap another thread's gpt4all CUDA work
+        raw = _model(role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
     res = parse_chat(raw)
     res.role = role                                 # the role RUN, not the parser's name
     return res
