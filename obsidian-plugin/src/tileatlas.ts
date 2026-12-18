@@ -55,7 +55,7 @@ export class TileAtlas {
     const load = (b: string) => new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `data:image/png;base64,${b}`; });
     void Promise.all(imgs.map((x) => load(x.png))).then((ims) => {
       const got = ims.filter((x): x is HTMLImageElement => !!x);
-      const W = 256, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
+      const W = 128, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
       if (!got.length) return;  // text-only chunk: label alone
       const H = ih, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d")!;
@@ -66,8 +66,8 @@ export class TileAtlas {
       g.filter = "none";
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       // runoff: the same sample, diffused outward into the field under it (wide, soft, faint)
-      const rc = document.createElement("canvas"); rc.width = 64; rc.height = Math.max(1, Math.round(64 * H / W)); const rg = rc.getContext("2d")!;  // blurred: 64 px holds all it shows
-      rg.filter = "blur(5px)"; rg.drawImage(cv, rc.width * 0.15, rc.height * 0.15, rc.width * 0.7, rc.height * 0.7);
+      const rc = document.createElement("canvas"); rc.width = 32; rc.height = Math.max(1, Math.round(32 * H / W)); const rg = rc.getContext("2d")!;  // blurred: 64 px holds all it shows
+      rg.filter = "blur(3px)"; rg.drawImage(cv, rc.width * 0.15, rc.height * 0.15, rc.width * 0.7, rc.height * 0.7);
       const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace;
       let halo = (this.previews.get(cid) as any)?.halo as THREE.Sprite | undefined;
       if (!halo) { halo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.55 })); halo.renderOrder = -1; this.chunkGroup.add(halo); }
@@ -227,7 +227,7 @@ export class TileAtlas {
         const q = proj(e.at.x, e.at.y, e.at.z); if (!q) return;
         const i = N + c, lw = e.label ? 13 * 0.55 * e.label.length + 12 : 0, ih = e.sp ? e.sp.scale.y * pxPerWorld / q[2] : 0, iw = e.sp ? e.sp.scale.x * pxPerWorld / q[2] : 0;
         // box spans the image above the node and the label just below it
-        sx[i] = q[0]; sy[i] = q[1] + 10; r[i] = Math.max(lw, iw) / 2 + 2; ry[i] = ih / 2 + 10;  // image centred on the node, label under it chunkOk[c] = 1;
+        sx[i] = q[0]; sy[i] = q[1] + 10; r[i] = Math.max(lw, iw) / 2 + 2; ry[i] = ih / 2 + 10; chunkOk[c] = 1;  // image centred on the node, label under it
       });
       let lo = Infinity, hi = -Infinity;
       for (const { pts, idx } of this.featPts) {
