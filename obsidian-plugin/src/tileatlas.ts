@@ -55,7 +55,7 @@ export class TileAtlas {
     const load = (b: string) => new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `data:image/png;base64,${b}`; });
     void Promise.all(imgs.map((x) => load(x.png))).then((ims) => {
       const got = ims.filter((x): x is HTMLImageElement => !!x);
-      const W = 512, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
+      const W = 256, cw = got.length ? Math.floor(W / got.length) : 0, ih = got.length ? cw : 0, lines = Math.max(1, Math.ceil(t.length / 3));
       if (!got.length) return;  // text-only chunk: label alone
       const H = ih, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d")!;
@@ -66,8 +66,8 @@ export class TileAtlas {
       g.filter = "none";
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
       // runoff: the same sample, diffused outward into the field under it (wide, soft, faint)
-      const rc = document.createElement("canvas"); rc.width = W; rc.height = H; const rg = rc.getContext("2d")!;
-      rg.filter = "blur(18px)"; rg.drawImage(cv, W * 0.15, H * 0.15, W * 0.7, H * 0.7);
+      const rc = document.createElement("canvas"); rc.width = 64; rc.height = Math.max(1, Math.round(64 * H / W)); const rg = rc.getContext("2d")!;  // blurred: 64 px holds all it shows
+      rg.filter = "blur(5px)"; rg.drawImage(cv, rc.width * 0.15, rc.height * 0.15, rc.width * 0.7, rc.height * 0.7);
       const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace;
       let halo = (this.previews.get(cid) as any)?.halo as THREE.Sprite | undefined;
       if (!halo) { halo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.55 })); halo.renderOrder = -1; this.chunkGroup.add(halo); }
@@ -329,6 +329,9 @@ export class TileAtlas {
       const mid = [0, 1, 2].map((k) => (ext[k] + ext[k + 3]) / 2);
       const half = Math.max(...[0, 1, 2].map((k) => (ext[k + 3] - ext[k]) / 2)) || 1;
       this.frame = { mid, half, radius };
+      // 297 b retired the voxel tiles; building them anyway held 1,783 hidden textures (122 MB GPU,
+      // measured 2026-12-18). Only the frame is needed. Planted `__domvecPlantVoxelTiles` builds them.
+      if (!(window as any).__domvecPlantVoxelTiles) return true;
       for (const L of man.levels as Level[]) {
         const g = new THREE.Group(); g.visible = false;
         const words = new THREE.Group(); words.visible = false;
