@@ -8633,3 +8633,13 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > color nodes from umap projector as a fallback would be better replaced with activation atlases of what the words translate to in terms of imagery in the visual feature map, which perhaps also extends to the case of real images being used as information in the resulting activation-filtered or generated or both image.
 
 *Read as (298), mine: the atlas stays, with a mute switch where its toggle was. A chunk with no image of its own is no longer a plain projector-coloured ball: it shows the visual features its words activate -- its nearest image features in the matched (per-modality-centred) space. Where a chunk has real images, those images inform the same picture ("activation-filtered"). Generation is named but not yet in scope: no generator is in the local model set (290: no downloads).*
+
+## Addendum 298 b (2026-12-17/18)
+
+> perhaps now is the right time to work on the reservoir first to generate tons of samples from the readouts quickly in the umap streaming view before we go back to activation atlas. glad you know how to make headway here. consider creating and pointing to a new doc on how you're doing these cool multimodal experiments etc, so that we can return after generating tons of diverse readout samples from mastering intelligent web interactions with our smolified 5-liner tools as code.
+
+> please ensure you're always working on the totality of the context of prompts that i send and stick close to adhering to them
+
+> you know what, I think we could actually develop the atlas alongside the reservoir, where starting out focuses on architecture and memory optimization.
+
+*Read as (298 b), mine: two tracks at once. Reservoir: notebooks of 1-5-line tool steps that generate many diverse readouts, streamed into the UMAP view. Atlas: architecture and memory first, so it can take those readouts at volume. Return point for the atlas experiments: `docs/ATLAS_EXPERIMENTS.md`.*

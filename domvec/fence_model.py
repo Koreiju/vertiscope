@@ -109,8 +109,9 @@ class _Library:
         hits = self.find(name)
         if not hits:
             raise KeyError("no model matching %r" % name)
-        c = hits[0]
-        return REGISTRY.get(c["kind"], _Model)(c, self._run)
+        # a model a runtime can run comes first: load("chat") gave a 1B card nothing runs (2026-12-17)
+        loaded = [REGISTRY.get(c["kind"], _Model)(c, self._run) for c in hits]
+        return next((m for m in loaded if m.role), loaded[0])
 
     def register(self, kind, cls):
         REGISTRY[str(kind)] = cls
