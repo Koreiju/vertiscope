@@ -71,6 +71,23 @@ removes the whole atlas from the app in one line.
    null's target AND a held-out word-match AUC (STATUS_21_r3's harness). Audio and language dreams
    follow the same loop where a capture exists.
 
+   **Measured 2026-12-18** (`POST /atlas/carter3d/dream {cid, steps, amp, null}`, cookies chunk seeded by its
+   word-imagery tiles, Q8_0):
+   - capture is deterministic (the same image scores 0.2523 five times);
+   - pixel noise + 1-3 px shifts: kept 0/60; smooth (10x10 upscaled) proposals at amp 0.15: kept 0/120 --
+     the score falls smoothly with amplitude (0.005: -0.007, 0.02: -0.036, 0.05: -0.113);
+   - selection at amp 0.02, 200 steps: 0.252 -> 0.312 (12 kept); null walk: 0.252 -> -0.155;
+   - **quantization check** (user: "account for the fact that we're quantized"; only Q8_0 is on disk, so
+     no cross-quant check without a download): after a 0.9x rescale + JPEG of both, seed 0.299 vs dream
+     0.315 -- only +0.016 of the +0.060 survives. Most of the climb fits this exact input, not a feature;
+   - to the eye the dream is the seed with a slight colour shift: none of deep dream's look.
+
+   Verdict: gradient-free pixel dreaming on Q8_0 is not the route. Real deep dream needs gradients (a
+   torch vision tower: a download). The route that fits the atlas and is quantization-robust by
+   construction: **dream in feature space** -- compose the dream from REAL crops (atlas features),
+   choosing and arranging them so the composite's activation moves toward the target; every piece stays
+   a true sample. The word-imagery tiles are its zero-step form.
+
 ## Files
 
 - `activation-atlas/atlas/stream.py` — server: chunk, chunk_image, word_imagery, relaxer.
