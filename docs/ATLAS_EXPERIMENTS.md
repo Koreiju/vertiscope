@@ -1,0 +1,67 @@
+# Atlas multimodal experiments — the return point
+
+Parked 2026-12-17 in favour of the reservoir (user: "work on the reservoir first to generate tons of
+samples from the readouts … before we go back to activation atlas"). This file is how to pick the
+atlas back up: what is built, how each experiment is run and judged, what each measured, and what is
+open. Goal text: `PLUGIN_GOAL.md` addenda 296–298. Older context: `ATLAS_RESTART.md`.
+
+## Bring it up
+
+```powershell
+cd C:\Users\isaac\Documents\activation-atlas; python -X utf8 -m atlas.stream 8891   # the live atlas server
+```
+```powershell
+cd C:\Users\isaac\Documents\activation-atlas; python -u scripts/agy_acp.py serve --cwd . --names r1,r2,r3 --port 8899   # research broker (optional)
+```
+
+The plugin connects by itself (`TileAtlas.stream`). `ATLAS_PARKED` in `obsidian-plugin/src/graph.ts`
+removes the whole atlas from the app in one line.
+
+## How an experiment is judged
+
+1. **Research before judgement.** A question goes to an agy session (r1/r2/r3) as a STATUS task with a
+   null arm, or into `scripts/`; the verdict is re-run by me before adoption (`STATUS_21_r1` was
+   reproduced exactly before its label rule shipped).
+2. **Every live change has a planted arm** that must move the number (table below).
+3. **Firsthand look.** Zoom in and read the crops and words; judge screenshots for FINE and DISTINCT
+   features (memory `feedback_atlas_screenshot_yardstick`) — not a colour wash, not a coarse mosaic.
+4. **Accuracy, consistency, continuity before speed** (user, 2026-12-13).
+
+## The experiments
+
+| Experiment | Where | Measured | Planted arm |
+|---|---|---|---|
+| Continuous field: all 15,928 features, each splat sized by its 5-NN spacing | `tileatlas.ts loadFeatures` | full map, no gaps | `__domvecPlantNoCull = "field"` (sparse) |
+| Runoff: one wide blurred splat per 3 image features | `tileatlas.ts` | frame p50 36 → 16 ms, p95 65 → 27 ms | `__domvecPlantFullRunoff` |
+| Tile lookup fix (85 tiles a row, not 85.33) | shader `unit` | words whole, crops correct | — |
+| Words as DOM text, culled against chunk labels | `drawLabels`, `cullFeatures` | 0 overlaps, ~3 ms | `__domvecPlantWordTiles` (0 labels) |
+| Chunk labels = first-sentence/heading nouns | `atlas/labels.py` | title p@3 0.128 vs strength 0.087, random 0.095 (STATUS_21_r1) | `ATLAS_LABEL_BY_STRENGTH=1` |
+| Chunk image crop = 60%-area window on the best text-matched patch | `stream.chunk_image` | accuracy peak (STATUS_21_r3) | `ATLAS_CROP_PATCH=1` |
+| True samples sharp, runoff halo under them | `setChunkPreview` | sharpness median 1.000, planted 0.474 | `__domvecPlantBlurSamples` |
+| Words → imagery for image-less chunks (298) | `stream.word_imagery` | cookies: 4 right tiles; mythology: 1 statue; motorcycle: unrelated (corpus has none) | `ATLAS_NO_WORD_IMAGERY=1` |
+| Spread positions only | `toWorld` | ×1.6 | `__domvecAtlasSpread` |
+| Mute | `projsound.setMuted` | every voice checks one switch | — |
+| Anchored GPU UMAP refinement | `atlas/feature_refine.py` | trust 0.912 → 0.923–0.935, family 0.423 → 0.38–0.40 | not adopted |
+
+## Open, in order
+
+1. **Word-imagery honesty gate.** `ATLAS_WI_MIN_Z` (best-match z over the chunk's own similarity
+   spread) is wired but defaults to 0; pick the cutoff from logged z on topics with and without
+   imagery, so "motorcycle" keeps its colour instead of filler.
+2. **Corpus balance.** 81% of image features are christmas baking; diverse readouts from the reservoir
+   are the fix, which is why the reservoir comes first.
+3. **Labels.** Field words still crowd; chunk labels of pure navigation chunks ("Donate · Special ·
+   CreateAccount") slip the chrome filter.
+4. **Hover parity** with the UMAP view: the pointer probe registered 0 hits in BOTH views, so the probe
+   is wrong, not the atlas — rebuild it on the graph's own hover path.
+5. **Streaming cost of new artifacts** (web scans, reservoir readouts) under load: stream apply p50
+   0 ms, max 4.8 ms at 433 chunks; not yet measured at reservoir volume.
+6. Field diffusion held at the samples' values (today the sharp sample and its runoff are drawn above).
+
+## Files
+
+- `activation-atlas/atlas/stream.py` — server: chunk, chunk_image, word_imagery, relaxer.
+- `activation-atlas/atlas/feature_layer.py`, `atlas/labels.py`, `atlas/feature_refine.py`.
+- `obsidian-plugin/src/tileatlas.ts`, `src/graph.ts` (`chunksIntoAtlas`, `placeChunksInAtlas`).
+- Research: `activation-atlas/STATUS_20_r{1,2,3}.md`, `STATUS_21_r{1,3}.md`, `NEXT20.md`.
+- activation-atlas is NOT under git: its changes live on disk only.
