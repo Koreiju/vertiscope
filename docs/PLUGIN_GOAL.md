@@ -8617,3 +8617,19 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > there shall no longer be a voxel field under splatting/diffusion assumptions
 
 *Read as (297 b), mine: the background shows DISTINCT features (image regions, words), fine, at their own continuous activation coordinates -- no colour wash, and no lattice under soft splats. The voxel field is retired: splatting and diffusion work on the features themselves (gridless). Diffusion becomes a relaxation of feature PLACEMENTS over activation-space neighbours, with true samples pinned; splatting is each feature drawn as a soft-edged splat at its own place.*
+
+## Addendum 298 (2026-12-17)
+
+> what if we made a notebook reservoir to list from a blog page some famous books in philisophy and iterating each book title intelligently with chat models and the rest of our gym code-as-tools to search amazon for the books and click the links to the pages on the search results and saving the pages?
+
+> we will park completely the atlas for now. not even togglable in the app. we'll focus on perfecting the notebook reservoir.
+
+> also i click the "start sidecar" button but nothing works. also add a mute button for sound in place of the toggle for the atlas vs umap, we'll stick with classic umap
+
+> actually, if the atlas is in view now, never mind... it actually looks really good. let's keep it in, but still add the mute button, and improve on optimizing memory and usage latency in the atlas view, especially for efficiently streaming and projecting new artifacts from web scans and our readouts from our new reservoir notebook
+
+> the text labels do need a lot of work and the nodes could be spaced further apart by some scaling factor on *just* the xyz coordinates and not the node image sizes
+
+> color nodes from umap projector as a fallback would be better replaced with activation atlases of what the words translate to in terms of imagery in the visual feature map, which perhaps also extends to the case of real images being used as information in the resulting activation-filtered or generated or both image.
+
+*Read as (298), mine: the atlas stays, with a mute switch where its toggle was. A chunk with no image of its own is no longer a plain projector-coloured ball: it shows the visual features its words activate -- its nearest image features in the matched (per-modality-centred) space. Where a chunk has real images, those images inform the same picture ("activation-filtered"). Generation is named but not yet in scope: no generator is in the local model set (290: no downloads).*
