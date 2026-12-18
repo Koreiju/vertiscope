@@ -56,8 +56,10 @@ removes the whole atlas from the app in one line.
    CreateAccount") slip the chrome filter.
 4. **Hover parity** with the UMAP view: the pointer probe registered 0 hits in BOTH views, so the probe
    is wrong, not the atlas — rebuild it on the graph's own hover path.
-5. **Streaming cost of new artifacts** (web scans, reservoir readouts) under load: stream apply p50
-   0 ms, max 4.8 ms at 433 chunks; not yet measured at reservoir volume.
+5. **Streaming cost of new artifacts** -- measured 2026-12-18. 60-chunk burst (6 concurrent): server
+   round trip p50 292 ms (capture-bound, ~14 chunks/s), delivery p50 1.2 / p95 11.8 ms, apply max 0.7 ms.
+   Under a nested readout (a notebook cell making 2 chat calls, 10.3 s, while 40 chunks streamed):
+   delivery p50 0.8 / p95 2.7 / max 2.9 ms; frame p50 6.2 / p95 11.4 ms, but ONE 465 ms hitch -- open.
 6. ~~Field diffusion held at the samples' values~~ -- done 2026-12-18: a true sample is HELD at its own
    activation coordinate (`Atlas.relax` no longer pulls it). Measured: a new chunk moves 0.0 after
    streaming, 0.142 with the planted pull (`ATLAS_RELAX_SAMPLES=1`), 0.0 again after.
