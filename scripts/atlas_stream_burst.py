@@ -16,6 +16,8 @@ S = "app.workspace.getLeavesOfType('domvec-graph-view')[0].view.tileAtlas.stream
 live = Live()
 live.evaluate("(()=>{const S=%s; S.latencyMs.length=0; window.__burstD0=S.diffs; return 1})()" % S)
 stamp = int(time.time())
+# --images: each chunk carries a real page image the graph already holds, so its billboard is a real crop
+IMGS = json.loads(live.evaluate("JSON.stringify([...new Set(app.workspace.getLeavesOfType('domvec-graph-view')[0].view.graph.graphData().nodes.filter(n=>n.level==='chunk'&&/\\.(png|jpe?g)/.test(n.image?.src||'')).map(n=>n.image.src))])")) if "--images" in sys.argv else []
 if "--readout" in sys.argv:  # a note running a nested code-driven readout (two chat calls) during the burst
     live.evaluate("(()=>{const p=app.plugins.plugins['domvec-bridge']; window.__burstCell=null;"
                   "p.sidecar.runCell('reservoir/philosophy books.md','chat = model.load(\"chat\")\\nprint(chat(\"name a river\"))\\nprint(chat(\"name a lamp\"))')"
@@ -24,7 +26,7 @@ if "--readout" in sys.argv:  # a note running a nested code-driven readout (two 
 for i in range(N):
     if PLANT and i == N // 2:
         live.evaluate("(()=>{setTimeout(()=>{const t=performance.now(); while(performance.now()-t<300){}},0); return 1})()")
-    body = json.dumps({"cid": "burst-%d-%d" % (stamp, i), "text": "burst probe chunk %d about rivers, bread and lamps" % i}).encode()
+    body = json.dumps({"cid": "burst-%d-%d" % (stamp, i), "text": "burst probe chunk %d about rivers, bread and lamps" % i, **({"images": [IMGS[i % len(IMGS)]]} if IMGS else {})}).encode()
     urllib.request.urlopen(urllib.request.Request(URL, body, {"Content-Type": "application/json"}), timeout=30).read()
 time.sleep(2)
 if "--readout" in sys.argv:
