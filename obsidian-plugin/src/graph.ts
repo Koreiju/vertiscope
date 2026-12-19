@@ -8344,6 +8344,7 @@ export class GraphView extends ItemView {
   plantUnthrottledHover3d = false;
   hover3dStats: Record<string, any> = { asked: 0, chunk: 0, page: 0, none: 0, over_panel: 0, over_fast: 0, flown: 0, panel_fly: 0, last: "" };
   private hover3dAt = 0;
+  private hover3dTrail = 0;
   private hover3dOverAt = 0;
   private hover3dOverEl: Element | null = null;
   private hover3dId = "";
@@ -8427,7 +8428,13 @@ export class GraphView extends ItemView {
     this.hover3dOverEl = null;
     this.hover3dPanelId = "";
     const now = performance.now();
-    if (now - this.hover3dAt < 60) return;
+    // Trailing edge: a pointer that comes to rest inside the 60 ms window is still evaluated
+    // where it rests, or hover shows the node one move behind. Planted `__domvecPlantNoHoverTrail`.
+    if (now - this.hover3dAt < 60) {
+      if (!(window as any).__domvecPlantNoHoverTrail) { window.clearTimeout(this.hover3dTrail); this.hover3dTrail = window.setTimeout(() => this.hover3d(e), 61 - (now - this.hover3dAt)); }
+      return;
+    }
+    window.clearTimeout(this.hover3dTrail);
     this.hover3dAt = now;
     // Stationary-pointer guard (G-445): while flying towards `hover3dId`, camera
     // motion shifts the node on screen under an unmoving cursor. Only re-pick

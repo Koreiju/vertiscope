@@ -60,6 +60,8 @@ idle = live.evaluate("window.__domvec.reader.idleMs()")
 if idle < 60000:
     print(json.dumps({"aborted": "reader active", "idle_ms": idle})); sys.exit(1)
 out = {}
+# --plant: the hover handler drops a move that rests inside its 60 ms throttle (no trailing edge)
+live.evaluate("window.__domvecPlantNoHoverTrail = %s" % ("true" if "--plant" in sys.argv else "false"))
 set_atlas(True)
 at = targets(False)
 ids = {p["id"] for p in at[:N]}
