@@ -116,3 +116,15 @@ removes the whole atlas from the app in one line.
 - Seen: the mask is patchy and follows the seed's tile seams more than the objects; it does not yet single out the activated object. Not yet compared with a plain bounding box.
 - Cost: ~45 ms/eval, ~23 s per 40-step dream: fine for background per-chunk work, not for per-frame streaming.
 - 2026-12-18: user chose real-time image/bbox billboards over dream transparency (PLUGIN_GOAL 298 f). Dream work parked.
+
+## Field rebuilt from the scan (2026-12-19, 298 h)
+
+The background field had been a Dec-13 snapshot of an old recipe crawl (15,928 features), and its crops and words were picked by raw activation strength. It is now rebuilt per chunk from the reader's scan, through the server's preview path (`activation-atlas/atlas/scan_feed.py`, then `POST rebuild_field`):
+- **Scope:** 1,771 sidecar chunks (17 failed), 1,831 image sources.
+- **Result:** 7,467 features: 519 text-matched crops and 6,948 distinctive words, each placed at its own tokens' activation.
+- **Source check** (`atlas.field_source_check`): 7,467/7,467 trace to a chunk in the scan. Planted arm, the old crawl's samples: 59/4,930 (1.2%).
+
+Open:
+- the field is rebuilt in one batch, not yet one diff per new chunk;
+- only 519 of 1,831 images gave a crop;
+- the Dec-13 feature files were overwritten (they can be regenerated from `results/tokens_all`).
