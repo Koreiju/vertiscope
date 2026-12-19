@@ -9092,13 +9092,19 @@ export class GraphView extends ItemView {
    *  the camera, fly to face the atlas from where the camera is. Planted `__domvecPlantNoAtlasFrame`. */
   frameAtlas(force = false): boolean {
     const T = this.tileAtlas, g = this.graph;
-    if (!T?.stats.tiles || !g || (window as any).__domvecPlantNoAtlasFrame) return false;
+    if (!T || !g || (window as any).__domvecPlantNoAtlasFrame) return false;
+    // The laminar field's splats, or the tiles where a level still has them: the splats replaced
+    // the tiles, and a tiles-only guard left the field behind the camera (user 2026-12-19 "atlas still missing").
+    const P: THREE.Vector3[] = [];
+    for (const L of T.levels) for (const s of L.group.children) if ((s as any).userData?.tile) P.push(s.position);
+    for (const o of (T as any).field?.children || []) { const a = o.geometry?.attributes?.position; if (a) for (let i = 0; i < a.count; i += 8) P.push(new THREE.Vector3(a.getX(i), a.getY(i), a.getZ(i))); }
+    if (!P.length) return false;
     const cam = g.camera(); cam.updateMatrixWorld();
     const v = new THREE.Vector3(), box = new THREE.Box3();
     let seen = false;
-    for (const L of T.levels) for (const s of L.group.children) {
-      box.expandByPoint(s.position);
-      v.copy(s.position).project(cam);
+    for (const q of P) {
+      box.expandByPoint(q);
+      v.copy(q).project(cam);
       if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) seen = true;
     }
     if (seen && !force) return false;  // some tile already in view
@@ -9107,7 +9113,6 @@ export class GraphView extends ItemView {
     // The bulk, not the outliers: a few far tiles set the bounding sphere and drew the rest small
     // (screenshot 2026-12-13). Centre = median, radius = 90th-percentile distance.
     // Planted `__domvecPlantFrameOutliers`: the full bounding sphere, as before.
-    const P: THREE.Vector3[] = []; for (const L of T.levels) for (const s of L.group.children) if ((s as any).userData?.tile) P.push(s.position);
     const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
     const c = (window as any).__domvecPlantFrameOutliers ? box.getBoundingSphere(new THREE.Sphere()).center
       : new THREE.Vector3(med(P.map((p) => p.x)), med(P.map((p) => p.y)), med(P.map((p) => p.z)));

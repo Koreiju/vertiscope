@@ -34,6 +34,7 @@ def targets(use_umap_place, placed=True):
 
 def hover(pts):
     hit = agree = 0
+    miss = []
     cur = (5.0, 5.0)
     for p in pts:
         for k in range(1, 11):  # glide, as a hand does
@@ -41,15 +42,18 @@ def hover(pts):
         move(p["x"] + 1, p["y"]); time.sleep(0.35)
         got = json.loads(live.evaluate("JSON.stringify({id: String(%s.hover3dNode && %s.hover3dNode.id), pick: String((%s.nodeAtScreen(%f, %f) || {}).id)})" % (V, V, V, p["x"] + 1, p["y"])))
         hit += got["id"] == p["id"]
+        miss.append(got) if got["id"] != got["pick"] else None
         agree += got["id"] == got["pick"]
         cur = (p["x"], p["y"])
     move(5, 5)
-    return {"n": len(pts), "hit": hit, "agrees_with_nodeAtScreen": agree}
+    return {"n": len(pts), "hit": hit, "agrees_with_nodeAtScreen": agree, "disagree": miss[:4]}
 
 
 def set_atlas(on):
     live.evaluate("%s.setAtlasOn(%s)" % (V, "true" if on else "false"))
-    time.sleep(4)
+    time.sleep(3)
+    live.evaluate("%s.reframe && %s.reframe()" % (V, V))  # the reader's own "recentre": every arm sees the whole cloud
+    time.sleep(3)
 
 
 idle = live.evaluate("window.__domvec.reader.idleMs()")
