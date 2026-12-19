@@ -306,3 +306,14 @@ Built with `scan_feed --fresh --out features_512`. `fresh` is a new body flag th
   - the graph is at 49 nodes, not chunk level;
   - repeated words fill the field ("Continue" ×5, "Redo" ×4, "Recipe" ×5);
   - the image crops render as specks next to the words.
+
+## One copy of each word on screen (2026-12-19)
+
+The packer now skips a word whose text is already shown. Order is by strength, so the strongest copy stays. Planted arm: `__domvecPlantDupWords`.
+
+On the 8-step dolly:
+- **Clean:** 0 duplicates in 400 shown; 20 dropped, 150 kept.
+- **Planted:** 7 duplicates in 403; 21 dropped, 150 kept.
+- **Re-run:** 0 duplicates.
+
+The snapshot after framing shows "Continue" once, with crops visible. A solid blue square crop near "christmas · dinner" looks like a blank image; not yet traced.

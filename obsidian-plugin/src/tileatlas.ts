@@ -327,8 +327,13 @@ export class TileAtlas {
       // each accepted box is linked into EVERY cell it covers, so a test reads only its own cells
       let nn = 0, nItem = new Int32Array(4096), nNext = new Int32Array(4096);
       const cellsOf = (i: number) => [Math.max(0, Math.floor((sx[i] - r[i]) / cell) + 2), Math.min(cols - 1, Math.floor((sx[i] + r[i]) / cell) + 2), Math.max(0, Math.floor((sy[i] - ry[i]) / cell) + 2), Math.min(rows - 1, Math.floor((sy[i] + ry[i]) / cell) + 2)];
+      // one copy of each word on screen, the strongest (order is by strength); the field had 'Continue' x5.
+      // Planted `__domvecPlantDupWords`: every copy competes as before.
+      const seenW = new Set<string>(), dupOk = !!(window as any).__domvecPlantDupWords;
       for (let o = 0; o < total; o++) {
         const i = order[o];
+        const wd = i < N ? this.featWord[i]?.toLowerCase() : undefined;
+        if (wd && !dupOk && seenW.has(wd)) continue;
         if (!plant) {
           const [c0, c1, r0, r1] = cellsOf(i);
           let hit = false;
@@ -340,7 +345,7 @@ export class TileAtlas {
             nItem[nn] = i; nNext[nn] = head[a * cols + b]; head[a * cols + b] = nn++;
           }
         }
-        on[i] = 1;
+        on[i] = 1; if (wd) seenW.add(wd);
       }
       // 298 g "object permanent": a chunk preview stays drawn wherever the camera is; overlap only decides
       // its label. Planted `__domvecPlantCullPreviews`: hidden when overlapped, as before (the popping).
