@@ -310,6 +310,7 @@ export class TileAtlas {
           const k = idx[j]; if (!this.featWord[k]) continue; /* images are the continuous field: always drawn, never occupants */ const q = proj(P[3 * j], P[3 * j + 1], P[3 * j + 2]); if (!q) continue;
           const depth = q[2]; sx[k] = q[0]; sy[k] = q[1]; r[k] = Math.min(Math.max(this.featSize * 600 / depth, 56), 96) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
           const fw = this.featWord[k]; if (fw) { fs[k] = (window as any).__domvecPlantLabelCull ? Math.max(12, Math.min(18, 7000 / depth)) : Math.min(28, 7000 / depth);  /* 298 g: world-sized words, nothing swapped */ r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
+          if (!(window as any).__domvecPlantLabelCull) continue;  // 298 g: words no longer compete for space; the packing below is for chunk labels
           const s0 = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;
         }
       }
