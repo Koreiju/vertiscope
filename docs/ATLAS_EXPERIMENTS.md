@@ -203,3 +203,11 @@ Real-pointer probe, chunk nodes (`atlas_node_hover.py --chunks`):
 - **Atlas:** 20/20.
 - **UMAP, flight off:** 18/20.
 - **Planted** `--plant-guard`: atlas 15/20.
+
+## Client latency on the new pipeline (2026-12-19)
+
+The burst p95 had risen to 114 ms (24 diffs over 100 ms). Cause: each chunk diff waited ~30 ms on the server while its words were placed, after being timestamped. It is now sent first.
+
+Burst of 120 diffs with images, during a two-call chat readout:
+- **Clean:** p50 1.0, p95 3.1, max 4.1 ms; 0 over 100 ms; worst frame 12.4 ms.
+- **Planted 300 ms renderer block:** p95 135, max 299 ms; 21 over 100 ms.
