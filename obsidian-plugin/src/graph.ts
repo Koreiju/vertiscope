@@ -8440,7 +8440,10 @@ export class GraphView extends ItemView {
     // motion shifts the node on screen under an unmoving cursor. Only re-pick
     // when the reader actually moves the pointer >= 3 px.
     const movedPx = Math.hypot(e.clientX - this.hover3dX, e.clientY - this.hover3dY);
-    if (this.hover3dId && movedPx < 3) return;
+    // only while the camera is flying (G-445's case): at rest a 2 px move between close atlas nodes must re-pick.
+    // Planted `__domvecPlantHoverGuardAlways`: the guard holds at rest too (hover kept a stale node, 12/20).
+    const flying = !!(this.focusPending || this.focusFrame || this.agent?.target);
+    if (this.hover3dId && movedPx < 3 && (flying || (window as any).__domvecPlantHoverGuardAlways)) return;
     this.hover3dX = e.clientX;
     this.hover3dY = e.clientY;
     this.hover3dStats.asked++;

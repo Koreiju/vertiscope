@@ -62,6 +62,8 @@ if idle < 60000:
 out = {}
 # --plant: the hover handler drops a move that rests inside its 60 ms throttle (no trailing edge)
 live.evaluate("window.__domvecPlantNoHoverTrail = %s" % ("true" if "--plant" in sys.argv else "false"))
+# --plant-guard: the 3 px stationary guard holds at rest too (hover keeps a stale node between close nodes)
+live.evaluate("window.__domvecPlantHoverGuardAlways = %s" % ("true" if "--plant-guard" in sys.argv else "false"))
 set_atlas(True)
 at = targets(False)
 ids = {p["id"] for p in at[:N]}

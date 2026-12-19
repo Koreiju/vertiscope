@@ -194,3 +194,12 @@ The strobing was my own bulk re-feed: every re-posted chunk retracted and re-add
 - **Crop placement:** crops were placed at the whole image's mean, so every crop of an image landed at the same spot whatever region was cut. They now sit at their own window's patches.
 - **Alignment check** (`atlas.align_check`), crop against its own words vs another chunk's: text-matched 67.6%, planted strength-picked 68.7%. FAIL: text-matched crop selection shows no advantage on this measure.
 - **Image yield** (agy r1, `STATUS_22_r1.md`): 1,170 of the 1,341 missing crops are external images the sidecar never cached. Fetching them would be a download (rule 290). The rest: the 4-per-chunk cap (115), SVGs (45), stale 1x1 placeholders in the old media roots (6), a crash killing later slots (2), one image overflowing n_ctx (1). The last three are fixed in the server.
+
+## Hover parity on the rebuilt field (2026-12-19)
+
+Chunk-node hover had fallen to 12/20 against 19/20 in UMAP. Cause: the 3 px stationary-pointer guard (G-445) held at rest, so a 2 px move between close atlas nodes kept the stale node. It now applies only while the camera flies.
+
+Real-pointer probe, chunk nodes (`atlas_node_hover.py --chunks`):
+- **Atlas:** 20/20.
+- **UMAP, flight off:** 18/20.
+- **Planted** `--plant-guard`: atlas 15/20.
