@@ -272,6 +272,7 @@ export class TileAtlas {
   /** STATUS_20_r2 D1 + hysteresis: at any camera, show only features whose splats do not overlap on
    *  screen, strongest (per modality, nearer first) winning; positions never move, zooming in reveals more.
    *  Fades over ~120 ms. Planted `__domvecPlantNoCull`: every feature drawn (the 59x overdraw). */
+  private wordBox: HTMLDivElement | null = null; private chunkBox: HTMLDivElement | null = null; private wordSpans = new Map<number, HTMLSpanElement>();
   private featWord: string[] = []; private featText = new Uint8Array(0); private labelBox: HTMLDivElement | null = null;
   private fading = true; private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
   private shown = new Uint8Array(0); cullStats = { shown: 0, ms: 0 };
@@ -359,7 +360,7 @@ export class TileAtlas {
    *  camera moved. Planted `__domvecPlantWordTiles`: no labels (words only as texture tiles). */
   labelStats = { words: 0, chunks: 0 };
   /** Atlas off (UMAP view): no atlas text may stay on screen. */
-  clearLabels(): void { if (this.labelBox?.firstChild && !(window as any).__domvecPlantStaleLabels) { this.labelBox.innerHTML = ""; this.cullKey = ""; this.labelStats = { words: 0, chunks: 0 }; } }
+  clearLabels(): void { if (this.labelBox?.firstChild && !(window as any).__domvecPlantStaleLabels) { this.labelBox.innerHTML = ""; this.wordSpans.clear(); this.wordBox = null; this.chunkBox = null; this.cullKey = ""; this.labelStats = { words: 0, chunks: 0 }; } }
   private drawLabels(host: HTMLElement, on: Uint8Array, sx: Float32Array, sy: Float32Array, fs: Float32Array, camera: THREE.Camera, w: number, h: number): void {
     if (!this.labelBox) {
       const d = document.createElement("div"); d.className = "domvec-atlas-labels";
@@ -374,16 +375,34 @@ export class TileAtlas {
       // 298 g: every word at least 8 px on screen is drawn, fading in from 8 to 12 px -- zooming in reveals, never swaps.
       // Planted `__domvecPlantLabelCull`: only the words the overlap cull kept (they pop as the camera moves).
       const cullLabels = !!(window as any).__domvecPlantLabelCull;
+      // Pooled spans moved by transform (scale for size): rebuilding thousands of spans as HTML took 24 ms a
+      // camera move close up. Planted `__domvecPlantLabelRebuild`: the old innerHTML rebuild.
+      const rebuild = !!(window as any).__domvecPlantLabelRebuild;
+      if (!this.wordBox || !this.wordBox.isConnected) { this.wordBox = document.createElement("div"); this.labelBox.prepend(this.wordBox); this.wordSpans.clear(); }
+      const seen = new Set<number>();
       for (let k = 0; k < on.length; k++) if ((cullLabels ? on[k] : fs[k] >= 8) && this.featWord[k]) {
-        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;opacity:${cullLabels ? 1 : Math.min(1, (fs[k] - 8) / 4).toFixed(2)};color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`);
+        nw++;
+        const op = cullLabels ? "1" : Math.min(1, (fs[k] - 8) / 4).toFixed(2);
+        if (rebuild) { parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;opacity:${op};color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`); continue; }
+        let el = this.wordSpans.get(k);
+        if (!el) {
+          el = document.createElement("span"); el.textContent = this.featWord[k];
+          el.style.cssText = "position:absolute;left:0;top:0;font-size:16px;color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000;transform-origin:0 0;will-change:transform";
+          this.wordBox.appendChild(el); this.wordSpans.set(k, el);
+        }
+        const sc = fs[k] / 16;
+        el.style.transform = `translate(${sx[k].toFixed(1)}px,${sy[k].toFixed(1)}px) scale(${sc.toFixed(3)}) translate(-50%,-50%)`;
+        el.style.opacity = op; if (el.style.display) el.style.display = ""; seen.add(k);
       }
+      for (const [k, el] of this.wordSpans) if (!seen.has(k) && el.style.display !== "none") el.style.display = "none";
       for (const e of this.previews.values() as any) {
         if (!e.on || !e.label || !e.at) continue;
         const v = new THREE.Vector3().copy(e.at); v.y -= e.sp ? e.sp.scale.y / 2 : 6; v.applyMatrix4(this.group.matrixWorld).project(camera);  // the image's bottom edge
         nc++; parts.push(`<span style="position:absolute;left:${((v.x + 1) * w / 2).toFixed(0)}px;top:${((1 - v.y) * h / 2 + 2).toFixed(0)}px;transform:translateX(-50%);font-size:13px;color:#fff;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:3px;white-space:nowrap">${esc(e.label)}</span>`);
       }
     }
-    this.labelBox.innerHTML = parts.join(""); this.labelStats = { words: nw, chunks: nc };
+    if (!this.chunkBox || !this.chunkBox.isConnected) { this.chunkBox = document.createElement("div"); this.labelBox.appendChild(this.chunkBox); }
+    this.chunkBox.innerHTML = parts.join(""); this.labelStats = { words: nw, chunks: nc };
   }
   /** Gridless diffusion's diff: features whose placement relaxed, moved in place. */
   applyFeatureDiff(d: any): void {

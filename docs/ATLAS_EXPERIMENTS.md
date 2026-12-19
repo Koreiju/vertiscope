@@ -170,3 +170,8 @@ Dolly test from outside the cloud (8 steps), counting words near the centre of v
 Open:
 - the label pass rebuilds every span and exceeds the 16 ms frame budget close up (span reuse is the fix);
 - far views show no words until the camera closes in.
+
+Pooled spans, moved by transform (planted `__domvecPlantLabelRebuild`: the old innerHTML rebuild):
+- **Dolly:** 0 of 3,574 words dropped (the earlier 34 were a test artifact).
+- **Close orbit (4,306 words):** label pass 11 to 25 ms, against 24 to 49 ms rebuilding.
+- **Still open:** over the 16 ms budget on some frames. The overlap cull still runs every camera move, though it no longer decides words.
