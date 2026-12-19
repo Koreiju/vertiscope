@@ -8687,3 +8687,57 @@ The atlas is one finest-grain set of features at fixed 3D places and sizes. No z
 > "both the image patching and the linguistic activation alignment have both degraded from the original intent of our design for activations over the actual source-of-truth web scan chunks and their content etc."
 
 With a screenshot of the atlas: a dense mosaic of food-photo crops and single words. The field is to be activations over the scanned chunks themselves (their text and images). It has drifted from that.
+
+## Addendum 298 i (2026-12-18/20) - transcribed late from the session transcripts
+
+Recovered by `scripts/feedback_extract.py` (`docs/FEEDBACK_RAW.md`); most were sent mid-turn and had never been transcribed. Each is quoted exactly, with what it answered.
+
+> i liked the trend of the deep dream visual you just generated. depending on scalability, we could explore mixing the two; activation-dreams with transparency
+
+*(2026-12-18 06:02, after the zeroth-order deep-dream trial. Four minutes later 298 f, "let's stick to the real-time and image/bbox level atlas instead", parked it for the atlas. The liking stands; the mix is deferred, not refused.)*
+
+> start with step 1
+
+> please describe the other two things
+
+> do your own hover check as in-harness testing. yes to steering
+
+*(2026-12-19 17:04-17:05, answering a three-step plan. "yes to steering" approves the GOALS 2.9 steering experiment; the later goal statement put dreams and steering out of scope until the real-time atlas holds.)*
+
+> atlas still missing
+
+> stuck, saturated, diluted chunk patches flickering and overlapping mid-render I think
+
+> still this flickering saturated patch here
+
+> the patch is still there but shows that it's like a "stream bus" which is cool but I think is still a bug, also rendering patches is way too slow overall
+
+*(2026-12-19 17:17-17:46, each with a screenshot of the live atlas.)*
+
+> state a new, improved, and precisely directed goal for the overall design we're trying to work towards.
+
+> rebuild the field from my current scan
+
+> keep going. see if you can jig the ACP to help out
+
+> strobing/pulsing bug seen in nodes
+
+*(2026-12-19 17:55-18:43. The goal was stated; "rebuild the field" started build-order step 1 and was the only adoption it received in the user's words. The strobing was traced to my bulk re-feed retracting and re-adding every chunk live.)*
+
+> is there a way to fix the repeating goals? seems like a continuous hazard
+
+> save it as a rule and memory
+
+*(2026-12-19 23:08. Rule: `~/.claude/rules/goal-conditions.md`.)*
+
+> go ahead with the side rebuild
+
+> i recommend you snapshot intermittently to catch when things diverge in the frontend
+
+> not sure if swapping for 512 would help at all with still mostly missing atlas
+
+*(2026-12-19 23:18-23:45. The last came with a screenshot: words on black, crops as specks. It names the standing defect. In the user's eye the atlas is STILL MISSING, whatever the measured rows say.)*
+
+> review the entirety of design documentation before responding again on my own verbatim and requirements for the various features, as well as hopefully tracked contextualized feedback (which you'll have to do now if missing to ensure that all my own answers are contextualized to your own responses as an addendum FEEDBACK.md or something). there has been much effort from myself that you're ignoring that needs full appreciation at this point. This will ensure that you have a maximum density geared towards the feature requirements, feedback, and fullness of the context of the transcript as well as you can. the intent is to organize various requirements, design directives, and other artifacts that we could bring in my own verbatims to and sort of 'transform the spec network' if you will from our current organization to an updated organization. I'm curious to first see you make a full-recall on verbatim and feedback as required, with contextualized feedback potentially superseding (in part, since we have to be very careful about the scopes in which one thing from myself may entirely supersede something else that i said, since feedback is likely contextualized towards the partialities of my own requirements). I'd almost recommend thinking about the 'spec network' like a neural network, in that we make the most of abstractive, domain-specialized, and contextualized specs from more baser ones like my own verbatim. this might help affirm a common practice and standard when navigating and contextualizing the nuances of the design requirements as they are progressively refined and transformed through the spec network to our resultant stack and harness. layers, ephemerals, partialities of differentiating properties of my inputs, and information geometries that follow the same self-organization as neural network neurons, but in the form of how one spec is structured and specialized to its telos and epistemology.
+
+*Read as (298 i), mine: (a) stop reporting rows as progress while the user's eye says the atlas is missing; the screenshot is the yardstick. (b) Every user message is kept under the reply it answered (`docs/FEEDBACK.md`, built on `docs/FEEDBACK_RAW.md`). Supersession is recorded per SCOPE, never wholesale: feedback usually overrides only the part of a requirement it was answering. (c) The spec documents are to be reorganised as a "spec network": verbatim is the input layer; each derived spec specialises it toward one domain's purpose, and names its inputs, its scope and what it supersedes. Proposal first, not built.*
