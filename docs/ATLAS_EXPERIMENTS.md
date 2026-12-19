@@ -260,3 +260,20 @@ Measured with `python -m atlas.chunk_latency`: POST /chunk wall time, bench cids
 **Not done yet:**
 - r1's batching of the 4 word locates into one transform.
 - The image path. r1 found ~0.9 s per image: the vision encoder falls back to CPU with 83 MiB of VRAM free, and the 1600 px cap gives up to 2,025 tokens. Its proposal is a 512 px cap.
+
+## Server: image cap 1600 -> 512 px (2026-12-19, r1 STATUS_24_r1)
+
+Every image is now thumbnailed to 512 px before capture. Planted arm: `ATLAS_IMG_CAP=1600`, the old cap.
+
+Measured with `python -m atlas.chunk_latency --images 12`: time from the post to the chunk_image diff arriving on /stream.
+
+| Run | Post to crop p50 | Post to crop p95 | Capture p50 | Capture p95 |
+|---|---|---|---|---|
+| Old cap (1600) | 161 ms | 738 ms | 72 ms | 195 ms |
+| 512 cap, cold | 140 ms | 663 ms | 71 ms | 147 ms |
+| 512 cap, warm | 158 ms | 217 ms | 76 ms | 94 ms |
+
+- The vision encoder ran on the GPU after the restart (capture ~70 ms), not the ~0.9 s CPU fallback r1 predicted at 83 MiB free.
+- The cap cuts the tail, not the median.
+- Text, same server, warm (n=30): wall p50 74 ms, p95 94 ms; 1 of 30 over 100 ms.
+- Not re-measured: alignment and sharpness at the smaller source size.
