@@ -222,3 +222,16 @@ The strength-picked build was not a valid planted arm. Its 77.5%-side windows ov
 - **Verdict:** PASS.
 
 Still true: text-matched selection does not beat strength-picked selection. r1's Proposal B (centre patches per image; subtract the scan's own text mean) predicts +2.6 pp at the 60% window. It also warns that smaller windows or single patches "pass" by winner's-curse leakage.
+
+## Sharpness re-measure and label-drop cause (2026-12-19)
+
+Sharpness on the new pipeline:
+- **Clean:** median 1 (n=42).
+- **Planted blur:** median 0.001 (n=16).
+- **Restored:** median 1 (n=16).
+
+Label drops on an 8-step dolly, in the centre half of the screen:
+- **Previews on:** 60 dropped, 227 kept.
+- **Previews hidden:** 60 dropped, 227 kept.
+
+So preview boxes do not cause the ~21% drop; the guess is refuted. The drops come from the label packer itself. Permanence is still open.
