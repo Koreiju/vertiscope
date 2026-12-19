@@ -68,6 +68,13 @@ export class TileAtlas {
       // runoff: the same sample, diffused outward into the field under it (wide, soft, faint)
       const rc = document.createElement("canvas"); rc.width = 32; rc.height = Math.max(1, Math.round(32 * H / W)); const rg = rc.getContext("2d")!;  // blurred: 64 px holds all it shows
       rg.filter = "blur(3px)"; rg.drawImage(cv, rc.width * 0.15, rc.height * 0.15, rc.width * 0.7, rc.height * 0.7);
+      // runoff fades out radially to nothing: unmasked, the blurred canvas showed as a pale square (user 2026-12-19)
+      if (!(window as any).__domvecPlantSquareHalo) {
+        rg.filter = "none"; rg.globalCompositeOperation = "destination-in";
+        const gr = rg.createRadialGradient(rc.width / 2, rc.height / 2, 0, rc.width / 2, rc.height / 2, Math.min(rc.width, rc.height) / 2);
+        gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)"); rg.fillStyle = gr; rg.fillRect(0, 0, rc.width, rc.height);
+        rg.globalCompositeOperation = "source-over";
+      }
       const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace;
       let halo = (this.previews.get(cid) as any)?.halo as THREE.Sprite | undefined;
       if (!halo) { halo = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0.55 })); halo.renderOrder = -1; this.chunkGroup.add(halo); }
@@ -100,6 +107,18 @@ export class TileAtlas {
     if (e.halo) { e.halo.position.copy(e.sp.position); e.halo.visible = e.sp.visible; }
   }
   chunkPreviews(): number { return this.previews.size; }
+  /** Drop the previews of chunks no longer in the graph (a level switch left ~800 orphans piled
+   *  over the field). Returns the dropped ids, so the caller can ask for them again if they return. */
+  keepPreviews(keep: Set<string>): string[] {
+    const gone: string[] = [];
+    for (const [cid, e] of this.previews) {
+      if (keep.has(cid)) continue;
+      for (const s of [e.sp, (e as any).halo] as (THREE.Sprite | undefined)[]) if (s) { this.chunkGroup.remove(s); (s.material as THREE.SpriteMaterial).map?.dispose(); s.material.dispose(); }
+      this.previews.delete(cid); gone.push(cid);
+    }
+    if (gone.length) this.cullKey = "";
+    return gone;
+  }
   /** Are the true samples unblurred? Laplacian energy of each drawn preview over that of its own source
    *  image drawn at the same size: ~1 sharp, well under 1 blurred. */
   sampleSharpness(): { n: number; min: number; median: number } {
@@ -266,7 +285,9 @@ export class TileAtlas {
         }
         on[i] = 1;
       }
-      chunks.forEach((e: any, c: number) => { e.on = !!on[N + c]; if (e.sp) e.sp.visible = e.on; });
+      // 298 g "object permanent": a chunk preview stays drawn wherever the camera is; overlap only decides
+      // its label. Planted `__domvecPlantCullPreviews`: hidden when overlapped, as before (the popping).
+      chunks.forEach((e: any, c: number) => { e.on = !!on[N + c]; if (e.sp) e.sp.visible = (window as any).__domvecPlantCullPreviews ? e.on : true; });
       this.drawLabels(host, on, sx, sy, fs, camera, w, h);
       this.fading = true; this.shown = on.subarray(0, N); this.cullStats = { shown: on.reduce((s, x) => s + x, 0), ms: +(performance.now() - t0).toFixed(2) };
     }

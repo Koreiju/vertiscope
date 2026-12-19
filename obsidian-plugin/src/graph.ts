@@ -9157,8 +9157,13 @@ export class GraphView extends ItemView {
    *  arrives as ONE diff (its coordinates and most-unique activated tokens), then its matched image crop. */
   chunkAtlas = new Map<string, number[]>();
   private chunkAsked = new Set<string>();
+  private previewNodeCount = -1;
+  /** ids in the graph, refreshed with the prune: a streamed preview for a chunk not in it is dropped on arrival */
+  private graphIds: Set<string> | null = null;
+  private previewAtlas: unknown = null;
   chunkAtlasStats: any = { asked: 0, placed: 0, images: 0, failed: 0, moves: 0 };
   chunkDiff(d: any): void {
+    if (this.graphIds && !this.graphIds.has(String(d.cid)) && !(window as any).__domvecPlantKeepOrphanPreviews) return;
     if (d.kind === "chunk") {
       if (Array.isArray(d.y)) { this.chunkAtlas.set(d.cid, d.y); this.chunkAtlasStats.placed = this.chunkAtlas.size; }
       this.tileAtlas?.setChunkPreview(d.cid, d.tokens || []);
@@ -9190,6 +9195,17 @@ export class GraphView extends ItemView {
     const T = this.tileAtlas, g = this.graph; if (!T || !g) return;
     if ((window as any).__domvecPlantChunkUmap) return;
     const nodes = g.graphData().nodes as any[], sum = new Map<string, number[]>();
+    // A preview lives only while its node is in the graph (298 g: one set of substance, no orphans piled
+    // up by a level switch). Re-checked twice a second. Planted `__domvecPlantKeepOrphanPreviews`.
+    // every 500 ms: the stream keeps delivering previews for chunks that already left
+    if (performance.now() - this.previewNodeCount > 500 && !(window as any).__domvecPlantKeepOrphanPreviews) {
+      this.previewNodeCount = performance.now();
+      this.graphIds = new Set(nodes.map((n) => String(n.id)));
+      for (const id of T.keepPreviews(this.graphIds)) { this.chunkAsked.delete(id); this.chunkAtlas.delete(id); }
+      // a rebuilt atlas holds no previews: forget what the old one was asked, and ask for what is missing
+      if (this.previewAtlas !== T) { this.previewAtlas = T; this.chunkAsked.clear(); }
+      void this.chunksIntoAtlas();
+    }
     let moved = false;
     const pin = (n: any, p: number[]) => {
       if (!n.__umapAt) n.__umapAt = [n.x, n.y, n.z ?? 0, n.fx, n.fy, n.fz];

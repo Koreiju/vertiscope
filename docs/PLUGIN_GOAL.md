@@ -8675,3 +8675,9 @@ Also, earlier the same day: "the design of our code tool library, the wording of
 > "let's stick to the real-time and image/bbox level atlas instead"
 
 Supersedes the activation-dream transparency direction (298 e) for the atlas: billboards stay image / bounding-box crops, streamed real-time.
+
+### 298 g (2026-12-19)
+
+> "mention of "levels" concerns me. There must be a single level without patch-based zoom. just one standard set of substance, to keep it "object permanent" and at the finest grain"
+
+The atlas is one finest-grain set of features at fixed 3D places and sizes. No zoom levels and no camera-dependent show/hide (the overlap cull swapped which features were drawn as the camera moved).
