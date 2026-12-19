@@ -246,3 +246,17 @@ So preview boxes do not cause the ~21% drop; the guess is refuted. The drops com
 - **Previews hidden:** 20 dropped, so previews are still not a cause.
 - **Remaining drops:** 19 of 20 sit next to a word that stayed shown. These are parallax crossings, where words at different depths slide past each other.
 - **Label pass:** 2.3–3.1 ms at dolly range. The close orbit has not been re-measured.
+
+## Server: text chunk under 100 ms (2026-12-19, agy r1 STATUS_24_r1)
+
+**Cause, per r1:** `place()` cached the build rows on its bridged path, but its unbridged fallback still copied `U0[im]` and `U[im]` on every call (~47 MB). r1 measured 63% of text chunks and 93% of label words taking that path.
+
+**Fix:** the fallback now reuses `_build_rows(modality)`, and indexes `U[im[top]]` (5 rows).
+
+Measured with `python -m atlas.chunk_latency`: POST /chunk wall time, bench cids that stay out of the field.
+- **Before (old server):** wall p50 156, p95 376 ms; align p50 21 ms; 20 of 20 over 100 ms.
+- **After, warm (n=30):** wall p50 61, p95 156 ms; align p50 1.4 ms; 2 of 30 over 100 ms.
+
+**Not done yet:**
+- r1's batching of the 4 word locates into one transform.
+- The image path. r1 found ~0.9 s per image: the vision encoder falls back to CPU with 83 MiB of VRAM free, and the 1600 px cap gives up to 2,025 tokens. Its proposal is a 512 px cap.
