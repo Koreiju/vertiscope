@@ -211,3 +211,14 @@ The burst p95 had risen to 114 ms (24 diffs over 100 ms). Cause: each chunk diff
 Burst of 120 diffs with images, during a two-call chat readout:
 - **Clean:** p50 1.0, p95 3.1, max 4.1 ms; 0 over 100 ms; worst frame 12.4 ms.
 - **Planted 300 ms renderer block:** p95 135, max 299 ms; 21 over 100 ms.
+
+## Alignment check, corrected (2026-12-19, agy r1 STATUS_23_r1)
+
+The strength-picked build was not a valid planted arm. Its 77.5%-side windows overlap the text-matched ones (mean IoU 0.61, vector cosine 0.94), and a single random partner adds 1.8 pp of noise per seed.
+
+`atlas.align_check` now scores all pairs, with each modality centred, and builds in a planted arm (crops shuffled onto wrong chunks):
+- **Clean:** 73.1%, margin 0.168, n=412.
+- **Planted shuffle:** 50.6%, margin 0.006.
+- **Verdict:** PASS.
+
+Still true: text-matched selection does not beat strength-picked selection. r1's Proposal B (centre patches per image; subtract the scan's own text mean) predicts +2.6 pp at the 60% window. It also warns that smaller windows or single patches "pass" by winner's-curse leakage.
