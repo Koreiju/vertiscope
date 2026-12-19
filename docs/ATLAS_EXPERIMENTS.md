@@ -292,3 +292,17 @@ Measured with `python -m atlas.chunk_latency --images 12`: time from the post to
 - The batching itself saves about 7 ms.
 - Part of the earlier gain (74 ms down to 55 ms p50) is warm-up and load variance.
 - The text goal (a new chunk fully placed within 100 ms) holds in both arms.
+
+## Side rebuild with 512 px crops (2026-12-19)
+
+Built with `scan_feed --fresh --out features_512`. `fresh` is a new body flag that skips the per-chunk cache, so every image is re-captured. The live `features/` was left alone.
+- **Feed:** 1,760 chunks in 185 s, 0 failed, 1,852 images. The result is 7,422 features (518 crops), against 7,410 (510) live.
+- **Alignment (`align_check`):** 73.2%, margin 0.171, against live 73.1%. Planted shuffle: 49.1%. PASS. The 512 cap costs no alignment.
+- **Bug found and fixed:** a re-asked chunk that holds images crashed the server's JSON response, because the cached entries hold NumPy values. 62 of 69 repeats failed. The JSON writer now converts NumPy values, and the 2048-d `u` vector is dropped from cached images. Now 69 of 69 succeed, with 0 errors in the log.
+- **Frontend snapshots** before, during and after the feed, across three server restarts, were identical:
+  - the stream stayed connected (readyState 1), with 7,410 field features;
+  - the quiet feed changed nothing on screen, as intended.
+- **Seen in those snapshots:**
+  - the graph is at 49 nodes, not chunk level;
+  - repeated words fill the field ("Continue" ×5, "Redo" ×4, "Recipe" ×5);
+  - the image crops render as specks next to the words.
