@@ -128,3 +128,18 @@ Open:
 - the field is rebuilt in one batch, not yet one diff per new chunk;
 - only 519 of 1,831 images gave a crop;
 - the Dec-13 feature files were overwritten (they can be regenerated from `results/tokens_all`).
+
+## Field streams per chunk (2026-12-19, 298 h step 2)
+
+A chunk not yet in the field sends one `field_add` diff: its words, and its crop when the image pass finishes. The plugin appends them to a live texture page and to the word labels, with no reload. Graph page/path nodes are excluded.
+
+Measured with a new lasagna chunk:
+- **Words:** 4 (Italian, Classic, layers, pasta).
+- **Crops:** 1, arriving 909 ms after the post.
+- **Plugin apply:** 0.3 ms per diff.
+- **Planted** `__domvecPlantNoLiveField`: 0 added.
+
+Open:
+- removing or changing a chunk does not yet retract its features;
+- the live page holds 441 features before the next rebuild;
+- server crop latency is ~0.9 s.

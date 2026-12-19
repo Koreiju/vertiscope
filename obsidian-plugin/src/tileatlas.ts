@@ -198,7 +198,7 @@ export class TileAtlas {
         this.featPts.push({ pts, idx: mine.map(([, k]: any) => k) });
       }
       if (this.field) this.group.remove(this.field);
-      this.field = grp; this.group.add(grp);
+      this.field = grp; this.group.add(grp); this.live = null;  // a reloaded field already holds what was streamed
       for (const L of this.levels) { L.group.visible = false; L.words.visible = false; }  // no voxel tiles
       this.fieldStats.features = f.features.length; this.fieldStats.pages = f.pages;
       // r2 B5: strength z-scored within each modality, or words (heavier tail) starve the crops
@@ -214,6 +214,46 @@ export class TileAtlas {
       this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);  // words are never texture; non-words (":PDmaybe") draw nothing
       return true;
     } catch { return false; }
+  }
+  /** 298 h step 2: a new chunk's own features streamed into the field as one `field_add` diff -- appended,
+   *  never a reload. Crops are drawn from one live texture page; words join the labels.
+   *  Planted `__domvecPlantNoLiveField`: ignored (the field only changes on a rebuild). */
+  private live: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; feats: { x: any; k: number; slot: number }[]; pts: THREE.Points | null; at: number } | null = null;
+  liveStats = { added: 0, lastMs: 0 };
+  addFeatures(list: any[]): void {
+    if ((window as any).__domvecPlantNoLiveField || !this.field || !this.featPts.length || !list.length) return;
+    const t0 = performance.now(), SLOT = 48, PAGE = 1024, grid = Math.floor(PAGE / SLOT);
+    if (!this.live) {
+      const c = document.createElement("canvas"); c.width = c.height = PAGE;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
+      this.live = { canvas: c, tex, feats: [], pts: null, at: -1 };
+    }
+    const L = this.live, base = this.featWord.length, n = base + list.length;
+    list.forEach((x, i) => {
+      // shortcut: one live page holds 441 features; past that new crops share slot 440 until the next rebuild
+      const slot = Math.min(L.feats.length, grid * grid - 1); L.feats.push({ x, k: base + i, slot });
+      if (x.png_b64) { const im = new Image(); im.onload = () => { L.canvas.getContext("2d")!.drawImage(im, (slot % grid) * SLOT, Math.floor(slot / grid) * SLOT, SLOT, SLOT); L.tex.needsUpdate = true; }; im.src = "data:image/png;base64," + x.png_b64; }
+    });
+    this.featWord.push(...list.map((x) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : ""));
+    const text = new Uint8Array(n); text.set(this.featText); const z = new Float32Array(n); if (this.featZ) z.set(this.featZ);
+    list.forEach((x, i) => { text[base + i] = x.k === "t" ? 1 : 0; z[base + i] = 4; });
+    this.featText = text; this.featZ = z;
+    const F = L.feats, size = this.featSize, pos = new Float32Array(F.length * 3), slot = new Float32Array(F.length), sz = new Float32Array(F.length);
+    const at = L.at >= 0 ? L.at : this.featPts.length;
+    F.forEach((e, v) => { pos.set(this.toWorld(e.x.y), v * 3); slot[v] = e.slot; sz[v] = Math.min(size * 1.4, Math.max(size / 3, 2.6 * 0.1 / this.frame.half * this.frame.radius)); this.featAt.set(e.k, [at, v]); });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
+    g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(F.length).fill(1), 1)); g.setAttribute("sz", new THREE.BufferAttribute(sz, 1));
+    if (L.pts) { L.pts.geometry.dispose(); L.pts.geometry = g; }
+    else {
+      const mat = (this.featPts[0].pts.material as THREE.ShaderMaterial).clone();
+      mat.uniforms.map = { value: L.tex }; mat.uniforms.grid = { value: grid }; mat.uniforms.unit = { value: SLOT / PAGE };
+      L.pts = new THREE.Points(g, mat); L.pts.frustumCulled = false; L.pts.renderOrder = -1; this.field.add(L.pts);
+      L.at = at; this.featPts.push({ pts: L.pts, idx: [] });
+    }
+    this.featPts[L.at].idx = F.map((e) => e.k);
+    this.cullKey = ""; this.fading = true;
+    this.liveStats.added += list.length; this.liveStats.lastMs = +(performance.now() - t0).toFixed(2);
   }
   /** STATUS_20_r2 D1 + hysteresis: at any camera, show only features whose splats do not overlap on
    *  screen, strongest (per modality, nearer first) winning; positions never move, zooming in reveals more.
@@ -427,6 +467,7 @@ export class TileAtlas {
         return;
       }
       if (d.kind === "features") { this.applyFeatureDiff(d); this.noteApplied(d, t0); return; }
+      if (d.kind === "field_add") { this.addFeatures(d.features || []); this.noteApplied(d, t0); return; }
       if (d.kind === "chunk" || d.kind === "chunk_image" || d.kind === "chunk_move") { this.streamStats.chunks++; this.onChunk?.(d); this.noteApplied(d, t0); return; }
       if (d.kind === "refine" && !(window as any).__domvecPlantRefineBurst) { this.refineQ.push(d); return; }  // drained per frame
       this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
