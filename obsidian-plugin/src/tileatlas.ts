@@ -312,7 +312,7 @@ export class TileAtlas {
           const oldCull = !!(window as any).__domvecPlantLabelCull; const fw = this.featWord[k]; if (fw) { fs[k] = oldCull ? Math.max(12, Math.min(18, 7000 / depth)) : Math.max(11, Math.min(16, 7000 / depth)); r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
           // 298 g: a word's priority is FIXED (its own strength), never depth: zooming in only opens the gaps between
           // near-constant-size words, so a word once shown stays shown. Planted `__domvecPlantLabelCull`: depth-weighted, as before.
-          const s0 = sc[k] = oldCull ? Z[k] / depth * (prev[k] ? 1.5 : 1) : Z[k] + (prev[k] ? 1000 : 0);  // a word on screen outranks every newcomer if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;
+          const s0 = sc[k] = oldCull ? Z[k] / depth * (prev[k] ? 1.5 : 1) : Z[k] + (prev[k] ? 1000 : 0); if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;  // a word on screen outranks every newcomer
         }
       }
       // r2: 512-bin bucket order, O(N), no comparator sort; flat linked-list hash, no Map

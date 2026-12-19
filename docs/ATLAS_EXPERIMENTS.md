@@ -235,3 +235,14 @@ Label drops on an 8-step dolly, in the centre half of the screen:
 - **Previews hidden:** 60 dropped, 227 kept.
 
 So preview boxes do not cause the ~21% drop; the guess is refuted. The drops come from the label packer itself. Permanence is still open.
+
+## Label permanence: the priority order was dead (2026-12-19)
+
+**Cause:** on the score line, a `//` comment swallowed `if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;`. With `lo`/`hi` stuck at ±Infinity, every word fell into one bucket. The packer then ran in index order, ignoring both the strength and the "already shown" bonus.
+
+**After the fix,** on the same 8-step dolly:
+- **Clean:** 20 dropped, 268 kept (7%, down from 21%). Re-run: same.
+- **Planted `__domvecPlantLabelCull`:** 26 dropped, 226 kept (10%).
+- **Previews hidden:** 20 dropped, so previews are still not a cause.
+- **Remaining drops:** 19 of 20 sit next to a word that stayed shown. These are parallax crossings, where words at different depths slide past each other.
+- **Label pass:** 2.3–3.1 ms at dolly range. The close orbit has not been re-measured.
