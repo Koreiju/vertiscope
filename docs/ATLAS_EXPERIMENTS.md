@@ -175,3 +175,15 @@ Pooled spans, moved by transform (planted `__domvecPlantLabelRebuild`: the old i
 - **Dolly:** 0 of 3,574 words dropped (the earlier 34 were a test artifact).
 - **Close orbit (4,306 words):** label pass 11 to 25 ms, against 24 to 49 ms rebuilding.
 - **Still open:** over the 16 ms budget on some frames. The overlap cull still runs every camera move, though it no longer decides words.
+
+## Words packed again, fixed priority (2026-12-19, after the user reported strobing and smears)
+
+World-sized words never separate, because their font and their spacing both scale with 1/depth. Dense regions became unreadable smears. Words are back to 11 to 16 px, packed without overlap. Priority is fixed (the word's own strength, plus hysteresis for words already shown), no longer depth.
+
+Dolly test, centred words dropped between steps:
+- **Clean:** 65/309 (21%).
+- **Planted old depth-weighted cull:** 56/274 (20%).
+
+Permanence is NOT met. My unchecked guess is that chunk-preview boxes, packed first and growing with zoom, cover words.
+
+The strobing was my own bulk re-feed: every re-posted chunk retracted and re-added its features live. Bulk feeds now post `quiet` and replace the field once at the end.
