@@ -143,3 +143,4 @@ Open:
 - removing or changing a chunk does not yet retract its features;
 - the live page holds 441 features before the next rebuild;
 - server crop latency is ~0.9 s.
+- **Change test:** when a chunk's text changes, a `field_remove` retracts its old features before the new ones are added. Gingerbread to Schopenhauer: 4 old words became 4 new. Planted `__domvecPlantNoFieldRemove`: all 8 stay.

@@ -211,7 +211,8 @@ export class TileAtlas {
       }
       this.featZ = stz; this.featSize = size; this.cullKey = "";
       this.featWord = f.features.map((x: any) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : "");
-      this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);  // words are never texture; non-words (":PDmaybe") draw nothing
+      this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);
+      this.featCid = f.features.map((x: any) => String(x.cid || "")); this.featGone.clear();  // words are never texture; non-words (":PDmaybe") draw nothing
       return true;
     } catch { return false; }
   }
@@ -220,6 +221,16 @@ export class TileAtlas {
    *  Planted `__domvecPlantNoLiveField`: ignored (the field only changes on a rebuild). */
   private live: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; feats: { x: any; k: number; slot: number }[]; pts: THREE.Points | null; at: number } | null = null;
   liveStats = { added: 0, lastMs: 0 };
+  private featCid: string[] = []; private featGone = new Set<number>();
+  /** A changed chunk's old features leave the field (`field_remove`); its new ones follow as a `field_add`.
+   *  Planted `__domvecPlantNoFieldRemove`: they stay (a changed chunk shows old and new). */
+  removeFeatures(cid: string): number {
+    if ((window as any).__domvecPlantNoFieldRemove) return 0;
+    let n = 0;
+    this.featCid.forEach((c, k) => { if (c === cid && !this.featGone.has(k)) { this.featGone.add(k); this.featWord[k] = ""; n++; } });
+    if (n) { this.cullKey = ""; this.fading = true; }
+    return n;
+  }
   addFeatures(list: any[]): void {
     if ((window as any).__domvecPlantNoLiveField || !this.field || !this.featPts.length || !list.length) return;
     const t0 = performance.now(), SLOT = 48, PAGE = 1024, grid = Math.floor(PAGE / SLOT);
@@ -234,6 +245,7 @@ export class TileAtlas {
       const slot = Math.min(L.feats.length, grid * grid - 1); L.feats.push({ x, k: base + i, slot });
       if (x.png_b64) { const im = new Image(); im.onload = () => { L.canvas.getContext("2d")!.drawImage(im, (slot % grid) * SLOT, Math.floor(slot / grid) * SLOT, SLOT, SLOT); L.tex.needsUpdate = true; }; im.src = "data:image/png;base64," + x.png_b64; }
     });
+    this.featCid.push(...list.map((x) => String(x.cid || "")));
     this.featWord.push(...list.map((x) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : ""));
     const text = new Uint8Array(n); text.set(this.featText); const z = new Float32Array(n); if (this.featZ) z.set(this.featZ);
     list.forEach((x, i) => { text[base + i] = x.k === "t" ? 1 : 0; z[base + i] = 4; });
@@ -335,7 +347,7 @@ export class TileAtlas {
     let any = false; const fieldPlant = (window as any).__domvecPlantNoCull === "field";
     for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
       const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
-      for (let j = 0; j < idx.length; j++) { const k = idx[j], t = this.featText[k] ? 0 : fieldPlant ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } }
+      for (let j = 0; j < idx.length; j++) { const k = idx[j], t = this.featText[k] || this.featGone.has(k) ? 0 : fieldPlant ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } }
       if (ch) { A.needsUpdate = true; any = true; }
     }
     this.fading = any;
@@ -468,6 +480,7 @@ export class TileAtlas {
       }
       if (d.kind === "features") { this.applyFeatureDiff(d); this.noteApplied(d, t0); return; }
       if (d.kind === "field_add") { this.addFeatures(d.features || []); this.noteApplied(d, t0); return; }
+      if (d.kind === "field_remove") { this.removeFeatures(String(d.cid)); this.noteApplied(d, t0); return; }
       if (d.kind === "chunk" || d.kind === "chunk_image" || d.kind === "chunk_move") { this.streamStats.chunks++; this.onChunk?.(d); this.noteApplied(d, t0); return; }
       if (d.kind === "refine" && !(window as any).__domvecPlantRefineBurst) { this.refineQ.push(d); return; }  // drained per frame
       this.applyDiff(d.cell, d.png_b64, this.levels.length - 1, d.fade_ms || 0);
