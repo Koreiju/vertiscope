@@ -277,3 +277,18 @@ Measured with `python -m atlas.chunk_latency --images 12`: time from the post to
 - The cap cuts the tail, not the median.
 - Text, same server, warm (n=30): wall p50 74 ms, p95 94 ms; 1 of 30 over 100 ms.
 - Not re-measured: alignment and sharpness at the smaller source size.
+
+## Server: label words placed with one UMAP transform (2026-12-19, r1 STATUS_24_r1)
+
+`locate_many` aligns each word, then projects all of them in one `reducer.transform`. Planted arm: `ATLAS_PLANT_SERIAL_WORDS=1`, one transform per word as before.
+
+`atlas.chunk_latency 30`, after 10 warm-up chunks:
+
+| Run | Wall p50 | Wall p95 | Over 100 ms |
+|---|---|---|---|
+| Batched | 55.0 ms | 70.8 ms | 0 of 30 |
+| Planted serial | 62.1 ms | 75.0 ms | 0 of 30 |
+
+- The batching itself saves about 7 ms.
+- Part of the earlier gain (74 ms down to 55 ms p50) is warm-up and load variance.
+- The text goal (a new chunk fully placed within 100 ms) holds in both arms.
