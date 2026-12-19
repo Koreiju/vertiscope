@@ -8681,3 +8681,9 @@ Supersedes the activation-dream transparency direction (298 e) for the atlas: bi
 > "mention of "levels" concerns me. There must be a single level without patch-based zoom. just one standard set of substance, to keep it "object permanent" and at the finest grain"
 
 The atlas is one finest-grain set of features at fixed 3D places and sizes. No zoom levels and no camera-dependent show/hide (the overlap cull swapped which features were drawn as the camera moved).
+
+### 298 h (2026-12-19)
+
+> "both the image patching and the linguistic activation alignment have both degraded from the original intent of our design for activations over the actual source-of-truth web scan chunks and their content etc."
+
+With a screenshot of the atlas: a dense mosaic of food-photo crops and single words. The field is to be activations over the scanned chunks themselves (their text and images). It has drifted from that.
