@@ -68,6 +68,11 @@ ids = {p["id"] for p in at[:N]}
 out["atlas"] = hover(at[:N])
 out["stale"] = hover([p for p in targets(True) if p["id"] in ids])
 set_atlas(False)
-out["umap"] = hover(targets(False, placed=False)[:N])  # UMAP draws a different set; parity is per drawn node
+out["umap"] = hover(targets(False, placed=False)[:N])
+# same nodes, UMAP's hover flight off: if agreement rises to the atlas's, the gap is the flight moving the camera
+live.evaluate("%s.plantNo3DHoverFly = true" % V)
+live.evaluate("%s.reframe && %s.reframe()" % (V, V)); time.sleep(3)
+out["umap_noflight"] = hover(targets(False, placed=False)[:N])
+live.evaluate("%s.plantNo3DHoverFly = false" % V)  # UMAP draws a different set; parity is per drawn node
 set_atlas(True)
 print(json.dumps(out))
