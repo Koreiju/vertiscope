@@ -187,3 +187,10 @@ Dolly test, centred words dropped between steps:
 Permanence is NOT met. My unchecked guess is that chunk-preview boxes, packed first and growing with zoom, cover words.
 
 The strobing was my own bulk re-feed: every re-posted chunk retracted and re-added its features live. Bulk feeds now post `quiet` and replace the field once at the end.
+
+## Removed chunks leave the field; crop placement; image yield (2026-12-19)
+
+- **Removal:** `scan_feed --sync` posts the scan's current ids. Each field chunk not among them gets a live `field_remove` and is dropped from the stored field. `atlas.sync_check` omits 3 chunks: their 12 features leave. Planted `ATLAS_NO_FIELD_SYNC`: 12 stay. Run for real, it retracted the one chunk the store had dropped, and the source check went back to 7,410/7,410.
+- **Crop placement:** crops were placed at the whole image's mean, so every crop of an image landed at the same spot whatever region was cut. They now sit at their own window's patches.
+- **Alignment check** (`atlas.align_check`), crop against its own words vs another chunk's: text-matched 67.6%, planted strength-picked 68.7%. FAIL: text-matched crop selection shows no advantage on this measure.
+- **Image yield** (agy r1, `STATUS_22_r1.md`): 1,170 of the 1,341 missing crops are external images the sidecar never cached. Fetching them would be a download (rule 290). The rest: the 4-per-chunk cap (115), SVGs (45), stale 1x1 placeholders in the old media roots (6), a crash killing later slots (2), one image overflowing n_ctx (1). The last three are fixed in the server.
