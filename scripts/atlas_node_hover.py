@@ -25,11 +25,11 @@ move = lambda x, y: live._cdp("Input.dispatchMouseEvent", {"type": "mouseMoved",
 def targets(use_umap_place, placed=True):
     # canvas-visible chunk nodes, as client coords; ids recorded so every arm scores the same nodes
     return json.loads(live.evaluate("""(() => { const v = %s, g = v.graph, r = v.canvasEl.getBoundingClientRect(); const out = [];
-      for (const n of g.graphData().nodes) { if ((%s && !v.chunkAtlas.has(n.id)) || !Number.isFinite(n.x)) continue;
+      for (const n of g.graphData().nodes) { if ((%s && !v.chunkAtlas.has(n.id)) || !Number.isFinite(n.x) || (CHUNKS && n.level !== 'chunk')) continue;
         const p = %s ? (n.__umapAt || [n.x, n.y, n.z]) : [n.x, n.y, n.z || 0];
         const s = g.graph2ScreenCoords(p[0], p[1], p[2]);
         if (s.x > 60 && s.y > 60 && s.x < r.width - 60 && s.y < r.height - 60) out.push({ id: String(n.id), x: r.left + s.x, y: r.top + s.y }); }
-      return JSON.stringify(out); })()""" % (V, "true" if placed else "false", "true" if use_umap_place else "false")))
+      return JSON.stringify(out); })()""".replace("CHUNKS", "true" if "--chunks" in sys.argv else "false") % (V, "true" if placed else "false", "true" if use_umap_place else "false")))
 
 
 def hover(pts):
