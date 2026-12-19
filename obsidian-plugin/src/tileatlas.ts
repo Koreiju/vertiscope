@@ -167,13 +167,15 @@ export class TileAtlas {
         tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
         tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
         const mat = new THREE.ShaderMaterial({
+          defines: { SQUARE: (window as any).__domvecPlantSquareCrops ? "1.0" : "0.0" },
           uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, size: { value: size }, scale: { value: 600 } },
           vertexShader: `attribute float slot, vis, sz; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
             void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) * unit; vV = vis; vec4 mv = modelViewMatrix * vec4(position,1.0);
             gl_PointSize = vis < 0.01 ? 0.0 : min(sz * scale / -mv.z, 160.0); gl_Position = projectionMatrix * mv; }`,
           fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
             void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
-            vec2 d = abs(gl_PointCoord - 0.5); float e = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));  // a rounded-square soft edge: the whole crop reads, its rim blends
+            vec2 d = abs(gl_PointCoord - 0.5); float e = SQUARE > 0.5 ? 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y))  // planted: the old rounded square (the mosaic)
+              : 1.0 - smoothstep(0.12, 0.5, length(d));  // 298 h laminar: the crop reads at its centre and fades out radially into its neighbours
             float a = c.a * e * vV; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
           transparent: true, depthWrite: false,
         });

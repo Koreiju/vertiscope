@@ -144,3 +144,14 @@ Open:
 - the live page holds 441 features before the next rebuild;
 - server crop latency is ~0.9 s.
 - **Change test:** when a chunk's text changes, a `field_remove` retracts its old features before the new ones are added. Gingerbread to Schopenhauer: 4 old words became 4 new. Planted `__domvecPlantNoFieldRemove`: all 8 stay.
+
+## Field crops fade radially (2026-12-19, 298 h step 3)
+
+Crops now fade out radially (smoothstep 0.12 to 0.5 of radius) instead of drawing as rounded squares. `scripts/atlas_mosaic.py` scores the field alone, with chunk previews and word labels hidden, from the same camera:
+
+| Arm | Strong-edge pixels | Axis-aligned share |
+|---|---|---|
+| Clean | 19,924 | 0.750 |
+| Planted `__domvecPlantSquareCrops` | 23,133 | 0.771 |
+
+Pass, but by a small margin: the crops' own content (UI screenshots, text) is itself square-edged.
