@@ -308,7 +308,7 @@ export class TileAtlas {
         for (let j = 0; j < idx.length; j++) {
           const k = idx[j]; if (!this.featWord[k]) continue; /* images are the continuous field: always drawn, never occupants */ const q = proj(P[3 * j], P[3 * j + 1], P[3 * j + 2]); if (!q) continue;
           const depth = q[2]; sx[k] = q[0]; sy[k] = q[1]; r[k] = Math.min(Math.max(this.featSize * 600 / depth, 56), 96) * 0.4;  // 0.4: the 0.80-pad soft-rim kiss
-          const fw = this.featWord[k]; if (fw) { fs[k] = Math.max(12, Math.min(18, 7000 / depth)); r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
+          const fw = this.featWord[k]; if (fw) { fs[k] = (window as any).__domvecPlantLabelCull ? Math.max(12, Math.min(18, 7000 / depth)) : Math.min(28, 7000 / depth);  /* 298 g: world-sized words, nothing swapped */ r[k] = fs[k] * 0.28 * fw.length + 4; ry[k] = fs[k] * 0.6; } else ry[k] = r[k];
           const s0 = sc[k] = Z[k] / depth * (prev[k] ? 1.5 : 1); if (s0 < lo) lo = s0; if (s0 > hi) hi = s0;
         }
       }
@@ -371,8 +371,11 @@ export class TileAtlas {
     const parts: string[] = [], esc = (x: string) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" } as any)[c]);
     let nw = 0, nc = 0;
     if (!(window as any).__domvecPlantWordTiles) {
-      for (let k = 0; k < on.length; k++) if (on[k] && this.featWord[k]) {
-        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`);
+      // 298 g: every word at least 8 px on screen is drawn, fading in from 8 to 12 px -- zooming in reveals, never swaps.
+      // Planted `__domvecPlantLabelCull`: only the words the overlap cull kept (they pop as the camera moves).
+      const cullLabels = !!(window as any).__domvecPlantLabelCull;
+      for (let k = 0; k < on.length; k++) if ((cullLabels ? on[k] : fs[k] >= 8) && this.featWord[k]) {
+        nw++; parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;opacity:${cullLabels ? 1 : Math.min(1, (fs[k] - 8) / 4).toFixed(2)};color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`);
       }
       for (const e of this.previews.values() as any) {
         if (!e.on || !e.label || !e.at) continue;

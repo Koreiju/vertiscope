@@ -155,3 +155,18 @@ Crops now fade out radially (smoothstep 0.12 to 0.5 of radius) instead of drawin
 | Planted `__domvecPlantSquareCrops` | 23,133 | 0.771 |
 
 Pass, but by a small margin: the crops' own content (UI screenshots, text) is itself square-edged.
+
+## Words world-sized, never swapped (2026-12-19, 298 g)
+
+Word labels used to be chosen by on-screen overlap each frame, so they popped in and out as the camera moved. They are now world-sized: font is 7000/depth, drawn at 8 px or more, fading in from 8 to 12 px.
+
+Dolly test from outside the cloud (8 steps), counting words near the centre of view that dropped between steps:
+
+| Arm | Dropped | Words shown per step | Label pass |
+|---|---|---|---|
+| Clean | 34/3,576 (0.95%) | 0 to 2,775 | up to 24 ms |
+| Planted `__domvecPlantLabelCull` | 27/229 (11.8%) | 35 to 84 | about 3 ms |
+
+Open:
+- the label pass rebuilds every span and exceeds the 16 ms frame budget close up (span reuse is the fix);
+- far views show no words until the camera closes in.
