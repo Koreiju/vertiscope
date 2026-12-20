@@ -27,7 +27,8 @@ async function pageTarget() {
   const targets = await res.json();
   // skip another vault's window in the same app (the specgraph vault, 298 j): it has no domvec plugin
   const ours = targets.filter((t) => t.type === "page" && String(t.url).startsWith("app://obsidian.md"));
-  const page = ours.find((t) => !String(t.title).includes(" - specgraph-vault - ")) || ours[0];
+  const page = ours.find((t) => !String(t.title).includes(" - specgraph-vault - "));  // no fallback: that drove the specgraph window as domvec
+  if (!page) throw new Error("the domvec vault window is not open (only another vault's window is)");
   if (!page) {
     throw new Error("no Obsidian page target; is it running with " +
                     "--remote-debugging-port=" + PORT + "?");

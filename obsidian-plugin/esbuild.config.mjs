@@ -80,6 +80,7 @@ async function deploy() {
       for (const v of Object.values(cfg.vaults || {})) {
         const other = join(v.path, ".obsidian", "plugins", manifest.id);
         if (other === dest) continue;
+        try { await stat(join(v.path, ".no-domvec")); continue; } catch { /* not opted out */ }  // another project's vault (specgraph)
         try { await stat(join(other, "main.js")); } catch { continue; }
         for (const f of DEPLOY) await copyFile(join(HERE, f), join(other, f));
         console.log(`  also deployed -> ${other}`);

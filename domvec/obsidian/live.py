@@ -100,9 +100,10 @@ class Live:
         pages = [t for t in targets
                  if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
         # Another vault's window in the same app (the specgraph vault, 298 j) has no domvec plugin: never target it.
-        pages = [t for t in pages if not any(v in (t.get("title") or "") for v in FOREIGN_VAULTS)] or pages
+        # never fall back to another vault's window: doing so drove the specgraph window as if it were domvec (2026-12-20)
+        pages = [t for t in pages if not any(v in (t.get("title") or "") for v in FOREIGN_VAULTS)]
         if not pages:
-            raise RuntimeError("no debuggable page on " + self.cdp)
+            raise RuntimeError("the domvec vault window is not open (only another vault's window is) on " + self.cdp)
         # The workspace window first: the vault picker is ALSO an app://
         # page (`starter.html`), has no plugin, and was taken whenever it was
         # listed first. Then the app window over any guest: the guest has no

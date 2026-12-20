@@ -2235,7 +2235,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   // the reader's own and are never touched. Installing = the built files, the
   // id in `community-plugins.json`, and community plugins switched on for that
   // vault (Obsidian keeps that per vault in its local storage).
-  autoInstallStats = { scans: 0, installed: [] as string[], skipped_old: 0, errors: 0 };
+  autoInstallStats = { scans: 0, installed: [] as string[], skipped_old: 0, opted_out: 0, errors: 0 };
   installIntoNewVaults(): void {
     const req = (window as any).require;
     let fs: any, path: any;
@@ -2254,6 +2254,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         const conf = path.join(v.path, ".obsidian");
         const dest = path.join(conf, "plugins", this.manifest.id);
         if (dest === src || !fs.existsSync(conf)) continue;
+        // a vault that is another project (specgraph-vault, 2026-12-20) opts out with a .no-domvec file at its root
+        if (fs.existsSync(path.join(v.path, ".no-domvec"))) { this.autoInstallStats.opted_out++; continue; }
         const born = fs.statSync(conf).birthtimeMs || fs.statSync(conf).ctimeMs;
         if (born < since) { this.autoInstallStats.skipped_old++; continue; }
         const have = fs.existsSync(path.join(dest, "main.js"));
