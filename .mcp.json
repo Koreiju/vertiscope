@@ -19,6 +19,18 @@
         "."
       ],
       "env": {}
+    },
+    "specgraph": {
+      "command": "python",
+      "args": [
+        "-X",
+        "utf8",
+        "-m",
+        "specgraph.mcp"
+      ],
+      "env": {
+        "PYTHONPATH": "specgraph"
+      }
     }
   }
 }

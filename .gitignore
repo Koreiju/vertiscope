@@ -33,3 +33,4 @@ scripts/.identity.json
 .claude/skills/
 .claude/worktrees/
 .claude/scheduled_tasks.lock
+specgraph/
