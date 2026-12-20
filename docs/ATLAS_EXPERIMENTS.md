@@ -402,3 +402,11 @@ Nearly doubling crop size raises fill by only 2 points. The black inside the fie
 Vision features 1512 vs 1254 live at K=1 (+21%); most extra crops fell inside boxes
 already taken or were flat and were skipped. Text 4089 (partial feed, not comparable).
 Not swapped live; fill not yet scored. Verdict: K=3 is a weak lever for fill.
+
+## One copy of each image crop (2026-12-20, STATUS_26_r1 / A6)
+
+`rebuild_field` keys each image crop by its bytes, keeps one copy and carries every owning chunk in `cids`
+(as G-25 does for the projector). Side build `features_dedup`: image features 555 -> 457 (98 copies merged
+into 54 images, up to 12 chunks on one crop); r1 measured ~103 copies stacked at distance 0, so the field loses
+almost no coverage. Planted arm: `ATLAS_DUP_IMAGES=1` keeps every copy. Not yet: shifted crops of the same
+file (~29) stay; the live stream between rebuilds does not apply the rule; fill not re-measured; not live.
