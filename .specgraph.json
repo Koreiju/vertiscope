@@ -60,7 +60,11 @@
     }
   ],
   "code": [
-    "../activation-atlas/atlas/*.py",
-    "obsidian-plugin/src/tileatlas.ts"
+    "domvec/**/*.py",
+    "domvec/core/js/*.js",
+    "obsidian-plugin/src/*.ts",
+    "obsidian-plugin/*.mjs",
+    "scripts/*.py",
+    "../activation-atlas/atlas/*.py"
   ]
 }
