@@ -1598,12 +1598,14 @@ export class BrowserView extends ItemView {
       else { this.saverStats.failed += items.length; for (const it of items) this.savedForms.delete(it.cid); }
       this.saverStats.batches++;
     }
-    // Up to four pictures a slice, fetched as the page loaded them (Obsidian's
-    // own request, not the page's -- nothing is written into the page).
+    // Every picture the page's forms draw, saved while the reader is on it (Obsidian's own request for
+    // the bytes the page just loaded -- nothing is written into the page). Four at a time, the WHOLE
+    // queue: four per slice left most of a page's pictures queued when the reader moved on, and the
+    // atlas lost 1,257 of 1,852 (STATUS_25_r1). Planted `media-four-per-slice`: the old cap.
     if (!this.plantNoMedia) {
-      for (const u of [...this.mediaQueue].slice(0, 4)) {
-        this.mediaQueue.delete(u);
-        this.mediaSaved.add(u);
+      const take = [...this.mediaQueue].slice(0, this.plant.has("media-four-per-slice") ? 4 : Infinity);
+      for (const u of take) { this.mediaQueue.delete(u); this.mediaSaved.add(u); }
+      const one = async (u: string) => {
         try {
           const r = await requestUrl({ url: u, throw: false });
           const ct = String((r.headers && (r.headers["content-type"] || r.headers["Content-Type"])) || "");
@@ -1612,7 +1614,8 @@ export class BrowserView extends ItemView {
             if (got && got.saved) this.saverStats.media++; else this.saverStats.media_refused++;
           } else this.saverStats.media_failed++;
         } catch { this.saverStats.media_failed++; }
-      }
+      };
+      for (let i = 0; i < take.length; i += 4) await Promise.all(take.slice(i, i + 4).map(one));
     }
     this.saverStats.last_ms = Math.round(performance.now() - t0);
     this.saverStats.url = map.url;
