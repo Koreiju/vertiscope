@@ -184,7 +184,7 @@ export class TileAtlas {
           // crop growth (C1): an image grows to its gap to the nearest other image, so neighbours meet and the field fills;
           // the server never sent `d`, so every crop sat at size/3 (the specks). Planted `__domvecPlantNoCropGrowth`: the old size.
           sz[v] = (window as any).__domvecPlantNoCropGrowth || x.k !== "v" ? Math.min(size * 1.4, Math.max(size / 3, 2.6 * (x.d ?? 0.1) / this.frame.half * this.frame.radius))
-            : Math.min(size * 6, Math.max(size / 3, 1.15 * (gap.get(k) ?? size))); this.featAt.set(k, [this.featPts.length, v]); });
+            : Math.min(size * 6, Math.max(size / 3, ((window as any).__domvecCropGrow ?? 1.15) * (gap.get(k) ?? size))); this.featAt.set(k, [this.featPts.length, v]); });
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
         g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(mine.length).fill(1), 1)); g.setAttribute("sz", new THREE.BufferAttribute(sz, 1));

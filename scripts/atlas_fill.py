@@ -14,12 +14,13 @@ from PIL import Image
 from domvec.obsidian.live import Live
 
 live = Live()
+GROW = next((a.split("=")[1] for a in sys.argv if a.startswith("--grow=")), "undefined")  # crop growth factor under test
 V = "app.workspace.getLeavesOfType('domvec-graph-view')[0].view"
 
 
 def render(plant):
-    live.evaluate("(async()=>{const v=%s; window.__domvecPlantNoCropGrowth=%s; window.__domvecPlantFullExtent=%s; if(!v.atlasOn) v.setAtlasOn(true); "
-                  "for(let i=0;i<300&&!v.tileAtlas;i++) await new Promise(r=>setTimeout(r,100)); const T=v.tileAtlas; if(!T) throw new Error('atlas did not build in 30 s'); await T.loadFeatures(); T.cullKey=''; return 1})()" % (V, "true" if plant == "growth" else "false", "true" if plant == "extent" else "false"))
+    live.evaluate("(async()=>{const v=%s; window.__domvecPlantNoCropGrowth=%s; window.__domvecPlantFullExtent=%s; window.__domvecCropGrow=%s; if(!v.atlasOn) v.setAtlasOn(true); "
+                  "for(let i=0;i<300&&!v.tileAtlas;i++) await new Promise(r=>setTimeout(r,100)); const T=v.tileAtlas; if(!T) throw new Error('atlas did not build in 30 s'); await T.loadFeatures(); T.cullKey=''; return 1})()" % (V, "true" if plant == "growth" else "false", "true" if plant == "extent" else "false", GROW))
     time.sleep(3)
     live.evaluate("%s.frameAtlas(true)" % V); time.sleep(2)
     live.evaluate("(()=>{const T=%s.tileAtlas; T.chunkGroup.visible=false; if(T.labelBox) T.labelBox.style.visibility='hidden'; return 1})()" % V); time.sleep(0.5)

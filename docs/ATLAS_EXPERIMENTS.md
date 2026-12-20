@@ -369,3 +369,15 @@ Not live. Waiting on FEEDBACK C1 (word imagery, crop growth, or both).
 - The fitted frame spans 1.11x the area of the old one; the bar was 1.5x.
 - Crop growth lights 1.62x the pixels of no growth; the bar was 2x.
 - **Where the empty space comes from now:** the black is gaps between features inside the field, not a squeezed frame.
+
+## Crop growth factor sweep (2026-12-20)
+
+Tested the factor that multiplies each crop's 6th-nearest-image gap, using `atlas_fill.py --force --grow=X` with the fitted frame.
+
+| factor | fill inside the field | lit share of view | field area |
+|---|---|---|---|
+| 1.15 (current) | 43.4% | 23.2% | 49.2% |
+| 1.6 | 44.6% | 25.2% | 52.1% |
+| 2.2 | 45.4% | 27.2% | 55.4% |
+
+Nearly doubling crop size raises fill by only 2 points. The black inside the field is not undersized crops. It is the field itself being sparse: 1,254 image features spread over the frame. The next lever is more image features, or text features drawn as imagery, not bigger crops. The default stays 1.15.
