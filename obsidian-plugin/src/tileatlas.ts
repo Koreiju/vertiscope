@@ -41,8 +41,9 @@ export class TileAtlas {
   private previews = new Map<string, { sp: THREE.Sprite; tokens: string[]; imgs: { png: string; match: number }[] }>();
   /** Atlas coordinates (the build's 3D layout) -> world, the same map the cells use. */
   toWorld(y: number[]): [number, number, number] {
-    const { mid, half, radius } = this.frame;
+    const { mid, half, radius } = this.frame, fit = this.fit;
     const k0 = ((window as any).__domvecAtlasSpread ?? 1.6) * radius;  // sizes are set from radius elsewhere, never from this
+    if (fit && !(window as any).__domvecPlantFullExtent) return [0, 1, 2].map((k) => ((y[k] - fit.mid[k]) / fit.half[k]) * k0) as [number, number, number];
     return [0, 1, 2].map((k) => ((y[k] - mid[k]) / half) * k0) as [number, number, number];
   }
   /** One sprite per chunk: its matched image crop (when it has one) above its most-unique activated tokens. */
@@ -156,6 +157,12 @@ export class TileAtlas {
       const grid = Math.floor(f.page / f.slot), unit = f.slot / f.page,  // 85 tiles a row, each 48/4096 wide: a fractional grid drifted every lookup into the next tile
         grp = new THREE.Group(); grp.name = "domvec-atlas-features";
       const size = (2 * this.frame.radius) / 20;  // a feature's world width: fine, many to a view
+      // The field fills the frame on every axis: per-axis 2-98 percentile of the features themselves. The manifest's
+      // min/max with one shared half let a few outliers set the scale -- 90% of features sat in a third of x, a strip.
+      // Planted `__domvecPlantFullExtent` restores that frame.
+      this.fit = (() => { const ys = f.features.map((x: any) => x.y), q = (k: number, t: number) => { const a = ys.map((y: number[]) => y[k]).sort((u: number, v: number) => u - v); return a[Math.floor(t * (a.length - 1))]; };
+        const lo = [0, 1, 2].map((k) => q(k, 0.02)), hi = [0, 1, 2].map((k) => q(k, 0.98));
+        return { mid: lo.map((l, k) => (l + hi[k]) / 2), half: lo.map((l, k) => Math.max(1e-6, (hi[k] - l) / 2)) }; })();
       this.featPts = []; this.featAt.clear();  // a reload replaces the field: stale point sets were walked by every cull and fade (4 loads = 32,632 points for 8,158 features)
       // nearest other image feature, in world units (brute force; shortcut: grid it past ~5k image features)
       const gap = new Map<number, number>(); {
@@ -470,6 +477,7 @@ export class TileAtlas {
   }
 
   private frame = { mid: [0, 0, 0], half: 1, radius: 300 };
+  fit: { mid: number[]; half: number[] } | null = null;
   /** ijk key -> the cell's sprite and word block, so a diff replaces exactly one cell. */
   private byKey = new Map<string, { sp: THREE.Sprite; w: CSS3DSprite | null }>();
   private addCell(c: Cell, li: number, png?: string): void {
