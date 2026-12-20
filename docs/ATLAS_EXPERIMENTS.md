@@ -317,3 +317,15 @@ On the 8-step dolly:
 - **Re-run:** 0 duplicates.
 
 The snapshot after framing shows "Continue" once, with crops visible. A solid blue square crop near "christmas · dinner" looks like a blank image; not yet traced.
+
+## Word imagery in the field (2026-12-20, 298 / FEEDBACK A8)
+
+A chunk with no image of its own already got a picture on its node: what its words activate in the visual feature map. That picture now also enters the field, at the chunk's own atlas place. Planted arm: `ATLAS_WI_OUT_OF_FIELD=1`, node only, as before.
+
+Side build `features_wi`, against `features_512`:
+- **Image features:** 1,254 against 518. They cover 1,148 chunks, against 418.
+- **Flat crops:** 0. The flat-crop guard is on in this build; `features_512` was built before it and had 1.
+- **Alignment:** 84.9%, margin 0.447. Planted shuffle: 51.3%.
+  - The rise is partly circular, because word imagery is chosen by matching the text.
+
+Not live. Waiting on FEEDBACK C1 (word imagery, crop growth, or both).
