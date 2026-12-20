@@ -1,0 +1,27 @@
+{
+  "name": "domvec",
+  "requirement_ids": "\\b[GMDPRSTLX]-\\d{1,3}\\b|(?<![\\w-])A(?:1?\\d|20)(?![\\w-])",
+  "intent": [
+    {"doc": "docs/PLUGIN_GOAL.md", "label": "PLUGIN_GOAL",
+     "headings": "^(?:Addendum|\\d{1,3}(?: [a-z])?\\b)|verbatim",
+     "key": "^(?:Addendum,?\\s*)?(\\d{1,3}(?!\\d)(?: [a-z](?=[\\s.(]|$))?|.*)"},
+    {"doc": "docs/AFFINE_MAP_GOAL.md", "label": "AFFINE_MAP_GOAL", "headings": "verbatim", "key": "(.*)"}
+  ],
+  "requirements": [
+    {"doc": "docs/PLUGIN_PRD.md",
+     "row": "^\\|\\s*(?P<id>[GMDPRSTLX]-\\d+)\\s*\\|\\s*(?P<title>.*?)\\s*\\|\\s*(?P<rest>.*)\\|\\s*$",
+     "status": "\\*\\*(Done|Confirm|Partly|Open|Defect)\\b|^\\s*(Done|Confirm|Partly|Open|Defect)\\b",
+     "roots": ["PLUGIN_GOAL[ §]*(\\d{1,3}(?: [a-z]\\b)?)"]},
+    {"doc": "docs/FEEDBACK.md", "default_status": "ruling",
+     "row": "^\\|\\s*(?P<id>A\\d{1,2})\\s*\\|\\s*(?P<title>[^|]*)\\|(?P<rest>.*)\\|\\s*$",
+     "roots": ["(?<=[|,]\\s)(\\d{3}(?: [a-z])?)(?=[,\\s|])"]}
+  ],
+  "designs": ["docs/*.md", "../activation-atlas/*.md"],
+  "design_skip": ["PLUGIN_GOAL.md", "PLUGIN_PRD.md", "FEEDBACK.md", "FEEDBACK_RAW.md", "AFFINE_MAP_GOAL.md"],
+  "git": ".",
+  "evidence": [
+    {"doc": "build_analytics/live_confirmations.md", "label": "live check",
+     "row": "^\\|\\s*`(?P<id>[^`]+)`\\s*\\|.*?\\|\\s*\\*\\*(?P<verdict>pass|FAIL)\\*\\*", "fail": "FAIL"},
+    {"glob": "tests/test_*.py", "label": "test", "verdict": "named", "ids": "\\b[GMDPRSTLX]-\\d{1,3}\\b"}
+  ]
+}
