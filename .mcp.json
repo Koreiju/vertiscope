@@ -29,7 +29,7 @@
         "specgraph.mcp"
       ],
       "env": {
-        "PYTHONPATH": "specgraph"
+        "PYTHONPATH": "C:/Users/isaac/Documents/specgraph"
       }
     }
   }
