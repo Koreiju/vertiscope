@@ -395,3 +395,10 @@ Nearly doubling crop size raises fill by only 2 points. The black inside the fie
 **Default 1:** the live server is unchanged.
 
 **Next:** a side build with K=3, scored with `atlas_fill.py` against the live field. It should show more image features and higher fill, and the planted arm is K=1.
+
+## ATLAS_CROPS_PER_IMAGE=3 side build (2026-12-19)
+
+`scan_feed --images-only --fresh --out features_k3`: fed 1023 of 1761 chunks, 1852 images.
+Vision features 1512 vs 1254 live at K=1 (+21%); most extra crops fell inside boxes
+already taken or were flat and were skipped. Text 4089 (partial feed, not comparable).
+Not swapped live; fill not yet scored. Verdict: K=3 is a weak lever for fill.
