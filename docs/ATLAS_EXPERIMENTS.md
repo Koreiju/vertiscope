@@ -381,3 +381,17 @@ Tested the factor that multiplies each crop's 6th-nearest-image gap, using `atla
 | 2.2 | 45.4% | 27.2% | 55.4% |
 
 Nearly doubling crop size raises fill by only 2 points. The black inside the field is not undersized crops. It is the field itself being sparse: 1,254 image features spread over the frame. The next lever is more image features, or text features drawn as imagery, not bigger crops. The default stays 1.15.
+
+## More image features per image: built, not yet run (2026-12-20)
+
+**Why:** the crop-size sweep showed the field is sparse, with too few image features; bigger crops don't fix that.
+
+**What it does:** `ATLAS_CROPS_PER_IMAGE=K` in `atlas/stream.py` `chunk_image` adds the next K-1 best patches of each image as extra field features.
+- Each extra crop is a 45% window whose centre lies outside every window already cut.
+- Each sits where its own patches activate.
+- Flat crops are dropped.
+- Extras never become the chunk's preview.
+
+**Default 1:** the live server is unchanged.
+
+**Next:** a side build with K=3, scored with `atlas_fill.py` against the live field. It should show more image features and higher fill, and the planted arm is K=1.
