@@ -329,3 +329,24 @@ Side build `features_wi`, against `features_512`:
   - The rise is partly circular, because word imagery is chosen by matching the text.
 
 Not live. Waiting on FEEDBACK C1 (word imagery, crop growth, or both).
+
+## Crop growth (2026-12-20, FEEDBACK C1: word imagery + growth, now live)
+
+**Cause of the specks:** crops were sized from a `d` field the server never sends, so every crop sat at `size/3`.
+
+**Growth, attempt 1:** size each crop from its nearest image neighbour in 3D.
+- Fill 41.8% against 39.1% planted (`atlas_fill.py`, field only, same box).
+- The images crowd together in 3D, so the nearest gap is tiny.
+
+**Growth, attempt 2:** size each crop from its 6th-nearest neighbour.
+- Fill 40.7% against 30.3% planted (no growth).
+- Still short of the 2x bar I set. The planted render already lights ~30% through word points and runoff halos, so 2x may be the wrong bar.
+- The snapshot shows image texture through the whole occupied column, where before there were dots. But the atlas still occupies only a narrow vertical strip of the view, with most of the frame black.
+
+**Also fixed:** `loadFeatures` stacked a stale copy of every point set on each reload (32,632 points for 8,158 features).
+
+**Live:** `features_wi`, 8,158 features, 1,254 images, 0 flat, all in the scan. The previous field is kept as `features.before_wi`.
+
+**Next:**
+- The strip shape: the layout's 3D extent is narrow on two axes.
+- The solid blue square near "christmas · dinner": it's a chunk preview, not a field crop.

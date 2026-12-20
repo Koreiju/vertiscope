@@ -161,9 +161,13 @@ export class TileAtlas {
       const gap = new Map<number, number>(); {
         const vi: number[] = [], P: number[][] = [];
         f.features.forEach((x: any, k: number) => { if (x.k === "v") { vi.push(k); P.push(this.toWorld(x.y)); } });
-        for (let a = 0; a < vi.length; a++) { let best = Infinity; const pa = P[a];
-          for (let b = 0; b < vi.length; b++) { if (a === b) continue; const pb = P[b], d = (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 + (pa[2] - pb[2]) ** 2; if (d < best) best = d; }
-          if (isFinite(best)) gap.set(vi[a], Math.sqrt(best)); }
+        // the KTH nearest (k = 6), not the first: images crowd in 3D (nearest ~3 units) but leave wide gaps on screen; the 6th
+        // neighbour's distance is the local spacing a crop must span for its neighbourhood to meet
+        const K = 6;
+        for (let a = 0; a < vi.length; a++) { const best = new Float64Array(K).fill(Infinity), pa = P[a];
+          for (let b = 0; b < vi.length; b++) { if (a === b) continue; const pb = P[b], d = (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 + (pa[2] - pb[2]) ** 2;
+            if (d < best[K - 1]) { let i = K - 1; while (i > 0 && best[i - 1] > d) { best[i] = best[i - 1]; i--; } best[i] = d; } }
+          const kth = isFinite(best[K - 1]) ? best[K - 1] : best.find((x) => isFinite(x)) ?? Infinity; if (isFinite(kth)) gap.set(vi[a], Math.sqrt(kth)); }
         (this as any).gapStats = { n: vi.length, size, d: [...gap.values()].sort((x, y) => x - y) };
       }
       for (let p = 0; p < f.pages; p++) {
