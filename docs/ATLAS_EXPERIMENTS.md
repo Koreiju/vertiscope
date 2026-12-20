@@ -350,3 +350,22 @@ Not live. Waiting on FEEDBACK C1 (word imagery, crop growth, or both).
 **Next:**
 - The strip shape: the layout's 3D extent is narrow on two axes.
 - The solid blue square near "christmas · dinner": it's a chunk preview, not a field crop.
+
+## Frame fitted per axis (2026-12-20)
+
+**Cause:** the frame came from the manifest's min/max with one shared half-width, so a few outliers in x set the scale. 90% of features sat in a third of x, which drew a strip.
+
+**Fix:** the frame is now fitted to the features' own 2nd-98th percentile on each axis separately. Planted `__domvecPlantFullExtent` restores the old frame.
+
+**Measured** with `scripts/atlas_fill.py --force`, on the domvec window with the kerbal-based-brogram scan:
+
+| arm | field area (share of view) | lit share of view | fill inside the field |
+|---|---|---|---|
+| fitted frame | 49.9% | 23.0% | 42.5% |
+| old full-extent frame | 44.9% | 20.4% | 41.9% |
+| fitted frame, no crop growth | 49.9% | 14.3% | 26.2% |
+
+**Verdict:** both fixes help, but by less than the bars I set.
+- The fitted frame spans 1.11x the area of the old one; the bar was 1.5x.
+- Crop growth lights 1.62x the pixels of no growth; the bar was 2x.
+- **Where the empty space comes from now:** the black is gaps between features inside the field, not a squeezed frame.

@@ -42,7 +42,7 @@ def fill(im, box=None):
     return {"fill": round(float(lit[y0:y1, x0:x1].mean()), 4), "view": round(float(lit.mean()), 4), "area": round(area, 4), "box": box}
 
 
-if live.evaluate("window.__domvec.reader.idleMs()") < 60000:
+if "--force" not in sys.argv and live.evaluate("window.__domvec.reader.idleMs()") < 60000:  # --force: the reader asked for this run
     print(json.dumps({"skipped": "reader active in Obsidian"})); sys.exit(0)
 try:
     clean = fill(render(None))
