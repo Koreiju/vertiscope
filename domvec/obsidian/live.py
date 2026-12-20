@@ -35,6 +35,9 @@ import urllib.request
 from typing import Dict, Optional
 
 
+#: Vault windows that are not the domvec workspace; the harness skips them (titles read "... - <vault> - Obsidian").
+FOREIGN_VAULTS = (" - specgraph-vault - ",)
+
 class Live:
     """The running system, as two endpoints."""
 
@@ -96,6 +99,8 @@ class Live:
             targets = json.load(r)
         pages = [t for t in targets
                  if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
+        # Another vault's window in the same app (the specgraph vault, 298 j) has no domvec plugin: never target it.
+        pages = [t for t in pages if not any(v in (t.get("title") or "") for v in FOREIGN_VAULTS)] or pages
         if not pages:
             raise RuntimeError("no debuggable page on " + self.cdp)
         # The workspace window first: the vault picker is ALSO an app://

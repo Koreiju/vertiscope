@@ -156,10 +156,24 @@ export class TileAtlas {
       const grid = Math.floor(f.page / f.slot), unit = f.slot / f.page,  // 85 tiles a row, each 48/4096 wide: a fractional grid drifted every lookup into the next tile
         grp = new THREE.Group(); grp.name = "domvec-atlas-features";
       const size = (2 * this.frame.radius) / 20;  // a feature's world width: fine, many to a view
+      this.featPts = []; this.featAt.clear();  // a reload replaces the field: stale point sets were walked by every cull and fade (4 loads = 32,632 points for 8,158 features)
+      // nearest other image feature, in world units (brute force; shortcut: grid it past ~5k image features)
+      const gap = new Map<number, number>(); {
+        const vi: number[] = [], P: number[][] = [];
+        f.features.forEach((x: any, k: number) => { if (x.k === "v") { vi.push(k); P.push(this.toWorld(x.y)); } });
+        for (let a = 0; a < vi.length; a++) { let best = Infinity; const pa = P[a];
+          for (let b = 0; b < vi.length; b++) { if (a === b) continue; const pb = P[b], d = (pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2 + (pa[2] - pb[2]) ** 2; if (d < best) best = d; }
+          if (isFinite(best)) gap.set(vi[a], Math.sqrt(best)); }
+        (this as any).gapStats = { n: vi.length, size, d: [...gap.values()].sort((x, y) => x - y) };
+      }
       for (let p = 0; p < f.pages; p++) {
         const mine = f.features.map((x: any, k: number) => [x, k]).filter(([x]: any) => x.p === p);
         const pos = new Float32Array(mine.length * 3), slot = new Float32Array(mine.length), sz = new Float32Array(mine.length);
-        mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s; sz[v] = Math.min(size * 1.4, Math.max(size / 3, 2.6 * (x.d ?? 0.1) / this.frame.half * this.frame.radius)); this.featAt.set(k, [this.featPts.length, v]); });
+        mine.forEach(([x, k]: any, v: number) => { pos.set(this.toWorld(x.y), v * 3); slot[v] = x.s;
+          // crop growth (C1): an image grows to its gap to the nearest other image, so neighbours meet and the field fills;
+          // the server never sent `d`, so every crop sat at size/3 (the specks). Planted `__domvecPlantNoCropGrowth`: the old size.
+          sz[v] = (window as any).__domvecPlantNoCropGrowth || x.k !== "v" ? Math.min(size * 1.4, Math.max(size / 3, 2.6 * (x.d ?? 0.1) / this.frame.half * this.frame.radius))
+            : Math.min(size * 6, Math.max(size / 3, 1.15 * (gap.get(k) ?? size))); this.featAt.set(k, [this.featPts.length, v]); });
         const g = new THREE.BufferGeometry();
         g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
         g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(mine.length).fill(1), 1)); g.setAttribute("sz", new THREE.BufferAttribute(sz, 1));
@@ -171,7 +185,7 @@ export class TileAtlas {
           uniforms: { map: { value: tex }, grid: { value: grid }, unit: { value: unit }, size: { value: size }, scale: { value: 600 } },
           vertexShader: `attribute float slot, vis, sz; varying vec2 vO; varying float vV; uniform float grid, unit, size, scale;
             void main(){ vO = vec2(mod(slot, grid), floor(slot / grid)) * unit; vV = vis; vec4 mv = modelViewMatrix * vec4(position,1.0);
-            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * scale / -mv.z, 160.0); gl_Position = projectionMatrix * mv; }`,
+            gl_PointSize = vis < 0.01 ? 0.0 : min(sz * scale / -mv.z, 384.0); gl_Position = projectionMatrix * mv; }`,
           fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
             void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
             vec2 d = abs(gl_PointCoord - 0.5); float e = SQUARE > 0.5 ? 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y))  // planted: the old rounded square (the mosaic)

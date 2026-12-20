@@ -25,8 +25,9 @@ const PORT = process.env.OBSIDIAN_CDP_PORT || 9222;
 async function pageTarget() {
   const res = await fetch(`http://127.0.0.1:${PORT}/json/list`);
   const targets = await res.json();
-  const page = targets.find(
-    (t) => t.type === "page" && String(t.url).startsWith("app://obsidian.md"));
+  // skip another vault's window in the same app (the specgraph vault, 298 j): it has no domvec plugin
+  const ours = targets.filter((t) => t.type === "page" && String(t.url).startsWith("app://obsidian.md"));
+  const page = ours.find((t) => !String(t.title).includes(" - specgraph-vault - ")) || ours[0];
   if (!page) {
     throw new Error("no Obsidian page target; is it running with " +
                     "--remote-debugging-port=" + PORT + "?");
