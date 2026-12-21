@@ -439,3 +439,18 @@ stage, reset at the start of the same run.
 `app_20261220_221447.png` (Trie page placed among the existing features; Christmas and recipe originals unmoved);
 `app_20261220_221524.png` (after the Trie mutation: graph 158 -> 186 nodes, the 28 re-sent path nodes; field unchanged).
 Corpus balance is still the dominant visual: Christmas/recipe features fill the centre.
+
+## 2026-12-20 -- held-out placement vs a shuffled null (A22; ATLAS_RESEARCH_299 AR-1)
+
+`activation-atlas/tests/test_heldout_placement.py`: refit the build UMAP (same params, seed 0) without 438 of
+4,389 points, transform them in, score recall@15 of their full-fit build neighbours.
+
+| arm | recall@15 mean | median |
+|---|---|---|
+| held-out placement | 0.547 | 0.600 |
+| shuffled null (50 perms) | 0.0053 (p95 0.0088) | -- |
+| planted: another point's vector | 0.0053 | -- |
+
+Spearman(sparsity, recall) = -0.465: SPARSE points place worse, dense ones better -- the opposite of the
+repulsion-effect prediction for this build. About half of a new point's true neighbourhood is recovered;
+the rest is the cost of not refitting. 2 passed, 70 s, CPU only.
