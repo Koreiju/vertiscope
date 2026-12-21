@@ -112,3 +112,21 @@ Advice from another model, not evidence; each point names the test that would ch
 - Sparse points placing worse is a different failure from repulsion (lack of support, not periphery
   push). Cheap fixes, each testable on test_heldout_placement: (a) lower negative-sampling/repulsion at
   transform time (reported in arXiv 2606.04451), (b) parametric UMAP, (c) landmark residual correction.
+
+## AR-7 Consult: DeepSeek on sparse placement (2026-12-21), after the repulsion sweep
+
+Advice, not evidence; each point has its check.
+- **The yardstick is partly circular.** Recall@15 against the full fit scores agreement with another
+  approximate map, and that map is weakest exactly where the points are sparse.
+  - Check: score trustworthiness and continuity @15 against the high-d neighbours, per density stratum.
+  - Add two baselines alongside UMAP-transform: weighted barycentre and PCA/linear.
+- **Rank of cheap fixes under O(1), frozen originals and a small budget:**
+  1. Weighted kNN barycentre plus a regularised local affine correction, gated by local density.
+  2. Landmark residual correction, only if the residuals are spatially smooth.
+  3. Raising `n_neighbors` at transform time: small gain, over-smooths. umap-learn has no transform-time
+     knob for it.
+  4. Parametric UMAP: still extrapolates outside the build's support.
+- **Flag low support rather than fake precision.** Support is d_k(x) / median d_k(build) from the same kNN
+  query, so it is free. A placement in the low-support tail is drawn as uncertain, or falls back to the
+  barycentre.
+  - Check: d_k ratio vs placement error, the same Spearman test as A22.
