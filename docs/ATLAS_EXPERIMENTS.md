@@ -507,3 +507,23 @@ global shift halves the distance, so TWIN's centroid offset is right there. In z
 removed and what is left is local (16%). The build's bridge + UMAP remove the rest, so in the 3D field no
 offset survives. Consequence for "reconstruction of partially occluded modalities" (299): reconstruct in
 z128 with a local offset, then place, rather than reconstructing in the field. Caveat: raw is 60 chunks.
+
+## 2026-12-20 -- held-out placement with lower repulsion at transform time (A22; AR-6)
+
+`test_heldout_placement.py::test_lower_repulsion_at_transform`, same 438 held-out points, the refit's
+negative_sample_rate / repulsion_strength changed for `transform` only (umap-learn 0.5.9 reads both there).
+
+| nsr | repulsion | recall@15 | sparsest third | rest |
+|---|---|---|---|---|
+| 5 (fit) | 1.0 | 0.547 | 0.401 | 0.620 |
+| 2 | 1.0 | 0.552 | 0.403 | 0.626 |
+| 1 | 1.0 | 0.556 | 0.400 | 0.634 |
+| 5 | 0.5 | 0.550 | 0.398 | 0.626 |
+| 5 | 0.1 | 0.553 | 0.403 | 0.627 |
+| 1 | 0.1 | 0.552 | 0.403 | 0.626 |
+| 0 (attraction only) | 1.0 | 0.551 | 0.401 | 0.626 |
+
+Repulsion is not the bottleneck: the best setting gains 0.009, and the sparsest third stays at 0.40 under
+every setting, even with no repulsion at all. That supports the consult's "lack of support" reading: sparse
+points have too few close build neighbours for any transform-time knob to fix. Remaining candidates:
+parametric UMAP or landmark correction, or accepting it and flagging sparse placements by their kNN distance.
