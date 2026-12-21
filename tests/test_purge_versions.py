@@ -13,6 +13,7 @@ whose chunk is gone) but the index still scores and the vocabulary keeps.
 """
 import pytest
 
+from domvec import graphstore as G
 from domvec import vault as V
 from domvec.graphstore import VERSION_SUFFIX
 from domvec.obsidian.sidecar import search_payload
@@ -30,6 +31,7 @@ def _versions(w, url):
 @pytest.mark.parametrize("planted", [False, True])
 def test_old_slate_versions_are_purged_and_the_slate_stays(tmp_path, monkeypatch, planted):
     monkeypatch.setattr(V, "PLANT_SLATE_AS_PARAGRAPH", [True])        # the addressing they were written under
+    monkeypatch.setattr(G, "KEEP_VERSIONS", [True])  # 258 stopped keeping versions; stores written before it still hold them
     monkeypatch.setattr(Workspace, "PLANT_PURGE_VERSIONS_GRAPH_ONLY", [planted])
     with Workspace(tmp_path / "ws", embedder=_StubEmbedder()) as w:
         w.index_html("<html><body><main><p>quasicrystal tilings of the plane</p></main></body></html>",

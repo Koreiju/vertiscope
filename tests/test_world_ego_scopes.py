@@ -33,6 +33,8 @@ def test_273_open_at_most_and_remembers(monkeypatch):
     went = []
     b = fa._GymBrowser("http://x")
     monkeypatch.setattr(fa, "pages", lambda contains="": ["held"])
+    # open() reads Browser.url for a bot check (2026-12-18); unbound until connect(), so give it a page
+    monkeypatch.setattr(fa, "WebBrowser", type("W", (), {"url": "https://ok.test/"}), raising=False)
     monkeypatch.setattr(b, "go", lambda u: went.append(u) or ({"ok": False} if u == "c" else {"ok": True}))
     assert b.open(["a", "b", "c", "d"], at_most=3) == ["c", "d"] and went == ["a", "b", "c"]   # c failed: still waiting
     assert b.open(["a", "b", "c", "d"], at_most=2) == ["c"] and went[-2:] == ["c", "d"]

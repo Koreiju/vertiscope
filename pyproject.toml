@@ -46,6 +46,10 @@ obsidian = [
     # `domvec/typegen.py` (the sidecar's /typegen): mined types are pydantic
     # models, strict, loaded with model_rebuild -- v2 API.
     "pydantic>=2.0",
+    # the sidecar's agent loop (agent_model/agent_step/agent_tools), the local GGUF model, and kernel completion
+    "smolagents>=1.20",
+    "llama-cpp-python>=0.3",
+    "jedi>=0.19",
 ]
 # The physical stage of scripts/mouse_probe.py only. Everything else about
 # the pointer path is proved without a device.
