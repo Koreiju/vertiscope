@@ -249,6 +249,11 @@ export class TileAtlas {
   private live: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; feats: { x: any; k: number; slot: number }[]; pts: THREE.Points | null; at: number } | null = null;
   liveStats = { added: 0, lastMs: 0 };
   private featCid: string[] = []; private featGone = new Set<number>();
+  /** A22/AR-7: features the server placed with low support (`lo`, k-th build distance past the build's 90th
+   *  percentile) -- the map itself is uncertain there, so they draw faint and small rather than as sure as the rest.
+   *  Planted `__domvecPlantNoLowSupport`: drawn like any other. */
+  featLo = new Set<number>();
+  private isLo(k: number): boolean { return this.featLo.has(k) && !(window as any).__domvecPlantNoLowSupport; }
   /** A changed chunk's old features leave the field (`field_remove`); its new ones follow as a `field_add`.
    *  Planted `__domvecPlantNoFieldRemove`: they stay (a changed chunk shows old and new). */
   removeFeatures(cid: string): number {
@@ -275,11 +280,11 @@ export class TileAtlas {
     this.featCid.push(...list.map((x) => String(x.cid || "")));
     this.featWord.push(...list.map((x) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : ""));
     const text = new Uint8Array(n); text.set(this.featText); const z = new Float32Array(n); if (this.featZ) z.set(this.featZ);
-    list.forEach((x, i) => { text[base + i] = x.k === "t" ? 1 : 0; z[base + i] = 4; });
+    list.forEach((x, i) => { text[base + i] = x.k === "t" ? 1 : 0; z[base + i] = 4; if (x.lo) this.featLo.add(base + i); });
     this.featText = text; this.featZ = z;
     const F = L.feats, size = this.featSize, pos = new Float32Array(F.length * 3), slot = new Float32Array(F.length), sz = new Float32Array(F.length);
     const at = L.at >= 0 ? L.at : this.featPts.length;
-    F.forEach((e, v) => { pos.set(this.toWorld(e.x.y), v * 3); slot[v] = e.slot; sz[v] = Math.min(size * 1.4, Math.max(size / 3, 2.6 * 0.1 / this.frame.half * this.frame.radius)); this.featAt.set(e.k, [at, v]); });
+    F.forEach((e, v) => { pos.set(this.toWorld(e.x.y), v * 3); slot[v] = e.slot; sz[v] = Math.min(size * 1.4, Math.max(size / 3, 2.6 * 0.1 / this.frame.half * this.frame.radius)) * (this.isLo(e.k) ? 0.6 : 1); this.featAt.set(e.k, [at, v]); });
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("slot", new THREE.BufferAttribute(slot, 1));
     g.setAttribute("vis", new THREE.BufferAttribute(new Float32Array(F.length).fill(1), 1)); g.setAttribute("sz", new THREE.BufferAttribute(sz, 1));
@@ -412,7 +417,7 @@ export class TileAtlas {
       const seen = new Set<number>();
       for (let k = 0; k < on.length; k++) if (on[k] && this.featWord[k]) {
         nw++;
-        const op = "1";
+        const op = this.isLo(k) ? "0.5" : "1";
         if (rebuild) { parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;opacity:${op};color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`); continue; }
         let el = this.wordSpans.get(k);
         if (!el) {
