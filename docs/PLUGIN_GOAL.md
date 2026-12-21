@@ -8757,3 +8757,9 @@ Binds here: items 2 and 3 (the atlas's enaction in code, research and diffs: O(d
 > 3. running simple tests in the terminal and building up to larger and more comprehensive tests until you arrive at the end-to-end pipeline, screenshots intermittently to study effects, a full observation of time and latency profiles in the MCP, all of the necessary feedback from the system itself, the design of the code, the code itself, and the intended effects of the design.
 > 4. updating spec network architecture with verbatim adaptively through retrieval and planning and consideration and so on and so forth such that the spec network becomes its own plateaus of interpretants from the unifying verbatim design philosophies and those imbibed by feedback in prompts.
 > 5. A continuous loop, essentially, of this, not forgetting or ignoring the important role that the MCP harness has to play in verification, and the precision of its design drives the precision of the results.
+
+## Addendum 299 a (2026-12-21) - research before code
+
+Binds on the atlas verbatim (299) here; spec-network guidance binds in `Documents/specgraph/docs/GOAL.md`, Addendum (2026-12-21, second).
+
+> let's return to guidance in spec networks and activation atlas verbatim research through existing works and novel syntheses before really diving into the code.
