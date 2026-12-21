@@ -76,7 +76,7 @@ def test_tool_cells_slim_dict_stack_navigation_and_planted():
     emits compact history line, preserves G-421 app_tool mode, and catches planted flag."""
     tool_cells.reset_stacks()
     tool_cells.PLANT_NO_TOOL_CELL[0] = False
-    assert "```tool" in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
+    assert "```tool" not in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT  # ec7a3e5 retired tool fences from the prompt
     assert "```python" in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
 
     # G-421 compatibility: bare `Database` renders `app_tool` mode.

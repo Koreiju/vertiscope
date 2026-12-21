@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ast
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
@@ -48,12 +49,27 @@ class Surface:
     problems: List[str] = field(default_factory=list)
 
 
+def boot_tree() -> ast.Module:
+    """The kernel's globals as one AST: the boot, the vault boot, and domvec.fence_api, which the boot only
+    imports since 073ed36. Class methods are pushed off col 4 so a scan for top-level defs skips them."""
+    from .obsidian import kernel_objects as ko
+    from . import fence_api
+    fa = ast.parse(Path(fence_api.__file__).read_text(encoding="utf-8"))
+    for n in fa.body:
+        if isinstance(n, ast.ClassDef):
+            for b in n.body:
+                if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    b.col_offset = 99
+    tree = ast.parse(ko.boot("http://127.0.0.1:0") + "\n" + ko.vault_boot("/vault", "note.md"))
+    tree.body.extend(fa.body)
+    return tree
+
+
 def kernel_names() -> Dict[str, Set[str]]:
     """Each kernel global the boot defines -> the public members it carries
     (empty set for a plain function)."""
     from .obsidian import kernel_objects as ko
-    src = ko.boot("http://127.0.0.1:0") + "\n" + ko.vault_boot("/vault", "note.md")
-    tree = ast.parse(src)
+    tree = boot_tree()
     classes: Dict[str, Set[str]] = {}
     out: Dict[str, Set[str]] = {}
     for node in ast.walk(tree):

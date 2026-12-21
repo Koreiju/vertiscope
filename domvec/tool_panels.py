@@ -45,8 +45,8 @@ def _sig(fn: ast.FunctionDef, skip_self: bool) -> str:
 
 def _calls() -> Dict[str, List[Tuple[str, str]]]:
     """Kernel global -> [(call as written, purpose)], read from the bootstrap's AST."""
-    from .obsidian import kernel_objects as ko
-    tree = ast.parse(ko.boot("http://127.0.0.1:0") + "\n" + ko.vault_boot("/vault", "note.md"))
+    from .tool_surface import boot_tree
+    tree = boot_tree()
     classes: Dict[str, ast.ClassDef] = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     out: Dict[str, List[Tuple[str, str]]] = {}
     for node in ast.walk(tree):
@@ -59,6 +59,8 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) \
                 and isinstance(node.value.func, ast.Name) and node.value.func.id in classes:
             name = node.targets[0].id
+            if name.startswith("_"):  # private backends (`_TOOLS`) are not a name a cell sees
+                continue
             cls = classes[node.value.func.id]
             rows = []
             for b in cls.body:
