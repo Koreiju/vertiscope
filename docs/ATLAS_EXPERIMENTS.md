@@ -527,3 +527,39 @@ Repulsion is not the bottleneck: the best setting gains 0.009, and the sparsest 
 every setting, even with no repulsion at all. That supports the consult's "lack of support" reading: sparse
 points have too few close build neighbours for any transform-time knob to fix. Remaining candidates:
 parametric UMAP or landmark correction, or accepting it and flagging sparse placements by their kNN distance.
+
+## 2026-12-21 -- placement scored against high-d neighbours, and the low-support flag (A22; AR-7)
+
+`test_heldout_placement.py::test_against_high_d_neighbours_with_baselines`, 438 held out, recall@15 of the
+high-d neighbours:
+
+| placement | all | low-support third | rest |
+|---|---|---|---|
+| umap.transform | 0.436 | 0.385 | 0.462 |
+| full fit (ceiling) | 0.446 | 0.396 | 0.471 |
+| kNN barycentre | 0.273 | 0.162 | 0.329 |
+| PCA-3 linear | 0.118 | 0.058 | 0.147 |
+| planted: shuffled | 0.004 | -- | -- |
+
+Placement is within 0.01 of the full map, which is just as weak in sparse regions, so the shortfall belongs to
+the map, not to `transform`. Both baselines are much worse. Support ratio vs transform error: spearman +0.23.
+
+**The flag** (`atlas/stream.py`, `Atlas.support`):
+- Each placed feature carries `sup` = the k-th (15) build-neighbour distance over the build median.
+- `lo: true` past the build's own 90th percentile (`ATLAS_SUP_TAIL`).
+- It applies to the text words, the image crop and the extra crops.
+- Planted `ATLAS_PLANT_NO_SUPPORT=1`.
+- `tests/test_support_flag.py`, 4 pass.
+
+Choosing the space was a measurement, not a choice. Off-manifold vectors were sampled with the build's
+per-dim spread, then scored against the build's 90th percentile:
+
+| space | build p90 | off-manifold median | off-manifold flagged |
+|---|---|---|---|
+| aligned space | -- | 1.05 | not flagged |
+| ZCA space | -- | 1.04 | not flagged |
+| raw centred | 1.071 | 1.162 | 100% |
+| raw uncentred | -- | -- | 14% |
+
+Not done: the plugin does not yet draw `lo` features as uncertain. The atlas server was down, so the flag
+is live only from its next start.
