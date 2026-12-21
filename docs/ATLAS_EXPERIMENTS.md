@@ -471,3 +471,21 @@ The global offset does not help: its norm (0.59) is small beside the per-chunk r
 field has no single gap direction to subtract -- the gap is local. Both predictors beat the null; a
 reconstruction worth keeping would need a LOCAL offset (per neighbourhood), which is the next thing to test,
 not a reason to adopt TWIN's global form.
+
+## 2026-12-20 -- masked modality: per-neighbourhood offset (A23; AR-2 follow-up)
+
+Same file and folds. Offset = mean (image - text) over the k training chunks nearest in text position.
+
+| k | median distance | vs text alone 2.906 | chunks won |
+|---|---|---|---|
+| 5 | 2.875 | -1.1% | 51.3% |
+| 10 | 2.917 | +0.3% | 51.4% |
+| 25 | 3.020 | +3.9% | 50.7% |
+| 50 | 3.035 | +4.4% | 49.7% |
+| planted: k=10 random neighbours | 2.992 | +2.9% | -- |
+
+Neighbours carry some signal (real beats random, 2.917 vs 2.992), but no offset, global or local, reconstructs
+the image centroid meaningfully better than the text centroid alone. In this 3D field the text position IS
+the best estimate of where its images are; the ~2.9 residual is not a learnable shift. The test now guards
+the negative result (fails if a local offset ever gains >5%). Open: whether the same holds in the 2048-d
+space before UMAP, where an offset could survive that the projection erased.
