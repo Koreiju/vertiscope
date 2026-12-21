@@ -152,6 +152,8 @@ def _parser_before_the_heading_fix(lines):
             label = label[4:].strip()
         elif kind is WidgetKind.INPUT and label.startswith("[ "):
             label = label[2:].strip("] ").strip()
+        elif kind is WidgetKind.INPUT and not label.startswith(("[", "#")):
+            kind = WidgetKind.TEXT  # the wrapped-value rule, which is not what this arm plants (headings stay broken)
         widgets.append(Widget(line=len(widgets), kind=kind, label=label,
                               address=line.address, depth=line.depth))
     return widgets

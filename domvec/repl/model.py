@@ -275,6 +275,10 @@ class Document:
                     label = label[4:].strip()
                 elif kind is WidgetKind.INPUT and label.startswith("[ "):
                     label = label[2:].strip("] ").strip()
+                elif kind is WidgetKind.INPUT and not label.startswith("["):
+                    # a long value wrapped past the window: its later parts carry the input's address but
+                    # no field mark, and repainted as "[ ] <part>" (archive.org's JSON value, 2 lines)
+                    kind = WidgetKind.TEXT
                 widgets.append(Widget(
                     line=len(widgets), kind=kind, label=label,
                     address=address, depth=line.depth,
