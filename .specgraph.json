@@ -1,6 +1,6 @@
 {
   "name": "domvec",
-  "requirement_ids": "\\b[GMDPRSTLX]-\\d{1,3}\\b|(?<![\\w-])A(?:1?\\d|20)(?![\\w-])",
+  "requirement_ids": "\\b[GMDPRSTLX]-\\d{1,3}\\b|(?<![\\w-])A\\d{1,2}(?![\\w-])",
   "intent": [
     {
       "doc": "docs/PLUGIN_GOAL.md",
@@ -62,7 +62,7 @@
       "glob": "../activation-atlas/tests/test_*.py",
       "label": "atlas test",
       "verdict": "named",
-      "ids": "(?<![\\w-])A(?:1?\\d|20)(?![\\w-])"
+      "ids": "(?<![\\w-])A\\d{1,2}(?![\\w-])"
     }
   ],
   "code": [

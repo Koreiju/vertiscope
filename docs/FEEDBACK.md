@@ -40,6 +40,7 @@ Built 2026-12-20 on the user's request (298 i). This first pass covers the atlas
 | A18 | **Quality is judged by the user's eye** on screenshots: fine, distinct features. A coarse mosaic and a colour wash are both rejected. | 262, 297 b, 298 i | — |
 | A19 | **Research before method,** with a time profile per method, and agy agents doing part of the work. | 287, 288, 292, 259 | — |
 | A20 | **Out of scope for now:** dreams and steering. They are parked, not refused. | 298 f, 298 i | 298 d/e (dream link) wait; "yes to steering" (298 i) waits |
+| A21 | **Interpolants keep the originals:** a midpoint between a chunk's text and image features is a new, flagged artifact naming its parents; no original sample is edited (ATLAS_INTERPRETANTS I-2). Steering readings (I-5, I-6) stay parked under A20 until the user rules. | 299 | `atlas/interp.py` + `tests/test_interp.py` (pure; not yet drawn in the live field) |
 
 ## B. Where my recent work diverged from this (my audit, against the table)
 
