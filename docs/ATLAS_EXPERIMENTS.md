@@ -454,3 +454,20 @@ Corpus balance is still the dominant visual: Christmas/recipe features fill the 
 Spearman(sparsity, recall) = -0.465: SPARSE points place worse, dense ones better -- the opposite of the
 repulsion-effect prediction for this build. About half of a new point's true neighbourhood is recovered;
 the rest is the cost of not refitting. 2 passed, 70 s, CPU only.
+
+## 2026-12-20 -- masked modality: TWIN-style offset vs text alone (A23; ATLAS_RESEARCH_299 AR-2)
+
+`activation-atlas/tests/test_twin_offset.py`, 1,148 chunks with both modalities, 5-fold by chunk (offset
+learned on 4 folds, scored on the 5th), distances in the served 3D field.
+
+| arm | median distance to true image centroid |
+|---|---|
+| text centroid alone (A23 baseline) | 2.906 |
+| text + mean text->image offset (TWIN-style) | 2.940 (wins on 48.3% of chunks) |
+| shuffled null (200) | 4.414 (p5 4.299) |
+| planted: offset with wrong sign | 2.968 |
+
+The global offset does not help: its norm (0.59) is small beside the per-chunk residual (~2.9), so this
+field has no single gap direction to subtract -- the gap is local. Both predictors beat the null; a
+reconstruction worth keeping would need a LOCAL offset (per neighbourhood), which is the next thing to test,
+not a reason to adopt TWIN's global form.
