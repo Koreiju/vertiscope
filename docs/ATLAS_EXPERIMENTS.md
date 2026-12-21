@@ -489,3 +489,21 @@ the image centroid meaningfully better than the text centroid alone. In this 3D 
 the best estimate of where its images are; the ~2.9 residual is not a learnable shift. The test now guards
 the negative result (fails if a local offset ever gains >5%). Open: whether the same holds in the 2048-d
 space before UMAP, where an offset could survive that the projection erased.
+
+## 2026-12-20 -- masked modality offsets BEFORE the projection (A23; AR-2)
+
+`activation-atlas/tests/test_offset_highdim.py`, 5-fold by chunk, local k=5. Distances are per space, not comparable across rows.
+
+| space | chunks | text alone | global offset | local offset | shuffled null | chunks won (g / l) |
+|---|---|---|---|---|---|---|
+| z128 (PCA of served features) | 1,148 | 0.780 | 0.772 (-1%) | 0.657 (-16%) | 1.185 | 60% / 74% |
+| raw 2048-d, L2-normed, unaligned | 60 | 0.922 | 0.499 (-46%) | 0.523 (-43%) | 0.932 | 100% / 100% |
+| 3D field (earlier entries) | 1,148 | 2.906 | 2.940 (+1%) | 2.875 (-1%) | 4.414 | 48% / 51% |
+
+Planted wrong-sign arm is worse than text alone in both spaces (4 passed).
+
+Reading: in the raw space the modality gap dominates -- text alone is AT the null (0.922 vs 0.932), and one
+global shift halves the distance, so TWIN's centroid offset is right there. In z128 the gap is partly
+removed and what is left is local (16%). The build's bridge + UMAP remove the rest, so in the 3D field no
+offset survives. Consequence for "reconstruction of partially occluded modalities" (299): reconstruct in
+z128 with a local offset, then place, rather than reconstructing in the field. Caveat: raw is 60 chunks.
