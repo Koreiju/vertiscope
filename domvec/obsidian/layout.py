@@ -2776,7 +2776,7 @@ def place_projected(workspace, cids, proj) -> Dict:
                 if c in got_pos:
                     known[c] = [float(v) for v in got_pos[c][:3]]
                 if c in got_hsv:
-                    known_hsv[c] = [float(v) for v in got_hsv[c]]
+                    known_hsv[c] = [None if v is None else float(v) for v in got_hsv[c]]  # 6..9 are null by design (b863985)
             timing["placed_in_page"] = sum(1 for i in fresh if meta[i].cid in got_pos)
         else:
             where, colour = projection.place(

@@ -64,7 +64,7 @@ def _index(freq_order, emb_order, dim=8):
 
 
 def test_the_semantic_factor_follows_the_chunk_not_the_row():
-    cids = ["a", "b", "c", "d", "e", "f"]
+    cids = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]  # words: a one-letter token is no lexical match
     idx = _index(cids, list(reversed(cids)))       # the orders disagree
     for target in cids:
         hits = idx.search("meaning of " + target, k=1)
