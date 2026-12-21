@@ -20,6 +20,7 @@ completely normal.
 """
 
 import glob
+from pathlib import Path
 import io
 import random
 
@@ -30,7 +31,7 @@ from domvec.address import ContentAddress, url_steps
 from domvec.stream import StreamingScan
 from domvec.trie import AddressTrie
 
-FIXTURES = sorted(glob.glob("tests/fixtures/*.html"))
+FIXTURES = sorted(glob.glob(str(Path(__file__).resolve().parent / "fixtures" / "*.html")))  # absolute: a test that chdir'd broke 162 of these
 
 
 def _walk_urls(trie):

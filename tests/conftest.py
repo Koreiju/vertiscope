@@ -48,14 +48,15 @@ def _plant_flags_restored(request):
     """A test that flips a planted flag in place (`FLAG[0] = True`) and misses its reset poisons
     every later test in the run. Restore it and fail THIS test, so the leak is named where it happens
     (2026-12-21: ~160 render/reading-order tests failed only after some earlier file)."""
-    before = _plant_flags()
+    before, cwd = _plant_flags(), __import__("os").getcwd()
     yield
     leaked = []
+    if __import__("os").getcwd() != cwd:  # 162 fixture-path failures came from a test that chdir'd and stayed
+        leaked.append("cwd left at %s" % __import__("os").getcwd()); __import__("os").chdir(cwd)
     for owner, name, obj, snap in before:
-        now = vars(owner).get(name)
-        if now is not obj:
-            setattr(owner, name, obj); leaked.append("%s.%s rebound" % (getattr(owner, "__name__", owner), name))
+        # a rebound flag is monkeypatch's (undone after this teardown, 55 false reports on 2026-12-21): only an
+        # in-place flip of the ORIGINAL list is a leak nothing else will undo
         if obj != snap:
             obj[:] = snap; leaked.append("%s.%s left %r" % (getattr(owner, "__name__", owner), name, list(obj)))
     if leaked:
-        pytest.fail("planted flag not restored: " + "; ".join(leaked), pytrace=False)
+        pytest.fail("global state not restored: " + "; ".join(leaked), pytrace=False)

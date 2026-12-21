@@ -37,7 +37,7 @@ from domvec.markdown import render_trie
 from domvec.stream import StreamingScan
 from domvec.trie import trie_doc_pos
 
-FIXTURES = sorted(glob.glob("tests/fixtures/*.html"))
+FIXTURES = sorted(glob.glob(str(Path(__file__).resolve().parent / "fixtures" / "*.html")))  # absolute: a test that chdir'd broke 162 of these
 
 
 def _reading_positions(html, url, window=1200, prose_only=False):

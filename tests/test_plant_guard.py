@@ -25,6 +25,13 @@ def test_planted_in_place_leak_is_caught_and_restored():
     assert graphstore.PLANT_LEAD_IN_PYTHON == was
 
 
+def test_planted_chdir_leak_is_caught_and_restored(tmp_path):
+    import os
+    here = os.getcwd()
+    e = _run_guard(lambda: os.chdir(tmp_path))
+    assert "cwd left at" in str(e.value) and os.getcwd() == here
+
+
 def test_clean_test_passes_the_guard():
     gen = conftest._plant_flags_restored.__wrapped__(None)
     next(gen)
