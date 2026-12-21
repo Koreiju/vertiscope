@@ -100,3 +100,15 @@ original") is a guard on the originals.
 existing duty cap: yield when the GPU is busy (A24, nvidia-ml-py).
 - Implied test: frame-time p95 of a GPU load with the atlas idle vs streaming.
 - That measurement is owed and has not been taken.
+
+## AR-6 Consult: DeepSeek (chat.deepseek.com, 2026-12-20), on AR-1/AR-2 results
+
+Advice from another model, not evidence; each point names the test that would check it.
+- Why the offset vanishes: UMAP keeps local kNN structure only; a rank-one global offset has no 3D analogue,
+  and the MNN bridge already encodes the correspondence. Cites "The Geometry of Compromise" (arXiv 2604.00279:
+  removing the centroid gap is superficial) and "One Geometry, Different Outcomes" (arXiv 2609.36101).
+- PCA-128 reconstruct-then-`transform`: a sound baseline, not principled. Check: held-out cross-modal 15-NN
+  in z128 BEFORE placement; fit PCA jointly on paired data.
+- Sparse points placing worse is a different failure from repulsion (lack of support, not periphery
+  push). Cheap fixes, each testable on test_heldout_placement: (a) lower negative-sampling/repulsion at
+  transform time (reported in arXiv 2606.04451), (b) parametric UMAP, (c) landmark residual correction.
