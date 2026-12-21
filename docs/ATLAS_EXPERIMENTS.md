@@ -410,3 +410,32 @@ Not swapped live; fill not yet scored. Verdict: K=3 is a weak lever for fill.
 into 54 images, up to 12 chunks on one crop); r1 measured ~103 copies stacked at distance 0, so the field loses
 almost no coverage. Planted arm: `ATLAS_DUP_IMAGES=1` keeps every copy. Not yet: shifted crops of the same
 file (~29) stay; the live stream between rebuilds does not apply the rule; fill not re-measured; not live.
+
+## 2026-12-21 -- the atlas end to end, measured through the harness (PLUGIN_GOAL 299)
+
+The atlas server now keeps a profile ring (`GET /atlas/carter3d/profile`: each `/chunk` call's phases, every field
+emit with its chunk and feature count), and the domvec harness's `pipeline_profile` folds it in as an `atlas`
+stage, reset at the start of the same run.
+
+| Run (pipeline_profile) | chunks captured | total p50 / p95 ms | capture p50 / p95 ms | project p50 / p95 ms | features touched |
+|---|---|---|---|---|---|
+| Radix_tree, navigate + 6 scrolls | 119 | 92.1 / 227.9 | 53.2 / 137.3 | 12.5 / 32.5 | 303 added, 0 removed (76 chunks) |
+| Trie, navigate + 6 scrolls | 102 | 98.0 / 223.0 | 54.4 / 112.8 | 12.2 / 80.7 | 385 added, 0 removed (97 chunks) |
+| **Null arm**: same page, no navigation, no scroll | 0 | -- | -- | -- | 0 |
+
+**One DOM mutation** (a paragraph's text replaced in the browser cell, A22):
+- Radix_tree: exactly one chunk captured (56 ms; capture 26 ms), 4 features added for it, none removed anywhere;
+  field size unchanged (8,158).
+- Trie: no chunk feature moved within 15 s, but the graph re-sent **28 `path:` nodes** for capture (2.4 s of model
+  time). Field features stay O(delta); capture work does not. Open: `chunksIntoAtlas` re-asks path nodes after the
+  graph re-adds them.
+- The mutated paragraph's OLD chunk keeps its features until the next `field_sync`.
+
+**Masked modality** (A23, no GPU, on the served field): across 1,148 chunks with both modalities, text features sit a median
+2.91 from their own image features vs 4.45 for a shuffled pairing (ratio 0.65; null 5th percentile 4.32).
+
+**Screenshots** (build_analytics/): `app_20261220_221357.png` (Radix page placed; status line showed
+`TypeError: float() argument must be a string or a real number` with 1 chunk, 0 placed: an open defect);
+`app_20261220_221447.png` (Trie page placed among the existing features; Christmas and recipe originals unmoved);
+`app_20261220_221524.png` (after the Trie mutation: graph 158 -> 186 nodes, the 28 re-sent path nodes; field unchanged).
+Corpus balance is still the dominant visual: Christmas/recipe features fill the centre.

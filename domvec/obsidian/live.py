@@ -748,6 +748,7 @@ class Live:
             self.get("/profile?reset=1")
         except Exception:                           # noqa: BLE001
             pass
+        atlas_profile(reset=True)  # PLUGIN_GOAL 299 / A22: the atlas stage is timed in the same run
 
         if url:
             self.act("navigate", url)
@@ -801,6 +802,7 @@ class Live:
 
         return {
             "page": url or "(current)",
+            "atlas": atlas_summary(atlas_profile()),
             "pane": pane.get("summary"),
             "sidecar": {
                 "captures": ring("capture", "total"),
@@ -1052,3 +1054,47 @@ class Live:
             out["app"] = {"error": str(exc)[:160]}
         out["lag"] = self._summarize_lag(side_lag, rend_lag)
         return out
+
+ATLAS_PROFILE_URL = "http://127.0.0.1:8891/atlas/carter3d/profile"
+
+
+def atlas_profile(reset: bool = False) -> Dict:
+    """The atlas stream server's own record (PLUGIN_GOAL 299 / A22): each /chunk call's phases and every field
+    feature it emitted. Down -> {"error": ...}: the atlas stage is then reported as absent, never as zero."""
+    import json as _json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(ATLAS_PROFILE_URL + ("?reset=1" if reset else ""), timeout=5) as r:
+            return _json.loads(r.read().decode("utf-8"))
+    except Exception as exc:                        # noqa: BLE001
+        return {"error": str(exc)[:160]}
+
+
+def atlas_summary(prof: Dict) -> Dict:
+    """Percentiles per atlas phase over the chunks that were really captured (cache hits are the null arm's
+    signature and are counted apart), and the field features touched per chunk: O(delta) means a run touches
+    only the chunks that changed, and each of them only its own features."""
+    if "error" in prof:
+        return {"absent": prof["error"]}
+
+    def pct(v, q):
+        v = sorted(x for x in v if isinstance(x, (int, float)))
+        return v[min(len(v) - 1, int(q * (len(v) - 1)))] if v else None
+
+    rows = prof.get("chunk") or []
+    live = [r for r in rows if not r.get("cached") and not r.get("error")]
+    phases = sorted({k for r in live for k in (r.get("ms") or {})})
+    by_cid: Dict[str, Dict[str, int]] = {}
+    for f in prof.get("field") or []:
+        e = by_cid.setdefault(str(f.get("cid")), {"added": 0, "removed": 0})
+        e["added" if f.get("kind") == "field_add" else "removed"] += int(f.get("n") or 0)
+    return {
+        "chunks": len(rows), "captured": len(live), "cached": sum(1 for r in rows if r.get("cached")),
+        "errors": sum(1 for r in rows if r.get("error")),
+        "total_ms": {"p50": pct([r.get("total_ms") for r in live], .5), "p95": pct([r.get("total_ms") for r in live], .95)},
+        "phases_ms": {k: {"p50": pct([(r.get("ms") or {}).get(k) for r in live], .5),
+                          "p95": pct([(r.get("ms") or {}).get(k) for r in live], .95)} for k in phases},
+        "features_touched": sum(e["added"] + e["removed"] for e in by_cid.values()),
+        "chunks_touched": len(by_cid), "field_size": prof.get("features"),
+        "per_chunk_top": dict(sorted(by_cid.items(), key=lambda kv: -(kv[1]["added"] + kv[1]["removed"]))[:10]),
+    }
