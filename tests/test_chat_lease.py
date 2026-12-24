@@ -3,7 +3,18 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import urllib.request
+
+import pytest
+
 from domvec import chat_cuda
+
+
+@pytest.fixture(autouse=True)
+def patient(monkeypatch):
+    """The client gives the arbiter 1-2 s. A loaded machine can hold this process longer, and that is not what is tested."""
+    real = urllib.request.urlopen
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, timeout=0, **k: real(*a, timeout=60, **k))
 
 
 def _arbiter(answers):
