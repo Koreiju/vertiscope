@@ -1371,7 +1371,7 @@ export class PlaneDesk {
           if (item.path === COCKPIT_PATH) continue;
           const vw = this.viewOf(item.path);
           const txt = vw?.editor ? vw.editor.getValue() : "";
-          if (txt) pyByPath.set(item.path, extractNotePyDefsRefs(txt));
+          if (txt) pyByPath.set(item.path, extractNotePyDefsRefs(txt, !(window as any).__domvecPlantNoToolLinks));
         }
         for (let i = 0; i < open.length; i++) {
           const a = open[i].path, pa = pyByPath.get(a);

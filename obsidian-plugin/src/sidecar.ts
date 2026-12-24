@@ -135,6 +135,11 @@ export class Sidecar {
     return base ? `${base}${path}` : null;
   }
 
+  /** The kernel's tools, name -> panel markdown (G-516). */
+  async toolPanels(): Promise<Record<string, string> | null> {
+    return (await this.get<any>("/tool_panel"))?.panels || null;
+  }
+
   private async get<T>(path: string): Promise<T | null> {
     const url = this.url(path);
     if (!url) return null;

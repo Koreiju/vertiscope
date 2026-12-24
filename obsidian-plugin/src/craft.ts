@@ -41,7 +41,7 @@ import { COCKPIT_PATH } from "./cockpit";
 import { PLANE_FOLDER } from "./planepanels";
 import { dominatedBy } from "./dominance";
 import { parseInternalMdLinks, titleOfNote } from "./egolinks";
-import { extractNotePyDefsRefs } from "./fencecode";
+import { extractNotePyDefsRefs, toolNamesOf } from "./fencecode";
 /** Where the live checks write their scratch notes. */
 export const CHECKS_FOLDER = "domvec-checks";
 
@@ -461,6 +461,7 @@ export class Craft {
       this.builtDuringRun = run;
       let keptOff = 0;
       const notePyDefs = new Map<string, { noteId: string; cellByDef: Map<string, string>; cellRefs: { cid: string; refs: Set<string> }[] }>();
+      const toolDefs: [string, { noteId: string; cellByDef: Map<string, string>; cellRefs: { cid: string; refs: Set<string> }[] }][] = [];
       for (const f of app.vault.getMarkdownFiles()) {
         if (f.path === COCKPIT_PATH) continue;
         const isCheckScratch = this.isCheckScratch(f.path);
@@ -480,7 +481,7 @@ export class Craft {
         const pyFences = allFences.filter((x) => PY.test(x.lang));
         const specialFences = allFences.filter((x) => /^(python|py|python3|browser|chat|tool|agent)$/i.test(x.lang));
         const ran = pyFences.length > 0 && /^\s*<!--\s*nb-output\s/m.test(text);
-        if (!slate && !ran && !onPlane) continue;
+        if (!slate && !ran && !onPlane && kind !== "tool") continue;
         const id = "craft:" + f.path;
         const noteLabel = titleOfNote(f.path, text) || f.basename;
         const note: CraftNode = { id, kind: "note", path: f.path, line: -1, label: noteLabel, local: { x: 0, y: 0, z: 0 } };
@@ -546,6 +547,10 @@ export class Craft {
           steps.push({ id: cid, line: x.openLine });
         });
         // Record Python `defs` and `refs` per cell for intra-note & cross-note variable dependency edges (`G-448`, `G-451`).
+        if (kind === "tool" && !(window as any).__domvecPlantNoToolLinks) {  // G-516: a cell that reads a tool's name hangs on its card
+          const names = allFences.filter((x) => x.lang.toLowerCase() === "pyi").flatMap((x) => toolNamesOf(x.body));
+          toolDefs.push([f.path, { noteId: id, cellByDef: new Map(names.map((n) => [n, id] as [string, string])), cellRefs: [] }]);
+        }
         if (pyFences.length) {
           const pyInfo = extractNotePyDefsRefs(text);
           const cellByDef = new Map<string, string>();
@@ -690,6 +695,7 @@ export class Craft {
       // Intra-note and cross-notebook Python `defs -> refs` dependency edges (`G-448`, `G-451`).
       if (!(window as any).__domvecPlantNoCrossVarLinks) {
         const globalDefCell = new Map<string, { path: string; cid: string }>();
+        for (const [p, info] of toolDefs) notePyDefs.set(p, info);  // last: a notebook's own `notes = ...` wins over the tool
         for (const [p, info] of notePyDefs.entries()) {
           for (const [v, cid] of info.cellByDef.entries()) {
             if (!globalDefCell.has(v)) globalDefCell.set(v, { path: p, cid });

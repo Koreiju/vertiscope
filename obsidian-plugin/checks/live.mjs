@@ -14284,6 +14284,50 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-516",
+      asks: "the code tools stand on the ego as cards (PLUGIN_GOAL 301 a): each is linked in domvec/ego.md under ## Code tools and is a node of the craft; its calls are the kernel's, in a fence nothing runs; a notebook that reads browser is linked to the browser card in the 3D craft and on the plane, and a notebook that binds its own notes is not linked to the notes card. Planted: tool cards name nothing, so neither line is drawn",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const until = async (f, n = 60) => { for (let i = 0; i < n; i++) { const v = f(); if (v) return v; await sleep(250); } return f(); };
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
+          const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk, craft = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view?.craft;
+          if (!craft) return { error: "no craft" };
+          const tool = "domvec/tools/browser tool.md", note = "domvec-checks/g516 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const egoFile = app.vault.getAbstractFileByPath("domvec/ego.md");
+          const keepEgo = await app.vault.read(egoFile), wasOpen = !!desk.panelOf(tool);
+          window.__domvecPlantNoToolLinks = ${planted};
+          try {
+            const paths = app.vault.getMarkdownFiles().map((f) => f.path).filter((p) => p.startsWith("domvec/tools/"));
+            const cp = pl.cockpit, ego = cp.view()?.editor ? cp.view().editor.getValue() : keepEgo;
+            const at = ego.indexOf("## Code tools"), listed = paths.filter((p) => at >= 0 && ego.indexOf("(" + encodeURI(p) + ")") > at);
+            const text = await app.vault.read(app.vault.getAbstractFileByPath(tool));
+            await desk.create("notebook", { path: note, text: F + "python" + NL + "page = browser.url" + NL + "notes = [1]" + NL + "len(notes)" + NL + F + NL });
+            await desk.open(app.vault.getAbstractFileByPath(tool));
+            await until(() => desk.panelOf(tool) && desk.viewOf(note)?.editor);
+            desk.drawLinks();
+            const pair = (x, y) => (desk.linkStats.pairs || []).some((q) => q.includes(x) && q.includes(y));
+            const n0 = craft.stats.builds; craft.dirty();
+            await until(() => craft.stats.builds > n0 && craft.allNodes.some((n) => n.path === note));
+            const edge = (x, y) => craft.allEdges.some((e) => (e.a === "craft:" + x && e.b === "craft:" + y) || (e.a === "craft:" + y && e.b === "craft:" + x));
+            return { cards: paths.length, listed: listed.length, nodes: paths.filter((p) => craft.allNodes.some((n) => n.id === "craft:" + p)).length,
+              calls: text.includes(F + "pyi" + NL + "browser."), runnable: new RegExp(F + "python").test(text),
+              plane: pair(note, tool), craft: edge(note, tool), own_notes: edge(note, "domvec/tools/notes tool.md") };
+          } finally {
+            window.__domvecPlantNoToolLinks = false;
+            try { desk.closePath(note); if (!wasOpen) desk.closePath(tool); } catch {}
+            const g = app.vault.getAbstractFileByPath(note); if (g) await app.vault.delete(g).catch(() => 0);
+            craft.dirty();
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const ok = !!clean && clean.cards >= 8 && clean.listed === clean.cards && clean.nodes === clean.cards && clean.calls && !clean.runnable
+          && clean.plane && clean.craft && !clean.own_notes;
+        const caught = !!planted && planted.nodes === planted.cards && !planted.plane && !planted.craft;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-447",
       asks: "fence-adaptive VS Code editor tools and clean single-row fence toolbar in markdown layout (PLUGIN_GOAL 200 e, 133): fence buttons sit on one non-overlapping row with language flair hidden; inside ```python fences, completions resolve installed modules ('from network' -> 'networkx'), cross-cell functions, and app tools, goto jumps across fences, and prose outside fences returns null; planted (__domvecPlantNoFenceVscode) disables fence tools",
       async run() {

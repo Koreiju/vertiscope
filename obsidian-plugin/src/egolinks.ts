@@ -14,7 +14,8 @@ export type EgoCellHeading =
   | "Browser cells"
   | "Terminal cells"
   | "Chat cells"
-  | "Markdown cells";
+  | "Markdown cells"
+  | "Code tools";
 
 const ALL_HEADINGS: readonly EgoCellHeading[] = [
   "Code cells",
@@ -22,6 +23,7 @@ const ALL_HEADINGS: readonly EgoCellHeading[] = [
   "Terminal cells",
   "Chat cells",
   "Markdown cells",
+  "Code tools",
 ];
 
 const NL = "\n";
@@ -37,6 +39,7 @@ export function classifyCellHeading(path: string, text: string): EgoCellHeading 
   if (np === "domvec/browser.md" || /^domvec\/browser\s+\d+\.md$/.test(np)) return "Browser cells";
   const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text || "");
   const fm = fmMatch ? fmMatch[1] : "";
+  if (/^\s*domvec\s*:\s*tool\s*$/m.test(fm)) return "Code tools";
   if (/^\s*domvec\s*:\s*terminal\s*$/m.test(fm)) return "Terminal cells";
   if (/^\s*domvec\s*:\s*chat\s*$/m.test(fm)) return "Chat cells";
   if (/^\s*(`{3,}|~{3,})\s*browser\b/im.test(text || "")) return "Browser cells";

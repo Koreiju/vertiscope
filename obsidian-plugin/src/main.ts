@@ -20,6 +20,7 @@
 
 import { RunControl } from "./runcontrol";
 import { mdLink } from "./egolinks";
+import { TOOLS_FOLDER, syncToolCards } from "./toolcards";
 import { UBLOCK_SHIM } from "./ublockshim";
 import { profiler } from "./profile";
 import {
@@ -348,6 +349,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.toolRun = new ToolRun(this.app, (req) => this.onRunFence(req),
       (p) => !!this.desk.panelOf(p) || this.markdownLeaves().some((l) => (l.view as any)?.file?.path === p));
     this.app.workspace.onLayoutReady(() => void this.toolRun.build());
+    // G-516: the code tools stand on the ego as cards -- made once, then kept to what the kernel can do.
+    this.app.workspace.onLayoutReady(() => void this.toolCards());
+    this.addCommand({ id: "domvec-tool-cards", name: "Put the code tools on the ego graph", callback: () => { void this.toolCards(true); } });
     this.registerEvent(this.app.vault.on("modify", (f: any) => { if (f instanceof TFile) void this.toolRun.onModify(f); }));
     this.registerEvent(this.app.vault.on("create", (f: any) => { if (f instanceof TFile) void this.toolRun.onModify(f); }));
     const onView = (e: any) => this.toolRun.onView(String(e?.detail?.tool || ""), String(e?.detail?.url || ""));
@@ -1778,6 +1782,17 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   marks!: NoteMarks;
+
+  /** The tool cards, once the sidecar can say what the kernel holds; `all` puts every tool back. */
+  async toolCards(all = false): Promise<string[]> {
+    for (let i = 0; i < 60; i++) {
+      const got = await this.sidecar.toolPanels();
+      if (got) return syncToolCards(this.app, this.desk, got, all || !this.app.vault.getAbstractFileByPath(TOOLS_FOLDER));
+      await new Promise((r) => window.setTimeout(r, 5000));
+      if ((window as any).__domvecPlane && (window as any).__domvecPlane !== this.desk) return [];  // reloaded meanwhile
+    }
+    return [];
+  }
 
   onunload() {
     // The craft global names THIS instance's craft or a dead one's: either

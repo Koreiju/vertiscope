@@ -143,7 +143,15 @@ const PY_KEYWORDS_AND_BUILTINS = new Set([
 ]);
 
 /** Fast static extraction of top-level Python `defs` and external `refs` across a note's fences (`G-448`, `G-451`). */
-export function extractNotePyDefsRefs(markdownText: string): {
+/** The tools a tool card names: the head of each line of its `pyi` fence, and its capital spelling (255). */
+export function toolNamesOf(body: string): string[] {
+  const heads = new Set([...body.matchAll(/^([A-Za-z_]\w*)(?=[.(])/gm)].map((m) => m[1]));
+  return [...new Set([...heads].flatMap((h) => [h, h[0].toUpperCase() + h.slice(1)]))];
+}
+
+/** `tools`: a tool card defines the names it lists, so a note that reads one is linked to it. Never asked for by
+ *  auto-run, which runs what a definition reaches. */
+export function extractNotePyDefsRefs(markdownText: string, tools = false): {
   defs: Set<string>;
   refs: Set<string>;
   perCell: { openLine: number; defs: Set<string>; refs: Set<string> }[];
@@ -152,6 +160,7 @@ export function extractNotePyDefsRefs(markdownText: string): {
   const allReads = new Set<string>();
   const perCell: { openLine: number; defs: Set<string>; refs: Set<string> }[] = [];
   for (const f of findFences(markdownText || "")) {
+    if (tools && f.lang.toLowerCase() === "pyi") for (const n of toolNamesOf(f.body)) allDefs.add(n);
     if (!isPythonLang(f.lang)) continue;
     const cDefs = new Set<string>();
     const cReads = new Set<string>();
