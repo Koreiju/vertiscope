@@ -14238,6 +14238,7 @@ export function makeChecks(env) {
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk, cp = pl.cockpit;
           const egoFile = app.vault.getAbstractFileByPath("domvec/ego.md");
           const keepEgo = await app.vault.read(egoFile);
+          const egoWas = !!cp.card?.isConnected;
           desk.plantNoEgoAttach = ${planted};
           const name = "g446 lone " + (${planted} ? "p " : "c ") + Date.now().toString(36);
           const path = "domvec/graph/" + name + ".md";
@@ -14270,6 +14271,7 @@ export function makeChecks(env) {
             };
           } finally {
             desk.plantNoEgoAttach = false;
+            if (!egoWas) cp.undock(true);        // the ego card this check opened goes with it
             try { desk.closePath(path); } catch {}
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
             if (cp.view()?.editor) cp.view().editor.setValue(keepEgo);

@@ -980,40 +980,50 @@ export class Craft {
       }
       const overlaps = () => { let c = 0; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const dx = (P[j].x - P[i].x) / AX, dy = (P[j].y - P[i].y) / AY, dz = flat ? 0 : (P[j].z - P[i].z) / AZ; if (norm(dx, dy, dz) < 1) c++; } return c; };
       const before = overlaps();
+      const N = P.length;
+      const X = Float64Array.from(P, (p) => p.x), Y = Float64Array.from(P, (p) => p.y), Z = Float64Array.from(P, (p) => p.z);
+      const FX = new Float64Array(N), FY = new Float64Array(N), FZ = new Float64Array(N);
       let it = 0;
       for (; it < 300; it++) {
-        const F = P.map(() => ({ x: 0, y: 0, z: 0 }));
+        FX.fill(0); FY.fill(0); FZ.fill(0);
         let hit = 0;
-        for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-          let dx = (P[j].x - P[i].x) / AX, dy = (P[j].y - P[i].y) / AY, dz = flat ? 0 : (P[j].z - P[i].z) / AZ;
+        for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+          // Far on one axis is far: no norm here is below its largest component, so most pairs end on a
+          // subtraction. Without this a rebuild blocked the app 310 ms at 142 nodes (2026-12-23); same places out.
+          let dy = (Y[j] - Y[i]) / AY; if (dy >= 1.15 || dy <= -1.15) continue;
+          let dx = (X[j] - X[i]) / AX; if (dx >= 1.15 || dx <= -1.15) continue;
+          let dz = flat ? 0 : (Z[j] - Z[i]) / AZ; if (dz >= 1.15 || dz <= -1.15) continue;
+          const x2 = dx * dx, y2 = dy * dy;   // the norm's square (or fourth power) before any root; 1.16 leaves the exact test to `d`
+          if (box ? x2 * x2 + y2 * y2 > 1.16 * 1.16 * 1.16 * 1.16 : x2 + y2 + dz * dz > 1.16 * 1.16) continue;
           let d = norm(dx, dy, dz);
           if (d >= 1.15) continue;   // pushed to a MARGIN past touching: at 1.0 the home spring held them just inside
           if (d < 1) hit++;
           if (d < 1e-6) { const a = (i * 2.399 + j) % (2 * Math.PI); dx = Math.cos(a); dy = Math.sin(a); dz = 0; d = 1e-6; }
           const push = (1.15 - d) * 0.5;
           const ux = dx / Math.max(d, 1e-6), uy = dy / Math.max(d, 1e-6), uz = dz / Math.max(d, 1e-6);
-          F[i].x -= ux * push * AX; F[i].y -= uy * push * AY; F[i].z -= uz * push * AZ;
-          F[j].x += ux * push * AX; F[j].y += uy * push * AY; F[j].z += uz * push * AZ;
+          FX[i] -= ux * push * AX; FY[i] -= uy * push * AY; FZ[i] -= uz * push * AZ;
+          FX[j] += ux * push * AX; FY[j] += uy * push * AY; FZ[j] += uz * push * AZ;
         }
         // Springs: home (the ego's own place) and links (kept from drifting apart).
-        for (let i = 0; i < P.length; i++) { F[i].x += (home[i].x - P[i].x) * 0.004; F[i].y += (home[i].y - P[i].y) * 0.004; if (!flat) F[i].z += (home[i].z - P[i].z) * 0.004; }
+        for (let i = 0; i < N; i++) { FX[i] += (home[i].x - X[i]) * 0.004; FY[i] += (home[i].y - Y[i]) * 0.004; if (!flat) FZ[i] += (home[i].z - Z[i]) * 0.004; }
         for (const [a, b] of links) {
-          const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, dz = flat ? 0 : P[b].z - P[a].z;
+          const dx = X[b] - X[a], dy = Y[b] - Y[a], dz = flat ? 0 : Z[b] - Z[a];
           const d = Math.hypot(dx, dy, dz), rest = R * 0.9;
           if (d <= rest) continue;
           const k = (d - rest) / d * 0.005;
-          F[a].x += dx * k; F[a].y += dy * k; F[a].z += dz * k; F[b].x -= dx * k; F[b].y -= dy * k; F[b].z -= dz * k;
+          FX[a] += dx * k; FY[a] += dy * k; FZ[a] += dz * k; FX[b] -= dx * k; FY[b] -= dy * k; FZ[b] -= dz * k;
         }
-        for (let i = 0; i < P.length; i++) {
+        for (let i = 0; i < N; i++) {
           if (nodes[i].kind === "ego") continue;   // the ego is the centre; others move about it
           if (pinned[i]) continue;
-          P[i].x += F[i].x; P[i].y += F[i].y; if (!flat) P[i].z += F[i].z;
+          X[i] += FX[i]; Y[i] += FY[i]; if (!flat) Z[i] += FZ[i];
           // The boundary: nothing past BOUND from the centre.
-          const r = Math.hypot(P[i].x, P[i].y, flat ? 0 : P[i].z);
-          if (r > BOUND) { const k = BOUND / r; P[i].x *= k; P[i].y *= k; if (!flat) P[i].z *= k; }
+          const r = Math.hypot(X[i], Y[i], flat ? 0 : Z[i]);
+          if (r > BOUND) { const k = BOUND / r; X[i] *= k; Y[i] *= k; if (!flat) Z[i] *= k; }
         }
         if (!hit && it > 20) break;
       }
+      for (let i = 0; i < N; i++) { P[i].x = X[i]; P[i].y = Y[i]; P[i].z = Z[i]; }
       let ms = 0;
       nodes.forEach((n, i) => { ms = Math.max(ms, Math.hypot(P[i].x - home[i].x, P[i].y - home[i].y, P[i].z - home[i].z)); (n as any)[key] = P[i]; this.relaxMemo.set(key + "|" + n.id, { home: homeIn[i], out: { ...P[i] } }); });
       return { before, after: overlaps(), it, ms };
