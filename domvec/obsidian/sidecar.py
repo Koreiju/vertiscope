@@ -4717,6 +4717,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 removed = self.workspace.store.purge_page(url)
+                _RENDERED.pop(url, None)   # or integrity holds the store against a page it was told to forget
             except Exception as exc:                # noqa: BLE001
                 self._send(500, {"error": "%s: %s" % (type(exc).__name__, exc)})
                 return
