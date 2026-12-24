@@ -563,3 +563,27 @@ per-dim spread, then scored against the build's 90th percentile:
 
 Not done: the plugin does not yet draw `lo` features as uncertain. The atlas server was down, so the flag
 is live only from its next start.
+
+## 2026-12-23 -- one page change, live: moved chunks and path nodes (A22)
+
+Trie page, one section inserted above eight siblings, through the browser cell, 24 s window.
+
+| | before the fix (3 captures) | after |
+|---|---|---|
+| chunks renamed | 213 | 68 |
+| old copy still in the store | 213 | 0 |
+| old node still drawn | 75 (at the first capture) | 0 |
+| old features dropped from the atlas | 0 | 62 |
+
+The cause was upstream: `GraphStore._reconcile` rebound its `removed` parameter (19a5ff6), so the store never
+deleted a moved chunk. `/field_drop` then retracts what each retired chunk streamed; the built samples stay.
+
+Path nodes: the same text is read once (`_capture_node_text`). A shifted node came back in 0 ms, but a node
+whose TAG INDEX shifts (`section[5]` -> `section[6]`) has new text and is still read: 19 nodes, 1,067 ms.
+
+Still not O(delta): the 68 moved chunks have unchanged text and were captured again under their new ids (70
+captures). Carrying the reading over by the diff's `renamed` map is the next step.
+
+The `lo` flag, live: 99 of 407 streamed features (24%, against a 10% build tail) drew at 0.6 size; the planted
+switch reads them as ordinary. The half-opacity word label was not on screen, so it is not confirmed.
+Tests: `activation-atlas/tests/test_path_text_reuse.py` (4), `test_field_drop.py` (3).
