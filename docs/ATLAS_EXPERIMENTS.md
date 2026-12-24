@@ -587,3 +587,26 @@ captures). Carrying the reading over by the diff's `renamed` map is the next ste
 The `lo` flag, live: 99 of 407 streamed features (24%, against a 10% build tail) drew at 0.6 size; the planted
 switch reads them as ordinary. The half-opacity word label was not on screen, so it is not confirmed.
 Tests: `activation-atlas/tests/test_path_text_reuse.py` (4), `test_field_drop.py` (3).
+
+## 2026-12-23 -- a moved chunk keeps its reading; words get their own support threshold
+
+**Carry-over.** `/field_drop` now takes the diff's `renamed` map. The entry read under the old cid is re-keyed, its features
+leave and return under the new cid, and `/chunk` answers from it. An image still being read lands on the new cid.
+Trie page, one section inserted above its siblings, live:
+
+| | moved | read again |
+|---|---|---|
+| before | 68 | about 70 |
+| carry on | 63 | 0 |
+| carry on, the inserted section three times on the page | 72 | 0 |
+| planted `ATLAS_NO_CARRY=1` | 71 | 71 |
+
+Not carried: chunks whose text moves into an id that already existed (a section goes). They are not asked again either, so
+those nodes keep the reading of the text they held before.
+
+**Low-support threshold for words: 1.063 -> 1.106** (`atlas/word_support.py --write`, read back at start-up only for the same
+build). It was the 90th percentile of whole passages. 1,600 words of reference passages: 61% above it; 1,539 words
+of stored chunks: 41%. At the words' own 90th percentile the stored words flag 9.6%.
+
+Tests: `activation-atlas/tests/test_field_drop.py` (5), `test_word_support.py` (2). Backup of the old server file:
+`activation-atlas/backup_20261223/`.

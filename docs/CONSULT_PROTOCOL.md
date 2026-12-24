@@ -74,6 +74,8 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
 - **Verdict: kept.** It is the order INTERACTION_HARNESS.md already had, now without a model to maintain.
 - **Deciding test:** plant 5 faults (our planted flags) and run 200 steps. If model-guided chains find 2 or
   more that pairs plus random chains miss, the model comes back.
+- **Result, 2026-12-23: decided, no model.** A 9-step chain with the invariants names all 5 planted faults, so a
+  model has none left to find (`chains.mjs --plants`; the clean chain shows none).
 - **References found by search:** Kuhn, Raunak, Kacker 2023, *Ordered t-way Combinations for Testing
   State-based Systems* ([NIST](https://csrc.nist.gov/pubs/conference/2023/05/29/ordered-t-way-combinations-for-testing/final));
   Holt, Briand, Torkar 2014, *Empirical evaluations on the cost-effectiveness of state-based testing*
@@ -94,6 +96,8 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
   them. This is read from the code (`domvec/obsidian/sidecar.py`), not yet measured.
 - **Deciding test:** the live section insert again, with a repeated paragraph. Passes at 0 chunks captured
   again out of those renamed (70 before). Planted arm: ignore the rename map.
+- **Result, 2026-12-23: decided.** Trie page, live, in a throwaway workspace: 0 of 63 moved chunks read again, and 0 of 72
+  with the inserted section standing on the page three times. Planted (carry off): 71 of 71 read again.
 - **Next question:** which readings depend on more than the chunk's own markdown, and so cannot be carried?
 
 ### C3. Is the low-support flag miscalibrated, or is the page really unfamiliar? (A22: 24% flagged, 10% expected)
@@ -110,6 +114,12 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
 - **Deciding test:** place words of the reference passages the way streamed words are placed. If their
   10/50/90 percentiles are within 5% of 0.897/1.029/1.092 and their own 90th percentile flags 8-12% of
   streamed words, calibrate words on them.
+- **Result, 2026-12-23: threshold changed for words, 1.063 -> 1.106.** 1,600 words of reference passages: 1.014 /
+  1.073 / 1.106. 1,539 words of stored chunks: 0.928 / 1.050 / 1.105. The old threshold flags 61% and 41% of
+  them; the words' own 90th percentile flags 9.6% of the stored ones, inside the 8-12% band. **The 5% clause
+  passed at the 50th and 90th percentile and failed at the 10th** (13% off the first streamed sample). Changed
+  anyway, because the flag reads only the top tail; that is our judgement, not the test's
+  (`activation-atlas/atlas/word_support.py`).
 - **References:** not checked by us, so not cited.
 - **Next question:** should the flag follow neighbour error instead of a percentile?
 
@@ -125,6 +135,10 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
   the RANK most instead.
 - **Deciding test:** activation lost per type first. Only a type that moves the ranking goes to judging. The
   judgements would be the user's, so they are asked for, not assumed.
+- **Result, 2026-12-23: decided for one type.** From 299 verbatim and requirement nodes, cutting the links only
+  that type carries loses, of the activation spreading adds: meaning 79%, declared 34%, sequence 0.9%. Of the
+  top 15, replaced: 65%, 23%, 0.4%. Sequence does not move the ranking from a spec node and needs no judging;
+  seeds that are messages were not measured. Which of the other two ranks better is open and needs judgements.
 - **Next question:** how few judgements separate two weights, if only disputed pairs are judged?
 - The code belongs to the spec network's own project; only the question is kept here.
 
@@ -139,4 +153,7 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
   as abstracts and excerpts.
 - **Deciding test:** the 20 tasks of CODE_TOOLS_DESIGN section 8, with a fourth arm: rollout as context plus the name
   limit. It stays if it beats the rollout alone by 2 or more of 20 on CORRECT calls, not on valid ones.
+- **Result, 2026-12-23: decided, no limit.** Right first try of 20: no list 3, full list 16, rollout 18, rollout plus
+  limit 18. The limit adds 0, so it is dropped. The next question is answered too: a right name was among the 6
+  suggested in 15 of 20.
 - **Next question:** how often is the right name in the suggested set at all?
