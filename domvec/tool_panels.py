@@ -52,7 +52,7 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "search" and node.col_offset <= 4:
             out["search"] = [("search(%s)" % _sig(node, False),
-                              "the store's ranking, the web's (through the browser cell), or both")]
+                              _first_line(ast.get_docstring(node) or ""))]
         if isinstance(node, ast.FunctionDef) and node.name in EDITOR and node.col_offset <= 4:
             out.setdefault("editor", []).append(("%s(%s)" % (node.name, _sig(node, False)),
                                                  _first_line(ast.get_docstring(node) or "")))
@@ -72,6 +72,11 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
             if rows:
                 out[name] = rows
     return out
+
+
+def purposes() -> Dict[str, str]:
+    """Call name -> its few words, from the kernel: what a panel, a card and an agent's tool all say of it."""
+    return {call.split("(")[0]: purpose for rows in _calls().values() for call, purpose in rows}
 
 
 def render() -> Dict[str, str]:

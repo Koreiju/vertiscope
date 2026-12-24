@@ -94,23 +94,31 @@ if "Vault" not in globals():
             return p
 
         def ls(self, path="."):
-            """The entries of a vault folder."""
+            """Files in a folder.
+
+            The entries of a vault folder."""
             p = self._at(path)
             return sorted((c.name + ("/" if c.is_dir() else "")) for c in p.iterdir() if c.name not in self._GUARDED)
 
         def read(self, path):
-            """A vault file's text."""
+            """Read a file.
+
+            A vault file's text."""
             return self._at(path).read_text(encoding="utf-8")
 
         def write(self, path, text):
-            """Write a vault file (inside the vault, never .obsidian or .git)."""
+            """Write a file.
+
+            Write a vault file (inside the vault, never .obsidian or .git)."""
             p = self._at(path, writing=True)
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(str(text), encoding="utf-8")
             return p.relative_to(self.root).as_posix()
 
         def glob(self, pattern):
-            """Vault paths matching a glob pattern."""
+            """Files matching a pattern.
+
+            Vault paths matching a glob pattern."""
             return sorted(c.relative_to(self.root).as_posix() for c in self.root.rglob("*")
                           if c.is_file() and _fn.fnmatch(c.relative_to(self.root).as_posix(), pattern)
                           and c.relative_to(self.root).parts[0] not in self._GUARDED)
@@ -129,7 +137,9 @@ if "Chat" not in globals():
         turns of a note (default: this one) as [{role, content}], read from the note itself: the note
         is the record, this is its mirror. A cell that reads it re-runs when a turn is written."""
         def messages(self, note=None):
-            """The note's turns, oldest first: [{role: user|assistant, content}]."""
+            """The note's turns, oldest first.
+
+            The note's turns, oldest first: [{role: user|assistant, content}]."""
             path = note or globals().get("_domvec_note") or ""
             text = (Vault.root / path).read_text(encoding="utf-8") if path else ""
             out, cur = [], None
@@ -149,7 +159,9 @@ if "Chat" not in globals():
             for m in out: m["content"] = m["content"].strip()
             return out
         def send(self, prompt, note=None, system=None):
-            """Stream `prompt` through the target markdown notebook's ` ```chat ` cell in-context (`G-452`)."""
+            """Send a prompt to the chat.
+
+            Stream `prompt` through the target markdown notebook's ` ```chat ` cell in-context (`G-452`)."""
             target = str(note or globals().get("_domvec_note") or "").strip()
             _domvec_asks.append({
                 "chat_send": {
@@ -160,7 +172,9 @@ if "Chat" not in globals():
             })
             return {"asked": "chat_send", "note": target, "prompt": str(prompt)[:120], "pending": True}
         def ask(self, prompt, context=None, system=None, session=None):
-            """Synchronous multi-turn quantized chat call (`POST /chat_stream`, `G-444` + `G-457`)."""
+            """Ask the chat model.
+
+            Synchronous multi-turn quantized chat call (`POST /chat_stream`, `G-444` + `G-457`)."""
             sid = str(session or globals().get("_domvec_note") or "kernel-chat")
             pins = []
             for i, c in enumerate(context or []):
@@ -204,7 +218,9 @@ if "answer" not in globals():
         return None
 
     def answer(name):
-        """The reader's answer to the LAST review asked on a card (`review(name, question)`):
+        """The reader's answer on a card.
+
+        The reader's answer to the LAST review asked on a card (`review(name, question)`):
         the text after its `**answer:**`, or None while the reader has not written one.
         With `create` and `review`, the propose-and-approve loop (PLUGIN_GOAL 179, 180)."""
         p = _domvec_card_path(name)

@@ -25,7 +25,9 @@ class _Database:
         self._base = base
 
     def search(self, query, k=5, where=""):
-        """Ranked chunks from the store: [{cid, url, text}]."""
+        """Ranked chunks from the store.
+
+        Ranked chunks from the store: [{cid, url, text}]."""
         url = self._base + "/search?q=" + _up.quote(str(query)) + "&k=" + str(int(k))
         if where:
             url += "&where=" + _up.quote(str(where))
@@ -35,7 +37,9 @@ class _Database:
                 for h in (got.get("hits") or [])]
 
     def cypher(self, query):
-        """A read-only Cypher query over the store; writes are refused."""
+        """Read-only query of the graph.
+
+        A read-only Cypher query over the store; writes are refused."""
         req = _ur.Request(self._base + "/cypher", data=_json.dumps({"query": str(query)}).encode(),
                           headers={"content-type": "application/json"})
         try:
@@ -54,7 +58,9 @@ class _Database:
 _domvec_asks = []
 
 def search(query, db=True, duckduckgo=False, k=8, where=""):
-    """search(query, db=True, duckduckgo=False, k=8, where=""): the database's ranking, the web's
+    """Search the store or the web.
+
+    search(query, db=True, duckduckgo=False, k=8, where=""): the database's ranking, the web's
     (through the browser cell), or both. `where` is "ego" (the computation graph's own artifacts
     and the chunks tagged into the ego), "web" (the world without them), or "" (everything).
     The web's results arrive in the store as the cell captures them."""
@@ -79,27 +85,37 @@ def _domvec_drain_asks():
 # by the same methods the gestures use -- the kernel never writes a card.
 
 def create(name, body="", kind="slate"):
-    """Add a card to the plane: a slate (one typed row) or a notebook (a python cell)."""
+    """Add a card to the plane.
+
+    Add a card to the plane: a slate (one typed row) or a notebook (a python cell)."""
     _domvec_asks.append({"create": {"name": str(name), "body": str(body), "kind": str(kind)}})
     return {"asked": "create", "name": str(name), "pending": True}
 
 def link(a, b):
-    """Join two cards by an undirected link, as dragging one onto the other does."""
+    """Join two cards.
+
+    Join two cards by an undirected link, as dragging one onto the other does."""
     _domvec_asks.append({"link": [str(a), str(b)]})
     return {"asked": "link", "cards": [str(a), str(b)], "pending": True}
 
 def invoke(name):
-    """Run a card's cells in order, each lit as the run reaches it."""
+    """Run a card's cells in order.
+
+    Run a card's cells in order, each lit as the run reaches it."""
     _domvec_asks.append({"invoke": str(name)})
     return {"asked": "invoke", "name": str(name), "pending": True}
 
 def commit(name, *members):
-    """Keep a subgraph as one card that links each of its members."""
+    """Keep cards as one group.
+
+    Keep a subgraph as one card that links each of its members."""
     _domvec_asks.append({"commit": {"name": str(name), "members": [str(m) for m in members]}})
     return {"asked": "commit", "name": str(name), "members": len(members), "pending": True}
 
 def review(name, question):
-    """Ask the reader about a card before going on: the question is written onto it."""
+    """Ask the reader about a card.
+
+    Ask the reader about a card before going on: the question is written onto it."""
     _domvec_asks.append({"review": [str(name), str(question)]})
     return {"asked": "review", "name": str(name), "pending": True}
 
@@ -130,13 +146,17 @@ def _domvec_get(path, missing=None):
         raise
 
 def similar(cid, k=8):
-    """A chunk's nearest neighbours in the store: [{cid, url, text}]."""
+    """Nearest neighbours of a chunk.
+
+    A chunk's nearest neighbours in the store: [{cid, url, text}]."""
     got = _domvec_get("/search?ref=" + _up.quote(str(cid), safe="") + "&k=" + str(int(k))) or {}
     return [{"cid": h.get("cid"), "url": h.get("url"), "text": h.get("preview") or ""}
             for h in (got.get("hits") or []) if h.get("cid") != cid]
 
 def chunk(cid):
-    """A chunk's markdown, each line with its trie address: {cid, url, lines: [{text, key}]}."""
+    """One chunk and its lines.
+
+    A chunk's markdown, each line with its trie address: {cid, url, lines: [{text, key}]}."""
     got = _domvec_get("/chunk/" + _up.quote(str(cid), safe=""))
     if got is None:
         return None
@@ -145,15 +165,21 @@ def chunk(cid):
                       for l in (got.get("lines") or [])]}
 
 def page_form(cid):
-    """The saved page form of a chunk (its snapshot), or None."""
+    """A chunk's saved page form.
+
+    The saved page form of a chunk (its snapshot), or None."""
     return _domvec_get("/snapshot/" + _up.quote(str(cid), safe=""))
 
 def resolve(url, xpath):
-    """The chunk that draws an address on a page."""
+    """The chunk at an address.
+
+    The chunk that draws an address on a page."""
     return _domvec_get("/resolve?url=" + _up.quote(str(url), safe="") + "&xpath=" + _up.quote(str(xpath), safe=""))
 
 def pages(contains=""):
-    """The page urls the store holds, optionally those containing a string."""
+    """Page addresses in the store.
+
+    The page urls the store holds, optionally those containing a string."""
     got = _domvec_get("/pages" + ("?contains=" + _up.quote(str(contains), safe="") if contains else "")) or {}
     return list(got.get("urls") or [])
 
@@ -162,7 +188,9 @@ _NOISE = r"^(?:!\[|\[[ x]\]|\[[^\]]*\]\([^)]*\)$|[A-Z ]{6,}$|[0-9/.]+x$)"
 
 
 def page_sections(lines, names):
-    """The pure part of `world.sections`: title (first `# ` heading) plus, per name, the
+    """Title and lines under headings.
+
+    The pure part of `world.sections`: title (first `# ` heading) plus, per name, the
     lines under headings matching it (case-insensitive), cleaned."""
     import re as _r
     out, at = {"title": ""}, None
@@ -188,28 +216,38 @@ class _Scope:
         self.where = where
 
     def search(self, query, k=8):
-        """Ranked chunks from this side only: [{cid, url, text}]."""
+        """Ranked passages from this side.
+
+        Ranked chunks from this side only: [{cid, url, text}]."""
         return Database.search(query, k, self.where)
 
     def chunk(self, cid):
+        """One chunk and its lines."""
         return chunk(cid)
 
     def similar(self, cid, k=8):
+        """Nearest neighbours of a chunk."""
         return similar(cid, k)
 
     def pages(self, contains=""):
-        """The pages on this side (the world's captured urls; the ego's vault:// notes)."""
+        """Page addresses on this side.
+
+        The pages on this side (the world's captured urls; the ego's vault:// notes)."""
         own = [u for u in pages(contains) if u.startswith(("vault://", "code://"))]
         return own if self.where == "ego" else [u for u in pages(contains) if u not in own]
 
     def attach(self, cid):
-        """Tag a chunk into the ego (from either side)."""
+        """Tag a chunk into the ego.
+
+        Tag a chunk into the ego (from either side)."""
         return attach(cid)
 
     # -- 273: steps of 1-5 lines. Each tool does one job a small model can name. --
 
     def web(self, query, k=5):
-        """The web's result links for a query: the browser cell opens the search page
+        """New web addresses for a query.
+
+        The web's result links for a query: the browser cell opens the search page
         (full scan) and its result links are read back. [url, ...]"""
         page = "https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query))
         Browser.go(page)
@@ -222,7 +260,9 @@ class _Scope:
         return out[:int(k)]
 
     def links(self, url, like=""):
-        """A captured page's links on its own site, optionally matching a regex. [url, ...]"""
+        """Links listed on a read page.
+
+        A captured page's links on its own site, optionally matching a regex. [url, ...]"""
         host, out = _up.urlparse(url).netloc, []
         for c in Browser.chunks(url):
             for l in c.links:
@@ -232,14 +272,18 @@ class _Scope:
         return out
 
     def sections(self, url, *names):
-        """A captured page's title and the lines under headings matching each name:
+        """Lines under the headings you name.
+
+        A captured page's title and the lines under headings matching each name:
         sections(url, "ingredient", "method") -> {"title", "ingredient": [...], "method": [...]}.
         Images, checkboxes, bare links and scaler buttons are dropped; list markers are
         stripped but quantities ("1-1/2 cups") are kept."""
         return page_sections([t for c in Browser.chunks(url) for t in (c.md or "").splitlines()], names)
 
     def note(self, path, title, **fields):
-        """Write a notebook object into the vault: `# title`, then one python cell binding
+        """Save results as a notebook.
+
+        Write a notebook object into the vault: `# title`, then one python cell binding
         each field (`name = value`), so the note is itself runnable. Returns the path."""
         cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False)) for k, v in fields.items())
         __main__.Vault.write("/" + str(path).lstrip("/"), "# %s\n\n```python\n%s\n```\n" % (title, cell))
@@ -256,25 +300,33 @@ world = _Scope("web")
 ego = _Scope("ego")
 
 def types(q=""):
-    """Types mined from trie-path patterns across pages (G-388): [{pattern, instances, pages, fields}]."""
+    """Patterns repeated across pages.
+
+    Types mined from trie-path patterns across pages (G-388): [{pattern, instances, pages, fields}]."""
     got = _domvec_get("/typegen?mine=1&limit=200") or {}
     s = str(q).lower()
     return [t for t in (got.get("types") or []) if not s or s in t["pattern"].lower() or any(s in f for f in t["fields"])]
 
 def check(slate):
-    """The dialect's own errors over a slate's text: [{line, from, to, kind, message}]."""
+    """Errors in a slate.
+
+    The dialect's own errors over a slate's text: [{line, from, to, kind, message}]."""
     req = _ur.Request(BASE + "/slate_check", data=_json.dumps({"text": str(slate)}).encode(),
                       headers={"content-type": "application/json"})
     with _ur.urlopen(req, timeout=60) as r:
         return (_json.load(r) or {}).get("diagnostics") or []
 
 def focus(cid):
-    """Fly the 3D view to a chunk's node."""
+    """Fly to a chunk in 3D.
+
+    Fly the 3D view to a chunk's node."""
     _domvec_asks.append({"focus": str(cid)})
     return {"asked": "focus", "cid": str(cid), "pending": True}
 
 def unfold(url):
-    """A page in the 3D view unfolded into every chunk the store holds of it."""
+    """Show all chunks of a page.
+
+    A page in the 3D view unfolded into every chunk the store holds of it."""
     _domvec_asks.append({"unfold": str(url)})
     return {"asked": "unfold", "url": str(url), "pending": True}
 
@@ -284,7 +336,9 @@ def attach(cid):
     return {"asked": "attach", "cid": str(cid), "pending": True}
 
 def view(v):
-    """The ego view in first or third person ("first" / "third")."""
+    """Switch first or third person.
+
+    The ego view in first or third person ("first" / "third")."""
     if str(v) not in ("first", "third"):
         raise ValueError("view is 'first' or 'third'")
     _domvec_asks.append({"view": str(v)})
@@ -307,7 +361,9 @@ settings = _Settings()
 
 
 def run_role(role, prompt=None, cid=None, timeout=600, **inputs):
-    """A local model ROLE run, TYPED (THROUGH_STACK_SYNTHESIS 1a-b): `chat`, `coder`,
+    """Run a local model role.
+
+    A local model ROLE run, TYPED (THROUGH_STACK_SYNTHESIS 1a-b): `chat`, `coder`,
     `code`, `plan`, `long` over a prompt -> {prose, code}; `triplex` over a chunk (cid)
     -> {entities, triples}. Returns {role, ok, value, error}: the role's type, or the
     reason it is not -- never coerced. The promise's TYPE half; check it in the next cell."""
@@ -330,7 +386,9 @@ def run_role(role, prompt=None, cid=None, timeout=600, **inputs):
 # Its own guard: a kernel already holding the calls above (`similar` defined)
 # would otherwise never receive `browse` without a restart.
 def browse(query=None, scope="web", of="", down=None, up=False, act=None, k=10):
-    """The browser centroid's ONE tool (G-205): every move is this call.
+    """Move through the web by meaning.
+
+    The browser centroid's ONE tool (G-205): every move is this call.
     `query`+`scope` ("web" | "domain" | "page", `of` a page url) makes the
     retrieval artifact -- domain widens host -> registrable domain ->
     dual-embedding neighbours; `down=cid` opens that result's page in the
@@ -358,22 +416,30 @@ class _WebBrowser:
 
     @property
     def url(self):
-        """The url the browser cell shows now."""
+        """Address of the page shown.
+
+        The url the browser cell shows now."""
         with _ur.urlopen(self._base + "/browser_state", timeout=30) as r:
             return (_json.load(r) or {}).get("url") or ""
 
     @property
     def title(self):
-        """The title of the page the browser cell shows."""
+        """Title of the page shown.
+
+        The title of the page the browser cell shows."""
         with _ur.urlopen(self._base + "/browser_state", timeout=30) as r:
             return (_json.load(r) or {}).get("title") or ""
 
     def go(self, url):
-        """Open a url in the reader's browser cell, now (253); returns what the app did."""
+        """Open an address now.
+
+        Open a url in the reader's browser cell, now (253); returns what the app did."""
         return _domvec_live({"go": str(url)}, timeout=55)   # load + full scan (25 s cap) + capture
 
     def chunks(self, url=None):
-        """The chunk ids the store holds for a page (default: the one shown)."""
+        """Chunk ids stored for a page.
+
+        The chunk ids the store holds for a page (default: the one shown)."""
         u = url or self.url
         if not u:
             return []
@@ -381,12 +447,16 @@ class _WebBrowser:
             return sorted(((_json.load(r) or {}).get("chunks") or {}).keys())
 
     def pin(self, xpath):
-        """Pin the element at an xpath of the page shown as a panel on the plane, as the right-click does."""
+        """Pin an element as a panel.
+
+        Pin the element at an xpath of the page shown as a panel on the plane, as the right-click does."""
         _domvec_asks.append({"pin": str(xpath)})
         return {"asked": "pin", "xpath": str(xpath), "pending": True}
 
     def controls(self, cid=None):
-        """The page's interactive fields by trie address: [{cid, key, text, control}]. One chunk, or
+        """Buttons and fields on the page.
+
+        The page's interactive fields by trie address: [{cid, key, text, control}]. One chunk, or
         the first 40 of the page shown."""
         out = []
         for c in ([cid] if cid else self.chunks()[:40]):
@@ -395,7 +465,9 @@ class _WebBrowser:
         return out
 
     def act(self, address, value=None):
-        """Act on a field in place through its trie address: press it, or type / choose `value`."""
+        """Press or fill one field.
+
+        Act on a field in place through its trie address: press it, or type / choose `value`."""
         _domvec_asks.append({"act": {"address": str(address), "value": None if value is None else str(value)}})
         return {"asked": "act", "address": str(address), "pending": True}
 
@@ -415,7 +487,9 @@ class _Agent:
         self.model = ""
 
     def ask(self, prompt, context=None):
-        """The local model's reply to a prompt, given chunks as context."""
+        """Ask the local model.
+
+        The local model's reply to a prompt, given chunks as context."""
         ctx = []
         for i, c in enumerate(context or []):
             if isinstance(c, str):
@@ -440,12 +514,16 @@ class _Search:
     `last()` -- 3D search field's query & hits; `query(q, k=8, where='', model='')` -- ranked chunks
     (optionally scoped to `model`); `similar(cid, k=8)` -- nearest neighbour chunks."""
     def last(self):
-        """The search field's last query and the hits it shows."""
+        """The last search and its hits.
+
+        The search field's last query and the hits it shows."""
         import json as _sj, urllib.request as _su
         with _su.urlopen(BASE + "/search_last", timeout=5) as r:
             return _sj.loads(r.read().decode("utf-8"))
     def query(self, q, k=8, where="", model=""):
-        """Ranked chunks from the store, optionally scoped to `where` ('ego'|'web'|'code') and `model`."""
+        """Ranked chunks from the store.
+
+        Ranked chunks from the store, optionally scoped to `where` ('ego'|'web'|'code') and `model`."""
         url = BASE + "/search?q=" + _up.quote(str(q)) + "&k=" + str(int(k))
         if where:
             url += "&where=" + _up.quote(str(where))
@@ -459,7 +537,9 @@ class _Search:
                  "text": h.get("preview") or "", "embedding_model": got.get("embedding_model") or ""}
                 for h in (got.get("hits") or [])]
     def similar(self, cid, k=8):
-        """Nearest neighbour chunks of `cid`."""
+        """Nearest neighbours of a chunk.
+
+        Nearest neighbour chunks of `cid`."""
         return similar(cid, k=k)
     def __repr__(self):
         return "Search(last, query, similar)"
@@ -468,13 +548,17 @@ class _Terminal:
     """Terminal: the terminal pane as live state (G-413). `last(pane=None)` -- the last command a
     pane ran and its output, {pane, command, output}. A cell that reads it re-runs when a command runs."""
     def last(self, pane=None):
-        """The last command run in a terminal pane (default: the latest one) and what it printed."""
+        """The last command and its output.
+
+        The last command run in a terminal pane (default: the latest one) and what it printed."""
         import json as _tj, urllib.request as _tu, urllib.parse as _tp
         q = "?pane=" + _tp.quote(pane) if pane else ""
         with _tu.urlopen(BASE + "/shell_last" + q, timeout=5) as r:
             return _tj.loads(r.read().decode("utf-8"))
     def run(self, command):
-        """Queue `command` on the note's terminal session (`G-457` mirror of `{\"terminal\": {\"run\": ...}}`)."""
+        """Queue a command in the terminal.
+
+        Queue `command` on the note's terminal session (`G-457` mirror of `{\"terminal\": {\"run\": ...}}`)."""
         _domvec_asks.append({"terminal_run": str(command)})
         return {"asked": "terminal_run", "command": str(command), "pending": True}
     def __repr__(self):
@@ -507,17 +591,23 @@ class _ControlHandle:
             self.text = t
 
     def click(self):
-        """Press this control in place through its patricia-trie address."""
+        """Press this control.
+
+        Press this control in place through its patricia-trie address."""
         got = _domvec_live({"act": {"address": self.key, "value": None}})
         return dict(got, action="click", cid=self.cid, address=self.key, text=self.text)
 
     def fill(self, value):
-        """Enter `value` into this field through its patricia-trie address."""
+        """Type into this field.
+
+        Enter `value` into this field through its patricia-trie address."""
         got = _domvec_live({"act": {"address": self.key, "value": str(value)}})
         return dict(got, action="fill", cid=self.cid, address=self.key, value=str(value), text=self.text)
 
     def to_tool(self):
-        """Exact ` ```chunk ` / ` ```tool ` dict representation of this control."""
+        """This control as a call.
+
+        Exact ` ```chunk ` / ` ```tool ` dict representation of this control."""
         is_in = any(k in self.kind.lower() for k in ("input", "field", "textbox", "search", "select"))
         return {"chunk": {"cid": self.cid, ("fill" if is_in else "click"): self.text, "address": self.key, "value": "", "chunks": False}}
 
@@ -538,34 +628,42 @@ class _ChunkSoup:
 
     @property
     def url(self):
+        """Address of its page."""
         return str(self._load().get("url") or "")
 
     @property
     def xpath(self):
+        """Where it sits on the page."""
         return str(self._load().get("xpath") or "")
 
     @property
     def lines(self):
+        """Its lines, each with an address."""
         return list(self._load().get("lines") or [])
 
     @property
     def md(self):
+        """Its markdown."""
         return "\n".join(str(l.get("text") or "") for l in self.lines)
 
     @property
     def text(self):
+        """Its plain text."""
         return "\n".join(str(l.get("text") or "") for l in self.lines if str(l.get("text") or "").strip())
 
     @property
     def html(self):
+        """Its saved page form."""
         return str(self._load().get("html") or "")
 
     @property
     def controls(self):
+        """Its buttons and fields."""
         return [_ControlHandle(self.cid, l) for l in self.lines if l.get("control")]
 
     @property
     def links(self):
+        """Its links."""
         out = []
         for l in self.lines:
             m = _gym_re.search(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)", str(l.get("text") or ""))
@@ -575,7 +673,9 @@ class _ChunkSoup:
 
     @property
     def media(self):
-        """Images and media addressed in this chunk (`![alt](src)` / `(alt)[src]`, `G-480` / `P-W7`)."""
+        """Its images and media.
+
+        Images and media addressed in this chunk (`![alt](src)` / `(alt)[src]`, `G-480` / `P-W7`)."""
         out = []
         for l in self.lines:
             txt = str(l.get("text") or "")
@@ -584,12 +684,16 @@ class _ChunkSoup:
         return out
 
     def find(self, query=None, kind=None):
-        """First matching interactive `Control` in this chunk (by substring/regex `query` and/or `kind`)."""
+        """First control that matches.
+
+        First matching interactive `Control` in this chunk (by substring/regex `query` and/or `kind`)."""
         matches = self.find_all(query=query, kind=kind)
         return matches[0] if matches else None
 
     def find_all(self, query=None, kind=None):
-        """All matching interactive `Control`s in this chunk."""
+        """All controls that match.
+
+        All matching interactive `Control`s in this chunk."""
         q = str(query or "").lower()
         k = str(kind or "").lower()
         out = []
@@ -606,14 +710,18 @@ class _ChunkSoup:
         return self.find_all(query=query)
 
     def click(self, target=None):
-        """Click `target` control inside this chunk (or the first control if `target` is None)."""
+        """Press a control in it.
+
+        Click `target` control inside this chunk (or the first control if `target` is None)."""
         ctrl = self.find(target) if target else (self.controls[0] if self.controls else None)
         if ctrl is None:
             raise LookupError(f"no interactive control matching {target!r} in chunk {self.cid}")
         return ctrl.click()
 
     def fill(self, target, value=None):
-        """Fill an input control inside this chunk (`chunk.fill('search', 'trie')` or `chunk.fill('trie')`)."""
+        """Type into a field in it.
+
+        Fill an input control inside this chunk (`chunk.fill('search', 'trie')` or `chunk.fill('trie')`)."""
         if value is None:
             value, target = target, None
         ctrl = self.find(target) if target else (self.controls[0] if self.controls else None)
@@ -622,7 +730,9 @@ class _ChunkSoup:
         return ctrl.fill(value)
 
     def next_chunk(self):
-        """Step to the next chunk on this page (`G-457`)."""
+        """The next chunk on the page.
+
+        Step to the next chunk on this page (`G-457`)."""
         if self._browser is None:
             return None
         coll = self._browser.chunks(self.url)
@@ -635,7 +745,9 @@ class _ChunkSoup:
         return None
 
     def prev_chunk(self):
-        """Step to the previous chunk on this page (`G-457`)."""
+        """The previous chunk on the page.
+
+        Step to the previous chunk on this page (`G-457`)."""
         if self._browser is None:
             return None
         coll = self._browser.chunks(self.url)
@@ -648,7 +760,9 @@ class _ChunkSoup:
         return None
 
     def to_cell(self):
-        """Render this chunk + its interactive controls as a standardized ` ```chunk ` markdown cell (`G-456`)."""
+        """This chunk as a cell.
+
+        Render this chunk + its interactive controls as a standardized ` ```chunk ` markdown cell (`G-456`)."""
         bt = chr(96) * 3
         tools = [ _json.dumps(c.to_tool()) for c in self.controls[:16] ]
         body = f"cid: {self.cid}\nurl: {self.url}\n---\n{self.md}".rstrip()
@@ -697,7 +811,9 @@ class _ChunkCollection:
         return _ChunkSoup(cids[int(item)], browser_ref=self._browser)
 
     def find(self, query=None, kind=None):
-        """Find the first chunk (or control if `kind` is given) matching `query` across the page."""
+        """First chunk that matches.
+
+        Find the first chunk (or control if `kind` is given) matching `query` across the page."""
         q = str(query or "").lower()
         for ch in self:
             if kind:
@@ -709,7 +825,9 @@ class _ChunkCollection:
         return None
 
     def select(self, query="", kind=None):
-        """All chunks (or controls when `kind` is set) matching `query` across the page."""
+        """All chunks that match.
+
+        All chunks (or controls when `kind` is set) matching `query` across the page."""
         q = str(query or "").lower()
         out = []
         for ch in self:
@@ -720,7 +838,9 @@ class _ChunkCollection:
         return out
 
     def controls(self):
-        """All `_ControlHandle` objects across the page's chunks."""
+        """Every control on the page.
+
+        All `_ControlHandle` objects across the page's chunks."""
         out = []
         for ch in self[:40]:
             out.extend(ch.controls)
@@ -769,14 +889,17 @@ class Tag:
 
     @property
     def lines(self):
+        """Its lines, each with an address."""
         return self.page._own.get(self.xpath, [])
 
     @property
     def address(self):
+        """Its address on the page."""
         return self.page.url + "|" + self.xpath
 
     @property
     def attrs(self):
+        """Its attributes."""
         a = {}
         for l in self.lines:
             t = str(l.get("text") or "")
@@ -792,37 +915,47 @@ class Tag:
         return self.attrs[k]
 
     def get(self, k, default=None):
+        """One attribute."""
         return self.attrs.get(k, default)
 
     @property
     def string(self):
-        """This element's own text, without its children's."""
+        """Its own text only.
+
+        This element's own text, without its children's."""
         return "\n".join(p for p in (_plain(l.get("text")) for l in self.lines) if p)
 
     @property
     def text(self):
+        """All text inside it."""
         return self.get_text()
 
     def get_text(self, sep="\n"):
+        """All text inside it, joined."""
         return sep.join(s for s in (t.string for t in [self, *self.descendants]) if s)
 
     @property
     def children(self):
+        """Elements directly inside it."""
         return [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])]
 
     @property
     def descendants(self):
+        """Every element inside it."""
         for c in self.children:
             yield c
             yield from c.descendants
 
     @property
     def parent(self):
+        """The element around it."""
         up = self.xpath.rsplit("/", 1)[0]
         return self.page._tags.get(up)
 
     def find_all(self, name=None, string=None, limit=None, **attrs):
-        """Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes")."""
+        """All elements that match.
+
+        Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes")."""
         out = []
         for t in self.descendants:
             if _hit(name, t.name) and _hit(string, t.string if string is not None else "") and all(_hit(v, t.get(k)) for k, v in attrs.items()):
@@ -832,6 +965,7 @@ class Tag:
         return out
 
     def find(self, name=None, string=None, **attrs):
+        """First element that matches."""
         got = self.find_all(name, string, 1, **attrs)
         return got[0] if got else None
 
@@ -843,11 +977,15 @@ class Tag:
         raise LookupError("nothing to act on under " + repr(self))
 
     def click(self):
-        """Press this element (or the first control inside it) on the live page."""
+        """Press this element.
+
+        Press this element (or the first control inside it) on the live page."""
         return _domvec_live({"act": {"address": self._control(), "value": None}})
 
     def fill(self, value):
-        """Type `value` into this field (or the first field inside it)."""
+        """Type into this field.
+
+        Type `value` into this field (or the first field inside it)."""
         return _domvec_live({"act": {"address": self._control(), "value": str(value)}})
 
     def __repr__(self):
@@ -888,11 +1026,14 @@ class Page(Tag):
 
     @property
     def title(self):
+        """The page title."""
         t = self.find("title") or self.find("h1")  # the trie rarely holds <title>
         return t.text.split("\n")[0] if t else ""
 
     def search(self, query, k=5):
-        """This page's passages closest in meaning to `query`, as Tags."""
+        """Passages closest to a query.
+
+        This page's passages closest in meaning to `query`, as Tags."""
         hits = [h for h in Database.search(query, max(20, k * 4)) if h.get("url") == self.url]
         out = []
         for h in hits:
@@ -907,7 +1048,9 @@ class Page(Tag):
 
 
 def soup(url):
-    """A web page as a BeautifulSoup-style tree (opened and full-scanned first if new)."""
+    """A page as a tag tree.
+
+    A web page as a BeautifulSoup-style tree (opened and full-scanned first if new)."""
     if url not in pages():
         Browser.go(url)
     return Page(url)
@@ -921,39 +1064,49 @@ class _ActionChain:
         self._steps = []
 
     def go(self, url):
+        """Add: open an address."""
         self._steps.append(("go", {"url": str(url)}))
         return self
 
     def search(self, query):
+        """Add: search the web."""
         self._steps.append(("tool", {"browser": {"search": str(query), "back": False, "forward": False, "chunks": True}}))
         return self
 
     def next_chunk(self):
+        """Add: go to the next chunk."""
         self._steps.append(("tool", {"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}}))
         return self
 
     def prev_chunk(self):
+        """Add: go to the previous chunk."""
         self._steps.append(("tool", {"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}}))
         return self
 
     def click(self, target):
+        """Add: press a control."""
         self._steps.append(("tool", {"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}}))
         return self
 
     def fill(self, address_or_target, value):
+        """Add: type into a field."""
         self._steps.append(("fill", {"target": str(address_or_target), "value": str(value)}))
         return self
 
     def back(self):
+        """Add: go back."""
         self._steps.append(("tool", {"browser": {"back": True, "forward": False, "chunks": False}}))
         return self
 
     def forward(self):
+        """Add: go forward."""
         self._steps.append(("tool", {"browser": {"back": False, "forward": True, "chunks": False}}))
         return self
 
     def to_tool_calls(self):
-        """Export queued steps as 1-to-1 slim ` ```tool ` dicts."""
+        """The steps as plain data.
+
+        Export queued steps as 1-to-1 slim ` ```tool ` dicts."""
         out = []
         for kind, payload in self._steps:
             if kind == "tool":
@@ -965,7 +1118,9 @@ class _ActionChain:
         return out
 
     def perform(self):
-        """Execute all chained steps in order against `/tool_cell` and `_domvec_asks`."""
+        """Run the steps in order.
+
+        Execute all chained steps in order against `/tool_cell` and `_domvec_asks`."""
         results = []
         note = self._note_fn() or "kernel"
         for kind, payload in self._steps:
@@ -1007,24 +1162,31 @@ class _GymBrowser:
 
     @property
     def url(self):
+        """Address of the page shown."""
         return WebBrowser.url
 
     @property
     def title(self):
+        """Title of the page shown."""
         return WebBrowser.title
 
     @property
     def chunks(self):
+        """The open page in chunks."""
         return _ChunkCollection(self)
 
     def chunk(self, cid):
+        """One chunk by its id."""
         return _ChunkSoup(cid, browser_ref=self)
 
     def go(self, url):
+        """Open an address."""
         return WebBrowser.go(url)
 
     def open(self, urls, at_most=1):
-        """273: open (and full-scan) up to `at_most` pages not opened before; returns the
+        """Read pages into the world.
+
+        273: open (and full-scan) up to `at_most` pages not opened before; returns the
         urls still waiting, so a cell re-runs until it returns []. A load plus full scan is
         up to ~45 s and a cell has 60 s (a timeout kills the kernel and its state), so 1 a
         run. Pages the store already holds count as opened: their scan is not redone. A
@@ -1045,25 +1207,33 @@ class _GymBrowser:
         return [u for u in todo if u not in _OPENED]
 
     def search(self, query, chunks=True):
+        """Search the web."""
         return _TOOLS.call({"browser": {"search": str(query), "back": False, "forward": False, "chunks": bool(chunks)}})
 
     def click(self, target):
+        """Press a button or link."""
         return _TOOLS.call({"browser": {"click": str(target), "back": False, "forward": False, "chunks": False}})
 
     def fill(self, target, value):
+        """Type into a field."""
         return self.chain().fill(target, value).perform()
 
     def next_chunk(self):
+        """Go to the next chunk."""
         return _TOOLS.call({"browser": {"next_chunk": True, "back": False, "forward": False, "chunks": False}})
 
     def prev_chunk(self):
+        """Go to the previous chunk."""
         return _TOOLS.call({"browser": {"prev_chunk": True, "back": False, "forward": False, "chunks": False}})
 
     def controls(self, url=None):
+        """Buttons and fields on the page."""
         return self.chunks(url).controls()
 
     def wait_for(self, text, timeout=15.0):
-        """253: wait until a chunk of the page shown holds `text`; that chunk, or None."""
+        """Wait until a text appears.
+
+        253: wait until a chunk of the page shown holds `text`; that chunk, or None."""
         end = _time.time() + float(timeout)
         while _time.time() < end:
             ch = _ChunkCollection(self).find(text)
@@ -1073,7 +1243,9 @@ class _GymBrowser:
         return None
 
     def chain(self):
-        """Start a Selenium-style fluent `ActionChain` (`Browser.chain().search(...).next_chunk().click(...).perform()`)."""
+        """Queue steps, then run them.
+
+        Start a Selenium-style fluent `ActionChain` (`Browser.chain().search(...).next_chunk().click(...).perform()`)."""
         return _ActionChain(self._base, lambda: vars(__main__).get("_domvec_note") or "kernel")
 
     def __repr__(self):
@@ -1085,7 +1257,9 @@ class _Tools:
         self._base = base
 
     def call(self, spec, note=None):
-        """Execute a slim single-key tool dict (identical to a ` ```tool ` cell) and queue any UI asks."""
+        """Run one tool step.
+
+        Execute a slim single-key tool dict (identical to a ` ```tool ` cell) and queue any UI asks."""
         n = str(note or vars(__main__).get("_domvec_note") or "kernel")
         req = _ur.Request(self._base + "/tool_cell",
                           data=_json.dumps({"note": n, "spec": spec}).encode(),
@@ -1096,12 +1270,16 @@ class _Tools:
         return got
 
     def schemas(self):
-        """Available slim ` ```tool ` schemas (built-in toolspaces + workspace notebook tools)."""
+        """The tools and their options.
+
+        Available slim ` ```tool ` schemas (built-in toolspaces + workspace notebook tools)."""
         got = _domvec_get("/tool_schemas", missing={}) or {}
         return got.get("schemas") or {}
 
     def cell(self, spec):
-        """Format `spec` as a markdown ` ```tool ` block."""
+        """A step as a cell.
+
+        Format `spec` as a markdown ` ```tool ` block."""
         bt = chr(96) * 3
         return f"{bt}tool\n{_json.dumps(spec, indent=2)}\n{bt}"
 

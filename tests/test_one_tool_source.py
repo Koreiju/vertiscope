@@ -77,3 +77,30 @@ def test_notes_speaks_the_port(monkeypatch):
         srv.server_close()
     with pytest.raises(RuntimeError, match="not running"):
         fence_api.notes.search("x")
+
+
+def _few(text):
+    return 2 <= len(text.split()) <= 6
+
+
+def test_every_description_is_a_handful_of_words():
+    """G-513: suggestions, panels (and so the ego's tool cards) and the agent's tools, each at most 6 words."""
+    import ast
+    from domvec import agent_tools as at
+    stubs = {n.name: (ast.get_docstring(n) or "").split("\n")[0] for n in ast.walk(ast.parse(ts.kernel_stubs()))
+             if isinstance(n, ast.FunctionDef)}
+    assert [k for k, d in stubs.items() if not _few(d)] == []
+    assert [c for c, d in tp.purposes().items() if not _few(d)] == []
+    assert not _few("one") and not _few("a line of far more than six words")
+    agent = [at._Search, at._Cypher, at._Chunks, at._ToolCell] + [type(t) for t in at.editor_tools([])]
+    said = {**tp.purposes(), "_TOOLS.call": at._ToolCell.description}
+    for t in agent:
+        assert t.kernel_name in said and t.description == said[t.kernel_name] and _few(t.description), t.name
+
+
+def test_planted_a_reworded_call_is_reworded_everywhere(monkeypatch):
+    src = ts.Path(fence_api.__file__).read_text(encoding="utf-8")
+    monkeypatch.setattr(ts.Path, "read_text", lambda self, **k: src.replace("Join two cards.", "Tie two cards.", 1))
+    assert tp.purposes()["link"] == "Tie two cards"
+    assert "link(a, b)" in tp.render()["editor"] and "Tie two cards" in tp.render()["editor"]
+    assert "Tie two cards." in ts.kernel_stubs()

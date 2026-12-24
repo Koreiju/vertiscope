@@ -17,6 +17,12 @@ from typing import Dict, List, Optional
 
 from smolagents import Tool
 
+from . import fence_api
+from .tool_panels import purposes
+
+#: G-511: what a tool does is said once, in the kernel. `kernel_name` is the call each tool makes.
+_DOES = purposes()
+
 
 def kernel(base: str) -> Dict:
     """The kernel's objects, bound to the sidecar at `base` (no request is made)."""
@@ -27,8 +33,8 @@ def kernel(base: str) -> Dict:
 
 
 class _Search(Tool):
-    name = "search"
-    description = "Ranked chunks from the store for a query: a list of {cid, url, text}."
+    name = kernel_name = "search"
+    description = _DOES[kernel_name]
     inputs = {"query": {"type": "string", "description": "what to look for"},
               "k": {"type": "integer", "description": "how many results", "nullable": True}}
     output_type = "array"
@@ -43,7 +49,8 @@ class _Search(Tool):
 
 class _Cypher(Tool):
     name = "cypher"
-    description = "A read-only Cypher query over the store's graph; writes are refused. Returns rows."
+    kernel_name = "Database.cypher"
+    description = _DOES[kernel_name]
     inputs = {"query": {"type": "string", "description": "e.g. MATCH (p:Page) RETURN count(p)"}}
     output_type = "array"
 
@@ -57,7 +64,8 @@ class _Cypher(Tool):
 
 class _Chunks(Tool):
     name = "page_chunks"
-    description = "The chunk ids the store holds for one page url."
+    kernel_name = "WebBrowser.chunks"
+    description = _DOES[kernel_name]
     inputs = {"url": {"type": "string", "description": "a stored page's url"}}
     output_type = "array"
 
@@ -71,15 +79,15 @@ class _Chunks(Tool):
 
 class _ToolCell(Tool):
     name = "tool_call"
-    description = (
-        "Execute a slim single-key interactive tool dict (`browser`, `search`, `cells`, `terminal`, or `panel`), "
-        "e.g. `{\"browser\": {\"search\": \"...\", \"next_chunk\": false, \"back\": false, \"forward\": false, \"chunks\": true}}`. "
-        "Set `chunks: true` to drill into linked child chunks and interactive controls; set `back`/`forward` to step the call stack."
-    )
+    kernel_name = "_TOOLS.call"
+    description = fence_api._Tools.call.__doc__.split("\n")[0].rstrip(".")
     inputs = {
         "call": {
             "type": "object",
-            "description": "Single-key dict naming the toolspace (`browser`, `search`, `cells`, `terminal`, `panel`) and its options.",
+            "description": (
+                "Single-key dict naming the toolspace (`browser`, `search`, `cells`, `terminal`, `panel`) and its options, "
+                "e.g. `{\"browser\": {\"search\": \"...\", \"next_chunk\": false, \"back\": false, \"forward\": false, \"chunks\": true}}`. "
+                "Set `chunks: true` to drill into linked child chunks and interactive controls; set `back`/`forward` to step the call stack."),
         }
     }
     output_type = "object"
@@ -126,10 +134,10 @@ def tools(base: str, asks: list = None) -> List[Tool]:
 PLANT_NO_EDITOR_TOOLS = [False]
 
 
-def _ask_tool(tool_name: str, desc: str, ins: dict, make):
+def _ask_tool(tool_name: str, ins: dict, make):
     class _T(Tool):
-        name = tool_name
-        description = desc
+        name = kernel_name = tool_name
+        description = _DOES[tool_name]
         inputs = ins
         output_type = "string"
 
@@ -153,19 +161,19 @@ def _ask_tool(tool_name: str, desc: str, ins: dict, make):
 
 _S = {"type": "string"}
 _EDITOR = [
-    ("create", "Make a card on the 2D plane: a note `name` holding `body` (kind 'notebook' for a python cell, else 'slate').",
+    ("create",
      {"name": dict(_S, description="the card's name"), "body": dict(_S, description="its text or code"),
       "kind": dict(_S, description="'notebook' or 'slate'", nullable=True)},
      lambda name, body, kind=None: {"name": name, "body": body, "kind": kind or "notebook"}),
-    ("link", "Link card a to card b with a compiled link (a cell in a reading b).",
+    ("link",
      {"a": dict(_S, description="the reading card"), "b": dict(_S, description="the card read")},
      lambda a, b: [a, b]),
-    ("invoke", "Run every python cell of a card, in order.",
+    ("invoke",
      {"name": dict(_S, description="the card")}, lambda name: name),
-    ("commit", "Compose cards into a new card whose one cell reads each member.",
+    ("commit",
      {"name": dict(_S, description="the new card"), "members": {"type": "array", "description": "the member cards' names"}},
      lambda name, members: {"name": name, "members": list(members)}),
-    ("review", "Ask the reader a question on a card; their answer is written under it.",
+    ("review",
      {"name": dict(_S, description="the card"), "question": dict(_S, description="the question")},
      lambda name, question: [name, question]),
 ]
@@ -175,7 +183,7 @@ def editor_tools(asks: list) -> List[Tool]:
     """The five editor calls, each recording its ask into `asks`."""
     if PLANT_NO_EDITOR_TOOLS[0]:
         return []
-    return [_ask_tool(n, d, i, m)(asks) for n, d, i, m in _EDITOR]
+    return [_ask_tool(n, i, m)(asks) for n, i, m in _EDITOR]
 
 
 # Cell-defined tools (G-412; spec 13h, B20: "a tool defined in a cell is a node
