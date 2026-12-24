@@ -4,7 +4,7 @@
  * component must be built-in for testing vs regular usage.").
  *
  * `empty()` starts a sidecar on a new, empty workspace folder on its own port
- * (8791: beside the reader's 8788 and the Verifier's 8790, never instead of
+ * (8792: beside the reader's 8788 and the Verifier's 8790, never instead of
  * either), points the plugin at it IN MEMORY, clears both panes and the
  * browser cell, and shows a status-bar badge for as long as it lasts.
  * `reader()` stops that sidecar and puts the plugin back on the saved
@@ -22,7 +22,7 @@ import { App } from "obsidian";
 import type { Verifier } from "./verify";
 import { buildRoot } from "./buildroot";
 
-const PORT = 8791;
+const PORT = 8792;   // the worker is port + 100, and 8891 is the atlas server
 const KEY = "__domvecSession";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

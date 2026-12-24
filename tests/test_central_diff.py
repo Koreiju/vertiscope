@@ -216,3 +216,36 @@ def test_a_fragment_is_the_same_document_a_hash_route_is_not():
     assert _document_url("https://app.test/#/inbox/3") == "https://app.test/#/inbox/3"
     assert _document_url("https://app.test/#!/feed") == "https://app.test/#!/feed"
     assert _document_url("https://a.test/plain") == "https://a.test/plain"
+
+
+def _section_goes(session_extra=None):
+    """A, B, C stand at 1, 2, 3; the first goes, so each text moves up one address and the third is left over."""
+    s = {"render": None, **(session_extra or {})}
+    _diff(s, [("1", "A"), ("2", "B"), ("3", "C")])
+    return _diff(s, [("1", "B"), ("2", "C")], passno=1)
+
+
+def _diff(s, page, passno=0):
+    from types import SimpleNamespace
+    cs = [SimpleNamespace(cid=c, markdown=t) for c, t in page]
+    return _page_diff(s, URL, passno, cs, cs)
+
+
+def test_text_that_moves_up_into_an_address_the_page_had_is_a_move():
+    assert _section_goes()["renamed"] == {"3": "2"}
+
+
+def test_the_same_move_across_two_visits_and_an_unchanged_copy_is_left_alone():
+    from domvec.obsidian.sidecar import _digest
+    held = {c: _digest(t) for c, t in {"1": "A", "2": "B", "3": "C", "old": "D", "4": "D"}.items()}
+    d = _diff({"render": None, "stored": set(held), "stored_md": dict(held)}, [("1", "B"), ("2", "C"), ("4", "D")])
+    assert d["renamed"] == {"3": "2"} and d["retired"] == ["3"]      # "old" copies "4", which did not change
+
+
+def test_planted_only_new_addresses_misses_it():
+    from domvec.obsidian import sidecar
+    sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = True
+    try:
+        assert _section_goes()["renamed"] == {}
+    finally:
+        sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = False

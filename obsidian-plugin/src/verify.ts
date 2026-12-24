@@ -1249,7 +1249,8 @@ export class Verifier {
     while (Date.now() < until) {
       if (child && child.exitCode !== null) return false;
       const got = await this.ask(url, "/health", 5000);
-      if (got && got.ok) return true;
+      // the front answers for a worker still starting: every read and capture then was a 503 (2026-12-23)
+      if (got && got.ok && got.backend !== "starting") return true;
       await sleep(2000);
     }
     return false;

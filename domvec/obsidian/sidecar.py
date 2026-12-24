@@ -1051,6 +1051,8 @@ _PLANTABLE = {
     "project-whole-page": ("domvec.obsidian.sidecar", "PLANT_PROJECT_WHOLE_PAGE"),  # G-13
     "chat-resend": ("domvec.chat", "PLANT_RESEND"),                               # G-43
     "chat-oneshot": ("domvec.chat", "PLANT_CHAT_ONESHOT"),                        # G-444
+    "keep-renamed": ("domvec.obsidian.sidecar", "PLANT_KEEP_RENAMED"),             # 300 integrity
+    "loss-not-dirty": ("domvec.stream", "PLANT_LOSS_NOT_DIRTY"),                   # 300 integrity
     "keep-labels": ("domvec.obsidian.sidecar", "PLANT_KEEP_LABELS"),               # G-512
     "no-code-intel": ("domvec.code_intel", "PLANT_NO_CODE_INTEL"),                # G-447
     "no-cross-vars": ("domvec.dataflow", "PLANT_NO_CROSS_NOTE_VARS"),             # G-451
@@ -1120,6 +1122,13 @@ def _heal_markdown(workspace, record: Optional[Dict]) -> Optional[Dict]:
 
 def _integrity_forever(workspace, stop) -> None:
     _heal_markdown(workspace, _integrity_record(workspace, "start"))
+    try:
+        with _WORK_LOCK:
+            freed = workspace.store.free_groups()
+        if freed:
+            _profile("groups_freed", {"n": freed})
+    except Exception as exc:                        # noqa: BLE001 -- a repair, never a failed start
+        _profile("groups_freed", {"error": str(exc)[:160]})
     last = time.time()
     while not stop.wait(30.0):
         if time.time() - last < _INTEGRITY_EVERY_S:
@@ -1271,6 +1280,52 @@ def _digest(markdown: str) -> str:
     return _hashlib.sha1((markdown or "").encode("utf-8")).hexdigest()[:16]
 
 
+#: Planted (300, integrity): a renamed chunk's old copy is kept beside the new one.
+PLANT_KEEP_RENAMED = [False]
+#: Planted (300, integrity): a chunk is only seen to move into an address the page did not have.
+PLANT_MOVE_INTO_NEW_ONLY = [False]
+
+
+#: Each page's latest capture session, kept after it settles: its last render is what the store is held against.
+_RENDERED: Dict[str, dict] = {}
+
+
+def store_integrity(workspace, sessions: Dict[str, dict]) -> dict:
+    """What the store gets wrong about the pages being read (PLUGIN_GOAL 300), in words; nothing is changed.
+
+    A page's session holds its last render, so for those pages: content is stored once (as often as the page itself
+    draws it), and what is stored for a chunk is what was drawn. For every chunk: a lead it names exists. A chunk the
+    visit kept after its element left the page (G-216) is not a second copy.
+    """
+    problems: List[str] = []
+    rows = workspace.store._rows("MATCH (c:Chunk) RETURN c.cid, c.url, c.md, c.dup_of, c.group_of", {})
+    held = {r[0] for r in rows}
+    for cid, url, _md, dup, group in rows:
+        for what, to in (("copy", dup), ("part", group)):
+            if to and to not in held:
+                problems.append("chunk %s is a %s of %s, which is gone" % (cid[:12], what, to[:12]))
+    pages = {}
+    for url, session in list(sessions.items()):
+        render = dict(session.get("render") or {})
+        if not render:
+            continue
+        kept = set(session.get("kept") or ())
+        stored = {r[0]: _digest(r[2]) for r in rows if r[1] == url}
+        drawn, copies = _collections.Counter(render.values()), _collections.Counter(d for c, d in stored.items() if c in render or c not in kept)
+        twice = sum(max(0, n - drawn[d]) for d, n in copies.items() if d in drawn)
+        if twice:
+            both = [(c, d) for c, d in stored.items() if d in drawn and copies[d] > drawn[d]]
+            problems.append("%d chunk(s) of %s stored twice: %s" % (twice, url[-60:], ", ".join(
+                "%s %s" % (c[:12], "drawn" if c in render else "not drawn") for c, _d in sorted(both, key=lambda x: x[1])[:4])))
+        for cid, digest in render.items():
+            if cid not in stored:
+                problems.append("chunk %s of %s is drawn from the page and not stored" % (cid[:12], url[-60:]))
+            elif stored[cid] != digest:
+                problems.append("chunk %s of %s is stored with other text than the page has" % (cid[:12], url[-60:]))
+        pages[url] = {"drawn": len(render), "stored": len(stored), "kept": len(kept), "cids": sorted(stored)}
+    return {"problems": problems, "pages": pages, "chunks": len(rows)}
+
+
 def _record_diff(diff: dict) -> dict:
     with _DIFF_LOCK:
         _DIFF_SEQ[0] += 1
@@ -1295,8 +1350,17 @@ def _page_diff(session: dict, url: str, passno: int, all_chunks, dirty) -> Optio
     known = set(prev or ()) | stored
     added = [c for c in now if c not in known]
     retired = [c for c in prev if c not in now] if prev is not None else []
+    # Text moves into a NEW address when something comes in above it, and into one the page ALREADY had when something
+    # above it goes: every chunk takes the next one's text, the last address is left over and its text was stored twice
+    # (found by the chain runner, 2026-12-23). An address whose text did not change is no move: it is left alone.
+    pool = session.get("stored_md") or {}
+    was = {**pool, **(prev or {})}
+    into = list(added)
+    if not PLANT_MOVE_INTO_NEW_ONLY[0]:
+        seen = set(added)
+        into += [c for c in now if c not in seen and c in was and was[c] != now[c]]
     by_digest = {}
-    for c in added:
+    for c in into:
         by_digest.setdefault(now[c], []).append(c)
     renamed = {}
     for old in retired:
@@ -1311,13 +1375,12 @@ def _page_diff(session: dict, url: str, passno: int, all_chunks, dirty) -> Optio
     # that chunk renamed: the old row retires, the new cid takes its place,
     # and the views carry the node instead of spawning another. Each stored
     # cid is matched at most once per session (`stored_md` is consumed).
-    pool = session.get("stored_md") or {}
     if pool:
         free = {}
         for old, dg in pool.items():
             if old not in now:
                 free.setdefault(dg, []).append(old)
-        for c in list(added):
+        for c in into:
             olds = free.get(now[c])
             if olds and by_digest.get(now[c]) and c in by_digest[now[c]]:
                 old = olds.pop(0)
@@ -5300,6 +5363,9 @@ class _Handler(BaseHTTPRequestHandler):
                 session["stored"] = set()
                 session["stored_md"] = {}
             sessions[url] = session
+            _RENDERED[url] = session
+            while len(_RENDERED) > 64:
+                _RENDERED.pop(next(iter(_RENDERED)))
 
         # **The SIDECAR started over** -- the other direction. A restart under
         # a page left open meets a sensor that has already sent its dictionary
@@ -5432,6 +5498,7 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception:                       # noqa: BLE001
                 pass
             mark = time.perf_counter()
+            before = session.get("render") or {}
             diff = _page_diff(session, url, passno, update.all_chunks, dirty)
             retired = list(diff["retired"]) if diff and RETIRE == "delete" else []
             if diff and not _PLANT_RETIRE_IN_SESSION[0]:
@@ -5439,9 +5506,13 @@ class _Handler(BaseHTTPRequestHandler):
                 kept = [c for c in retired if c not in renamed_old]
                 if kept:
                     session.setdefault("kept", set()).update(kept)
+                    # its text may come back at another address in a later capture: that is a move too
+                    session.setdefault("stored_md", {}).update({c: before[c] for c in kept if c in before})
                 retired = [c for c in retired if c in renamed_old]
                 diff["retired"] = list(retired)
                 diff["kept"] = kept
+            if PLANT_KEEP_RENAMED[0]:
+                retired = []
             phases["diff"] = round((time.perf_counter() - mark) * 1000, 1)
             mark = time.perf_counter()
 
@@ -6781,6 +6852,10 @@ class _Handler(BaseHTTPRequestHandler):
                              "chat_stats": dict(_cc.STATS), "gpu_events": list(_cc.EVENTS), "free_mib": round(_cc.free_vram_mib(), 1),
                              "headroom_mib": _cc.HEADROOM_MIB})
             return
+        if segments[0] == "integrity":
+            self._send(200, store_integrity(self.workspace, _RENDERED))
+            return
+
         if segments[0] == "page_map":
             url = (parse_qs(parts.query).get("url") or [""])[0]
             if not url:

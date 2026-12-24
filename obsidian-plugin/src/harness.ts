@@ -39,6 +39,7 @@ import { SessionSwitch } from "./session";
 import { treeVerdict } from "./treeguard";
 import { isolation, WORLD } from "./isolate";
 import { anomalies } from "./anomalies";
+import { integrity } from "./integrity";
 import { installLagProbe } from "./lagprobe";
 
 export interface TraceCall {
@@ -469,18 +470,13 @@ export function installHarness(app: App, sidecarBase: () => string) {
         await sleep(4000);
         return { reloaded: true, enabled: !!plugins.getPlugin("domvec-bridge") };
       }
-      case "level": {
-        // The projector's own switch, not a re-fetch: this is the thing a
-        // reader presses.
+      case "view": {
+        // Atlas or map: what the reader's button switches. It was `level`, whose switch the view no longer has.
         const l = await ready("domvec-graph-view");
         if (!l?.view) return { error: "no graph" };
-        if (typeof l.view.setLevel === "function") {
-          await l.view.setLevel(arg);
-        } else {
-          return { error: "no setLevel on the view" };
-        }
+        l.view.setAtlasOn(arg === "atlas");
         await sleep(1500);
-        return { level: arg };
+        return { view: l.view.atlasOn ? "atlas" : "map" };
       }
       /**
        * Open or close the pipeline readout in the browser's corner (`G-76`).
@@ -620,6 +616,8 @@ export function installHarness(app: App, sidecarBase: () => string) {
     // pictures, the overlay's bounds, latency. One instrument for the MCP
     // server, the checks and the probes.
     anomalies: () => anomalies(app, () => profiler().list()),
+    // Do the store and every view hold the same trie? Asked after any gesture (PLUGIN_GOAL 300).
+    integrity: () => integrity(app, sidecarBase()),
     lag: {
       snapshot: (limit = 20) => (w.__domvecLagInstance || lagProbe).snapshot(limit),
       windowSince: (seq = 0) => (w.__domvecLagInstance || lagProbe).windowSince(seq),

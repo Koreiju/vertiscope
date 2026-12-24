@@ -122,7 +122,9 @@ as context. Which one a small model needs is the open question below.
 ## 9. Context or constraint (consult card C5)
 
 Both, at different places. The rollout is context; only the name being typed is limited to the suggestions. Forcing a
-whole step costs small models correct answers (arXiv 2605.26128). Step 4 gets a fourth arm for it.
+whole step costs small models correct answers (arXiv 2605.26128). Step 4 got a fourth arm for it.
+
+**Decided 2026-12-23:** the name limit added 0 correct calls of 20 over the rollout, so there is only context.
 
 ## 10. Built since (2026-12-23)
 
@@ -130,3 +132,7 @@ whole step costs small models correct answers (arXiv 2605.26128). Step 4 gets a 
   missing, 0 gone (`tests/test_one_tool_source.py`). That test found two names the kernel scan also missed, `atlas`
   and `vault`. `model` is not covered. The agent's own descriptions are still a separate copy.
 - **Step 5, `notes`:** built on both sides, and a search from the fence module reached the live network.
+- **Steps 1 and 2, whole:** suggestions, panels, cards and the agent's descriptions read one kernel table; 0 over 6 words.
+- **Step 3:** 32 of 32 labels resolve on the open page, 40 ms at the 95th percentile, a removed control leaves.
+- **Step 4:** none 3, full list 16, rollout 18, rollout plus limit 18 of 20. The rollout is kept for 315 prompt tokens
+  against 810, NOT for its score: its lead is 2 of 20, under the 4 asked for above.

@@ -1134,11 +1134,13 @@ export class BrowserView extends ItemView {
       this.diffsApplied.renamed += got.renamed;
     }
     const renamed = diff.renamed || {};
-    const moved = [...this.pinned.keys()].filter((c) => renamed[c] && !this.pinned.has(renamed[c]));
+    const moved = (window as any).__domvecPlantPinKeepsRetired ? [] : [...this.pinned.keys()].filter((c) => renamed[c]);
     if (moved.length) {
-      this.pinned = new Map([...this.pinned].map(([cid, rec]): [string, PinRecord] =>
-        renamed[cid] && moved.includes(cid)
-          ? [renamed[cid], { ...rec, cid: renamed[cid] }] : [cid, rec]));
+      // A pin whose chunk moved onto one already pinned is that pin: left as it was, it named a chunk that is gone
+      // (chains.mjs, "pins" twice then a section goes, 2026-12-23). The first of the two keeps its place in the stack.
+      const next = new Map<string, PinRecord>();
+      for (const [cid, rec] of this.pinned) { const to = renamed[cid] || cid; if (!next.has(to)) next.set(to, { ...rec, cid: to }); }
+      this.pinned = next;
       this.pipebox?.setPins(this.pinList());
       void this.renderSide();
       for (const old of moved) {

@@ -187,7 +187,7 @@ export class ChunkMap {
    */
   applyDiff(diff: CentralDiff | null | undefined): { dropped: number; renamed: number } {
     const out = { dropped: 0, renamed: 0 };
-    if (!diff || diff.url !== this.url) return out;
+    if (!diff || diff.url !== this.url || (globalThis as any).__domvecPlantMapKeepsRetired) return out;
     const renamed = diff.renamed || {};
     const goneNow = new Set<string>();
     for (const old of diff.retired || []) {

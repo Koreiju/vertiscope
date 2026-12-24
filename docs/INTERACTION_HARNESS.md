@@ -1,6 +1,6 @@
 # Chained interactions: studies, and a design for the harness
 
-Serves PLUGIN_GOAL Addendum 300. Research before code (299 a): nothing here is built. Papers were read as
+Serves PLUGIN_GOAL Addendum 300. Sections 1-4 are the research and design; section 5 is what was built. Papers were read as
 search excerpts, not in full. Syntheses are marked **[mine]** and carry no authority.
 
 ## 1. The questions, and the study that answers each
@@ -79,3 +79,37 @@ that interact, which specgraph can hold as a new measured link between them.
 **Risks**
 - Live chains act on the reader's own store. They must run in a throwaway workspace.
 - A model that copies the app tests nothing. Keep it to ids, states and text.
+
+## 5. Built, 2026-12-23
+
+`integrity()` (`obsidian-plugin/src/integrity.ts`, `GET /integrity` in the sidecar) is design invariants 1, 2 and part of 4:
+content is stored once, what is stored is what the page has, every node, link, pin and card names something the store
+holds. It also says how much each view HELD, because a view holding nothing agrees with everything.
+
+`node obsidian-plugin/chains.mjs` runs the 13 gestures in a throwaway workspace. After every gesture the page itself
+changes: a section comes in above, a line goes, the section goes again. Integrity is asked 0.5 s later.
+
+    --plants                 five planted faults; each counts only when it is NAMED as itself
+    --pairs                  all 169 ordered pairs, in one walk of 170 steps (about 7 minutes)
+    --random 5 --steps 40    seeded chains
+    --chain a,b,c            a repro, with the store's own diffs
+
+The gesture `level` had no switch behind it and did nothing; `view` (atlas or map) replaces it. There is no state model
+(CONSULT_PROTOCOL C1) and no shrinking: a failure prints its step, and `--chain` replays it by hand.
+
+**Five of five planted faults are caught; the clean chain has none.** Three earlier versions of this runner were worth
+nothing, each for its own reason: the page changed before the first capture; the graph had not placed anything, so its half
+of the check was empty; and a plant counted as caught by an ordinary write still under way.
+
+**Real faults it found, all fixed**
+
+| Fault | Repro | Guard |
+|---|---|---|
+| Unfolding a page did nothing: `/unfold` failed on every page whose chunks carry the sound spectrum (26 colour values into 6). In the reader's store too | `navigate,scan,unfold` | `tests/test_unfold_spectrum.py` |
+| A section goes, every text moves up one address, and the last one stayed stored twice | `navigate,scan` | `tests/test_central_diff.py` |
+| A pin whose chunk moved onto an already pinned one stayed, naming a chunk that is gone | seed 5 step 12, seed 3 step 8, pairs step 28 | the same seeds |
+| 9 chunks named a deleted group lead and were drawn nowhere | the reader's store | `tests/test_store_integrity.py` |
+| The throwaway workspace's port was the atlas server's; its health check accepted a worker still starting | first run | `session.ts`, `verify.ts` |
+
+**Listed, not fixed: half-states that heal within 1.3 s.** A write under way reads as "other text than the page has"; a link
+or a node of a retired chunk is drawn until the next pass. The report counts them with how long each lasted.

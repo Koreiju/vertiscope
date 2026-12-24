@@ -62,7 +62,8 @@ export async function anomalies(app: any, profile: () => any[]): Promise<any> {
   for (const n of d.nodes) {
     if (n.level === "page") { census.page++; continue; }
     if (String(n.id).startsWith("path:")) { census.path++; continue; }
-    if (n.force) { if (g.forceSpecs.has(n.id)) census.force_pending++; else census.force_orphan++; continue; }
+    if (n.force) { if (g.forceSpecs.has(n.id) || (n.unit && g.unitNodes.has(n.id))) census.force_pending++;  // a pinned element is held by its pin
+      else census.force_orphan++; continue; }
     let c = cidCache.get(n.url);
     if (c && !c.cids.has(n.id) && now - c.at > 0) {
       // A miss is re-asked once before it is called a phantom: a chunk

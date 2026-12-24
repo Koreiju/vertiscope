@@ -2300,7 +2300,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const sess = (window as any).__domvecSession;
     if (sess && sess.kind === "empty") return String(this.settings.sidecar || "");
     const cur = String(this.settings.sidecar || "").trim().replace(/\/+$/, "");
-    if (/:879[014]$/.test(cur)) return cur; // verifier (8794; 8790 before) or test session (8791)
+    if (/:879[0124]$/.test(cur)) return cur; // verifier (8794; 8790 before) or test session (8792)
     const L: any = this.settings.sidecarLaunch;
     const activeName = this.settings.activeWorkspace || "";
     const activeDir = (activeName && this.settings.workspaces?.[activeName]) || L?.workspace || "";
@@ -2502,7 +2502,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (map[dir]) return map[dir];
     const used = new Set(Object.values(map));
     let p = 8788;
-    while (used.has(p) || p === 8790 || p === 8791 || p === 8794) p++;
+    while (used.has(p) || p === 8790 || p === 8791 || p === 8792 || p === 8794) p++;
     map[dir] = p;
     try { window.localStorage.setItem(KEY, JSON.stringify(map)); } catch { /* recomputed next time */ }
     return p;

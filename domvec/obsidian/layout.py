@@ -1780,12 +1780,13 @@ def unfold(workspace, url: str, path: str = "", space: str = "",
         # the page where the fit puts what it means. No local ball, no room:
         # the trie's structure is the edges, and where a node sits is what it
         # says.
+        held_hsv = {}   # a stored colour is longer than a placed one (the spectrum, nulls included), so it is not written into `colours`
         with _cp.lock:
             for i, info in enumerate(meta):
                 if info["level"] == "chunk" and info["cid"] in _cp.pos:
                     coords[i] = _cp.pos[info["cid"]]
-                    if colours is not None and info["cid"] in _cp.hsv:
-                        colours[i] = _cp.hsv[info["cid"]]
+                    if _cp.hsv.get(info["cid"]):
+                        held_hsv[i] = _cp.hsv[info["cid"]]
         nodes = []
         for i, info in enumerate(meta):
             node = dict(info)
@@ -1794,7 +1795,7 @@ def unfold(workspace, url: str, path: str = "", space: str = "",
             node.update({"rank": 0.0, "copies": 1, "source": "projector",
                          "pos": [float(v) for v in coords[i]]})
             if colours is not None:
-                node["hsv"] = [float(v) for v in colours[i]]
+                node["hsv"] = [None if v is None else float(v) for v in held_hsv.get(i, colours[i])]
             picture = _first_image(info.get("md") or "", url)
             if picture is not None:
                 node["image"] = picture

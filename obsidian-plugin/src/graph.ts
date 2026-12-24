@@ -2039,9 +2039,9 @@ export class GraphView extends ItemView {
     // A22: the atlas drops what a retired chunk streamed into its field (the built samples stay). A node that
     // only left the view is not retired. Planted `__domvecPlantNoFieldDrop`: its features stay beside the new.
     if (retired.size && this.tileAtlas && !(window as any).__domvecPlantNoFieldDrop) {
-      void fetch(`${this.tileAtlas.base}/field_drop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cids: [...retired] }) }).catch(() => {});
+      void fetch(`${this.tileAtlas.base}/field_drop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cids: [...retired], renamed }) }).catch(() => {});
     }
-    if (!this.graph || !retired.size) return;
+    if (!this.graph || !retired.size || (window as any).__domvecPlantNodeKeepsRetired) return;
     const data: any = this.graph.graphData();
     const byId = new Map<string, any>(data.nodes.map((n: any) => [n.id, n]));
     const hold = new Set<string>(this.billboards.keys() as any);
@@ -9181,6 +9181,7 @@ export class GraphView extends ItemView {
   }
   async chunksIntoAtlas(): Promise<void> {
     const T = this.tileAtlas; if (!T || !this.graph) return;
+    if ((window as any).__domvecSession?.kind === "empty" && !(window as any).__domvecAtlasInThrowaway) return;   // a throwaway workspace never writes into the reader's atlas (the flag: a test that restarts the server after)
     for (const n of this.graph.graphData().nodes as any[]) {
       if (n.force || this.chunkAsked.has(n.id)) continue;
       this.chunkAsked.add(n.id); this.chunkAtlasStats.asked++;

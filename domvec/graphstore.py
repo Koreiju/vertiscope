@@ -593,6 +593,8 @@ def anchor_sig(chunk) -> str:
     return hashlib.sha1(chr(10).join(keys).encode("utf-8")).hexdigest()[:16]
 
 
+#: Planted (300): a deleted chunk's group members keep naming it, so they are drawn nowhere.
+PLANT_KEEP_LOST_LEAD = [False]
 #: Planted (G-186): stale anchors deleted by (chunk, address), any line.
 PLANT_STALE_BY_PAIR = [False]
 
@@ -1415,6 +1417,8 @@ class GraphStore:
                 [{"cid": cid} for cid in gone],
             )
             report["chunks_removed"] = len(gone)
+            if not PLANT_KEEP_LOST_LEAD[0]:
+                self.free_groups(gone)
 
         # Addresses follow the same rule as chunks: a partial write says
         # nothing about the addresses it does not mention. Guarding only the
@@ -1442,6 +1446,26 @@ class GraphStore:
         report["anchors_wiped_chunks"] = removed_wiped
         report["anchors_stale_by_row"] = len(stale_anchors or ())
         return report
+
+    def free_groups(self, leads: Optional[Sequence[str]] = None) -> int:
+        """Members of a merge group whose lead is gone stand for themselves again. Without `leads`, all such groups.
+
+        A part is drawn through its lead, so a lead deleted under it left the part drawn nowhere (9 chunks of the
+        working store, 2026-12-23). Only the two group columns are written; no chunk is touched otherwise.
+        """
+        parts = self._rows("MATCH (c:Chunk) WHERE c.group_of IS NOT NULL AND c.group_of <> '' "
+                           + ("" if leads is None else "AND list_contains($leads, c.group_of) ") + "RETURN c.cid, c.group_of",
+                           {} if leads is None else {"leads": list(leads)})
+        if leads is None:
+            held = {r[0] for r in self._rows("MATCH (c:Chunk) RETURN c.cid")}
+            parts = [p for p in parts if p[1] not in held]
+        if parts:
+            self._batch("UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid}) SET c.group_of = '', c.group_n = 1",
+                        [{"cid": p[0]} for p in parts])
+            if self._cindex is not None:
+                with self._db_lock:
+                    self._cindex.grouped -= {p[0] for p in parts}
+        return len(parts)
 
     def _link_containment(self, chunks: Sequence[MarkdownChunk]) -> int:
         """Edge from a chunk to each chunk rooted strictly below it.
