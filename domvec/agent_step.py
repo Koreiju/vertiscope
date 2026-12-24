@@ -87,6 +87,33 @@ def step_cells(steps: Iterable, start_count: int = 1) -> List[str]:
     return out
 
 
+_STEP = ("Solve the task in steps. Each step: one thought line, then one ```python block that makes one of the calls listed. "
+         "When the task is solved, call final_answer(value). A call that is not listed may not exist.")
+
+
+def with_rollout(agent, labels=lambda: []):
+    """G-514: before each step the model sees the task, the last output and the rollout (`domvec.rollout`), never the
+    whole tool list. The agent's memory keeps every step as it was; only what the model is sent changes."""
+    from smolagents.models import ChatMessage, MessageRole
+    from . import rollout
+    known = {"%s(%s)" % (t.name, ", ".join(t.inputs)): t.description.split("\n")[0]
+             for t in agent.tools.values() if t.name != "final_answer"}
+    act = lambda said, field: 'tool_call({"browser": {"click": %s%s}})' % (said, ', "value": value' if field else "")
+
+    def messages(summary_mode: bool = False):
+        steps = [s for s in agent.memory.steps if getattr(s, "code_action", None)]
+        gave = [str(getattr(s, "error", None) or getattr(s, "observations", None) or "").strip() for s in steps]
+        last = [l for l in gave[-1].split("\n") if l.strip()] if gave else []
+        taken = [(s.code_action, ([l for l in g.split("\n") if l.strip()] or ["nothing printed"])[-1]) for s, g in zip(steps, gave)]
+        parts = ["Task: " + str(agent.task)] + (["Last output:\n" + "\n".join(last)[:2000]] if last else [])
+        parts.append(rollout.render(taken, rollout.open_calls(agent.task, labels() if "tool_call" in agent.tools else [], known, act=act)))
+        say = lambda role, text: ChatMessage(role=role, content=[{"type": "text", "text": text}])
+        return [say(MessageRole.SYSTEM, _STEP), say(MessageRole.USER, "\n\n".join(parts))]
+
+    agent.write_memory_to_messages = messages
+    return agent
+
+
 def run_note(agent, task: str, title: str = "") -> str:
     """Run `agent` on `task`; the run as a note: the task, then one cell per step."""
     agent.run(task)

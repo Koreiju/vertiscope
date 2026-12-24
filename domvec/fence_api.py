@@ -1323,7 +1323,10 @@ class _Notes:
                           data=_json.dumps(body).encode(), headers={"content-type": "application/json"})
         try:
             with _ur.urlopen(req, timeout=60) as r:
-                return _json.load(r)["result"]
+                got = _json.load(r)
+            if got.get("warning"):
+                print("notes: " + got["warning"])
+            return got["result"]
         except _ue.HTTPError as e:
             raise ValueError(_json.loads(e.read() or b"{}").get("error") or str(e)) from None
         except _ue.URLError as e:

@@ -4405,6 +4405,7 @@ class _Handler(BaseHTTPRequestHandler):
                         AGENT_RUNS[note]["cell_tools"] = [t.name for t in ctools]
                         agent = CodeAgent(tools=_at.tools(base) + etools + ctools, model=model, code_block_tags="markdown",
                                           max_steps=int(body.get("max_steps") or 6), verbosity_level=LogLevel.OFF)
+                        _as.with_rollout(agent, lambda: page_labels(self.workspace, str(BROWSER_STATE.get("url") or "")))
                         _as.PLANT_WRITE_AT_END[0] = bool(body.get("plant_write_at_end"))
                         try:
                             AGENT_RUNS[note]["steps"] = _as.run_into(agent, task, target, pace_s=pace)
