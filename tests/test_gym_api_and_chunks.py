@@ -91,7 +91,9 @@ def _start_mock_sidecar():
     return srv, f"http://127.0.0.1:{srv.server_port}", state
 
 
-def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path):
+def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path, monkeypatch):
+    # vault_boot chdirs into the note's folder; undone here, or 160 later tests lose their relative paths
+    monkeypatch.chdir(tmp_path)
     srv, base, state = _start_mock_sidecar()
     try:
         ns = {"_domvec_note": "domvec/graph/test.md"}

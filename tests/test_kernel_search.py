@@ -12,6 +12,8 @@ from domvec.obsidian import kernel_objects as ko
 def _kernel():
     ns: dict = {}
     exec(ko.boot("http://127.0.0.1:1"), ns)
+    # the asks are domvec.fence_api's module list since 073ed36, shared by every test in the process
+    eval(ko.DRAIN, ns)
     ns["Database"].search = lambda q, k=5, where="": [{"cid": "c%d" % i, "url": "u", "text": q} for i in range(k)]
     return ns
 
