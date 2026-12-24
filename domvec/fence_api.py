@@ -1166,5 +1166,6 @@ def gym():
     return {"Browser": Browser, "browser": browser}
 
 
-_OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN"}
+# Browser and browser come from gym() alone: handed out here, a second connect kept the first one's address
+_OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN", "Browser", "browser"}
 EXPORTS = ['soup', 'Tag', 'Page', 'Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'world', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']

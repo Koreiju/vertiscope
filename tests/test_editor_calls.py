@@ -50,3 +50,11 @@ def test_the_calls_are_on_the_tool_surface_and_a_panel():
         assert n in names and names[n] == set()
     panels = tp.render()
     assert "editor" in panels and "invoke(name)" in panels["editor"]
+
+
+def test_a_second_boot_reaches_its_own_sidecar():
+    """Until 2026-12-23 a second boot kept the first one's `Browser`, and with it the first address."""
+    for port in (1, 2):
+        ns: dict = {}
+        exec(ko.boot("http://127.0.0.1:%d" % port), ns)
+        assert ns["Browser"]._base == ns["browser"]._base == "http://127.0.0.1:%d" % port
