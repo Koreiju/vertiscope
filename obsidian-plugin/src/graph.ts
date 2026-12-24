@@ -2036,6 +2036,11 @@ export class GraphView extends ItemView {
     }
     if (settledNow.size) this.coverForce(diff.url, {}, [...settledNow]);
 
+    // A22: the atlas drops what a retired chunk streamed into its field (the built samples stay). A node that
+    // only left the view is not retired. Planted `__domvecPlantNoFieldDrop`: its features stay beside the new.
+    if (retired.size && this.tileAtlas && !(window as any).__domvecPlantNoFieldDrop) {
+      void fetch(`${this.tileAtlas.base}/field_drop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cids: [...retired] }) }).catch(() => {});
+    }
     if (!this.graph || !retired.size) return;
     const data: any = this.graph.graphData();
     const byId = new Map<string, any>(data.nodes.map((n: any) => [n.id, n]));

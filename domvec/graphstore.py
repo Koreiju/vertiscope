@@ -1310,7 +1310,9 @@ class GraphStore:
           otherwise stay retrievable forever.
         * **addresses** — nodes for elements that no longer exist.
         """
-        removed = {"chunks_removed": 0, "addresses_removed": 0}
+        # never named `removed`: until 2026-12-23 this dict shadowed the parameter, so a partial write
+        # "deleted" the two key names and every renamed chunk stayed stored under both addresses
+        report = {"chunks_removed": 0, "addresses_removed": 0}
         removed_wiped = 0
 
         keep_chunks = {c.cid for c in chunks}
@@ -1412,7 +1414,7 @@ class GraphStore:
                 "UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid}) DETACH DELETE c",
                 [{"cid": cid} for cid in gone],
             )
-            removed["chunks_removed"] = len(gone)
+            report["chunks_removed"] = len(gone)
 
         # Addresses follow the same rule as chunks: a partial write says
         # nothing about the addresses it does not mention. Guarding only the
@@ -1427,19 +1429,19 @@ class GraphStore:
         if stale:
             # The removed half of the churn sample (see addresses_new_sample).
             try:
-                removed["addresses_removed_sample"] = [r[0] for r in self._rows(
+                report["addresses_removed_sample"] = [r[0] for r in self._rows(
                     "UNWIND $aids AS x MATCH (a:Address {aid: x}) RETURN a.akey",
                     {"aids": stale[:4]})]
             except Exception:                       # noqa: BLE001 -- a report, never a failed write
-                removed["addresses_removed_sample"] = []
+                report["addresses_removed_sample"] = []
             self._batch(
                 "UNWIND $rows AS r MATCH (a:Address {aid: r.aid}) DETACH DELETE a",
                 [{"aid": aid} for aid in stale],
             )
-            removed["addresses_removed"] = len(stale)
-        removed["anchors_wiped_chunks"] = removed_wiped
-        removed["anchors_stale_by_row"] = len(stale_anchors or ())
-        return removed
+            report["addresses_removed"] = len(stale)
+        report["anchors_wiped_chunks"] = removed_wiped
+        report["anchors_stale_by_row"] = len(stale_anchors or ())
+        return report
 
     def _link_containment(self, chunks: Sequence[MarkdownChunk]) -> int:
         """Edge from a chunk to each chunk rooted strictly below it.
