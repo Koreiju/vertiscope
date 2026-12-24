@@ -8779,3 +8779,7 @@ Binds on the atlas verbatim (299) here; spec-network guidance binds in `Document
 ## Addendum 301 a (2026-12-23) - interlink the two plugins, refine their tool ports
 
 > don't forget to log some of the new design directions as well in their current specs, then focus mostly on interlinking our two plugins and refining their tool ports. we could even expose the set of code interface tools in notebooks etc in the ego's computation graph, and you could drive complex quantized workflows from the specgraph in our own dedicated domvec vault for web searches and related research traces for tooling and so on, so you could design notebooks, their cells, workflows, etc in-tool, then test with the specialized new harness for domvec, and research using the same tool we're building in specgraph, which holds the full context of our project research, docs, transcripts, and multi-agent chats and their transcripts as well.
+
+## Addendum 300 b (2026-12-23) - critique the consult prompt itself
+
+> consider also critiquing the current prompt instructions with deepseek so that you receive the answers you would have expected from the first round
