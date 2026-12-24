@@ -1141,6 +1141,42 @@ class _AtlasCell:
 Atlas = _AtlasCell()
 atlas = Atlas  # 255: one case, lowercase
 
+
+class _Notes:
+    """Research notes and their links."""
+    # 301 a: the spec network's own server answers (specgraph/port.py, DOMVEC_NOTES_URL). Its store is not this one:
+    # a note may cite a chunk's address, and no chunk is written there.
+
+    def _call(self, **body):
+        import os
+        req = _ur.Request((os.environ.get("DOMVEC_NOTES_URL") or "http://127.0.0.1:8795") + "/notes",
+                          data=_json.dumps(body).encode(), headers={"content-type": "application/json"})
+        try:
+            with _ur.urlopen(req, timeout=60) as r:
+                return _json.load(r)["result"]
+        except _ue.HTTPError as e:
+            raise ValueError(_json.loads(e.read() or b"{}").get("error") or str(e)) from None
+        except _ue.URLError as e:
+            raise RuntimeError("notes: the spec network is not running (open its vault)") from e
+
+    def search(self, query, project="domvec", k=8):
+        """Find specs, prompts and replies."""
+        return self._call(op="search", q=str(query), project=project, k=int(k))
+
+    def read(self, id, project="domvec"):
+        """Open one, with its links."""
+        return self._call(op="read", id=str(id), project=project)
+
+    def add(self, title, text, project="domvec"):
+        """Write or extend a note."""
+        return self._call(op="add", title=str(title), text=str(text), project=project)
+
+    def __repr__(self):
+        return "notes(search, read, add)"
+
+
+notes = _Notes()
+
 def connect(base):
     """Bind to the sidecar at `base`; the names a cell sees."""
     global BASE, Database, WebBrowser, Agent, Search, Terminal, model

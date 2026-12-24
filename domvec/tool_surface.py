@@ -99,6 +99,59 @@ def kernel_names() -> Dict[str, Set[str]]:
     return out
 
 
+#: `connect` and `gym` bind the kernel; the boot calls them, a cell never sees them (`fence_api._OWN`).
+_BINDERS = {"connect", "gym"}
+
+
+def kernel_stubs() -> str:
+    """The kernel's names as Python with no bodies: each call's signature, its docstring's first line, and the class
+    it returns when the code says so, which is what lets a chained call go on completing."""
+    tree = boot_tree()
+    classes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+
+    def stub(fn: ast.AST, owner: str = "") -> str:
+        got = [r.value for r in ast.walk(fn) if isinstance(r, ast.Return)]
+        made = {owner if isinstance(v, ast.Name) and v.id == "self" else v.func.id for v in got
+                if (isinstance(v, ast.Name) and v.id == "self") or (isinstance(v, ast.Call) and isinstance(v.func, ast.Name))}
+        ret = fn.returns or (ast.Constant(made.pop()) if len(made) == 1 and made <= set(classes) else None)
+        doc = (ast.get_docstring(fn) or "").strip().split("\n")[0].strip()
+        deco = [d for d in fn.decorator_list if isinstance(d, ast.Name) and d.id == "property"]
+        return ast.unparse(ast.FunctionDef(fn.name, fn.args, [ast.Expr(ast.Constant(doc)), ast.Expr(ast.Constant(...))],
+                                           deco, ret, lineno=1, type_params=[]))
+
+    out = []
+    for name, cls in classes.items():
+        doc = (ast.get_docstring(cls) or name).strip().split("\n")[0].strip()
+        body = [stub(b, name) for b in cls.body if isinstance(b, ast.FunctionDef) and not b.name.startswith("_")]
+        # attributes set in __init__: their names, for the dot
+        body += ["%s = None" % a for a in sorted(_init_attrs(cls)) if a not in {b.name for b in cls.body if isinstance(b, ast.FunctionDef)}]
+        text = "\n".join(["class %s:" % name, repr(doc), *body])
+        out.append(text.split("\n")[0] + "\n" + "\n".join("    " + l for l in text.split("\n")[1:]))
+    seen: Set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.col_offset <= 4 and not node.name.startswith("_") \
+                and node.name not in _BINDERS | seen:
+            seen.add(node.name)
+            out.append(stub(node))
+        if isinstance(node, ast.Assign):
+            made = node.value.func.id if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) else ""
+            for t in node.targets:
+                if made in classes and isinstance(t, ast.Name) and not t.id.startswith("_") and t.id not in seen:
+                    seen.add(t.id)
+                    out.append("%s = %s()" % (t.id, made))
+    for node in ast.walk(tree):  # a second name for one object: `atlas = Atlas`
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in seen:
+            out += ["%s = %s" % (t.id, node.value.id) for t in node.targets if isinstance(t, ast.Name) and not t.id.startswith("_")]
+    return "\n\n".join(out) + "\n\n"
+
+
+def _init_attrs(cls: ast.ClassDef) -> Set[str]:
+    """The public attributes a class sets on `self` in `__init__`."""
+    return {s.attr for b in cls.body if isinstance(b, ast.FunctionDef) and b.name == "__init__" for s in ast.walk(b)
+            if isinstance(s, ast.Attribute) and isinstance(s.ctx, ast.Store) and isinstance(s.value, ast.Name)
+            and s.value.id == "self" and not s.attr.startswith("_")}
+
+
 def _target(expr: ast.expr) -> Optional[str]:
     e = expr.func if isinstance(expr, ast.Call) else expr
     if isinstance(e, ast.Name):

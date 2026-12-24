@@ -16,7 +16,7 @@ from domvec.obsidian import purge_prefix as pp
 from domvec.obsidian import sidecar as sc
 
 # world/ego (273) and Browser (gym, 255) joined when the kernel names moved into domvec.fence_api (073ed36)
-PANELS = ("search", "Database", "WebBrowser", "Agent", "Vault", "Chat", "Terminal", "Search", "editor", "world", "ego", "Browser")
+PANELS = ("search", "Database", "WebBrowser", "Agent", "Vault", "Chat", "Terminal", "Search", "editor", "world", "ego", "Browser", "notes")
 
 
 def test_every_panel_line_is_a_call_the_kernel_has():

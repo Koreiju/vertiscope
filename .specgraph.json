@@ -35,6 +35,7 @@
   ],
   "designs": [
     "docs/*.md",
+    "docs/notes/*.md",
     "../activation-atlas/*.md"
   ],
   "design_skip": [
