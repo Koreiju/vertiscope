@@ -1029,6 +1029,7 @@ export class PipelineBox {
         // The force tree (`G-89`) is drawn from the drains, not the store:
         // counted apart, so "in graph" never mixes the two.
         if (n.force) { forceAll++; if (n.url === url) force++; continue; }
+        if (n.level === "path") continue;   // an unfolded branch is no chunk: it read "16/14 in graph"
         if (n.url !== url) continue;
         if (n.level === "page") hub = true;
         else chunks++;

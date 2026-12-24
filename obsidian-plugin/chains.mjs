@@ -113,6 +113,9 @@ async function run(label, chain, stopAtFault = null) {
 const pins = () => evaluate(`(app.workspace.getLeavesOfType("domvec-browser-view").map((l) => l.view).find((v) => v?.pinnedState)?.pinnedState() || []).length`);
 if (await pins()) { console.log("the reader has pins open: unpin them first, a throwaway workspace would lose them"); process.exit(2); }
 const READER = await evaluate(`(() => { try { return app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view?.webview?.getURL() || ""; } catch { return ""; } })()`);
+/** The reader's own store, by its pages: no page of this runner may ever be in it (8 were, from its first versions). */
+const READER_STORE = await evaluate(`String(app.plugins.getPlugin("domvec-bridge").settings.sidecar).split("/").slice(0, 3).join("/")`);
+const leaked = async () => (await (await fetch(READER_STORE + "/layout?dims=3&level=page")).json()).nodes.filter((n) => String(n.url).startsWith(SITE)).map((n) => n.url);
 const fresh = async () => { await evaluate(`window.__domvec.act("unpin", "all")`); const s = await evaluate(`window.__domvec.session.empty()`, { timeout: 300000 }); if (s.kind !== "empty") throw new Error("no throwaway workspace: " + s.phase);
   // the three pages read, embedded and placed first: over a graph that can draw nothing, its half of integrity() tests nothing
   for (const n of [1, 2, 3]) { await evaluate(`window.__domvec.act("navigate", "${SITE}/${n}")`, { timeout: 60000 }); await evaluate(`window.__domvec.act("scan", {})`, { timeout: 60000 }); await new Promise((r) => setTimeout(r, 1500)); }
@@ -166,6 +169,9 @@ try {
   await evaluate(`window.__domvec.act("unpin", "all")`).catch(() => 0);
   await evaluate(`window.__domvec.session.reader()`, { timeout: 120000 }).catch((e) => console.log("back to the reader's workspace FAILED: " + e));
   if (/^https?:/.test(READER) && !READER.startsWith("http://127.")) await evaluate(`window.__domvec.act("navigate", ${JSON.stringify(READER)})`).catch(() => 0);
+  await new Promise((r) => setTimeout(r, 4000));   // a late capture lands before the count
+  out.leaked = await leaked().catch((e) => ["not checked: " + e]);
+  console.log(out.leaked.length ? "LEAKED into the reader's store: " + out.leaked.join(", ") : "the reader's store holds none of these pages");
   server.close(); server.closeAllConnections?.();
 }
 writeFileSync(OUT, JSON.stringify(out, null, 1));
