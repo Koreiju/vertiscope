@@ -983,11 +983,20 @@ export class Craft {
       const N = P.length;
       const X = Float64Array.from(P, (p) => p.x), Y = Float64Array.from(P, (p) => p.y), Z = Float64Array.from(P, (p) => p.z);
       const FX = new Float64Array(N), FY = new Float64Array(N), FZ = new Float64Array(N);
+      // Two nodes that cannot move push nobody: their overlap is counted once, and only pairs with one that can move are
+      // walked, in the same order -- the same places out, at the cost of what changed (2026-12-23: 40-66 ms a rebuild, 142 nodes).
+      const still = nodes.map((n, i) => pinned[i] || n.kind === "ego"), all = !!(window as any).__domvecPlantRelaxAllPairs;
+      const I: number[] = [], J: number[] = [];
+      let hitStill = 0;
+      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+        if (all || !still[i] || !still[j]) { I.push(i); J.push(j); } else if (norm((X[j] - X[i]) / AX, (Y[j] - Y[i]) / AY, flat ? 0 : (Z[j] - Z[i]) / AZ) < 1) hitStill++;
+      }
       let it = 0;
       for (; it < 300; it++) {
         FX.fill(0); FY.fill(0); FZ.fill(0);
-        let hit = 0;
-        for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+        let hit = hitStill;
+        for (let p = 0; p < I.length; p++) {
+          const i = I[p], j = J[p];
           // Far on one axis is far: no norm here is below its largest component, so most pairs end on a
           // subtraction. Without this a rebuild blocked the app 310 ms at 142 nodes (2026-12-23); same places out.
           let dy = (Y[j] - Y[i]) / AY; if (dy >= 1.15 || dy <= -1.15) continue;
@@ -1026,7 +1035,7 @@ export class Craft {
       for (let i = 0; i < N; i++) { P[i].x = X[i]; P[i].y = Y[i]; P[i].z = Z[i]; }
       let ms = 0;
       nodes.forEach((n, i) => { ms = Math.max(ms, Math.hypot(P[i].x - home[i].x, P[i].y - home[i].y, P[i].z - home[i].z)); (n as any)[key] = P[i]; this.relaxMemo.set(key + "|" + n.id, { home: homeIn[i], out: { ...P[i] } }); });
-      return { before, after: overlaps(), it, ms };
+      return { before, after: overlaps(), it, ms, moving: still.filter((s) => !s).length };
     };
     // STRICT 2D: a note with a card on the plane takes the card's place (the
     // plane's box scaled into the craft), y flipped (screen down, plane up);
@@ -1055,7 +1064,7 @@ export class Craft {
     let ex = 0, ey = 0;
     for (const n of nodes) if (n.flat) { ex = Math.max(ex, Math.abs(n.flat.x) + R * 0.6); ey = Math.max(ey, Math.abs(n.flat.y) + R * 0.12); }
     this.flatExtent = { x: ex, y: ey };
-    this.relaxStats = { from_plane: fromPlane, iters: a.it + b.it, overlaps_before: a.before, overlaps_after: a.after, flat_overlaps_before: b.before, flat_overlaps_after: b.after, max_shift: Math.round(Math.max(a.ms, b.ms) / R * 100) / 100 };
+    this.relaxStats = { from_plane: fromPlane, iters: a.it + b.it, overlaps_before: a.before, overlaps_after: a.after, flat_overlaps_before: b.before, flat_overlaps_after: b.after, max_shift: Math.round(Math.max(a.ms, b.ms) / R * 100) / 100, moving: a.moving || 0, flat_moving: b.moving || 0 };
   }
 
   /**

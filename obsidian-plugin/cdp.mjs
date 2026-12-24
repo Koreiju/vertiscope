@@ -448,6 +448,33 @@ export async function hoverSweep({ count = 40, dwell = 400, off = false, profile
 }
 
 /**
+ * Who makes the garbage: allocation sampled for `seconds`, collected objects included, in MB/s per function.
+ *
+ *   node cdp.mjs --alloc [seconds] [--plant]
+ *
+ * The heap ran to 1.5 GB and back to 72 MB, and each collection held the app 400-750 ms (2026-12-23): a CPU profile
+ * names that "(garbage collector)" and nothing else. `--plant`: a function of a known name allocates, and must be named.
+ */
+export async function alloc({ seconds = 40, plant = false } = {}) {
+  const s = await session({ emulate: false }), heap = [];
+  try {
+    await s.send("HeapProfiler.startSampling", { samplingInterval: 65536, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    if (plant) await s.send("Runtime.evaluate", { expression: `(() => { let n = 0; const t = setInterval(function domvecPlantGarbage() { const a = []; for (let i = 0; i < 4e5; i++) a.push({ i }); if (++n > ${seconds * 5}) clearInterval(t); }, 100); })()` });
+    for (let i = 0; i < seconds; i++) { heap.push(Math.round((await s.send("Runtime.getHeapUsage")).usedSize / 1e6)); await new Promise((r) => setTimeout(r, 1000)); }
+    const { profile } = await s.send("HeapProfiler.stopSampling"), self = {}, incl = {};
+    const walk = (n, path) => {
+      const f = n.callFrame, k = `${f.functionName || "(anon)"} @ ${String(f.url).split("/").pop()}:${f.lineNumber + 1}:${f.columnNumber}`;
+      self[k] = (self[k] || 0) + n.selfSize; const p = path.includes(k) ? path : [...path, k];
+      for (const x of p) incl[x] = (incl[x] || 0) + n.selfSize;
+      for (const c of n.children) walk(c, p);
+    };
+    walk(profile.head, []);
+    const top = (o, k) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, k).map(([n, v]) => `${(v / 1e6 / seconds).toFixed(2)} MB/s ${n}`);
+    return { heap_mb: heap.join(" "), self: top(self, 16), inclusive: top(incl, 30) };
+  } finally { s.close(); }
+}
+
+/**
  * A V8 CPU profile reduced to where the time went: self ms and inclusive ms
  * per function (`name @ file:line`), the top `k` of each. Inclusive counts
  * a frame once per sample however often it recurs on that stack.
@@ -673,6 +700,10 @@ if (process.argv[1] &&
     const rest = args.slice(1).filter((a) => a !== "--boxes");
     console.log(await axTree(rest[0] || "",
                              { boxes: args.includes("--boxes") }));
+    process.exit(0);
+  }
+  if (args[0] === "--alloc") {
+    console.log(JSON.stringify(await alloc({ seconds: Number(args.slice(1).find((a) => /^\d+$/.test(a)) || 40), plant: args.includes("--plant") }), null, 1));
     process.exit(0);
   }
   if (args[0] === "--hover-sweep") {
