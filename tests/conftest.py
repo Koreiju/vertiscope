@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -43,20 +44,39 @@ def _plant_flags():
     return out
 
 
-@pytest.fixture(autouse=True)
-def _plant_flags_restored(request):
-    """A test that flips a planted flag in place (`FLAG[0] = True`) and misses its reset poisons
-    every later test in the run. Restore it and fail THIS test, so the leak is named where it happens
-    (2026-12-21: ~160 render/reading-order tests failed only after some earlier file)."""
-    before, cwd = _plant_flags(), __import__("os").getcwd()
-    yield
+def _snapshot():
+    return _plant_flags(), os.getcwd()
+
+
+def _restore(before):
+    """Put back what a test left changed; name it."""
+    flags, cwd = before
     leaked = []
-    if __import__("os").getcwd() != cwd:  # 162 fixture-path failures came from a test that chdir'd and stayed
-        leaked.append("cwd left at %s" % __import__("os").getcwd()); __import__("os").chdir(cwd)
-    for owner, name, obj, snap in before:
-        # a rebound flag is monkeypatch's (undone after this teardown, 55 false reports on 2026-12-21): only an
-        # in-place flip of the ORIGINAL list is a leak nothing else will undo
+    if os.getcwd() != cwd:  # 162 fixture-path failures came from a test that chdir'd and stayed
+        leaked.append("cwd left at %s" % os.getcwd()); os.chdir(cwd)
+    for owner, name, obj, snap in flags:
+        # in-place flips of the ORIGINAL list only: a rebound name is monkeypatch's to undo
         if obj != snap:
-            obj[:] = snap; leaked.append("%s.%s left %r" % (getattr(owner, "__name__", owner), name, list(obj)))
+            left = list(obj); obj[:] = snap
+            leaked.append("%s.%s left %r" % (getattr(owner, "__name__", owner), name, left))
+    return leaked
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    item._globals_before = _snapshot()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    """A test that flips a planted flag in place (`FLAG[0] = True`) or changes directory and misses its reset
+    poisons every later test. Restore it and fail THIS test, so the leak is named where it happens.
+
+    A hook, not an autouse fixture: a fixture's teardown can run BEFORE monkeypatch and the test's own
+    fixtures undo theirs, which reported 55 + 1 leaks that were none (2026-12-21, 2026-12-23)."""
+    got = yield
+    leaked = _restore(item._globals_before)
     if leaked:
         pytest.fail("global state not restored: " + "; ".join(leaked), pytrace=False)
+    return got
