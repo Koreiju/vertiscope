@@ -14330,6 +14330,55 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-512",
+      asks: "inside browser.click(\" in a python fence the suggestions are the open page's own control labels (PLUGIN_GOAL 301): the popup typed in a real note holds them, each names an address that is an element of the page now, 40 asks are under 50 ms at p95, and a control taken off the page leaves the list. Planted (sidecar keep-labels): the control that is gone is still offered",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const until = async (f, n = 60) => { for (let i = 0; i < n; i++) { const v = await f(); if (v) return v; await sleep(250); } return f(); };
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), Q = String.fromCharCode(34);
+          const pl = app.plugins.getPlugin("domvec-bridge"), wv = pl.activeBrowser()?.webview;
+          const SIDE = String(pl.settings.sidecar).split("/").slice(0, 3).join("/");
+          const plant = (on) => fetch(SIDE + "/plant", { method: "POST", headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" }, body: JSON.stringify({ name: "keep-labels", on }) });
+          if (!wv) return { error: "no browser cell" };
+          const typed = "browser.click(" + Q;
+          const ask = async (t) => (await pl.sidecar.codeIntel({ op: "complete", cells: [t], cell_index: 0, line: 1, col: t.length }))?.items || [];
+          const path = "domvec-checks/g512 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const f = await app.vault.create(path, F + "python" + NL + NL + F + NL);
+          const leaf = app.workspace.getLeaf("tab");
+          try {
+            const items = await until(async () => { const got = await ask(typed); return got.length >= 3 ? got : null; });
+            if (!items) return { error: "the open page has no controls in the store" };
+            const at = (x) => "document.evaluate(" + JSON.stringify(x) + ", document, null, 9, null).singleNodeValue";
+            let there = 0;
+            for (const it of items) there += (await wv.executeJavaScript("!!" + at(it.address.split("|")[1]))) ? 1 : 0;
+            const ms = [];
+            for (let i = 0; i < 40; i++) { const t0 = performance.now(); await ask(typed + "abcdefghij"[i % 10]); ms.push(performance.now() - t0); }
+            ms.sort((a, b) => a - b);
+            await leaf.openFile(f, { state: { mode: "source" } });
+            const cm = await until(() => leaf.view?.editor?.cm);
+            cm.dispatch({ selection: { anchor: 10 } }); cm.focus();
+            const ac = window.__domvecRequire("@codemirror/autocomplete");
+            for (const ch of typed) { cm.dispatch({ changes: { from: cm.state.selection.main.head, insert: ch }, selection: { anchor: cm.state.selection.main.head + 1 }, userEvent: "input.type" }); }
+            const shown = await until(() => { const c = ac.currentCompletions(cm.state); return c.length && c.map((o) => o.label); }, 20) || [];
+            const gone = items[items.length - 1];
+            await plant(${planted});
+            await wv.executeJavaScript("(function(){var e=" + at(gone.address.split("|")[1]) + "; if(e) e.remove(); return !!e;})()");
+            const left = await until(async () => !(await ask(typed)).some((o) => o.label === gone.label), ${planted} ? 32 : 60);
+            return { controls: items.length, resolved: there, p95_ms: Math.round(ms[37]), popup: shown.length, popup_same: shown.length > 0 && shown.every((l) => items.some((i) => i.label === l)), gone: gone.label, left: !!left };
+          } finally {
+            await plant(false);
+            leaf.detach();
+            await app.vault.delete(f).catch(() => 0);
+            wv.reload(); await sleep(1500);
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const ok = !!clean && !clean.error && clean.controls >= 3 && clean.resolved === clean.controls && clean.p95_ms < 50 && clean.popup > 0 && clean.popup_same && clean.left;
+        return { pass: ok && !!planted && !planted.error && !planted.left, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-447",
       asks: "fence-adaptive VS Code editor tools and clean single-row fence toolbar in markdown layout (PLUGIN_GOAL 200 e, 133): fence buttons sit on one non-overlapping row with language flair hidden; inside ```python fences, completions resolve installed modules ('from network' -> 'networkx'), cross-cell functions, and app tools, goto jumps across fences, and prose outside fences returns null; planted (__domvecPlantNoFenceVscode) disables fence tools",
       async run() {

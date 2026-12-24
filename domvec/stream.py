@@ -153,6 +153,7 @@ class ScanUpdate:
 #: before -- the live capture then wrote FOUR-part anchors into a store keyed
 #: at the markdown level (Radix_tree: 634 of 634, read off `/health`).
 PLANT_STREAM_NO_MD_LEVEL = [False]
+PLANT_LOSS_NOT_DIRTY = [False]  #: planted (G-512): a chunk that only lost lines is not rewritten
 
 
 class StreamingScan:
@@ -174,6 +175,8 @@ class StreamingScan:
         # tagger's cache keeps the trie from re-detecting a clean subtree;
         # this one keeps the projection from re-drawing it.
         self.render_memo = RenderMemo()
+        #: chunk -> how many lines its last render drew: a chunk that only LOST lines holds no touched address
+        self._drawn: dict = {}
 
     def push(self, html, passno: int = 0) -> ScanUpdate:
         """Fold one snapshot in. Returns what changed and what it cost.
@@ -400,7 +403,12 @@ class StreamingScan:
                              memo=self.render_memo,
                              md_level=None if PLANT_STREAM_NO_MD_LEVEL[0] else self.md_level)
         # D-2: an anchor at the markdown level is its LEAF for what a delta touched.
-        dirty = [c for c in chunks if touched.intersection(c.anchors) or touched.intersection(c.covered)]
+        # A removed address is on no line any more, so it marks nothing: until 2026-12-23 a button taken off a page
+        # stayed in the store until the page settled. Fewer lines than last time is that change.
+        before = {} if PLANT_LOSS_NOT_DIRTY[0] else self._drawn
+        self._drawn = {c.cid: len(c.lines) for c in chunks}
+        dirty = [c for c in chunks if touched.intersection(c.anchors) or touched.intersection(c.covered)
+                 or len(c.lines) < before.get(c.cid, 0)]
         update.all_chunks = chunks
         update.dirty_chunks = dirty
         update.chunk_ms = (time.perf_counter() - started) * 1000

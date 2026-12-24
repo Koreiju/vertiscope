@@ -1051,6 +1051,7 @@ _PLANTABLE = {
     "project-whole-page": ("domvec.obsidian.sidecar", "PLANT_PROJECT_WHOLE_PAGE"),  # G-13
     "chat-resend": ("domvec.chat", "PLANT_RESEND"),                               # G-43
     "chat-oneshot": ("domvec.chat", "PLANT_CHAT_ONESHOT"),                        # G-444
+    "keep-labels": ("domvec.obsidian.sidecar", "PLANT_KEEP_LABELS"),               # G-512
     "no-code-intel": ("domvec.code_intel", "PLANT_NO_CODE_INTEL"),                # G-447
     "no-cross-vars": ("domvec.dataflow", "PLANT_NO_CROSS_NOTE_VARS"),             # G-451
     "no-tool-cell": ("domvec.tool_cells", "PLANT_NO_TOOL_CELL"),                  # G-453
@@ -1959,6 +1960,10 @@ _AGGREGATE_DEBOUNCE = 1.5
 #: 51-110 ms). A capture that writes the page drops its entry.
 _CONTROLS: Dict[str, Dict[str, object]] = {}
 _CONTROLS_LOCK = threading.Lock()
+#: Each page's controls by what they SAY (G-512), dropped with `_CONTROLS`.
+_LABELS: Dict[str, List[Dict[str, str]]] = {}
+#: Planted (G-512): a capture leaves the labels it made stale.
+PLANT_KEEP_LABELS = [False]
 #: Planted: every panel scans the Address table for its controls, as before.
 _PLANT_CONTROL_SCAN = [False]
 #: Planted: a capture re-writes chunks the store already holds identically.
@@ -1970,6 +1975,8 @@ _PLANT_NO_RESYNC = [False]
 def _forget_controls(url: str) -> None:
     with _CONTROLS_LOCK:
         _CONTROLS.pop(url, None)
+        if not PLANT_KEEP_LABELS[0]:
+            _LABELS.pop(url, None)
 
 
 def _page_controls(workspace, url: str) -> Dict[str, object]:
@@ -1993,6 +2000,45 @@ def _page_controls(workspace, url: str) -> Dict[str, object]:
         _CONTROLS[url] = out
         while len(_CONTROLS) > 64:
             _CONTROLS.pop(next(iter(_CONTROLS)))
+    return out
+
+
+def page_labels(workspace, url: str) -> List[Dict[str, str]]:
+    """The page's controls by what they say: [{label, address, kind}], in document order (`G-512`).
+
+    A label is its line as a reader sees it, cut to 40 characters. It comes from the page, so it is only ever a value.
+    """
+    with _CONTROLS_LOCK:
+        got = _LABELS.get(url)
+    if got is not None:
+        return got
+    from ..address import ContentAddress
+    from ..fence_api import _ControlHandle
+    controls = _page_controls(workspace, url)
+    lines = {cid: str(md or "").splitlines() for cid, md in workspace.store._rows(
+        "MATCH (c:Chunk) WHERE c.url = $u RETURN c.cid, c.md", {"u": url})}
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for cid, ordinal, key in workspace.store._rows(
+            "MATCH (c:Chunk)-[r:Anchors]->(a:Address) WHERE c.url = $u "
+            "RETURN c.cid, r.ord, a.akey ORDER BY c.part, c.cid, r.ord", {"u": url}):
+        try:
+            at = ContentAddress.parse(key)
+            text = lines[cid][int(ordinal)]
+        except Exception:                           # noqa: BLE001 -- a row that does not parse names nothing
+            continue
+        control = at if at.is_control else controls.get(at.xpath.split("/text()")[0])
+        if control is None or control.render_class not in ContentAddress._CONTROL_CLASSES:
+            continue
+        label = " ".join(_ControlHandle(cid, {"text": text}).text.split())[:40].strip()
+        # shortcut: two controls that say the same are offered once, the first; name them apart when a page needs it
+        if label and label not in seen and any(c.isalnum() for c in label):
+            seen.add(label)
+            out.append({"label": label, "address": control.key(), "kind": control.render_class})
+    with _CONTROLS_LOCK:
+        _LABELS[url] = out
+        while len(_LABELS) > 64:
+            _LABELS.pop(next(iter(_LABELS)))
     return out
 
 
@@ -4070,7 +4116,8 @@ class _Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b"{}") or {}
                 from .. import code_intel as _ci
                 t0 = time.time()
-                out = _ci.handle(body, workspace=self.workspace, kernel_pool=self.kernel_pool)
+                out = _ci.handle(body, workspace=self.workspace, kernel_pool=self.kernel_pool,
+                                 labels=lambda: page_labels(self.workspace, str(BROWSER_STATE.get("url") or "")))
                 out["ms"] = round((time.time() - t0) * 1000, 2)
             except Exception as exc:                # noqa: BLE001
                 self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
@@ -6743,7 +6790,7 @@ class _Handler(BaseHTTPRequestHandler):
             ws = self.workspace
             def _warm():
                 try:
-                    _page_controls(ws, url)
+                    page_labels(ws, url)
                 except Exception:                   # noqa: BLE001
                     pass
             threading.Thread(target=_warm, name="domvec-warm-controls", daemon=True).start()

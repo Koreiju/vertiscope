@@ -268,6 +268,16 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     if (!fc) return null;
     const lineObj = ctx.state.doc.lineAt(ctx.pos);
     const beforeLine = lineObj.text.slice(0, ctx.pos - lineObj.from);
+    // G-512: inside `browser.click("` the options are the open page's own labels, asked afresh each time.
+    const arg = fc.isPython && host.codeIntel ? beforeLine.match(/\b[bB]rowser\.(?:click|fill)\(\s*(["'])((?:(?!\1).)*)$/) : null;
+    if (arg) {
+      const t0 = performance.now();
+      const res = await host.codeIntel!({ op: "complete", cells: fc.pyCells, cell_index: fc.pyCellIndex, line: fc.cellLine, col: fc.col }).catch(() => null);
+      if (!res?.live) return null;
+      codeCellStats.last_completion_ms = Math.round((performance.now() - t0) * 100) / 100;
+      codeCellStats.completions_returned = res.items.length;
+      return { from: ctx.pos - arg[2].length, options: res.items.map((it: any) => makeOption(it, -1)) };
+    }
     const w = ctx.matchBefore(/[\w.]+/);
     const afterImport = /\b(?:from\s+[\w.]*\s+import|import|from)\s+$/.test(beforeLine);
     if (!w && !afterImport && !ctx.explicit) return null;

@@ -243,12 +243,13 @@ def _controls_of_chunk(workspace: Any, cid: str) -> List[Dict[str, Any]]:
     if workspace is None or not cid:
         return []
     try:
-        pay = workspace.chunk_payload(cid) or {}
+        from .obsidian.sidecar import chunk_payload
+        pay = chunk_payload(workspace, cid) or {}
         controls = []
         url = str(pay.get("url") or "")
         for ln in pay.get("lines") or []:
             ctl = ln.get("control")
-            key = str(ln.get("key") or "")
+            key = str(ln.get("control_key") or ln.get("key") or "")
             if ctl and key:
                 addr = f"{url}|{key}" if url and "|" not in key else key
                 controls.append({
@@ -262,6 +263,14 @@ def _controls_of_chunk(workspace: Any, cid: str) -> List[Dict[str, Any]]:
         return []
 
 
+def control_named(workspace: Any, url: str, name: str) -> str:
+    """The address of the page's control that says `name`: exactly, else the first that contains it, else ""."""
+    from .obsidian.sidecar import page_labels
+    low = " ".join(name.split())[:40].strip().lower()
+    rows = [(r["label"].lower(), r["address"]) for r in page_labels(workspace, url)] if workspace is not None and low else []
+    return next((a for l, a in rows if l == low), "") or next((a for l, a in rows if low in l), "")
+
+
 def execute(
     body: Dict[str, Any],
     workspace: Any = None,
@@ -273,9 +282,10 @@ def execute(
     if PLANT_NO_TOOL_CELL[0]:
         return {"ok": False, "planted": True, "error": "tool cells disabled (planted)"}
 
-    session = str(body.get("session") or "default").strip() or "default"
+    session = str(body.get("session") or body.get("note") or "default").strip() or "default"
     src = str(body.get("source") or "")
-    parsed = body.get("call") if isinstance(body.get("call"), dict) else None
+    # a ```tool cell sends `call`, a python cell `spec`: unread, every browser.click and .search from a cell did nothing
+    parsed = next((body[k] for k in ("call", "spec") if isinstance(body.get(k), dict) and body[k]), None)
     if parsed:
         tool_name = next(iter(parsed.keys()), "browser").lower()
         args = dict(TOOL_SCHEMAS.get(tool_name, {}).get("schema") or {}, **(parsed.get(tool_name) or {}))
@@ -364,6 +374,7 @@ def execute(
         q = str(args.get("search") or "").strip()
         click_target = str(args.get("click") or "").strip()
         want_chunks = bool(args.get("chunks"))
+        missed = ""
         if target_url:
             asks.append({"go": target_url})
             b_url = target_url
@@ -385,14 +396,11 @@ def execute(
         cur_chunk = chunks[c_idx] if chunks else None
 
         if click_target:
-            # Resolve by exact address or substring match on current chunk's controls.
-            addr = click_target
-            if "|" not in addr and cur_chunk:
-                for ctl in _controls_of_chunk(workspace, cur_chunk["cid"]):
-                    if click_target.lower() in ctl["text"].lower() or click_target in ctl["address"]:
-                        addr = ctl["address"]
-                        break
-            asks.append({"act": {"address": addr, "value": None}})
+            addr = click_target if "|" in click_target else control_named(workspace, b_url, click_target)
+            if addr:
+                asks.append({"act": {"address": addr, "value": args.get("value")}})
+            else:
+                missed = f"no control on this page says `{click_target}`"
 
         if cur_chunk:
             header = f"**{b_title or b_url}** · chunk `{c_idx + 1}/{len(chunks)}` (`{cur_chunk['cid'][:12]}`)"
@@ -413,7 +421,8 @@ def execute(
                         "title": f"chunk {idx_c + 1}: {ch['title']}",
                         "call": {"panel": {"cid": ch["cid"], "search": "", "click": "", "chunks": True}},
                     })
-            summary_one_line = f"`browser` · {q or click_target or cur_chunk['title'][:48]} ({c_idx + 1}/{len(chunks)})"
+            markdown_out = f"{missed}\n\n{markdown_out}" if missed else markdown_out
+            summary_one_line = missed or f"`browser` · {q or click_target or cur_chunk['title'][:48]} ({c_idx + 1}/{len(chunks)})"
         else:
             markdown_out = (
                 f"**Browser** (`{b_url or 'no page open'}`)"
@@ -472,7 +481,8 @@ def execute(
         want_chunks = bool(args.get("chunks", True))
         if click_addr:
             asks.append({"act": {"address": click_addr, "value": None if val in ("", None) else str(val)}})
-        pay = workspace.chunk_payload(cid) if (workspace is not None and cid) else None
+        from .obsidian.sidecar import chunk_payload
+        pay = chunk_payload(workspace, cid) if (workspace is not None and cid) else None
         if pay:
             lines_raw = pay.get("lines") or []
             if q:

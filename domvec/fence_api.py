@@ -1128,17 +1128,9 @@ class _ActionChain:
                 _domvec_asks.append({"go": payload["url"]})
                 results.append({"kind": "go", "url": payload["url"], "ok": True})
             elif kind == "fill":
-                t = payload["target"]
-                val = payload["value"]
-                # Resolve by label across current page controls if not already a full trie address.
-                addr = t if ("://" in t and t.count(":") >= 3) else ""
-                if not addr:
-                    for ctrl in Browser.chunks.controls():
-                        if t.lower() in ctrl.text.lower() or t.lower() in ctrl.key.lower():
-                            addr = ctrl.key
-                            break
-                _domvec_asks.append({"act": {"address": addr or t, "value": val}})
-                results.append({"kind": "fill", "address": addr or t, "value": val, "ok": True})
+                got = _TOOLS.call({"browser": {"click": payload["target"], "value": payload["value"], "chunks": False}}, note=note)
+                acts = [a["act"] for a in got.get("asks") or [] if a.get("act")]
+                results.append({"kind": "fill", "address": acts[0]["address"] if acts else "", "value": payload["value"], "ok": bool(acts)})
             elif kind == "tool":
                 req = _ur.Request(self._base + "/tool_cell",
                                   data=_json.dumps({"note": note, "spec": payload}).encode(),

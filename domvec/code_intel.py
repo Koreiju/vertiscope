@@ -404,6 +404,25 @@ def complete(
     return out[:limit]
 
 
+#: `browser.click("Ne` -- the call, the quote, what is typed so far (G-512).
+_LIVE_ARG = re.compile(r"""\b[bB]rowser\.(click|fill)\(\s*(["'])((?:(?!\2).)*)$""")
+
+
+def live_arguments(before: str, labels: Any) -> Optional[List[Dict[str, Any]]]:
+    """Inside a call's string: the open page's own control labels, each with its address. None: not in one."""
+    m = _LIVE_ARG.search(before)
+    if m is None or labels is None:
+        return None
+    call, quote, typed = m.groups()
+    out = []
+    for row in labels():
+        if (row["kind"] in ("field", "slider")) != (call == "fill") or typed.lower() not in row["label"].lower():
+            continue
+        out.append({"label": row["label"], "type": "text", "detail": row["kind"], "info": "", "address": row["address"],
+                    "apply": row["label"].replace("\\", "\\\\").replace(quote, "\\" + quote)})
+    return sorted(out, key=lambda r: not r["label"].lower().startswith(typed.lower()))
+
+
 def signature(cells: List[str], cell_index: int = 0, line: int = 1, col: int = 0) -> List[Dict[str, Any]]:
     if PLANT_NO_CODE_INTEL[0] or not cells:
         return []
@@ -570,6 +589,7 @@ def handle(
     body: Dict[str, Any],
     workspace: Any = None,
     kernel_pool: Any = None,
+    labels: Any = None,
 ) -> Dict[str, Any]:
     op = str(body.get("op") or "complete").strip().lower()
     cells = [str(c) for c in (body.get("cells") or [])]
@@ -582,6 +602,10 @@ def handle(
     ext_defs = body.get("external_defs") if isinstance(body.get("external_defs"), list) else None
 
     if op == "complete":
+        rows = cells[cell_index].replace("\r\n", "\n").split("\n") if 0 <= cell_index < len(cells) else []
+        live = live_arguments(rows[line - 1][:col], labels) if 0 < line <= len(rows) else None
+        if live is not None:
+            return {"items": live, "live": True}
         return {
             "items": complete(
                 cells,

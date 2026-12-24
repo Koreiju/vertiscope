@@ -74,7 +74,9 @@ def _start_mock_sidecar():
             body = json.loads(self.rfile.read(n) or b"{}") if n else {}
             if self.path == "/tool_cell":
                 state["tool_calls"].append(body)
-                self._send({"ok": True, "summary": "ran tool", "markdown": "ok", "asks": [{"tool_ran": body.get("spec")}]})
+                step = (body.get("spec") or {}).get("browser") or {}
+                asks = [{"act": {"address": "a|" + step["click"], "value": step["value"]}}] if step.get("value") else [{"tool_ran": step}]
+                self._send({"ok": True, "summary": "ran tool", "markdown": "ok", "asks": asks})
             elif self.path == "/chat_stream":
                 msg = b"Hello gym!"  # the real /chat_stream streams plain text, not SSE (253, 2026-12-07)
                 self.send_response(200)
@@ -131,7 +133,7 @@ def test_gym_browser_soup_chunks_and_action_chain_and_planted_arm(tmp_path: Path
         assert tool_dicts[0] == {"browser": {"search": "patricia trie", "back": False, "forward": False, "chunks": True}}
         res = chain.perform()
         assert res["ok"] is True and res["steps"] == 4
-        assert len(state["tool_calls"]) == 3
+        assert len(state["tool_calls"]) == 4  # the fill is a tool step too: one resolver for labels (G-512)
 
         # 3. Symmetric Search, Tools, and Chat.ask interfaces
         hits = Search.query("trie", k=3, model="nomic-embed-text-v1.5")
