@@ -8767,3 +8767,7 @@ Binds on the atlas verbatim (299) here; spec-network guidance binds in `Document
 ## Addendum 300 (2026-12-23) - one harness for chained interactions
 
 > how can we track and harness a unified set of testing strategies for complex and chained interaction flows when it comes to entity diagrams, interactions, events, and interface/state persistence between interactions? What are the formal studies that would clasp with such questions? I think this might be another thing worth integrating into our testing and tooling harness with the plugin with yourself, since the number of features we're building must all interact with each other exactly as designed to ensure that we are behooving integrity in our test strategies.
+
+## Addendum 300 a (2026-12-23) - open questions, one consult chat each, under strict templates
+
+> we're in with deepseek. perhaps we shall take this time to explore some of our own various open questions with multiple chats as a harness for yourself. make sure to set strict rules on sizing, structure, and detail of output templates to make sure that we're interacting agile-y and able to evolve our own questions with really good answers as our conceptualizations evolve for each question.
