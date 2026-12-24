@@ -1,7 +1,7 @@
 # Code-as-tools: one suggestion trie, chained rollout, research from the fence
 
 Serves PLUGIN_GOAL Addendum 301; builds on 252 (the fence is the tool, G-503), 255 (lowercase names, help within
-250 tokens) and G-447 (suggestions in fences). A proposal: nothing here is built. **[mine]** marks a reading of the
+250 tokens) and G-447 (suggestions in fences). Section 10 says what is built. **[mine]** marks a reading of the
 verbatim, which has no authority.
 
 ## 1. Definition
@@ -119,7 +119,14 @@ as context. Which one a small model needs is the open question below.
    if first-try correct calls beat the full list by at least 4 of 20.
 5. **`notes`**, and the age line in `spec()`.
 
-## 9. Open question (consult card C5)
+## 9. Context or constraint (consult card C5)
 
-Does a small quantized model gain more from suggestions as context, or from having its output limited to them while
-it writes? Decision waiting: whether step 4 also needs a decoding hook.
+Both, at different places. The rollout is context; only the name being typed is limited to the suggestions. Forcing a
+whole step costs small models correct answers (arXiv 2605.26128). Step 4 gets a fourth arm for it.
+
+## 10. Built since (2026-12-23)
+
+- **Step 1, half:** the editor's suggestions are generated from the kernel and checked against a really booted cell: 0
+  missing, 0 gone (`tests/test_one_tool_source.py`). That test found two names the kernel scan also missed, `atlas`
+  and `vault`. `model` is not covered. The agent's own descriptions are still a separate copy.
+- **Step 5, `notes`:** built on both sides, and a search from the fence module reached the live network.

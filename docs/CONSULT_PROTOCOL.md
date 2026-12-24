@@ -22,23 +22,43 @@ names, paths or personal details are sent.
 8. **Check the premise before round 2.** Where our own data can test a claim in minutes, test it first and
    push back with the number (card 3).
 
-## Question template
+9. **Say what we already have.** The card lists the parts, facts and limits already in hand. All four first-round
+   answers proposed new machinery, and all four dropped it once we stated a fact the card had left out.
+
+## Question template (version 2, 2026-12-23, 300 b)
 
 ```
-CONTEXT (at most 60 words) - MEASURED - CONSTRAINT - DECISION WAITING - QUESTION (one sentence)
+CONTEXT (at most 60 words)
+WE ALREADY HAVE: the parts that could do this now, what each was measured to do, what was ruled out and why
+MEASURED - CONSTRAINT - DECISION WAITING
+QUESTION: one sentence, asking for the smallest change where one is wanted
+Work in this order: first try what we already have; propose something new only if you can name a concrete case
+where it fails. Then answer ONLY in this template, 220 words at most:
 ```
 
-## Answer template
+## Answer template (version 2)
 
 ```
 ANSWER: one sentence, at most 30 words
-WHY: at most 3 bullets, 20 words each
-AGAINST: the strongest case against this answer, at most 30 words
+REUSES: which existing part does the work, or the concrete case where it fails
+WHY: at most 2 bullets, 20 words each, each resting on a fact above
+AGAINST: the strongest outside evidence against this answer, with its number, at most 30 words
+ASSUMES: the one fact, not stated above, that would change this answer
 TEST: a measurement we can run in a day, with the number that would prove the answer wrong
 REFS: at most 3, author, year, title, tagged [found] or [recalled]
-CONFIDENCE: 0-100
 NEXT: the one better question we should have asked, at most 25 words
 ```
+
+**How version 2 was reached** (two trials, so a direction and not a proof):
+
+- DeepSeek's critique of version 1: no slot for known facts, no reuse-first rule, AGAINST too vague, CONFIDENCE
+  carried nothing (72-78 in round 1, 70-82 in round 2). CONFIDENCE is cut. Its KNOWN slot, repeating our facts
+  back, was not taken: it spends words and invites invented facts.
+- **Trial 1, C2 asked again in a blind chat with version 2:** round 1 gave our final verdict, separated the repeated
+  paragraphs, and named as its assumption the very question we had left open.
+- **Trial 2, C5, the same facts in both forms:** both gave the same answer. So most of the gain comes from the facts
+  on the card, not from the answer form. The old form's AGAINST found a study that reversed our reading; the trial
+  form had dropped that line, so it is back.
 
 ## Cards
 
@@ -107,3 +127,16 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
   judgements would be the user's, so they are asked for, not assumed.
 - **Next question:** how few judgements separate two weights, if only disputed pairs are judged?
 - The code belongs to the spec network's own project; only the question is kept here.
+
+### C5. Should suggestions be context for a small model, or a limit on what it can write? (Addendum 301)
+
+- **Round 1, theirs, both forms:** limit the output to the live valid names. Prompt lists go stale and do not fit.
+- **Verdict: changed.** Limit only the NAME being typed (after a dot, inside a label's quotes), never the whole step.
+- **Why:** Ray 2026, *The Constraint Tax* ([arXiv 2605.26128](https://arxiv.org/abs/2605.26128)), for models under
+  3B: forcing a full schema raised valid output from 61.5% to 100% and cut correct answers from 19.7% to 11.0%; its
+  advice is to reason freely and constrain late. Geng et al. 2023
+  ([EMNLP](https://aclanthology.org/2023.emnlp-main.674)) found gains from grammars built from the input. Both read
+  as abstracts and excerpts.
+- **Deciding test:** the 20 tasks of CODE_TOOLS_DESIGN section 8, with a fourth arm: rollout as context plus the name
+  limit. It stays if it beats the rollout alone by 2 or more of 20 on CORRECT calls, not on valid ones.
+- **Next question:** how often is the right name in the suggested set at all?
