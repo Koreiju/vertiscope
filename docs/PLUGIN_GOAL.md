@@ -8830,3 +8830,12 @@ Asked: "can detail sharpen under the cursor if it's the same samples read more f
 
 Read as: a sample under the cursor may be read with more of its own coordinates (how many is a measurement). The set of samples, their
 places and their one finest level stay as they are, so 286 and 298 g stand.
+
+## Addendum 305 a (2026-12-25) - use the specgraph tools to organize the atlas's progression of ideas
+
+> please continue
+
+> ensure you're making the most of the tools we've built for specgraph to help you with your research and organizing the progression of ideas we've uncovered for the activation atlas' design per my most recent prompts
+
+Read as: `docs/ATLAS_IDEAS.md`, one heading per idea with its state, what it was before and what would move it, so that each is a node in the
+network linked to the words it came from; kept current with every finding.

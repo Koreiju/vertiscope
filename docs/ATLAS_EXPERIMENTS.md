@@ -697,7 +697,7 @@ One set of 128 frozen coordinates per sample, read in four ways. Nothing is swap
 | retrieval | nearest in the 128 coordinates, 0.78 to 0.90 of true neighbours against 0.23 to 0.35 on the map | measured, not wired |
 | detail that sharpens at the cursor without loss | the same samples read with 16, then 64, then 256 coordinates (305: 128 loses captions, 256 does not) | 0.33, 0.66, 0.89 of text neighbours; ruled yes (305); not wired |
 | streaming | one matrix product; a new topic costs 5% and not a quarter | measured, not wired |
-| the driving eigenvalues | G: what a place makes the model likelier to say | measured on sentences |
+| the driving eigenvalues | G: what a place makes the model likelier to say | measured on sentences, pictures and captions |
 | where two readouts do and do not overlap | densities of text and pictures at each place; null: modality labels permuted | defined, not run |
 | real first, else generated | the low-support flag at the point of contact | flag built; contact not tested |
 
@@ -747,7 +747,7 @@ The second is the same finding as `RESEARCH_r2_assoc.md` 3 ("paragraph-mean vs. 
 | loudest 128 | **-0.015** | **-0.029** | **-0.050** |
 | loudest 256 | **-0.007** | -0.013 | +0.003 |
 | loudest 512 | **-0.002** | +0.008 | +0.007 |
-| driving 32 | **-0.109** | **-0.138**, at chance (0.519) | **-0.133** |
+| driving 32 (corrected, see below) | **-0.096** | **-0.066** | **-0.087** |
 | 32 learned from page pairs, scored sites held out | **-0.098** | -0.048 | **-0.189** |
 | 32 shared with its own description | **-0.089** | -0.046 | **-0.057** |
 | the live atlas's own centres | **-0.012** | **+0.038** | +0.004 |
@@ -756,7 +756,9 @@ The second is the same finding as `RESEARCH_r2_assoc.md` 3 ("paragraph-mean vs. 
 - **Overturned:** "the top 3 modes are at chance". They score 0.652 on the page question; still far the worst.
 - **Overturned:** "64 modes hold all of the signal". 128 still loses 0.050 on captions. **256 loses nothing that can be seen there.** So
   the finest reading under the cursor is 256 coordinates, and keeps 0.89 of the text and 0.95 of the picture neighbours.
-- **Stands, more firmly:** the driving directions are not the meaning. They cannot tell one picture's words from its neighbour's.
+- **Stands, less firmly than first written:** the driving directions are not where the meaning is. They match about as well as the loudest 32, and
+  worse than the whole reading. *Corrected the same day:* this row first read "at chance (0.519)" because the drives had been read scaled by their
+  natural size; as plain directions they score 0.591 on passages.
 - **Stands:** neither learned nor shared directions beat the plain readout. No alignment step is adopted.
 - **The live atlas's centres are sound.** The food-heavy centre was in the research module, not in the app.
 
@@ -771,8 +773,8 @@ scoring on made-up activations with a known answer, and a picture that shares on
 caption in the picture's place to be a ceiling; it is not (page 0.706, passage 0.657), so the best possible score is unknown. The learned
 directions had 201 pages to learn from; more could change that verdict.
 
-**Next:** the live atlas's own steps, and sentences matched through their passage: both done, next section. Then G after a picture, and
-how often a cursor contact has a real sample near enough (both from 304).
+**Next:** the live atlas's own steps, and sentences matched through their passage: both done, next section. G after a picture, and
+how often a cursor contact has a real sample near enough: done too, the last two sections. How the ideas moved: `docs/ATLAS_IDEAS.md`.
 
 ### Where the live atlas loses the match (`atlas/yardstick_live.py`)
 
@@ -824,3 +826,46 @@ passage's reading as well, used only when matching to pictures.
 
 **Limits.** The live map was built from 24 pages' text and mostly food pictures, and these samples are new to it. A map fitted on a wider build may do
 better on the page question; that is not tested. Only UMAP with the live settings was fitted.
+
+### Do the same directions drive the model after a picture? (`atlas/influence_pictures.py`)
+
+24 pictures to learn from, 12 to test on, one a site; each also as its own caption, in the same chat turn; and the empty turn, for what the form does alone.
+Pushes of 1 along the first eight directions, in times a random push (geometric mean over the 12):
+
+| directions learned from | on unseen pictures | on unseen captions |
+|---|---|---|
+| pictures | 9.2 | 3.8 |
+| captions | **9.8** | 7.8 |
+| plain sentences (304) | 3.6 | 4.0 |
+| the empty turn | 5.3 | 5.2 |
+| the loudest modes | 0.9 | 0.9 |
+| planted: pictures' own, shuffled | 0.7 | 0.8 |
+
+- **What moves the model after words about a picture moves it after the picture itself.** Pictures and captions share 0.261 of their first ten
+  directions; two halves of the pictures share only 0.312 (chance 0.078), so the test cannot tell the two groups apart.
+- **It does not run evenly both ways:** picture directions move captions 3.8, half of what captions' own do.
+- **Part of a drive is the form of the prompt:** the empty turn alone gives 5.3.
+- **The loudest directions do nothing here** (0.9). Variance is not influence, for pictures as for sentences.
+- So 304's "pictures have little variance along the sentence drives" did not mean pictures are driven by something else.
+
+**A trap, kept as a guard.** The first run used a bare picture followed by "This shows". The model fell into " shows shows shows" and what was measured was that
+loop; it looked like a clean result (two halves of the pictures agreed 0.92). The module now refuses a prompt whose next word repeats its last.
+
+**Limits.** 24 and 12 inputs, one question, one opening of the answer. No single direction should be named yet.
+
+### Does a real sample stand where the cursor lands? (`atlas/contact.py`; 303, consult C9)
+
+A contact is the centre of a drawn cell, all 3,236 of them. Every drawn cell has a sample in reach by construction, so nearness proves nothing. Asked
+instead: does the nearest sample agree with the others of its kind around the contact, more than 99 in 100 of the atlas's samples do?
+
+| the place | share | asked of other pages only | planted: places shuffled |
+|---|---|---|---|
+| a real sample stands for it | **0.556** | 0.456 | 0.010 |
+| mixed: the samples there are unlike each other | 0.327 | 0.388 | 0.873 |
+| lone: one real sample, nothing to check it by | 0.117 | 0.155 | 0.117 |
+
+- In about two places in three there is a real sample to show, which is what 303 asks to favour. **One place in three is mixed.** That is the map's doing: it
+  puts unlike things side by side. There the honest contact shows the unlike samples together, or says the place is mixed.
+- Text (0.581) and pictures (0.496) behave alike. Five contacts are sounds: no claim.
+
+**Limit.** Every drawn cell counts once, not by where the user really points.

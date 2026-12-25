@@ -185,7 +185,8 @@ Rule: `~/.claude/rules/specgraph-tracking.md`. In short:
 - **Battery first.** Before a question, design, experiment or edit: `spec(qs=[3 to 8 differently worded questions])`, shown
   in the specgraph window so the user can watch. Then `spec(id=...)` on the hits that decide it. Look for a ruling the user
   already made before proposing anything.
-- **Write back.** Verbatim into a dated addendum; findings into the subject's doc (atlas: `docs/ATLAS_EXPERIMENTS.md`);
+- **Write back.** Verbatim into a dated addendum; findings into the subject's doc (atlas: `docs/ATLAS_EXPERIMENTS.md`, and the idea's state in
+  `docs/ATLAS_IDEAS.md`);
   `spec(id, aspect, note, commit)` after each commit.
 - **Every open prompt** has a row under "Open now" in `docs/TASK_LEDGER.md`.
 - **Outside research** follows `docs/CONSULT_PROTOCOL.md`: the prompt is built from a battery's hits and our own numbers.
