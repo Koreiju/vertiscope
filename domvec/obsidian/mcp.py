@@ -466,6 +466,7 @@ TOOLS: List[Dict] = [
                 "vault": {"type": "string", "description": "Path to vault directory"},
                 "cdp_port": {"type": "integer", "default": 9222},
                 "close_existing": {"type": "boolean", "default": False},
+                "profile": {"type": "string", "description": "A profile folder of its own: open `vault` beside an Obsidian that is already running, which is left alone"},
             },
         },
     },
@@ -597,6 +598,7 @@ class DomvecMCP:
                 vault_path=a.get("vault"),
                 cdp_port=int(a.get("cdp_port") or 9222),
                 close_existing=bool(a.get("close_existing", False)),
+                profile=a.get("profile"),
             ),
             "readme_proof": lambda a: (lambda nu: (lambda rs: {"arms": rs, "report": str(nu.write_report(rs)),
                 "pass": rs[0]["ok"] and (len(rs) < 2 or (not rs[1]["ok"] and rs[1]["failed_at"] == "sidecar"))})(

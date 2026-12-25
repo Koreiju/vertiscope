@@ -16,6 +16,11 @@ const WORD_PX = 200;  // CSS width of one word block; scaled to one voxel in the
 const MIN_FONT = 9;  // px: the smallest a word is ever drawn on screen
 const MAX_WORDS = 160;  // words drawn at once, nearest the camera first
 
+const COORDS = 256;  // a sample's own coordinates (activation-atlas stream.COORDS)
+/** 305: [coordinates read, how many sd above the mean a word must stand to belong]; a picture's bar stays 2, since 3 made it no
+ *  likelier to be of the contact's site (0.22 against 0.20) and left 4 words in 10 without one. On the drawn field these keep
+ *  130, 75, then 64 samples, 0.21, 0.27, 0.29 of them from the contact's own page (0.07 at random): atlas/coords.py score. */
+const READINGS = [[16, 2], [64, 2.5], [256, 3]];
 export class TileAtlas {
   group = new THREE.Group();
   levels: { resolution: number; group: THREE.Group; words: THREE.Group }[] = [];
@@ -200,8 +205,8 @@ export class TileAtlas {
           fragmentShader: `uniform sampler2D map; uniform float unit; varying vec2 vO; varying float vV;
             void main(){ vec4 c = texture2D(map, vO + gl_PointCoord * unit);
             vec2 d = abs(gl_PointCoord - 0.5); float e = SQUARE > 0.5 ? 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y))  // planted: the old rounded square (the mosaic)
-              : 1.0 - smoothstep(0.12, 0.5, length(d));  // 298 h laminar: the crop reads at its centre and fades out radially into its neighbours
-            float a = c.a * e * vV; if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
+              : 1.0 - smoothstep(mix(0.12, 0.40, clamp(vV - 1.0, 0.0, 1.0)), 0.5, length(d));  // 298 h laminar: the crop reads at its centre and fades out radially into its neighbours
+            float a = c.a * e * min(vV, 1.0); if (a < 0.02) discard; gl_FragColor = vec4(c.rgb, a); }`,
           transparent: true, depthWrite: false,
         });
         const run = new THREE.ShaderMaterial({
@@ -239,6 +244,12 @@ export class TileAtlas {
       this.featZ = stz; this.featSize = size; this.cullKey = "";
       this.featWord = f.features.map((x: any) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : "");
       this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);
+      this.featC = f.features.map(() => null); this.contactAt(null);
+      this.featStand = new Set(f.features.flatMap((x: any, k: number) => x.wi ? [k] : []));
+      void requestUrl({ url: `${this.base}/features/coords.bin` }).then((r) => {  // absent on an older server: no contact, the field as before
+        if (r.arrayBuffer.byteLength === f.features.length * COORDS) for (let k = 0; k < f.features.length; k++) this.featC[k] = new Int8Array(r.arrayBuffer, k * COORDS, COORDS);
+        this.makeReadings();
+      }).catch(() => {});
       this.featCid = f.features.map((x: any) => String(x.cid || "")); this.featGone.clear();  // words are never texture; non-words (":PDmaybe") draw nothing
       return true;
     } catch { return false; }
@@ -278,6 +289,7 @@ export class TileAtlas {
       if (x.png_b64) { const im = new Image(); im.onload = () => { L.canvas.getContext("2d")!.drawImage(im, (slot % grid) * SLOT, Math.floor(slot / grid) * SLOT, SLOT, SLOT); L.tex.needsUpdate = true; }; im.src = "data:image/png;base64," + x.png_b64; }
     });
     this.featCid.push(...list.map((x) => String(x.cid || "")));
+    this.featC.push(...list.map((x) => x.c ? Int8Array.from(atob(x.c), (ch) => ch.charCodeAt(0)) : null));
     this.featWord.push(...list.map((x) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : ""));
     const text = new Uint8Array(n); text.set(this.featText); const z = new Float32Array(n); if (this.featZ) z.set(this.featZ);
     list.forEach((x, i) => { text[base + i] = x.k === "t" ? 1 : 0; z[base + i] = 4; if (x.lo) this.featLo.add(base + i); });
@@ -387,7 +399,7 @@ export class TileAtlas {
     let any = false; const fieldPlant = (window as any).__domvecPlantNoCull === "field";
     for (const { pts, idx } of this.featPts) {  // fade toward the target, ~120 ms
       const A = pts.geometry.getAttribute("vis") as THREE.BufferAttribute, a = A.array as Float32Array; let ch = false;
-      for (let j = 0; j < idx.length; j++) { const k = idx[j], t = this.featText[k] || this.featGone.has(k) ? 0 : fieldPlant ? this.shown[k] || 0 : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } }
+      for (let j = 0; j < idx.length; j++) { const k = idx[j], t = this.featText[k] || this.featGone.has(k) ? 0 : fieldPlant ? this.shown[k] || 0 : this.lit ? this.lit[k] : 1; if (a[j] !== t) { a[j] = Math.abs(t - a[j]) < 0.13 ? t : a[j] + (t - a[j]) * 0.13; ch = true; } }
       if (ch) { A.needsUpdate = true; any = true; }
     }
     this.fading = any;
@@ -417,12 +429,12 @@ export class TileAtlas {
       const seen = new Set<number>();
       for (let k = 0; k < on.length; k++) if (on[k] && this.featWord[k]) {
         nw++;
-        const op = this.isLo(k) ? "0.5" : "1";
+        const op = this.wordOp(k);
         if (rebuild) { parts.push(`<span style="position:absolute;left:${sx[k].toFixed(0)}px;top:${sy[k].toFixed(0)}px;transform:translate(-50%,-50%);font-size:${fs[k].toFixed(0)}px;opacity:${op};color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000">${esc(this.featWord[k])}</span>`); continue; }
         let el = this.wordSpans.get(k);
         if (!el) {
           el = document.createElement("span"); el.textContent = this.featWord[k];
-          el.style.cssText = "position:absolute;left:0;top:0;font-size:16px;color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000;transform-origin:0 0;will-change:transform";
+          el.style.cssText = "position:absolute;left:0;top:0;font-size:16px;color:#f2f2f6;white-space:nowrap;text-shadow:0 0 2px #000,0 0 4px #000,0 0 8px #000;transform-origin:0 0;will-change:transform;transition:opacity 160ms linear";
           this.wordBox.appendChild(el); this.wordSpans.set(k, el);
         }
         const sc = fs[k] / 16;
@@ -439,6 +451,79 @@ export class TileAtlas {
     if (!this.chunkBox || !this.chunkBox.isConnected) { this.chunkBox = document.createElement("div"); this.labelBox.appendChild(this.chunkBox); }
     this.chunkBox.innerHTML = parts.join(""); this.labelStats = { words: nw, chunks: nc };
   }
+  /** 305: "same samples read finer". Resting on a drawn sample reads every drawn sample against it on 16, then 64, then
+   *  256 of their own coordinates (unbridged: the bridge draws, it never matches). What belongs with it clears up where it
+   *  already is and the rest recedes; nothing is added, moved or swapped. Planted `__domvecPlantContactShuffled`: each
+   *  sample read by another one's coordinates. `__domvecPlantContactSwaps`: what does not belong is taken away. */
+  private featC: (Int8Array | null)[] = []; private featStand = new Set<number>(); private lit: Float32Array | null = null; private contactT: number[] = [];
+  contactStats: any = { on: -1, read: 0, lit: 0, ms: 0 };
+  private wordOp(k: number): string { return ((this.isLo(k) ? 0.5 : 1) * (this.lit ? Math.max(0.35, Math.min(1, this.lit[k])) : 1)).toFixed(2); }
+  private contactAt(k: number | null): void {
+    if ((k ?? -1) === this.contactStats.on) return;
+    this.contactT.forEach((t) => window.clearTimeout(t)); this.contactT = [];
+    this.contactStats = { on: k ?? -1, read: 0, lit: 0, ms: 0 };
+    if (k === null || !this.featC[k]) { this.contactStats.on = -1; this.light(null); return; }
+    READINGS.forEach((_, i) => { const go = () => this.readContact(k, i); if (i) this.contactT.push(window.setTimeout(go, i * 180)); else go(); });
+  }
+  private light(lit: Float32Array | null): void {
+    this.lit = lit; this.fading = true;
+    for (const [k, el] of this.wordSpans) el.style.opacity = this.wordOp(k);
+  }
+  /** Each reading's unit vectors, each kind (picture, word, stand-in) centred on what is drawn of it: without the centring
+   *  the 16-coordinate reading lit 0.12 of the contact's page, not 0.21. Made when the field changes, not under the cursor. */
+  private readings: Float32Array[] = [];
+  private kindOf(i: number): number { return this.featStand.has(i) ? 2 : this.featText[i]; }
+  private makeReadings(): void {
+    const N = this.featC.length;
+    this.readings = READINGS.map(([d]) => {
+      const X = new Float32Array(N * d), mean = new Float64Array(3 * d), n = [0, 0, 0];
+      const unit = (i: number) => { let s = 0; for (let j = i * d; j < i * d + d; j++) s += X[j] * X[j]; s = 1 / Math.sqrt(s || 1); for (let j = i * d; j < i * d + d; j++) X[j] *= s; };
+      this.featC.forEach((c, i) => { if (!c) return; for (let j = 0; j < d; j++) X[i * d + j] = c[j]; unit(i); const g = this.kindOf(i); n[g]++; for (let j = 0; j < d; j++) mean[g * d + j] += X[i * d + j]; });
+      this.featC.forEach((c, i) => { if (!c) return; const g = this.kindOf(i); for (let j = 0; j < d; j++) X[i * d + j] -= mean[g * d + j] / n[g]; unit(i); });
+      return X;
+    });
+  }
+  private readContact(k: number, r: number): void {
+    const t0 = performance.now(), N = this.featC.length, S = new Float32Array(N), [d, over] = READINGS[r];
+    if (this.readings[r]?.length !== N * d) this.makeReadings();
+    const X = this.readings[r], shuffled = !!(window as any).__domvecPlantContactShuffled, n = [0, 0, 0], m = [0, 0, 0], v = [0, 0, 0];
+    for (let i = 0; i < N; i++) {
+      const o = shuffled ? (i * 7919 + 13) % N : i; if (!this.featC[o] || this.featGone.has(i) || i === k) { S[i] = NaN; continue; }
+      let x = 0; for (let j = 0; j < d; j++) x += X[k * d + j] * X[o * d + j];
+      const g = this.kindOf(i), e = x - m[g]; S[i] = x; n[g]++; m[g] += e / n[g]; v[g] += e * (x - m[g]);  // its standing is among its own kind
+    }
+    const lit = new Float32Array(N); let count = 0;
+    for (let i = 0; i < N; i++) {
+      const g = this.kindOf(i), bar = g === 1 ? over : 2, z = i === k ? 9 : Number.isNaN(S[i]) ? -9 : (S[i] - m[g]) / (Math.sqrt(v[g] / n[g]) || 1);
+      if (z > bar && i !== k) count++;
+      lit[i] = z > bar ? 1 + Math.min(1, z - bar) : (window as any).__domvecPlantContactSwaps ? 0 : 0.35;
+    }
+    this.light(lit); this.contactStats = { on: k, read: d, lit: count, ms: +(performance.now() - t0).toFixed(2) };
+  }
+  /** The drawn sample under the pointer: a word's box, else the nearest picture whose clear centre holds it. */
+  sampleAt(x: number, y: number, camera: THREE.Camera, el: HTMLElement): number | null {
+    for (const [k, sp] of this.wordSpans) { if (sp.style.display === "none") continue; const b = sp.getBoundingClientRect(); if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return k; }
+    const r = el.getBoundingClientRect(), cam = camera as THREE.PerspectiveCamera, v = new THREE.Vector3(); let best: number | null = null, near = Infinity;
+    const M = new THREE.Matrix4().multiplyMatrices(cam.matrixWorldInverse, this.group.matrixWorld);
+    for (const { pts, idx } of this.featPts) {
+      const P = pts.geometry.getAttribute("position"), sz = pts.geometry.getAttribute("sz");
+      for (let j = 0; j < idx.length; j++) {
+        const k = idx[j]; if (this.featText[k] || this.featGone.has(k)) continue;
+        v.fromBufferAttribute(P as THREE.BufferAttribute, j).applyMatrix4(M); const depth = -v.z; if (depth <= 1) continue;
+        v.applyMatrix4(cam.projectionMatrix); const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - x, (1 - v.y) / 2 * r.height + r.top - y);
+        if (d < near && d < Math.min(sz.getX(j) * 600 / depth, 384) * 0.25) { near = d; best = k; }
+      }
+    }
+    return best;
+  }
+  /** Pointer over the field: read only where it rests (300 ms), so crossing the atlas changes nothing. `null`: it left. */
+  private restT = 0;
+  point(at: { x: number; y: number } | null, camera?: THREE.Camera, el?: HTMLElement): void {
+    window.clearTimeout(this.restT);
+    if (!at) { this.contactAt(null); return; }
+    this.restT = window.setTimeout(() => this.contactAt(this.sampleAt(at.x, at.y, camera!, el!)), 300);
+  }
+
   /** Gridless diffusion's diff: features whose placement relaxed, moved in place. */
   applyFeatureDiff(d: any): void {
     d.i.forEach((k: number, j: number) => {
@@ -691,6 +776,7 @@ export class TileAtlas {
   }
 
   setVisible(on: boolean): void {
+    if (!on) this.point(null);
     this.group.visible = on;
     if (this.css) this.css.domElement.style.display = on ? "" : "none";
   }

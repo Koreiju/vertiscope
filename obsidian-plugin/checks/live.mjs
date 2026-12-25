@@ -23435,6 +23435,54 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-CONTACT",
+      asks: "305: 'yes, same samples read finer': resting the pointer on a drawn sample reads the drawn samples against it on 16, 64, then 256 of their own coordinates; what belongs with it clears up and the rest recedes, no sample is added, moved or taken away, crossing the field reads nothing, and leaving gives the field back; planted __domvecPlantContactShuffled (another sample's coordinates): what lights is no longer the contact's page; planted __domvecPlantContactSwaps: samples leave the field",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = v?.tileAtlas, g = v?.graph, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+          if (!T?.featC?.some((c) => c)) return { error: "no coordinates: is the atlas server up, and coords.bin built?" };
+          const was = v.atlasOn; v.setAtlasOn(true); await nap(800);
+          const url = (await (await fetch(T.base + "/features/features.json")).json()).features.map((x) => x.url);
+          const el = g.renderer().domElement, cam = g.camera(), R = el.getBoundingClientRect(); cam.updateMatrixWorld();
+          const move = (x, y) => el.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })), leave = () => { for (let n = el; n && n !== v.containerEl; n = n.parentElement) n.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false })); };  // a real leave reaches every element left
+          const P = cam.position.constructor, spots = [];
+          for (const { pts, idx } of T.featPts) { const A = pts.geometry.getAttribute("position");
+            for (let j = 0; j < idx.length; j += 23) { if (!(j % 8)) await nap(0); const p = new P().fromBufferAttribute(A, j).applyMatrix4(T.group.matrixWorld).project(cam), x = R.left + (p.x + 1) / 2 * R.width, y = R.top + (1 - p.y) / 2 * R.height;
+              if (p.z < 1 && Math.abs(p.x) < 0.6 && Math.abs(p.y) < 0.6) { const k = T.sampleAt(x, y, cam, el); if (k !== null && T.featC[k]?.some((c) => c) && !spots.some((s) => s.k === k)) spots.push({ k, x, y }); } } }
+          const step = Math.max(1, Math.floor(spots.length / 8)), use = spots.filter((_, i) => i % step === 0).slice(0, 8);
+          if (use.length < 5) { v.setAtlasOn(was); return { error: "too few samples on screen", n: use.length }; }
+          const vis = () => T.featPts.map(({ pts, idx }) => { const a = pts.geometry.getAttribute("vis").array; let n = 0; for (let j = 0; j < idx.length; j++) if (a[j] > 0.01) n++; return n; }).reduce((a, b) => a + b, 0);
+          const words = () => [...T.wordSpans].filter(([, s]) => s.style.display !== "none").map(([k]) => k).join(), places = () => T.featPts.map(({ pts }) => pts.geometry.getAttribute("position").array.reduce((a, x, i) => (a * 31 + x * (i % 97)) % 1e9, 7)).join();
+          const field = () => ({ pictures: vis(), words: words(), places: places() });
+          const have = url.map((_, k) => k).filter((k) => T.featC[k]?.some((c) => c)), many = have.filter((_, i) => i % Math.floor(have.length / 160) === 0), per = url.reduce((m, u) => m.set(u, (m.get(u) || 0) + 1), new Map()), rnd = many.map((k) => per.get(url[k]) / url.length).reduce((a, b) => a + b, 0) / many.length;
+          const arm = async () => {
+            leave(); await nap(900); const before = field(), out = [];
+            for (const s of use) {
+              move(s.x, s.y); const seen = []; for (let t = 0; t < 1300; t += 40) { await nap(40); const c = T.contactStats; if (c.read && c.on === s.k && seen.at(-1)?.read !== c.read) seen.push({ read: c.read, lit: c.lit, ms: c.ms, on: c.on === s.k }); }
+              const now = field();
+              out.push({ seen, kept: now.pictures === before.pictures && now.words === before.words && now.places === before.places, lost: before.pictures - now.pictures });
+            }
+            leave(); await nap(900); const after = field();
+            // what lights, over 160 samples of the field: eight contacts swing from 0.12 to 0.54 by luck
+            const own = []; for (const k of many) { await nap(12); T.readContact(k, 2); let n = 0, m = 0; T.lit.forEach((x, i) => { if (x > 1 && i !== k) { n++; if (url[i] === url[k]) m++; } }); if (n) own.push(m / n); } T.light(null); T.contactStats = { on: -1, read: 0, lit: 0, ms: 0 };
+            return { contacts: out.length, readings: [...new Set(out.map((x) => x.seen.map((r) => r.read).join(">")))], own_page: +(own.reduce((a, x) => a + x, 0) / Math.max(1, own.length)).toFixed(3), lit: out.map((x) => x.seen.at(-1)?.lit ?? 0),
+                     field_kept: out.every((x) => x.kept), most_lost: Math.max(...out.map((x) => x.lost)), given_back: !T.lit && JSON.stringify(after) === JSON.stringify(before), ms_max: Math.max(...out.flatMap((x) => x.seen.map((r) => r.ms))) };
+          };
+          try {
+            const clean = await arm(); const was_on = T.contactStats.on; let crossed = 0;
+            for (let i = 0; i < 24; i++) { const s = use[i % use.length]; move(s.x + (i % 3), s.y); await nap(60); if (T.contactStats.read) crossed++; } leave(); await nap(400);
+            window.__domvecPlantContactShuffled = true; const shuffled = await arm(); window.__domvecPlantContactShuffled = false;
+            window.__domvecPlantContactSwaps = true; const swaps = await arm();
+            return { on_screen: spots.length, page_at_random: +rnd.toFixed(3), clean, crossing_reads: crossed, idle_after: was_on, shuffled, swaps };
+          } finally { window.__domvecPlantContactShuffled = window.__domvecPlantContactSwaps = false; leave(); v.setAtlasOn(was); }
+        })()`, { timeout: 90000 });
+        const c = got.clean || {}, s = got.shuffled || {}, w = got.swaps || {};
+        const sound = (a) => a.readings?.length === 1 && a.readings[0] === "16>64>256" && a.field_kept && a.given_back && a.own_page > 2 * got.page_at_random;
+        const pass = !got.error && sound(c) && c.ms_max < 16 && got.crossing_reads === 0 && s.own_page < c.own_page / 2 && !sound(w);
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "ATLAS-HOVER-STEADY",
       asks: "287 a: hovering across the atlas shows one steady preview, for the cell the pointer rests on (user 2026-12-13: 'hovering on activations flickers several different previews at a time, some almost totally out of view'): a sweep over 12 cells at 90 ms each previews only the cell rested on, and late results for cells left behind are dropped; planted __domvecPlantPreviewEveryTile: every crossed cell is previewed",
       async run() {

@@ -8490,6 +8490,7 @@ export class GraphView extends ItemView {
     if (this.hover3dId) { this.hover3dId = ""; this.focusOn(null); this.hoverPanel(null); }
   }
   private hover3dLeave(): void {
+    this.tileAtlas?.point(null);
     this.hover3dX = -1e9;
     this.hover3dY = -1e9;
     this.hover3dPanelId = "";
@@ -9656,6 +9657,7 @@ export class GraphView extends ItemView {
       });
       host.addEventListener("pointermove", (e: PointerEvent) => {
         if (!this.atlasLayer || !this.atlasOn) return;
+        this.tileAtlas?.point({ x: e.clientX, y: e.clientY }, graph.camera(), el);
         if (this.tileAtlas?.stats.tiles) {
           const t = this.tileAtlas.pick(e.clientX, e.clientY, graph.camera(), el), key = t ? t.tile : "";
           if (key !== this.atlasHover) { this.atlasHover = key; if (t) { this.tileAtlas.play(t); window.clearTimeout(this.previewLeaveTimer); this.atlasPreviewSoon(t, key); }  /* 285 h: the sample's own web chunk */ else this.leavePreview(); }

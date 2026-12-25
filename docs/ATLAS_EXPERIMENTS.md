@@ -869,3 +869,51 @@ instead: does the nearest sample agree with the others of its kind around the co
 - Text (0.581) and pictures (0.496) behave alike. Five contacts are sounds: no claim.
 
 **Limit.** Every drawn cell counts once, not by where the user really points.
+
+### The same samples read finer under the cursor, live (`atlas/coords.py`, `tileatlas.ts readContact`; 305)
+
+Rest the pointer on a drawn sample for 300 ms. The plugin reads every drawn sample against it on 16, then 64, then 256 of their own unbridged
+coordinates. What belongs with it clears up where it already is; the rest recedes. Nothing is added, moved or taken away.
+
+**The coordinates had to be read again.** The field kept only where each sample is drawn. Each was read by the server's own code and kept only if it landed
+on its drawn place (2% of the field's width): 6,680 of 6,904 words and 434 of 1,254 pictures. The rest of the pictures led to the next finding.
+
+| | lit samples | from the contact's own page | planted: another sample's coordinates |
+|---|---|---|---|
+| 16 coordinates | 130 | 0.21 | 0.06 |
+| 64 | 75 | 0.27 | 0.06 |
+| 256 | 64 | **0.29** | 0.06 |
+
+At random 0.07; medians over 600 contacts. Live check `ATLAS-CONTACT`, over 160 samples: 0.311, planted 0.062, no sample lost, at most 15 ms a reading, nothing read
+while the pointer crosses the field, the field given back on leaving. Second planted arm (what does not belong is taken away): 1,242 samples lost, caught.
+
+- **Each kind is centred on what is drawn of it.** Without that the 16-coordinate reading lights 0.12 of the page, not 0.21.
+- **Words are held to a rising bar (2, 2.5, 3 sd), pictures to 2.** Between a word and a picture a higher bar buys nothing (own site 0.20 at 2, 0.22 at 3,
+  0.12 at random) and leaves four words in ten with no picture.
+- **From a word to a picture the reading is weak**, under twice chance. Between words it is strong (own site 0.61 against 0.14 at 3 sd).
+
+**Limits.** From far out most of what clears is a word the packing does not draw at that distance, so the reader sees mainly the rest receding. Seen by no person yet.
+
+### Over half of the drawn "pictures" are stand-ins, and the bridge chose them badly (A8, 298)
+
+692 of the 1,254 drawn pictures belong to chunks that hold none: A8's word imagery, which a rebuild had put in the field without a mark. (24 more could be neither read nor
+shown to be stand-ins.) Two faults:
+
+- **They fed on themselves.** Once in the field, a stand-in could be chosen as the picture for the next one.
+- **The bridged match picked the same few.** One purple logo stood in 94 places.
+
+Now `_look` chooses only among pictures the pages hold, on unbridged coordinates, with passages centred on the passages. The 692 were chosen again, in place; the old field is
+kept as `results/carter3d/features.before_305`. Asked of the 1,124 chunks with no picture of their own:
+
+| chosen by | a picture of its own page beats another's | best 4 from its page |
+|---|---|---|
+| the bridge, as before | 0.603 | 0.101 |
+| the bridge, passages centred on the passages | 0.616 | 0.099 |
+| 256 unbridged coordinates | **0.675** | 0.128 |
+| the same, passages not centred on the passages | 0.628 | 0.106 |
+| planted: pictures given another page | 0.494 | 0.039 |
+
+Different pictures among the 692: 601, from 336. The most repeated: 30 places, from 94.
+
+**What this corrects.** Earlier counts of "image features" (1,254) counted stand-ins. Real pictures number at most 562. **Limit:** the
+choice is among 434 pictures, many of them logos: what the store holds bounds what a passage can look like.

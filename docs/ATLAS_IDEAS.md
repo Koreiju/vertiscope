@@ -19,7 +19,7 @@ Open (not measured) · Parked. When an idea moves, change its state here and kee
 map splits into a picture island and a word island.
 - **Before:** adopted as "best own-page lift, 0.201 against 0.085". That counted own-page items among all neighbours, which any mixing raises.
 - **Rule of thumb:** bridge to draw, never to match.
-- **Next:** `word_imagery` (A8) still matches with bridged coordinates.
+- **Next:** nothing owed. `word_imagery` (A8) matches without it since 2026-12-25.
 
 ## Idea: the 3D map decides where, never what
 
@@ -30,10 +30,11 @@ at chance (0.519). 256 coordinates keep 0.89 to 0.95.
 
 ## Idea: detail sharpens under the cursor, the same samples read finer
 
-**Ruled yes**, 2026-12-25. PLUGIN_GOAL 303, PLUGIN_GOAL 305, A10. 16, then 64, then 256 coordinates of the same samples; nothing is swapped.
+**Ruled yes, and built**, 2026-12-25; no person has confirmed it yet. PLUGIN_GOAL 298, PLUGIN_GOAL 303, PLUGIN_GOAL 305, A10, A13. 16, then 64, then 256 coordinates of the same
+samples; nothing is swapped. What lights is the contact's own page 0.21, 0.27, 0.29 of the time (0.07 at random, planted 0.06). Check: ATLAS-CONTACT.
 - **Before:** feared to be a second zoom level, against 286 and 298 g. The user ruled it is not. Its finest step was 128 until captions showed a
   loss of 0.050 there; 256 loses nothing that can be seen.
-- **Next:** wire it, with a check that the set of drawn samples does not change.
+- **Next:** from far out, much of what clears is a word not drawn at that distance. Whether the contact may draw it is the user's: it would add to what is drawn.
 
 ## Idea: the cursor's contact renders a notebook, real samples first
 
@@ -41,6 +42,12 @@ at chance (0.519). 256 coordinates keep 0.89 to 0.95.
 check it by, and 0.33 are mixed: neighbours on the map that are unlike each other (planted: 0.01 stand).
 - **Before:** "how often must a notebook be generated?" had no number (consult C9).
 - **Next:** in a mixed place, say so and offer the unlike samples side by side, before generating anything. Whether to generate is the user's.
+
+## Idea: a passage with no picture shows what its words look like
+
+**Holds, repaired**, 2026-12-25. PLUGIN_GOAL 298, A8. A picture of its own page beats another's 0.675 (0.603 with the bridge, planted 0.494).
+- **Before:** the stand-ins were unmarked, counted as pictures, chosen through the bridge, and chosen from each other: one logo stood in 94 places.
+- **Next:** 692 of the 1,254 drawn pictures are stand-ins. Whether they should look different from real samples is the user's.
 
 ## Idea: the driving eigenvalues are the model's functional body
 

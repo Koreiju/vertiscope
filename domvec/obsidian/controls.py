@@ -549,8 +549,13 @@ def launch_obsidian(
     *,
     close_existing: bool = False,
     force: bool = False,
+    profile: Optional[Union[str, Path]] = None,
 ) -> Dict:
     """Launch Obsidian with remote debugging and background unthrottling.
+
+    `profile`: a folder of its own for this instance, which knows only `vault_path`. An Obsidian already open (the
+    specgraph window the reader watches) is left alone, where `close_existing` closes every one of them. Its community
+    plugins start switched off: `app.plugins.setEnable(true)`.
 
     Reuses an already-running CDP-enabled Obsidian instance unless `force=True`,
     so even legacy callers passing `close_existing=True` never kill a healthy
@@ -569,7 +574,9 @@ def launch_obsidian(
     if not force and cdp_up():
         return {"ok": True, "already_running": True, "shared_instance": True,
                 "cdp_port": cdp_port, "cdp_alive": True}
-    if not close_existing and not force:
+    if profile and (close_existing or force or not vault_path):
+        return {"ok": False, "error": "profile opens one vault beside what is running: give vault_path, not close_existing or force"}
+    if not close_existing and not force and not profile:
         try:
             import psutil
             non_cdp = []
@@ -595,7 +602,11 @@ def launch_obsidian(
             return closed
 
     if vault_path:
-        setup_vault(vault_path, register_in_obsidian=True)
+        setup_vault(vault_path, register_in_obsidian=not profile)
+    if profile:
+        Path(profile).mkdir(parents=True, exist_ok=True)
+        (Path(profile) / "obsidian.json").write_text(json.dumps({"vaults": {"a1b2c3d4e5f60718": {
+            "path": str(vault_path), "ts": int(time.time() * 1000), "open": True}}}), encoding="utf-8")
 
     exe_path = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Obsidian" / "Obsidian.exe"
     if not exe_path.exists():
@@ -614,6 +625,7 @@ def launch_obsidian(
         "--disable-background-timer-throttling",
         "--enable-logging=stderr",
         "--log-level=0",
+        *([f"--user-data-dir={Path(profile).resolve()}"] if profile else []),
     ]
 
     proc = subprocess.Popen(
