@@ -8783,3 +8783,7 @@ Binds on the atlas verbatim (299) here; spec-network guidance binds in `Document
 ## Addendum 300 b (2026-12-23) - critique the consult prompt itself
 
 > consider also critiquing the current prompt instructions with deepseek so that you receive the answers you would have expected from the first round
+
+## Addendum 302 (2026-12-24) - deduplication solved by the algorithm; research on structures and on the atlas, tracked
+
+> make sure deduplication is solved by the algorithm more generally going forward, perhaps consider researching odelta and patricia trie relevant structures that would best align with our browser streaming to the activation atlas. we still need a lot of research on the activation atlas as well, so remember to keep track of various deepseek chats, questions, inventing new templates and reusing the good ones, updating them until you get what you're hoping for.

@@ -1,6 +1,6 @@
 # Consult protocol: open questions, one chat each
 
-Serves PLUGIN_GOAL Addendum 300 a. DeepSeek is asked; its answers are advice, never evidence. No project
+Serves PLUGIN_GOAL Addenda 300 a and 302. DeepSeek is asked; its answers are advice, never evidence. No project
 names, paths or personal details are sent.
 
 ## Rules
@@ -59,6 +59,46 @@ NEXT: the one better question we should have asked, at most 25 words
 - **Trial 2, C5, the same facts in both forms:** both gave the same answer. So most of the gain comes from the facts
   on the card, not from the answer form. The old form's AGAINST found a study that reversed our reading; the trial
   form had dropped that line, so it is back.
+
+## Log
+
+One line per chat; the card holds the detail. States: ready, asked, answered, decided, dropped.
+
+| card | question, in short | template | rounds | state | decided by |
+|---|---|---|---|---|---|
+| C1 | choosing and judging chains | decision v1 | 2 | decided: no model | `chains.mjs --plants` |
+| C2 | identity of a moved chunk | decision v1, v2 | 2 + 1 blind | decided: positional ids, carry-over | live section insert |
+| C3 | low-support flag for words | decision v1 | 2 | decided: 1.106 for words | `word_support.py` |
+| C4 | what each link type adds | decision v1 | 2 | decided for sequence; two types await judgements | activation lost |
+| C5 | suggestions as context or limit | decision v1, v2 | 1 | decided: context, no limit | 20 tasks, 4 arms |
+| C6 | duplicates across visits | decision v2 | 0 | ready | the revisit test below |
+| C7 | structures for one stream into store and atlas | survey v1 | 0 | ready | a case ours fails |
+| C8 | when the frozen map must be refitted | decision v2 | 0 | ready | drift test below |
+
+### Templates, and how they did
+
+| template | for | result so far |
+|---|---|---|
+| decision v1 | choosing between options | 4 of 4 first answers proposed new machinery and dropped it in round 2 |
+| decision v2 | the same, with the facts first | round 1 gave our final verdict in 1 of 1 blind trial |
+| survey v1 | finding prior work for a problem we already solve partly | not yet used |
+
+A template changes only after an answer it got wrong; the change and the card that caused it are written here.
+
+## Survey template (version 1, 2026-12-24, not yet used)
+
+For "what exists that fits?". Decision v2 forces one answer, which hides the alternatives.
+
+```
+CONTEXT / WE ALREADY HAVE / MEASURED - as in decision v2
+QUESTION: which known structures or algorithms do this job, and where would each beat what we have?
+Answer ONLY with this table, at most 5 rows, best first, then two lines:
+| name | author, year [found/recalled] | the operation we would use | cost per change | concrete input where ours fails and it does not |
+NONE FITS IF: the fact that would make our present structure enough
+SMALLEST TRIAL: one row, one day, and the number that would reject it
+```
+
+A row whose last column names no concrete input is struck out before round 2.
 
 ## Cards
 
@@ -157,3 +197,72 @@ Round 1 and 2, 2026-12-23. "Theirs" is the model's answer in brief; the verdict 
   limit 18. The limit adds 0, so it is dropped. The next question is answered too: a right name was among the 6
   suggested in 15 of 20.
 - **Next question:** how often is the right name in the suggested set at all?
+
+### C6. Which rule keeps one stored copy per copy the page draws, on every visit? (Addendum 302)
+
+- **What we found first (rule 8), 2026-12-24.** 378 leftovers were removed by hand from five pages. They had stayed
+  because a visit retires a stored chunk only when its text moves DURING that visit. Once two copies exist and the page
+  draws one of them unchanged, no later visit looks at the other. A plain read of `_page_diff`, no consult needed.
+- **Our rule:** for each text a page draws, the store holds as many copies as the page draws. A stored chunk that is
+  not drawn, and whose text is, is retired. The drawn one takes its place in the views and the atlas.
+- **Prior work, by search:** Erdweg, Szabo, Pacak 2021, *Concise, Type-Safe, and Efficient Structural Diffing*
+  ([PLDI](https://pldi21.sigplan.org/details/pldi-2021-papers/27/Concise-Type-Safe-and-Efficient-Structural-Diffing)):
+  every source subtree is a resource used at most once, in linear time. Ours pairs each stored copy once already; what
+  was missing is that an unused copy goes. Read as an excerpt.
+- **Card to send:**
+
+```
+CONTEXT: A browser streams a page's DOM into a store. Each chunk's id is its position plus part number; its content
+hash is indexed. The page is captured again after every change and on every revisit.
+WE ALREADY HAVE: a diff pairing each stored chunk with a drawn one of equal hash, each used once (68 of 68 moves
+paired live). Merkle hashes on subtrees. A store-wide index hash -> chunks. Chunks whose element left the page are
+kept on purpose, so feeds stay readable.
+MEASURED: 648 of 3,498 stored chunks repeated text of their own page; 378 were proven leftovers of earlier visits.
+CONSTRAINT: work per capture proportional to the change; no id scheme change (every stored line hangs on ids).
+DECISION WAITING: rule "for each hash drawn, retire stored chunks of that page with that hash that are not drawn".
+QUESTION: what is the smallest input on which this rule deletes something it should keep, or keeps something it should
+delete?
+```
+
+- **Deciding test:** store a page, plant a second copy of one chunk at an address the page lacks, revisit. Passes when
+  the copy goes, a text the page draws twice stays twice, and a kept chunk whose text is drawn nowhere stays. Planted
+  arm: the old rule leaves the copy.
+
+### C7. Which known structures stream one change into both the store and the atlas? (Addendum 302)
+
+- **Searched first, 2026-12-24.** Prolly trees and Merkle search trees give one shape per content and diffs that skip
+  equal subtrees ([Dolt](https://docs.dolthub.com/architecture/storage-engine/prolly-tree)). They solve diffing two
+  copies of a SORTED KEY SET. Our keys are positions, so an insert above renames every key below and the diff is not
+  small. Our reading: they do not fit keys that shift. Keyed by content hash they would, and that is the index we have.
+- **Card to send (survey v1):**
+
+```
+CONTEXT: One page change must reach a stored trie (positions as keys) and a 3D map of neural activations, within
+milliseconds, with work proportional to the change.
+WE ALREADY HAVE: a radix trie on url:xpath:content with two Merkle hashes per node; a content index hash -> chunks; a
+rename map (old id -> new id) that both the store and the map consume.
+MEASURED: with 63 chunks moved by one insert, 0 were read again by the model; without the rename map 71 of 71 were.
+Still O(page): rewriting moved rows, and the page's checkpoint file.
+QUESTION: which known structures or algorithms do this job, and where would each beat what we have?
+```
+
+- **Deciding test:** the first row with a concrete input is run against our diff on that input.
+
+### C8. When must a frozen atlas be fitted again as new content streams in? (Addendum 302; A22)
+
+- **Card to send (decision v2):**
+
+```
+CONTEXT: A 3D map (UMAP) of 4,389 activation samples from a small multimodal model is frozen. New web chunks are
+placed into it as the reader browses; originals must not move.
+WE ALREADY HAVE: out-of-sample placement; recall@15 of true neighbours 0.436 against 0.446 for a full refit; a
+nearest-neighbour average scores 0.273 and PCA 0.118. A low-support flag: distance to the 15th sample over the median.
+MEASURED: placement in the sparsest third 0.385 against 0.462 elsewhere. 81% of the image samples come from one topic.
+CONSTRAINT: originals fixed on screen; a gaming machine, so no constant background fitting.
+DECISION WAITING: refit never, on a schedule, or on a signal.
+QUESTION: which single signal, computable from the placements we already make, says the frozen map no longer serves
+the incoming content?
+```
+
+- **Deciding test:** hold one topic out of the fit, stream it in, and see whether the signal rises before recall@15
+  falls by 0.05. Planted arm: stream content of a topic the fit has; the signal must stay still.
