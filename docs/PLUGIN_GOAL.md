@@ -8891,3 +8891,10 @@ how strongly the rest dims, and drawing words that belong but are not shown at t
 
 Read as: a standalone report, `docs/ATLAS_PROGRESSION.md`, made by the procedure in `docs/ATLAS_PROGRESSION_METHOD.md`; work on the atlas itself stops. The quoted
 303 and 304 texts at its end are the subject of the closing evaluation of intent, and of nothing before it.
+
+## Addendum 308 (2026-12-25) - the intended design of our own activation atlas
+
+> Alright. With our findings in mind, let's now fully elucidate the intended design of our _real_ activation atlas idea. We will borrow the term but not keep the ideas so strict.
+
+Read as: a design in words, `docs/ATLAS_REAL_DESIGN.md`, not a build. The term is kept; Carter's steps bind only where they serve the idea. What is proposed by me is
+marked and has no authority until the user says so.

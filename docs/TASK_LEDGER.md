@@ -18,6 +18,7 @@
 | 12 | "mark the stand-ins" (306) | BUILT: a hatch, in the field and on the node previews; waits for the user to see it |
 | 13 | "show unlike samples side by side" (306) | BUILT, live check `ATLAS-MIXED` passes with its planted arm; waits for the user to see it |
 | 14 | the pit-stop (307): the full progression of every atlas idea, from all transcripts, Gemini work and DeepSeek chats; intent evaluated at the very end; no atlas work | done: `docs/ATLAS_PROGRESSION.md`, 138 ideas (95 in the line, 43 from the field), checked against 140 blind groups. Waits for the user's reading and three rulings at its end |
+| 15 | "fully elucidate the intended design of our _real_ activation atlas idea" (308) | written: `docs/ATLAS_REAL_DESIGN.md`; design only, no build. Waits for four decisions at its end, each with a default |
 
 ## Rows
 
