@@ -17,6 +17,7 @@
 | 11 | "making the most of the tools we've built for specgraph ... organizing the progression of ideas" (305 a) | `docs/ATLAS_IDEAS.md`: 17 ideas, one node each; standing: update it with every finding |
 | 12 | "mark the stand-ins" (306) | BUILT: a hatch, in the field and on the node previews; waits for the user to see it |
 | 13 | "show unlike samples side by side" (306) | BUILT, live check `ATLAS-MIXED` passes with its planted arm; waits for the user to see it |
+| 14 | the pit-stop (307): the full progression of every atlas idea, from all transcripts, Gemini work and DeepSeek chats; intent evaluated at the very end; no atlas work | done: `docs/ATLAS_PROGRESSION.md`, 138 ideas (95 in the line, 43 from the field), checked against 140 blind groups. Waits for the user's reading and three rulings at its end |
 
 ## Rows
 
