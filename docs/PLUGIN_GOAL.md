@@ -8795,3 +8795,29 @@ Pasted by the user under "also, design note:".
 > Activation atlas as in autoregressive or generative spectral decomposition on activation modalities.
 >
 > Physicality of generative rendering means a flat (more or less) procedural macrotexture with hovered regions rendering to a more precise hausdorff dimension on the locality of the activation texture (multimodal, resample or wavetable) from which clarify and emerge the details of the activation atlas in the locality while streaming at a high volume atlas with real time multimodal activation artifacts, aligned. The mechanism for cursor hovers would generatively render a notebook panel beside the cursor that keeps restucturing itself. So, instance-based means the cursor's contact with the activation textures renders its own multimodal notebook, perhaps even tracing on a contact legacy, or just instance based with a history over rendered notebooks, favoring real web samples where present and otherwise procedurally rendering other notebooks.
+
+## Addendum 304 (2026-12-25) - one unit: retrieval space, aligned modes, and the driving eigenvalues of the atlas
+
+> also, please focus some attention on the various progress, findings, discoveries, experiments, designs and trials, and if you found any surprising or new results that were not what you expected, but exactly what would work well, or perhaps suggest the best next steps on aligning our multimodal activation atlas' representations and streaming mechanics to the recent note I sent. I'd like to see if we can make some headway in this specific realm, since activation atlases that are multimodal, expressive, and aligned with their 'true' representations (while also extending generative capabilities to procedural rendering in activation atlas space more generally) require careful consideration to the overall design goals; a physical fusion of modalities, accurate representations, interpellations/interoplations between real and synthetic activation modes, and something that achieves the following in tandem as a 'single unit':
+>
+> * retrieval and generalized topographical, or otherwise expressive, relativistic, representative, and projective spaces that can organize in 3D, show spatial feature activations clearly
+> * accurately aligns modes, such as standard multimodal generative sampling from LFM 2B generally, but rather than a standard forward pass, we may be able to just apply a continuous or topographical organization of multimodal generations, almost like tesselating over the feature spaces of the autoregressive models rather than directly injecting their contexts into one another. instead of purely linear context overlaps, instead, our 'readout' engages the nonlinearities, topologies, embedding spaces, representation modalities, and almost 'surface' integrals where two readouts on quantized models would and wouldn't overlap in their multimodal features.
+> * per the retrieval aspect, and per the google keep note, find the driving eigenvalues or essentially the 'functional body' of these forms of continuous multimodal integrals that discover the latent, common drives of activations within the quantized model, or something akin to discovering the model's internal mechanics or most influential real 'things' it considers and things about internally, or foundationally:
+>
+> [the note of Addendum 303, repeated in full by the user, now ending with this sentence, which 303 did not have:]
+>
+> The retrieval part is for procedural generation at various visual scales without losing any quality, just making clever assumptions to the focuses on this new form or interpretation of activation atlas, deep dreams, generative multimodal quantized models, and "the interpretant" of the quantized model's perceptions of the input samples, be they from the world or the ego.
+
+## Addendum 304 a (2026-12-25) - research in depth, every prompt at once
+
+The specgraph half binds in `Documents/specgraph/docs/GOAL.md`, Addendum (2026-12-25).
+
+> make sure to make ample and continuous 'battery' use of specgraph's search and document editing features. save this as a descriptive rule and instruct on its use in all the places you possibly could find in other docs like CLAUDE.md, our docs, your rules, and so on. consider multiple memories and rules for our various tracking tasks to point to using the specgraph overall, and improving on its harnessing capabilities with the MCP and general plugin functionality, so that you're maintaining and improving on your organization and fullness/breadth of understanding from *all* the thinking we've done on the activation atlas as well as improving the ways in which we research.
+
+> Also, signed back in to deepseek. definitely recommend improving on the interactions you have with these models to make the most of their comprehensive output context capabilities with complex and in-depth prompt templates and instructions that you prepare your messages about.
+
+> ensure you're tracking all of my prompts at the same time, in simultaneity.
+
+> i mean battery searching from specgraph in the plugin itself, so i can see you work from there.
+
+> i'd almost suggest focusing almost exclusively on researching with specgraph and working on that rather than running heavy tests in the domvec

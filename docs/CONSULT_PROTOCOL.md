@@ -75,6 +75,7 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C7 | structures for one stream into store and atlas | survey v1 | 2 | decided: no new structure | the keys are the page's own |
 | C8 | when the frozen map must be refitted | decision v2 | 1 | decided: refit on our own low-support share | `atlas/drift_signal.py`, 12 arms |
 | C9 | a notebook drawn at the cursor's contact (303) | - | 0 | open: one ruling is the user's | - |
+| C10 | the driving directions of a multimodal atlas (304) | dossier v3 | 2 | decided: drives measured; variance, drive and shared meaning are three things | `atlas/influence.py`, `spectrum_control.py`, `shared.py` |
 
 ### Templates, and how they did
 
@@ -83,6 +84,8 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | decision v1 | choosing between options | 4 of 4 first answers proposed new machinery and dropped it in round 2 |
 | decision v2 | the same, with the facts first | round 1 right in C2 (blind) and C6; wrong in C8, where a one-day test settled it without a round 2 |
 | survey v1 | finding prior work for a problem we already solve partly | C7: 5 rows, none survived round 2, because the card did not say the keys are not ours. Now v2 |
+
+| dossier v3 | open research with our own numbers | C10: 6 errors in round 1, all found by checking its algebra and all conceded; its two tests were worth running, and round 2 named the ingredient we lacked |
 
 A template changes only after an answer it got wrong; the change and the card that caused it are written here.
 
@@ -319,6 +322,28 @@ the incoming content?
 - **References:** arXiv 2608.21779 was not found by search; the 2022 web article was not looked for. Neither is cited.
 - **Next question:** how few streamed samples are enough to tell a new topic from a known one?
 
+## Dossier template (version 3, 2026-12-25; 304 a)
+
+For open research, where a long answer is worth reading. The short templates stay for choosing between options: their word limit
+does not apply here. Prompts are kept whole in `docs/consults/`; that folder is the pattern to copy.
+
+**Before writing it:** a battery in specgraph on the question, our past failures and the user's rulings; then the measurement,
+with its nulls. A dossier without fresh numbers of ours gets a survey back.
+
+```
+ROLE: critical reviewer; the first duty is to find where we are wrong
+1 GOAL in plain words, each job lettered   2 FIXED FACTS that may not be changed, costs per operation included
+3 MEASURED, each result numbered, with its null and interval, refuted ones too   4 TRIED OR RULED OUT, with the number
+5 OUR READING, numbered, "attack it"   6 DELIVER: named sections, each with its form (table, 15 lines, pseudocode) and a word range
+RULES: no praise, no summary, GUESS where guessing, say where sections conflict, references [found now] or [from memory]
+```
+
+**Round 2** opens with numbered corrections to its answer ("agreed, or show our error"), then the results of the tests it proposed,
+then new sections. It ends with "what you would now retract".
+
+**Check its algebra by hand before running anything.** In C10 a null that could not change what it tested, an inverted operator and
+an impossible counterexample all read as authority. DeepThink and Search on; read the last answer block only once it stops growing.
+
 ### C9. What does the cursor's contact with the atlas render? (Addendum 303)
 
 Not sent. What the note adds to the standing atlas verbatim, in our reading:
@@ -333,3 +358,20 @@ under the cursor is a second level, though the cursor calls it and not the camer
 **What we can test without the ruling:** how often a contact has a real sample near enough. Deciding number: the share of
 hover points whose nearest stored chunk passes the low-support flag. Where it fails, a notebook would be generated, and
 it must say so.
+
+### C10. Which directions drive the model, and can one object hold the map, the alignment and the drives? (Addendum 304)
+
+Prompts: `docs/consults/C10_driving_directions.md`, `docs/consults/C10_round2.md`. Numbers: `docs/ATLAS_EXPERIMENTS.md`, 2026-12-25.
+
+- **Round 1, kept:** copies and same-page neighbours might inflate our scores (tested: they do not); measure influence with a
+  Fisher matrix from pushes (done: 5.06 times random on unseen sentences); claim nothing about sound from 23 samples.
+- **Round 1, dropped:** six errors, conceded in round 2. The sign-scrambled null is a rotation; permuting pages cannot change a map
+  that uses no pages; a Fisher matrix has no negative eigenvalue; the whitened operator was inverted; UMAP can place new points;
+  the overlap was not bounded by 1.
+- **Round 2, kept as a test:** directions shared by a picture and the model's own description of it. Result: real against the
+  shuffled arm (0.574 against 0.495), no better than the picture as it is (0.588). Not adopted.
+- **Round 2, dropped:** its plant for G after a picture (shuffling the order of the pictures) cannot change G. Ours: two halves of the
+  pictures, against random subspaces.
+- **Verdict:** no single spectrum serves all three. One set of coordinates, read several ways.
+- **Its remaining objection, which stands:** "a display convention, not a shared mechanism", until one alignment claim passes a
+  yardstick strong enough to fail it.

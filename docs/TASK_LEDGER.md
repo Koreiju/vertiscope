@@ -1,5 +1,20 @@
 # Task ledger
 
+## Open now (2026-12-25)
+
+| # | asked | state |
+|---|---|---|
+| 1 | "rerun the older failing live checks" | PARKED by the user's "focusing almost exclusively on researching with specgraph ... rather than running heavy tests in the domvec". 57 rechecked: 9 now pass, 48 fail, 113 not reached |
+| 2 | 304: atlas findings, surprises, next steps, headway on the note | measured: `docs/ATLAS_EXPERIMENTS.md` 2026-12-25. Next: the stronger yardstick |
+| 3 | battery use of specgraph, as rules, memories and docs; improve its harness | done; standing rule |
+| 4 | "from specgraph in the plugin itself, so i can see you work" (refines 3) | done: specgraph 8d4c3bc; standing rule |
+| 5 | DeepSeek: deeper templates that use its long answers | dossier v3; C10 closed after 2 rounds |
+| 6 | "tracking all of my prompts at the same time" | this table; standing rule |
+| 7 | research with specgraph first, no heavy domvec tests | in force |
+| 8 | waits on the user: does detail under the cursor replace or refine 286/298 g? | asked 2026-12-24. The 16/64/128 reading would satisfy both |
+
+## Rows
+
 **The tasks now live in `docs/PLUGIN_PRD.md` as numbered rows** (2026-10-07:
 the user: "I think our PRD might be where the new set of tasks are supposed
 to go"), and their progress is the generated `build_analytics/design_state.md`.

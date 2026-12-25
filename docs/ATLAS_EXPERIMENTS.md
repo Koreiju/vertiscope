@@ -5,6 +5,12 @@ samples from the readouts … before we go back to activation atlas"). This file
 atlas back up: what is built, how each experiment is run and judged, what each measured, and what is
 open. Goal text: `PLUGIN_GOAL.md` addenda 296–298. Older context: `ATLAS_RESTART.md`.
 
+## Read first, write back
+
+The atlas's thinking is spread over 60 docs and three months of transcripts. Do not trust this file alone: run a battery in
+specgraph (`spec(qs=[...], project="domvec")`, shown in its window) before an experiment and before its conclusion, and look
+for a ruling (A20 parks steering and dreams; 298 g keeps one level). Results go here with their null arm, surprises included.
+
 ## Bring it up
 
 ```powershell
@@ -610,3 +616,90 @@ of stored chunks: 41%. At the words' own 90th percentile the stored words flag 9
 
 Tests: `activation-atlas/tests/test_field_drop.py` (5), `test_word_support.py` (2). Backup of the old server file:
 `activation-atlas/backup_20261223/`.
+
+## 2026-12-25 -- 304: what varies, what drives, what is shared
+
+The note of 303 and 304 asks for the "driving eigenvalues", the latent common drives of the model. Three modules, each with a
+null or planted arm: `atlas/spectrum.py`, `atlas/spectrum_control.py`, `atlas/influence.py` (results of the same names).
+Samples: 2,864 sentences, 1,502 pictures, layer 16. A mode is an eigenvector of the two modalities' averaged covariance.
+
+**Three things that were expected to be one are three.**
+
+| directions | what they are | push of 1, on 16 unseen sentences | picture finds its own page's text (AUC) |
+|---|---|---|---|
+| loudest 1-8 (variance) | logo or food photo, whole cake or cookies, heading or prose | 1.26 x random | top 3: 0.503, chance; loudest 32: 0.591 |
+| driving 1-8 (measured) | instruction or narrative, people, institutions or chat reply, media | **5.06 x random, 16 of 16** | driving 32: 0.554, worse than all (-0.098 to -0.001) |
+| least driving 8 | - | 0.32 x random | least driving 32: 0.580 |
+| planted: G shuffled | - | 1.02 x random | - |
+| all 128 modes | - | - | 0.603 (0.523 to 0.679) |
+
+**Unexpected, and useful**
+1. **The model's drives can be measured on our quantised model without gradients:** 6,144 passes, 108 s. Each mode is pushed
+   both ways and the change of the next word's probabilities gives the Fisher matrix G. Halving the push changes its trace by
+   3%. Two halves of 12 sentences agree 0.53 on the top ten (chance 0.08): more sentences are needed before a name is final.
+2. **The loudest eigenvalues are not the meaningful ones.** The top 3 modes are 0.099 worse at matching a picture to its page
+   (-0.139 to -0.061). 64 modes hold all of the signal there is (0.602 against 0.603).
+3. **A frozen set of directions streams better than the frozen map.** A topic never seen: 128 modes keep 0.75 of the true
+   neighbours against 0.79 refitted; the frozen UMAP gives up about a quarter. Placing a sample costs one matrix product.
+4. **The drawn 3D map keeps 0.29 (text) and 0.35 (pictures) of the true neighbours; 128 modes keep 0.79 and 0.90.** So the map
+   should decide where a sample is drawn and nothing else. Retrieval and detail belong in the modes.
+
+**Refuted or not shown**
+- "41 of the top 64 modes are shared by text and pictures" means nothing: data with scrambled signs gives 44.
+- Text and pictures overlap little at layer 16: the text's top 64 modes hold 0.169 of the pictures' variance (null 0.067, other
+  pictures' modes 0.784). A physical fusion is not already there to be drawn.
+- Scaling the modes to equal strength: 0.631 against 0.603, interval -0.010 to 0.070. Not shown.
+- At the size a direction naturally varies, G adds little: 6.0 x a random fluctuation, 5.5 x for the loudest modes, 5.2 x for
+  the plant. The drives lead per unit of push, not per ordinary fluctuation.
+
+**Controls.** 58 copied pictures and 29 copied sentences removed, and neighbours from the same page struck out: 128 modes give
+0.780 (text) and 0.904 (pictures) against 0.793 and 0.901. The planted copies did not raise the plain score, so this measure
+cannot see one copy per sample; the removal itself is the evidence.
+
+**Limits.** G was measured on sentences only, at the last word. Pictures have 0.1 to 0.4% of their variance along each of the
+first 8 drives, text 1.1 to 2.3%; whether that is the pictures or the measuring is open. 23 pages hold both modalities. 4 in 5 pictures are
+food. 23 sounds support no claim about sound.
+
+A20 stands: this is a measurement; nothing in the app steers.
+
+**The CPU route fails:** 0.2 s a pass, and the process dies after some 250 pushed passes. On the GPU it needs about 2.7 GB, so
+the atlas server is stopped for two minutes and started again.
+
+### What a picture shares with the model's own description of it (`atlas/shared.py`)
+
+Proposed by the C10 consult: learn paired picture and text directions from a picture and the 24 tokens the model writes about it,
+with no page labels. Learned on 300 pictures from the cache, scored on 122 others from 24 pages that share no address with them.
+
+| arm | picture finds its own page's text (AUC) | against the picture as it is |
+|---|---|---|
+| the picture as it is | 0.588 (0.503 to 0.667) | |
+| its description alone | 0.596 | +0.008 (-0.030 to 0.044) |
+| 32 shared directions | 0.574 | -0.013 (-0.084 to 0.056) |
+| 32 shared + the picture | 0.588 | +0.001 (-0.047 to 0.046) |
+| 32 shared, descriptions shuffled (20 draws) | 0.495, at most 0.540 | |
+
+- **Real:** above the shuffled arm, with leading values of 0.97 to 0.93 against 0.73 to 0.67. The pairs read well: portraits with
+  names and biography, cookies with recipe steps, rooms with fashion and trend writing.
+- **No gain:** it does not beat the picture as it is, so no third ingredient is adopted.
+- **The yardstick is suspect.** The model's own words about a picture score no better than the picture. Many of the pictures are
+  logos and portraits of authors, which do not say what their page is about, and 24 pages leave an interval 0.16 wide.
+
+### One unit, as far as the numbers carry it (304; my proposal, no authority)
+
+One set of 128 frozen coordinates per sample, read in four ways. Nothing is swapped by the camera (286, 298 g).
+
+| the note asks for | read from | state |
+|---|---|---|
+| a place in 3D | the frozen UMAP: position only | built |
+| retrieval | nearest in the 128 coordinates, 0.78 to 0.90 of true neighbours against 0.23 to 0.35 on the map | measured, not wired |
+| detail that sharpens at the cursor without loss | the same samples read with 16, then 64, then 128 coordinates | 0.33, 0.66, 0.79 of text neighbours; not wired |
+| streaming | one matrix product; a new topic costs 5% and not a quarter | measured, not wired |
+| the driving eigenvalues | G: what a place makes the model likelier to say | measured on sentences |
+| where two readouts do and do not overlap | densities of text and pictures at each place; null: modality labels permuted | defined, not run |
+| real first, else generated | the low-support flag at the point of contact | flag built; contact not tested |
+
+**Next, in this order**
+1. A stronger yardstick: pair pictures and text over the store's own pages (44 of 79 hold pictures; no download), without logos and
+   portraits. Every alignment claim waits on it.
+2. G after a picture. If its drives match the sentences' drives, they are the output layer's geometry; if not, they are content.
+3. How often a cursor contact has a real sample near enough. It needs no ruling, and decides how much must be generated.
