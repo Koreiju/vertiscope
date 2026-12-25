@@ -9643,6 +9643,9 @@ export class GraphView extends ItemView {
       this.atlasLayer = new AtlasLayer(graph.scene(), { sidecarBase: (this.sidecar as any).base() });
       this.tileAtlas = new TileAtlas(graph.scene());
       this.tileAtlas.onChunk = (d) => this.chunkDiff(d);
+      // the page's words, without its link targets: [words](address) reads as the words
+      this.tileAtlas.textOf = async (cid) => ((await this.sidecar.chunk(cid) as any)?.lines || []).map((l: any) => l.text || "").join(" ").replace(/]\([^)]*\)/g, " ").replace(/\S*:\/\/\S+/g, " ").replace(/[\[\]()#*_`]+/g, " ");
+      this.tileAtlas.noteOpen = () => !!this.hover3dId || Array.from(document.querySelectorAll<HTMLElement>(".hover-popover")).some((x) => x.offsetWidth > 0);
       void this.tileAtlas.load(ATLAS_RADIUS).then(async () => { await this.tileAtlas?.loadFeatures(); this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
         sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.cullFeatures(graph.camera(), el); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } else this.tileAtlas?.clearLabels(); }; }

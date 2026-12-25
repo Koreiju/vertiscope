@@ -13,8 +13,10 @@
 | 7 | research with specgraph first, no heavy domvec tests | in force |
 | 8 | detail under the cursor: "yes, same samples read finer" (305) | BUILT, live check `ATLAS-CONTACT` passes with two planted arms; waits for the user to see it. Open: may a contact also draw the words that belong but are not drawn at that distance? |
 | 9 | "build the stronger picture-to-text test" (305) | done: `atlas/yardstick.py`, 997 pictures, 104 sites; page 0.833, passage 0.657, caption 0.729 (chance 0.5) |
-| 10 | "please continue" (305 next steps 1 and 2) | done: `atlas/yardstick_live.py`. The bridge costs match (-0.035 to -0.059) but the map needs it; a sentence matched with its passage gains 0.05 to 0.06. `word_imagery` now matches without the bridge and only among real pictures (0.603 to 0.675). Open: should the 692 stand-ins look different from real pictures? Steps 3 and 4 done too: `influence_pictures.py`, `contact.py` |
+| 10 | "please continue" (305 next steps 1 and 2) | done: `atlas/yardstick_live.py`. The bridge costs match (-0.035 to -0.059) but the map needs it; a sentence matched with its passage gains 0.05 to 0.06. `word_imagery` now matches without the bridge and only among real pictures (0.603 to 0.675). Steps 3 and 4 done too: `influence_pictures.py`, `contact.py` |
 | 11 | "making the most of the tools we've built for specgraph ... organizing the progression of ideas" (305 a) | `docs/ATLAS_IDEAS.md`: 17 ideas, one node each; standing: update it with every finding |
+| 12 | "mark the stand-ins" (306) | BUILT: a hatch, in the field and on the node previews; waits for the user to see it |
+| 13 | "show unlike samples side by side" (306) | BUILT, live check `ATLAS-MIXED` passes with its planted arm; waits for the user to see it |
 
 ## Rows
 

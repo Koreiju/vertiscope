@@ -38,16 +38,17 @@ samples; nothing is swapped. What lights is the contact's own page 0.21, 0.27, 0
 
 ## Idea: the cursor's contact renders a notebook, real samples first
 
-**Open; its premise measured**, 2026-12-25. PLUGIN_GOAL 303. Of 3,236 drawn places, a real sample stands for 0.56, 0.12 have a lone sample with nothing to
+**Ruled for mixed places, and built**, 2026-12-25; no person has confirmed it yet. PLUGIN_GOAL 303, PLUGIN_GOAL 306, A13. The unlike samples are shown side by side, nothing
+generated. Check: ATLAS-MIXED. Of 3,236 drawn places, a real sample stands for 0.56, 0.12 have a lone sample with nothing to
 check it by, and 0.33 are mixed: neighbours on the map that are unlike each other (planted: 0.01 stand).
 - **Before:** "how often must a notebook be generated?" had no number (consult C9).
-- **Next:** in a mixed place, say so and offer the unlike samples side by side, before generating anything. Whether to generate is the user's.
+- **Next:** whether anything is ever generated there is the user's.
 
 ## Idea: a passage with no picture shows what its words look like
 
-**Holds, repaired**, 2026-12-25. PLUGIN_GOAL 298, A8. A picture of its own page beats another's 0.675 (0.603 with the bridge, planted 0.494).
+**Holds, repaired, and marked**, 2026-12-25. PLUGIN_GOAL 298, PLUGIN_GOAL 306, A8, A21. A picture of its own page beats another's 0.675 (0.603 with the bridge, planted 0.494).
 - **Before:** the stand-ins were unmarked, counted as pictures, chosen through the bridge, and chosen from each other: one logo stood in 94 places.
-- **Next:** 692 of the 1,254 drawn pictures are stand-ins. Whether they should look different from real samples is the user's.
+- **Next:** nothing owed. The 692 stand-ins of the 1,254 drawn pictures carry a hatch, as the user ruled.
 
 ## Idea: the driving eigenvalues are the model's functional body
 

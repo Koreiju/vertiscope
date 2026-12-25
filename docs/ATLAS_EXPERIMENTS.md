@@ -917,3 +917,25 @@ Different pictures among the 692: 601, from 336. The most repeated: 30 places, f
 
 **What this corrects.** Earlier counts of "image features" (1,254) counted stand-ins. Real pictures number at most 562. **Limit:** the
 choice is among 434 pictures, many of them logos: what the store holds bounds what a passage can look like.
+
+### Stand-ins carry a hatch; a mixed place shows its unlike samples (306)
+
+**The mark** (`stream.py _mark`). A diagonal hatch, a dark line with a light edge, drawn into the stand-in where it is made, so the field and the node previews both carry it. It
+keeps the colours: greying was ruled out by 281 ("colours that pop") and A18 (no colour wash). Read back from the drawn pages, the 692 score above the real
+pictures 1.00 of the time; the same stand-ins without the mark, 0.54. Under about 50 px on screen the hatch cannot be seen, and neither can the picture.
+
+**The card** (`tileatlas.ts mixedAt`, `showUnlike`). After the 256 reading, the sample under the cursor is compared with its 12 nearest of its kind from other chunks. When more than one in
+twenty samples would fit that company better than it does, the place is mixed: the sample is shown beside up to three neighbours, each the least like those already shown.
+Words come with the line they sit in and the site; pictures with the site.
+
+| | places that read as mixed |
+|---|---|
+| as drawn | 0.356 |
+| planted: samples at each other's places | 0.975 |
+
+It agrees with the 0.327 measured on the build's own cells. Live check `ATLAS-MIXED`: one card, in view, steady, gone with the pointer, none where samples agree, never beside a chunk's own note.
+
+**What looking found that the first passing check had missed:** link addresses in the page lines, and a chunk's note opening over the card (A13). Both are now in the check.
+
+**Limits.** Beside a chunk's node its own note wins, and pictures often lie there: four of the five pictures the check stopped at showed the note. A field picture is 48 px, so it is soft at card size.
+The 1 in 20 and the 12 are my choices. No person has confirmed either yet.

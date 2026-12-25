@@ -23483,6 +23483,45 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ATLAS-MIXED",
+      asks: "306: 'show unlike samples side by side': resting on a sample whose place is mixed (its neighbours do not agree with it) shows it next to the neighbours least like it, real samples only, in one steady card in view that leaves with the pointer; resting where the samples agree shows none; planted __domvecPlantPlacesShuffled: nearly every place reads as mixed",
+      async run() {
+        const got = await evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = v?.tileAtlas, g = v?.graph, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+          if (!T?.featC?.some((c) => c)) return { error: "no coordinates: is the atlas server up, and coords.bin built?" };
+          const was = v.atlasOn; v.setAtlasOn(true); await nap(800);
+          const el = g.renderer().domElement, R = el.getBoundingClientRect();
+          const move = (x, y) => el.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true })), leave = () => { for (let n = el; n && n !== v.containerEl; n = n.parentElement) n.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false })); };
+          const cards = () => [...document.querySelectorAll(".domvec-atlas-unlike")];
+          try {
+            leave(); const have = T.featC.map((c, k) => c?.some((x) => x) ? k : -1).filter((k) => k >= 0), many = have.filter((_, i) => i % Math.floor(have.length / 160) === 0);
+            const share = async () => { let n = 0; for (const k of many) { await nap(12); if (T.mixedAt(k).ahead > 0.05) n++; } return +(n / many.length).toFixed(3); };
+            const mixed = await share(); window.__domvecPlantPlacesShuffled = true; const planted = await share(); window.__domvecPlantPlacesShuffled = false;
+            const rest = [];
+            for (const [k, s] of T.wordSpans) { if (s.style.display === "none" || !T.featC[k]?.some((c) => c)) continue; const b = s.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+              if (x < R.left + 20 || x > R.right - 20 || y < R.top + 20 || y > R.bottom - 20 || T.sampleAt(x, y, g.camera(), el) !== k) continue; await nap(4); const m = T.mixedAt(k); rest.push({ k, x, y, mixed: m.ahead > 0.05 && m.show.length > 1 }); if (rest.length > 60) break; }
+            const pics = [], cam = g.camera(), P = cam.position.constructor;  // pictures lie among the chunk nodes, whose own notes open there too
+            for (const { pts, idx } of T.featPts) { const A = pts.geometry.getAttribute("position"); for (let j = 0; j < idx.length && pics.length < 5; j++) { const k = idx[j]; if (T.featText[k] || T.featStand.has(k) || !T.featC[k]?.some((c) => c)) continue; if (!(j % 8)) await nap(0);
+              const p = new P().fromBufferAttribute(A, j).applyMatrix4(T.group.matrixWorld).project(cam), x = R.left + (p.x + 1) / 2 * R.width, y = R.top + (1 - p.y) / 2 * R.height; if (p.z > 1 || Math.abs(p.x) > 0.6 || Math.abs(p.y) > 0.6 || T.sampleAt(x, y, cam, el) !== k) continue;
+              const m = T.mixedAt(k); if (m.ahead > 0.05 && m.show.length > 1) pics.push({ k, x, y, mixed: true }); } }
+            const notes = () => [...document.querySelectorAll(".hover-popover")].filter((x) => x.offsetWidth > 0).length;
+            const out = [], pick = [...pics, ...rest.filter((r) => r.mixed).slice(0, 5), ...rest.filter((r) => !r.mixed).slice(0, 4)];
+            for (const r of pick) {
+              move(r.x, r.y); let both = 0; for (let t = 0; t < 1700; t += 50) { await nap(50); if (cards().length && notes()) both++; } const c = cards(), a = c[0]?.getBoundingClientRect(); await nap(500); const a2 = cards()[0]?.getBoundingClientRect(), gone = !cards().length;  if (!gone && notes()) both++; const it = [...(c[0]?.querySelectorAll(".domvec-atlas-unlike-item") || [])];
+              out.push({ word: T.featRaw[r.k] || "(picture)", mixed: r.mixed, note: T.noteOpen(), both, raw: it.filter((x) => /https?:|[[][^[]*[]][(]/.test(x.innerText)).length, cards: c.length, shown: it.map((x) => x.firstChild?.textContent || x.firstChild?.tagName), first: it[0]?.dataset.sample === String(r.k), context: it.filter((x) => x.children.length > 1).length,
+                in_view: !a || (a.left >= R.left && a.top >= R.top && a.right <= R.right && a.bottom <= R.bottom), steady: !a || (a.left === a2?.left && a.top === a2?.top) });
+              leave(); await nap(300); out.at(-1).left_behind = cards().length; try { v.hoverPopover?.hide?.(); } catch {} for (let t = 0; t < 20 && notes(); t++) await nap(100); out.at(-1).note_stuck = notes();
+            }
+            return { mixed_share: mixed, planted_share: planted, on_screen: rest.length, out };
+          } finally { window.__domvecPlantPlacesShuffled = false; leave(); v.setAtlasOn(was); }
+        })()`, { timeout: 90000 });
+        const o = (got.out || []).filter((x) => !x.note), m = o.filter((x) => x.mixed), a = o.filter((x) => !x.mixed);
+        const pass = !got.error && got.mixed_share < 0.5 && got.planted_share > 0.85 && m.length >= 3 && a.length >= 2 && (got.out || []).every((x) => x.both <= 1 && !x.raw && x.left_behind === 0) && o.every((x) => x.in_view && x.steady)
+          && m.every((x) => x.cards === 1 && x.shown.length >= 2 && x.first) && a.every((x) => x.cards === 0);
+        return { pass, evidence: got };
+      },
+    },
+    {
       id: "ATLAS-HOVER-STEADY",
       asks: "287 a: hovering across the atlas shows one steady preview, for the cell the pointer rests on (user 2026-12-13: 'hovering on activations flickers several different previews at a time, some almost totally out of view'): a sweep over 12 cells at 90 ms each previews only the cell rested on, and late results for cells left behind are dropped; planted __domvecPlantPreviewEveryTile: every crossed cell is previewed",
       async run() {

@@ -8839,3 +8839,13 @@ places and their one finest level stay as they are, so 286 and 298 g stand.
 
 Read as: `docs/ATLAS_IDEAS.md`, one heading per idea with its state, what it was before and what would move it, so that each is a node in the
 network linked to the words it came from; kept current with every finding.
+
+## Addendum 306 (2026-12-25) - stand-ins are marked; a mixed place shows its unlike samples side by side
+
+Asked: "should stand-ins look different from real pictures?" and "what should a mixed place show? I still suggest showing the unlike samples side by side".
+
+> mark the stand-ins, show unlike samples side by side
+
+Read as: a picture chosen for a passage that holds none (A8) can be told from a page's own picture wherever it is drawn. Where the cursor rests on a
+place whose samples are unlike each other (303), those real samples are shown next to each other; nothing is generated. Not answered, so unchanged:
+how strongly the rest dims, and drawing words that belong but are not shown at that distance.

@@ -245,6 +245,7 @@ export class TileAtlas {
       this.featWord = f.features.map((x: any) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : "");
       this.featText = Uint8Array.from(f.features, (x: any) => x.k === "t" ? 1 : 0);
       this.featC = f.features.map(() => null); this.contactAt(null);
+      this.featUrl = f.features.map((x: any) => x.url || ""); this.featRaw = f.features.map((x: any) => x.w || "");
       this.featStand = new Set(f.features.flatMap((x: any, k: number) => x.wi ? [k] : []));
       void requestUrl({ url: `${this.base}/features/coords.bin` }).then((r) => {  // absent on an older server: no contact, the field as before
         if (r.arrayBuffer.byteLength === f.features.length * COORDS) for (let k = 0; k < f.features.length; k++) this.featC[k] = new Int8Array(r.arrayBuffer, k * COORDS, COORDS);
@@ -289,6 +290,7 @@ export class TileAtlas {
       if (x.png_b64) { const im = new Image(); im.onload = () => { L.canvas.getContext("2d")!.drawImage(im, (slot % grid) * SLOT, Math.floor(slot / grid) * SLOT, SLOT, SLOT); L.tex.needsUpdate = true; }; im.src = "data:image/png;base64," + x.png_b64; }
     });
     this.featCid.push(...list.map((x) => String(x.cid || "")));
+    this.featUrl.push(...list.map((x) => x.url || "")); this.featRaw.push(...list.map((x) => x.w || ""));
     this.featC.push(...list.map((x) => x.c ? Int8Array.from(atob(x.c), (ch) => ch.charCodeAt(0)) : null));
     this.featWord.push(...list.map((x) => x.k === "t" && x.w.length >= 4 && !TileAtlas.COMMON.has(x.w.toLowerCase()) && TileAtlas.label([x.w]) ? x.w : ""));
     const text = new Uint8Array(n); text.set(this.featText); const z = new Float32Array(n); if (this.featZ) z.set(this.featZ);
@@ -319,6 +321,7 @@ export class TileAtlas {
   private fading = true; private featZ: Float32Array | null = null; private featSize = 0; private cullKey = "";
   private shown = new Uint8Array(0); cullStats = { shown: 0, ms: 0 };
   cullFeatures(camera: THREE.Camera, host: HTMLElement): void {
+    if (this.unlikeEl && this.noteOpen()) { this.unlikeEl.remove(); this.unlikeEl = null; }  // a note opened after it: one at a time
     const w = host.clientWidth, h = host.clientHeight;
     const Z = this.featZ; if (!Z || !this.field) return;
     const plant = !!(window as any).__domvecPlantNoCull;
@@ -455,15 +458,16 @@ export class TileAtlas {
    *  256 of their own coordinates (unbridged: the bridge draws, it never matches). What belongs with it clears up where it
    *  already is and the rest recedes; nothing is added, moved or swapped. Planted `__domvecPlantContactShuffled`: each
    *  sample read by another one's coordinates. `__domvecPlantContactSwaps`: what does not belong is taken away. */
-  private featC: (Int8Array | null)[] = []; private featStand = new Set<number>(); private lit: Float32Array | null = null; private contactT: number[] = [];
+  private featC: (Int8Array | null)[] = []; private featStand = new Set<number>(); private featRaw: string[] = []; private lit: Float32Array | null = null; private contactT: number[] = [];
   contactStats: any = { on: -1, read: 0, lit: 0, ms: 0 };
   private wordOp(k: number): string { return ((this.isLo(k) ? 0.5 : 1) * (this.lit ? Math.max(0.35, Math.min(1, this.lit[k])) : 1)).toFixed(2); }
   private contactAt(k: number | null): void {
     if ((k ?? -1) === this.contactStats.on) return;
-    this.contactT.forEach((t) => window.clearTimeout(t)); this.contactT = [];
+    this.contactT.forEach((t) => window.clearTimeout(t)); this.contactT = []; this.unlikeEl?.remove(); this.unlikeEl = null;
     this.contactStats = { on: k ?? -1, read: 0, lit: 0, ms: 0 };
     if (k === null || !this.featC[k]) { this.contactStats.on = -1; this.light(null); return; }
     READINGS.forEach((_, i) => { const go = () => this.readContact(k, i); if (i) this.contactT.push(window.setTimeout(go, i * 180)); else go(); });
+    this.contactT.push(window.setTimeout(() => void this.showUnlike(k), READINGS.length * 180));
   }
   private light(lit: Float32Array | null): void {
     this.lit = lit; this.fading = true;
@@ -500,6 +504,55 @@ export class TileAtlas {
     }
     this.light(lit); this.contactStats = { on: k, read: d, lit: count, ms: +(performance.now() - t0).toFixed(2) };
   }
+  /** 306: "show unlike samples side by side". Is this place mixed? Its sample is, when more than one in twenty samples of its
+   *  kind are likelier than it to stand among its 12 nearest there (another chunk's, its own kind). Then: the sample, and the
+   *  neighbours least like anything already picked. Planted `__domvecPlantPlacesShuffled`: every sample at another one's place. */
+  mixedAt(k: number): { ahead: number; show: number[] } {
+    const X = this.readings[READINGS.length - 1], N = this.featC.length, kind = this.kindOf(k), shuffled = !!(window as any).__domvecPlantPlacesShuffled;
+    const place = (i: number) => { const [p, v] = this.featAt.get(i)!, a = this.featPts[p].pts.geometry.getAttribute("position"); return [a.getX(v), a.getY(v), a.getZ(v)]; };
+    const dot = (a: ArrayLike<number>, i: number) => { let s = 0; for (let j = 0; j < COORDS; j++) s += a[j] * X[i * COORDS + j]; return s; }, row = (i: number) => X.subarray(i * COORDS, i * COORDS + COORDS);
+    const here = place(k), pool: number[] = [], far = new Map<number, number>();
+    for (let i = 0; i < N; i++) if (i !== k && this.featC[i] && !this.featGone.has(i) && this.kindOf(i) === kind && this.featCid[i] !== this.featCid[k] && (kind !== 1 || this.featWord[i])) pool.push(i);
+    pool.forEach((i, n) => { const p = place(shuffled ? pool[(n * 7919 + 13) % pool.length] : i); far.set(i, (p[0] - here[0]) ** 2 + (p[1] - here[1]) ** 2 + (p[2] - here[2]) ** 2); });
+    const near = [...pool].sort((a, b) => far.get(a)! - far.get(b)!).slice(0, 12), mean = new Float32Array(COORDS), show = [k];
+    for (const i of near) for (let j = 0; j < COORDS; j++) mean[j] += X[i * COORDS + j];
+    const own = dot(mean, k); let ahead = 0; const isNear = new Set(near); for (const i of pool) if (!isNear.has(i) && dot(mean, i) > own) ahead++;
+    while (show.length < 4) {
+      let best = -1, low = 0.25;  // over 0.25 (1.5 sd among words) it is no longer unlike one already shown
+      for (const i of near) { const s = Math.max(...show.map((q) => dot(row(q), i))); if (s < low) { low = s; best = i; } }
+      if (best < 0) break; show.push(best);
+    }
+    return { ahead: ahead / Math.max(1, pool.length - near.length), show };
+  }
+  /** The words around a sample's word on its page, and whether a chunk's own note is already open there (A13: one at a time). */
+  textOf: (cid: string) => Promise<string> = async () => ""; noteOpen: () => boolean = () => false;
+  private unlikeEl: HTMLElement | null = null; private featUrl: string[] = [];
+  private async showUnlike(k: number): Promise<void> {
+    const { ahead, show } = this.mixedAt(k); this.contactStats.ahead = ahead;
+    if (ahead <= 0.05 || show.length < 2 || this.noteOpen() || !this.labelBox) return;
+    const texts = await Promise.all(show.map((i) => this.featText[i] ? this.textOf(this.featCid[i]).catch(() => "") : ""));
+    if (this.contactStats.on !== k || this.noteOpen() || !this.restAt) return;
+    const box = document.createElement("div"); box.className = "domvec-atlas-unlike";
+    box.style.cssText = "position:absolute;z-index:5;padding:8px 10px;border-radius:8px;background:var(--background-primary);border:1px solid var(--background-modifier-border);color:var(--text-normal);font-size:12px;line-height:1.35";
+    const head = box.createDiv({ text: "a mixed place: neighbours that are unlike" }); head.style.cssText = "color:var(--text-muted);margin-bottom:6px";
+    const line = box.createDiv(); line.style.cssText = "display:flex;gap:12px";
+    show.forEach((i, n) => {
+      const it = line.createDiv({ cls: "domvec-atlas-unlike-item" }); it.dataset.sample = String(i); it.style.cssText = "width:128px;overflow-wrap:anywhere";
+      if (this.featText[i]) {
+        const w = this.featRaw[i], t = texts[n].replace(/\s+/g, " "), a = t.toLowerCase().indexOf(w.toLowerCase());
+        it.createDiv({ text: w }).style.cssText = "font-size:15px;font-weight:600";
+        if (a >= 0) it.createDiv({ text: (a > 36 ? "…" : "") + t.slice(Math.max(0, a - 36), a + w.length + 48) + (t.length > a + w.length + 48 ? "…" : "") });
+      } else {
+        const [p, v] = this.featAt.get(i)!, { pts } = this.featPts[p], u = (pts.material as THREE.ShaderMaterial).uniforms, im = u.map.value.image, s = Math.round(im.width * u.unit.value), slot = pts.geometry.getAttribute("slot").getX(v), cv = it.createEl("canvas");
+        cv.width = cv.height = 128; cv.style.cssText = "width:128px;height:128px;border-radius:4px;display:block";
+        cv.getContext("2d")!.drawImage(im, (slot % u.grid.value) * s, Math.floor(slot / u.grid.value) * s, s, s, 0, 0, 128, 128);
+      }
+      const site = /^https?:\/\/(?:www\.)?([^/]+)/.exec(this.featUrl[i] || "")?.[1]; if (site) it.createDiv({ text: site }).style.cssText = "color:var(--text-muted);margin-top:2px";
+    });
+    this.labelBox.appendChild(box); this.unlikeEl = box;
+    const r = this.labelBox.getBoundingClientRect(), x = this.restAt.x - r.left, y = this.restAt.y - r.top, w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(4, x + 18 + w > r.width ? x - 18 - w : x + 18) + "px"; box.style.top = Math.max(4, Math.min(y + 18, r.height - h - 4)) + "px";
+  }
   /** The drawn sample under the pointer: a word's box, else the nearest picture whose clear centre holds it. */
   sampleAt(x: number, y: number, camera: THREE.Camera, el: HTMLElement): number | null {
     for (const [k, sp] of this.wordSpans) { if (sp.style.display === "none") continue; const b = sp.getBoundingClientRect(); if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return k; }
@@ -517,9 +570,9 @@ export class TileAtlas {
     return best;
   }
   /** Pointer over the field: read only where it rests (300 ms), so crossing the atlas changes nothing. `null`: it left. */
-  private restT = 0;
+  private restT = 0; private restAt: { x: number; y: number } | null = null;
   point(at: { x: number; y: number } | null, camera?: THREE.Camera, el?: HTMLElement): void {
-    window.clearTimeout(this.restT);
+    window.clearTimeout(this.restT); this.restAt = at;
     if (!at) { this.contactAt(null); return; }
     this.restT = window.setTimeout(() => this.contactAt(this.sampleAt(at.x, at.y, camera!, el!)), 300);
   }
