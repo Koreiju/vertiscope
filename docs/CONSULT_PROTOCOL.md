@@ -71,26 +71,28 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C3 | low-support flag for words | decision v1 | 2 | decided: 1.106 for words | `word_support.py` |
 | C4 | what each link type adds | decision v1 | 2 | decided for sequence; two types await judgements | activation lost |
 | C5 | suggestions as context or limit | decision v1, v2 | 1 | decided: context, no limit | 20 tasks, 4 arms |
-| C6 | duplicates across visits | decision v2 | 0 | rule built and tested; card ready, to attack it | `test_revisit_drops_copies.py` |
-| C7 | structures for one stream into store and atlas | survey v1 | 0 | ready | a case ours fails |
-| C8 | when the frozen map must be refitted | decision v2 | 0 | ready | drift test below |
+| C6 | duplicates across visits | decision v2 | 1 | decided: rule kept, one limit named | `test_revisit_drops_copies.py` |
+| C7 | structures for one stream into store and atlas | survey v1 | 2 | decided: no new structure | the keys are the page's own |
+| C8 | when the frozen map must be refitted | decision v2 | 1 | decided: refit on our own low-support share | `atlas/drift_signal.py`, 12 arms |
+| C9 | a notebook drawn at the cursor's contact (303) | - | 0 | open: one ruling is the user's | - |
 
 ### Templates, and how they did
 
 | template | for | result so far |
 |---|---|---|
 | decision v1 | choosing between options | 4 of 4 first answers proposed new machinery and dropped it in round 2 |
-| decision v2 | the same, with the facts first | round 1 gave our final verdict in 1 of 1 blind trial |
-| survey v1 | finding prior work for a problem we already solve partly | not yet used |
+| decision v2 | the same, with the facts first | round 1 right in C2 (blind) and C6; wrong in C8, where a one-day test settled it without a round 2 |
+| survey v1 | finding prior work for a problem we already solve partly | C7: 5 rows, none survived round 2, because the card did not say the keys are not ours. Now v2 |
 
 A template changes only after an answer it got wrong; the change and the card that caused it are written here.
 
-## Survey template (version 1, 2026-12-24, not yet used)
+## Survey template (version 2, 2026-12-24)
 
 For "what exists that fits?". Decision v2 forces one answer, which hides the alternatives.
 
 ```
 CONTEXT / WE ALREADY HAVE / MEASURED - as in decision v2
+CANNOT CHANGE: what is given to us from outside (keys, ids, formats), and who gives it
 QUESTION: which known structures or algorithms do this job, and where would each beat what we have?
 Answer ONLY with this table, at most 5 rows, best first, then two lines:
 | name | author, year [found/recalled] | the operation we would use | cost per change | concrete input where ours fails and it does not |
@@ -99,6 +101,9 @@ SMALLEST TRIAL: one row, one day, and the number that would reject it
 ```
 
 A row whose last column names no concrete input is struck out before round 2.
+
+**Version 2 adds CANNOT CHANGE** (card C7): version 1 said "positions as keys", the model took them for numbers we
+assign, and three of its five rows replaced them.
 
 ## Cards
 
@@ -234,6 +239,13 @@ delete?
 - **What the rule does not reach:** an old text the page no longer draws anywhere. Of 226 repeats on the last 12 pages, 86
   are of that kind, 99 are the page's own, 29 are leftovers a visit now removes, 12 could not be placed.
 
+- **Round 1, theirs:** two stored copies and one drawn. If the undrawn one is a kept chunk of a row that left the page,
+  the rule deletes it.
+- **Verdict: rule kept, limit named.** The case is real. The text is not lost, since the drawn copy holds it; its PLACE
+  in the row that left is. Of the 29 leftovers on the last pages, 11 are this kind: the same "Choose a recommendation"
+  buttons in rows of one book list. Deduplication asks for exactly that, so it stays.
+- **Next question:** should a kept row point to the drawn copy, so that it still reads whole?
+
 ### C7. Which known structures stream one change into both the store and the atlas? (Addendum 302)
 
 - **Searched first, 2026-12-24.** Prolly trees and Merkle search trees give one shape per content and diffs that skip
@@ -254,6 +266,18 @@ QUESTION: which known structures or algorithms do this job, and where would each
 
 - **Deciding test:** the first row with a concrete input is run against our diff on that input.
 
+- **Round 1, theirs:** differential dataflow, order-maintenance labels, RRB trees, a copy-on-write B-tree, a persistent
+  radix tree.
+- **We said:** the keys are the page's own element paths. An insert changes them in the page, and a stored key must
+  still find its element, so 63 changed paths ARE the change.
+- **Round 2, theirs:** no row survives; write the 63 rows in one batch and append to the checkpoint.
+- **Verdict: no new structure.** The deciding test had no row left to run. What is left is the checkpoint file, rewritten
+  per page; its share of the time has not been measured, so nothing is changed yet.
+- **Reference found by search:** Dietz, Sleator 1987, *Two Algorithms for Maintaining Order in a List*
+  ([abstract](https://www.cs.cmu.edu/afs/cs/user/sleator/www/papers/maintaining-order.html)): constant time per
+  operation. It fits where we assign the order, as for cells in a notebook. The other four were not checked.
+- **Next question:** what share of a capture is the checkpoint write?
+
 ### C8. When must a frozen atlas be fitted again as new content streams in? (Addendum 302; A22)
 
 - **Card to send (decision v2):**
@@ -272,3 +296,40 @@ the incoming content?
 
 - **Deciding test:** hold one topic out of the fit, stream it in, and see whether the signal rises before recall@15
   falls by 0.05. Planted arm: stream content of a topic the fit has; the signal must stay still.
+
+- **Round 1, theirs:** the share of new points landing in the largest topic. It called our flag blind to one topic
+  swallowing the others.
+- **Result, 2026-12-24: decided by the test, no round 2** (`activation-atlas/atlas/drift_signal.py`, text samples only).
+  Each of 7 topics held out and streamed in, against 5 random samples of topics the fit has:
+
+  | | new topic (7) | known topics (5) | rank correlation with the gain |
+  |---|---|---|---|
+  | recall@15, frozen map | 0.308-0.376 | 0.428-0.444 | |
+  | gained by a refit | 0.098-0.149 | 0.026-0.037 | |
+  | share flagged low-support | 14.0-21.7% | 7.6-13.0% | +0.80 |
+  | median support ratio | 1.010-1.033 | 0.993-0.999 | +0.77 |
+  | theirs: share in the largest topic | 4-17% | 10-14% | -0.54 |
+
+- **Verdict: refit on a signal, and the signal is the flag we have**, read as a share over a batch and not per point.
+- **Limits.** The two groups are only one point apart (13.0% and 14.0%), each batch had 321-518 samples, and any
+  threshold would be set on the data it was read from. The median ratio parts them too, by 0.011. The clause "rises
+  before recall falls" was not tested: each topic came in whole. Images were not tested.
+- **Corrects us:** "placement is not the weak part" (0.436 against 0.446) holds for topics the fit has. On a new topic
+  the frozen map gives up about a quarter of the recall.
+- **References:** arXiv 2608.21779 was not found by search; the 2022 web article was not looked for. Neither is cited.
+- **Next question:** how few streamed samples are enough to tell a new topic from a known one?
+
+### C9. What does the cursor's contact with the atlas render? (Addendum 303)
+
+Not sent. What the note adds to the standing atlas verbatim, in our reading:
+
+- a flat, procedural ground, which gains detail only where the cursor is;
+- a notebook panel beside the cursor, one per contact, that keeps restructuring itself, with a history of the ones drawn;
+- real web samples first, and generated notebooks only where there are none.
+
+**One ruling is the user's:** 286 and A10 keep one finest level, with no patches swapped by the camera. Detail that rises
+under the cursor is a second level, though the cursor calls it and not the camera. Does 303 replace that, or refine it?
+
+**What we can test without the ruling:** how often a contact has a real sample near enough. Deciding number: the share of
+hover points whose nearest stored chunk passes the low-support flag. Where it fails, a notebook would be generated, and
+it must say so.

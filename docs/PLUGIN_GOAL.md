@@ -8787,3 +8787,11 @@ Binds on the atlas verbatim (299) here; spec-network guidance binds in `Document
 ## Addendum 302 (2026-12-24) - deduplication solved by the algorithm; research on structures and on the atlas, tracked
 
 > make sure deduplication is solved by the algorithm more generally going forward, perhaps consider researching odelta and patricia trie relevant structures that would best align with our browser streaming to the activation atlas. we still need a lot of research on the activation atlas as well, so remember to keep track of various deepseek chats, questions, inventing new templates and reusing the good ones, updating them until you get what you're hoping for.
+
+## Addendum 303 (2026-12-24) - design note: the atlas as generative spectral decomposition; the cursor renders a notebook
+
+Pasted by the user under "also, design note:".
+
+> Activation atlas as in autoregressive or generative spectral decomposition on activation modalities.
+>
+> Physicality of generative rendering means a flat (more or less) procedural macrotexture with hovered regions rendering to a more precise hausdorff dimension on the locality of the activation texture (multimodal, resample or wavetable) from which clarify and emerge the details of the activation atlas in the locality while streaming at a high volume atlas with real time multimodal activation artifacts, aligned. The mechanism for cursor hovers would generatively render a notebook panel beside the cursor that keeps restucturing itself. So, instance-based means the cursor's contact with the activation textures renders its own multimodal notebook, perhaps even tracing on a contact legacy, or just instance based with a history over rendered notebooks, favoring real web samples where present and otherwise procedurally rendering other notebooks.
