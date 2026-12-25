@@ -71,7 +71,7 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C3 | low-support flag for words | decision v1 | 2 | decided: 1.106 for words | `word_support.py` |
 | C4 | what each link type adds | decision v1 | 2 | decided for sequence; two types await judgements | activation lost |
 | C5 | suggestions as context or limit | decision v1, v2 | 1 | decided: context, no limit | 20 tasks, 4 arms |
-| C6 | duplicates across visits | decision v2 | 0 | ready | the revisit test below |
+| C6 | duplicates across visits | decision v2 | 0 | rule built and tested; card ready, to attack it | `test_revisit_drops_copies.py` |
 | C7 | structures for one stream into store and atlas | survey v1 | 0 | ready | a case ours fails |
 | C8 | when the frozen map must be refitted | decision v2 | 0 | ready | drift test below |
 
@@ -227,6 +227,12 @@ delete?
 - **Deciding test:** store a page, plant a second copy of one chunk at an address the page lacks, revisit. Passes when
   the copy goes, a text the page draws twice stays twice, and a kept chunk whose text is drawn nowhere stays. Planted
   arm: the old rule leaves the copy.
+
+- **Result, 2026-12-24: passes.** Real route, real store: the planted copy goes on the next visit and stays under the old
+  rule (`tests/test_revisit_drops_copies.py`). 300 random histories of five visits keep the count. Writing it found that
+  the first version judged a chunk on the text it had when the visit began; it now uses the text it holds.
+- **What the rule does not reach:** an old text the page no longer draws anywhere. Of 226 repeats on the last 12 pages, 86
+  are of that kind, 99 are the page's own, 29 are leftovers a visit now removes, 12 could not be placed.
 
 ### C7. Which known structures stream one change into both the store and the atlas? (Addendum 302)
 
