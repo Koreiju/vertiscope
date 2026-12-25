@@ -8898,3 +8898,17 @@ Read as: a standalone report, `docs/ATLAS_PROGRESSION.md`, made by the procedure
 
 Read as: a design in words, `docs/ATLAS_REAL_DESIGN.md`, not a build. The term is kept; Carter's steps bind only where they serve the idea. What is proposed by me is
 marked and has no authority until the user says so.
+
+## Addendum 309 (2026-12-25) - the activation volume: a founding document that stands alone
+
+Asked: does "flat" mean smooth, the body staying a volume; may something marked be made where nothing real stands; may seams break the smoothness of the
+field; does only what is kept become ego (the last three with a yes as default).
+
+> flat for volumes is norms
+> yes to rest of the defaults.
+>
+> With all these new design updates in mind, we need to critically rethink the way we approach our algorithms involved. I would suggest a completely fresh slate, a completely self-contained design document that stands alone, seeded with my own verbatim, completely independent of the references to our past. This will be the magna carta document of our design, self-contained completely, nothing about our own code or ideas previously or even mention of carter or anything. A basic, most fully defined interpretation of the verbatim and the overall descriptions of features and behaviors. This will then be used to inform the truly inaugural research for our project, making the most of specgraph, acp with agy, and deepseek to help offload the cognitive burden from your own focuses and thought streams, to keep your own vision of the base design as pure and integrated as can be, with us iteratively discussing various facets of the design in-chat, versus in a design document or something. I'd like for us to formally discuss some of the algorithms involved with the designs later on after this part. We can plan on a best course for researching something this complex while keeping it topographical and streaming in real-time, making the most of the generative properties already in existence with standard forward passes and reimagining the role that it plays in our activation volume idea.
+
+Read as: made things, seams and keep-to-ego are ruled yes, so A20 no longer keeps generation out of the design and its research; the app itself still changes only on
+the user's word. `docs/ACTIVATION_VOLUME.md` is the founding document. Facets and algorithms are discussed in chat, not in further documents. "Flat for volumes is norms" is
+read as: in a volume, flat is said of magnitude (the norm of the reading) and not of shape; to be confirmed.
