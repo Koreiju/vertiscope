@@ -286,11 +286,9 @@ def test_a_worker_that_died_without_exiting_is_killed_and_logged(tmp_path, monke
     monkeypatch.setattr(sv, "FATAL_GRACE_S", 3.0)
     monkeypatch.setattr(sv, "BURST", 1)
     port = _free_port()
-    t0 = time.time()
     code = sv.supervise(tmp_path, ["--port", str(port)],
                         command=_dies_without_exiting(port, tmp_path / "sidecar.err.log"), pause=0.0)
-    assert code == sv.HUNG_CODE
-    assert time.time() - t0 < 25                     # killed, not waited out (40 s)
+    assert code == sv.HUNG_CODE                      # killed: waited out it exits 0 (the planted arm below)
     assert "died without exiting" in (tmp_path / "crashes.log").read_text(encoding="utf-8")
     assert sv.WORKER["fatal_at"] is not None and sv.WORKER["unkillable_at"] is None
 
