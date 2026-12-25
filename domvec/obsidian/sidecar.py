@@ -1284,6 +1284,8 @@ def _digest(markdown: str) -> str:
 PLANT_KEEP_RENAMED = [False]
 #: Planted (300, integrity): a chunk is only seen to move into an address the page did not have.
 PLANT_MOVE_INTO_NEW_ONLY = [False]
+#: Planted (302): a stored copy of a text the page draws elsewhere, unmoved, is left for ever, as before 2026-12-24.
+PLANT_KEEP_STALE_COPIES = [False]
 
 
 #: Each page's latest capture session, kept after it settles: its last render is what the store is held against.
@@ -1354,7 +1356,7 @@ def _page_diff(session: dict, url: str, passno: int, all_chunks, dirty) -> Optio
     # above it goes: every chunk takes the next one's text, the last address is left over and its text was stored twice
     # (found by the chain runner, 2026-12-23). An address whose text did not change is no move: it is left alone.
     pool = session.get("stored_md") or {}
-    was = {**pool, **(prev or {})}
+    was = {**pool, **(prev or {})}                      # what each held chunk says now
     into = list(added)
     if not PLANT_MOVE_INTO_NEW_ONLY[0]:
         seen = set(added)
@@ -1389,11 +1391,26 @@ def _page_diff(session: dict, url: str, passno: int, all_chunks, dirty) -> Optio
                 pool.pop(old, None)
                 stored.discard(old)
                 by_digest[now[c]].remove(c)
+    # **The store holds a text as often as the page draws it** (302). A chunk held and not drawn, whose text IS drawn, is
+    # a copy: 378 were removed by hand from five pages, because only a text that moved DURING a visit was ever paired.
+    # It goes, and a drawn chunk of that text stands in for it in every view. Judged on the text it holds NOW (`was`),
+    # not the one it had when the visit began. A held text the page does not draw is no copy and stays (G-216).
+    if not PLANT_KEEP_STALE_COPIES[0]:
+        blank, gone = _digest(""), set(retired)
+        drawn_as = {dg: c for c, dg in now.items() if dg != blank}
+        for old, dg in was.items():
+            if old in now or old in renamed or dg not in drawn_as:
+                continue
+            renamed[old] = drawn_as[dg]
+            if old not in gone:
+                retired.append(old)
+            pool.pop(old, None)
+            stored.discard(old)
     return {"kind": "capture", "url": url, "passno": passno, "added": added,
             "dirty": [c.cid for c in dirty], "retired": retired, "renamed": renamed,
             # Rendered now AND already in the store before this visit: drawn
             # from the store, never re-spawned as new.
-            "known": [c for c in now if c in stored and c not in set(prev or ())],
+            "known": [c for c in now if c in stored and c not in (prev or ())],
             "chunks": len(now)}
 
 

@@ -235,17 +235,85 @@ def test_text_that_moves_up_into_an_address_the_page_had_is_a_move():
     assert _section_goes()["renamed"] == {"3": "2"}
 
 
-def test_the_same_move_across_two_visits_and_an_unchanged_copy_is_left_alone():
+def test_the_same_move_across_two_visits_and_an_unchanged_copy_folds_onto_the_drawn_one():
     from domvec.obsidian.sidecar import _digest
     held = {c: _digest(t) for c, t in {"1": "A", "2": "B", "3": "C", "old": "D", "4": "D"}.items()}
     d = _diff({"render": None, "stored": set(held), "stored_md": dict(held)}, [("1", "B"), ("2", "C"), ("4", "D")])
-    assert d["renamed"] == {"3": "2"} and d["retired"] == ["3"]      # "old" copies "4", which did not change
+    assert d["renamed"] == {"3": "2", "old": "4"} and d["retired"] == ["3", "old"]      # 302: "old" copies "4", which did not change
 
 
 def test_planted_only_new_addresses_misses_it():
     from domvec.obsidian import sidecar
-    sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = True
+    # both off: the copy rule (302) would catch what the move rule misses
+    sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = sidecar.PLANT_KEEP_STALE_COPIES[0] = True
     try:
         assert _section_goes()["renamed"] == {}
     finally:
-        sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = False
+        sidecar.PLANT_MOVE_INTO_NEW_ONLY[0] = sidecar.PLANT_KEEP_STALE_COPIES[0] = False
+
+
+# -- a copy an earlier visit left behind (302) --------------------------------
+
+def _visit(stored, **drawn):
+    """A new visit to a page the store holds `stored` of, drawing `drawn`."""
+    s = {"stored": set(stored), "stored_md": {c: sidecar._digest(t) for c, t in stored.items()}}
+    return s, diff(s, render(**drawn))
+
+
+def test_a_stored_copy_of_a_text_the_page_draws_goes_though_nothing_moved():
+    s, d = _visit({"now": "one", "left": "one", "left2": "one", "other": "two"}, now="one")
+    assert sorted(d["retired"]) == ["left", "left2"] and d["renamed"] == {"left": "now", "left2": "now"}
+    assert d["added"] == [] and d["known"] == ["now"]
+    assert "other" in s["stored"], "a text the page does not draw is no copy"
+    assert diff(s, render(now="one"), passno=1)["retired"] == [], "said once"
+
+
+def test_planted_the_old_rule_keeps_the_copy_for_ever():
+    sidecar.PLANT_KEEP_STALE_COPIES[0] = True
+    try:
+        assert _visit({"now": "one", "left": "one"}, now="one")[1]["retired"] == []
+    finally:
+        sidecar.PLANT_KEEP_STALE_COPIES[0] = False
+
+
+def test_a_text_the_page_draws_twice_stays_twice_and_blank_chunks_are_not_copies():
+    assert _visit({"a": "same", "b": "same", "old": "same"}, a="same", b="same")[1]["retired"] == ["old"]
+    assert _visit({"a": "", "old": ""}, a="")[1]["retired"] == []
+
+
+def test_a_moved_chunk_still_pairs_first_and_only_the_spare_copy_folds_onto_it():
+    _s, d = _visit({"x": "one", "y": "one"}, z="one")
+    assert set(d["renamed"]) == {"x", "y"} == set(d["retired"]) and set(d["renamed"].values()) == {"z"}
+    assert len(d["retired"]) == 2
+
+
+def test_random_visits_leave_each_drawn_text_stored_as_often_as_it_is_drawn():
+    """The invariant itself, over 300 random histories: insert, remove, move and repeat, five visits each."""
+    import collections
+    import random
+    for seed in range(300):
+        rng = random.Random(seed)
+        store = {}
+        for _visit_no in range(5):
+            s = {"stored": set(store), "stored_md": {c: sidecar._digest(t) for c, t in store.items()}}
+            kept = set()
+            for passno in range(3):
+                page = {"p%d" % i: "t%d" % rng.randrange(6) for i in sorted(rng.sample(range(12), rng.randrange(1, 9)))}
+                before = dict(s.get("render") or {})
+                d = diff(s, render(**page), passno=passno)
+                stay = [c for c in d["retired"] if c not in d["renamed"]]       # what the capture does with a diff
+                s.setdefault("stored_md", {}).update({c: before[c] for c in stay if c in before})
+                kept.update(stay)
+                for old in d["renamed"]:
+                    if old not in page:
+                        store.pop(old, None)
+                store.update(page)
+                drawn, held = collections.Counter(page.values()), collections.Counter(store.values())
+                assert all(held[t] == n for t, n in drawn.items()), (seed, passno, page, store)
+
+
+def test_a_chunk_is_judged_on_the_text_it_holds_now_not_the_one_it_had_when_the_visit_began():
+    s, _d = _visit({"a": "one", "b": "one"}, a="changed", b="one")
+    d = diff(s, render(b="one"), passno=1)                 # `a` leaves the page saying "changed": no copy of `b`
+    assert d["renamed"] == {} and d["retired"] == ["a"]     # the capture keeps it (G-216)
+
