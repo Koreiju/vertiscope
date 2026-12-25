@@ -595,6 +595,8 @@ def anchor_sig(chunk) -> str:
 
 #: Planted (300): a deleted chunk's group members keep naming it, so they are drawn nowhere.
 PLANT_KEEP_LOST_LEAD = [False]
+#: Planted: a write that only removes chunks does not save the new leads it chose, as before 2026-12-24.
+PLANT_LEAD_LOST_ON_REMOVAL = [False]
 #: Planted (G-186): stale anchors deleted by (chunk, address), any line.
 PLANT_STALE_BY_PAIR = [False]
 
@@ -1126,9 +1128,6 @@ class GraphStore:
                 "c.row = r.row" + (", c.embedding = r.emb" if has_vectors else ""),
                 chunk_rows,
             )
-            if elsewhere:
-                self._write_dups(elsewhere)
-                counts["dedup_elsewhere"] = len(elsewhere)
             self._batch(
                 "UNWIND $rows AS r MATCH (p:Page {url: r.url}), "
                 "(c:Chunk {cid: r.cid}) MERGE (p)-[:HasChunk]->(c)",
@@ -1137,6 +1136,10 @@ class GraphStore:
             counts["chunks"] = len(chunk_rows)
             # The write's size, beside the dedup's work on it (S-4: hashed == written).
             self.dedup_stats["written"] = self.dedup_stats.get("written", 0) + len(chunk_rows)
+        # Also when the write only REMOVED: a lost lead's copies kept naming it and were drawn nowhere (67 on one page, 2026-12-24).
+        if elsewhere and (chunk_rows or not PLANT_LEAD_LOST_ON_REMOVAL[0]):
+            self._write_dups(elsewhere)
+            counts["dedup_elsewhere"] = len(elsewhere)
         counts["ms_chunks"] = round((time.perf_counter() - _t) * 1000, 1)
         _t = time.perf_counter()
 
@@ -3195,11 +3198,16 @@ class GraphStore:
         whose verdict it changed."""
         idx = self._content_index()
         with self._db_lock:
-            touched = set()
+            touched, unknown = set(), set()
             for cid in gone or ():
                 key = idx.remove(cid)
                 if key:
                     touched.add(key)
+                else:
+                    unknown.add(cid)
+            # An index first built after the delete never held the lead: its copies still name it.
+            if unknown and not PLANT_LEAD_LOST_ON_REMOVAL[0]:
+                touched |= {idx.key_of[c] for c, lead in idx.dup.items() if lead in unknown and c in idx.key_of}
             mine = set()
             # `S-4`: the work is the WRITE's chunks (a delta rewrites only the
             # chunks that changed), never the page's -- counted, so a check can
