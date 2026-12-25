@@ -5,13 +5,14 @@
 | # | asked | state |
 |---|---|---|
 | 1 | "rerun the older failing live checks" | PARKED by the user's "focusing almost exclusively on researching with specgraph ... rather than running heavy tests in the domvec". 57 rechecked: 9 now pass, 48 fail, 113 not reached |
-| 2 | 304: atlas findings, surprises, next steps, headway on the note | measured: `docs/ATLAS_EXPERIMENTS.md` 2026-12-25. Next: the stronger yardstick |
+| 2 | 304: atlas findings, surprises, next steps, headway on the note | measured: `docs/ATLAS_EXPERIMENTS.md` 2026-12-25; three claims overturned by 305. Next: score the live atlas's own steps |
 | 3 | battery use of specgraph, as rules, memories and docs; improve its harness | done; standing rule |
 | 4 | "from specgraph in the plugin itself, so i can see you work" (refines 3) | done: specgraph 8d4c3bc; standing rule |
 | 5 | DeepSeek: deeper templates that use its long answers | dossier v3; C10 closed after 2 rounds |
 | 6 | "tracking all of my prompts at the same time" | this table; standing rule |
 | 7 | research with specgraph first, no heavy domvec tests | in force |
-| 8 | waits on the user: does detail under the cursor replace or refine 286/298 g? | asked 2026-12-24. The 16/64/128 reading would satisfy both |
+| 8 | detail under the cursor: "yes, same samples read finer" (305) | RULED: it refines 286/298 g, nothing is swapped. Reading 16, 64, then 256 coordinates (measured). Not wired yet |
+| 9 | "build the stronger picture-to-text test" (305) | done: `atlas/yardstick.py`, 997 pictures, 104 sites; page 0.833, passage 0.657, caption 0.729 (chance 0.5) |
 
 ## Rows
 

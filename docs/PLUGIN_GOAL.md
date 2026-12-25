@@ -8821,3 +8821,12 @@ The specgraph half binds in `Documents/specgraph/docs/GOAL.md`, Addendum (2026-1
 > i mean battery searching from specgraph in the plugin itself, so i can see you work from there.
 
 > i'd almost suggest focusing almost exclusively on researching with specgraph and working on that rather than running heavy tests in the domvec
+
+## Addendum 305 (2026-12-25) - detail sharpens under the cursor: the same samples, read finer
+
+Asked: "can detail sharpen under the cursor if it's the same samples read more finely, with nothing swapped?"
+
+> yes, same samples read finer, build the stronger picture-to-text test
+
+Read as: a sample under the cursor may be read with more of its own coordinates (how many is a measurement). The set of samples, their
+places and their one finest level stay as they are, so 286 and 298 g stand.

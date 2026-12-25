@@ -619,6 +619,9 @@ Tests: `activation-atlas/tests/test_field_drop.py` (5), `test_word_support.py` (
 
 ## 2026-12-25 -- 304: what varies, what drives, what is shared
 
+**Corrected the same day by 305 (below): every picture-to-text score in this section came from a yardstick that was too weak and
+badly centred. "Chance" for the top 3, "64 modes hold all of the signal" and "text and pictures barely align" do not hold.**
+
 The note of 303 and 304 asks for the "driving eigenvalues", the latent common drives of the model. Three modules, each with a
 null or planted arm: `atlas/spectrum.py`, `atlas/spectrum_control.py`, `atlas/influence.py` (results of the same names).
 Samples: 2,864 sentences, 1,502 pictures, layer 16. A mode is an eigenvector of the two modalities' averaged covariance.
@@ -692,14 +695,83 @@ One set of 128 frozen coordinates per sample, read in four ways. Nothing is swap
 |---|---|---|
 | a place in 3D | the frozen UMAP: position only | built |
 | retrieval | nearest in the 128 coordinates, 0.78 to 0.90 of true neighbours against 0.23 to 0.35 on the map | measured, not wired |
-| detail that sharpens at the cursor without loss | the same samples read with 16, then 64, then 128 coordinates | 0.33, 0.66, 0.79 of text neighbours; not wired |
+| detail that sharpens at the cursor without loss | the same samples read with 16, then 64, then 256 coordinates (305: 128 loses captions, 256 does not) | 0.33, 0.66, 0.89 of text neighbours; ruled yes (305); not wired |
 | streaming | one matrix product; a new topic costs 5% and not a quarter | measured, not wired |
 | the driving eigenvalues | G: what a place makes the model likelier to say | measured on sentences |
 | where two readouts do and do not overlap | densities of text and pictures at each place; null: modality labels permuted | defined, not run |
 | real first, else generated | the low-support flag at the point of contact | flag built; contact not tested |
 
 **Next, in this order**
-1. A stronger yardstick: pair pictures and text over the store's own pages (44 of 79 hold pictures; no download), without logos and
-   portraits. Every alignment claim waits on it.
+1. Done (305, below). A stronger yardstick: pair pictures and text over the store's own pages, without logos and portraits.
 2. G after a picture. If its drives match the sentences' drives, they are the output layer's geometry; if not, they are content.
 3. How often a cursor contact has a real sample near enough. It needs no ruling, and decides how much must be generated.
+
+## 2026-12-25 -- 305: a picture does find its own words (`atlas/yardstick.py`)
+
+Asked for in 305: "build the stronger picture-to-text test". **997 pictures, 201 pages, 104 sites** (before: 111 to 122 pictures, 23 or 24
+pages), from the page records and cached pictures domvec already keeps in all its workspaces. Nothing was downloaded. Left out: logos
+and other flat pictures, single large faces, small ones, strips, pictures on more than one page, copies. A sheet of 96 kept pictures
+shows no logo and about one face close-up in twelve.
+
+Three questions, each 0.5 by chance. One vote per page, then per site; intervals resample whole sites.
+
+| question | score | pictures / sites | planted: a picture from another page (20 draws) |
+|---|---|---|---|
+| page: its page's passages against other sites' | **0.833** (0.812 to 0.855) | 997 / 104 | 0.506 (0.488 to 0.524) |
+| passage: the words around it against those around other pictures of the same page | **0.657** (0.605 to 0.708) | 425 / 49 | 0.493 (0.447 to 0.546) |
+| caption: its alt text against the other pictures' on the same page | **0.729** (0.680 to 0.778) | 339 / 44 | 0.501 (0.435 to 0.557) |
+
+Out of all 379 captions the right one is in the first ten for 42.5% of the pictures (chance 2.6%), and first for 16.6%.
+
+**It can see small gains.** With 2% of a picture's own words mixed into it, passage rises 0.057 (0.032 to 0.086) and caption 0.031
+(0.017 to 0.046). The page question is now nearly blind to such gains (0.004): use passage and caption to compare methods.
+
+**Why the old test said 0.603.** Same old samples, one change at a time; the published 0.603 comes back exactly.
+
+| change | score |
+|---|---|
+| as published | 0.603 |
+| each page weighs the same in the centre, not the food-heavy mass of cached pictures | 0.696 |
+| and the text as passages (8 a page), not single sentences (median 72 characters) | 0.790 |
+| and the text as one mean per page | 0.823 |
+
+The second is the same finding as `RESEARCH_r2_assoc.md` 3 ("paragraph-mean vs. sentence-mean words"), reached there on other samples.
+
+**What the new test says of the 304 claims** (change against every dimension; bold where the interval leaves out zero)
+
+| read with | page | passage | caption |
+|---|---|---|---|
+| loudest 3 | **-0.182** | **-0.078** | **-0.188** |
+| loudest 16 | **-0.089** | **-0.081** | **-0.120** |
+| loudest 64 | **-0.026** | **-0.048** | **-0.079** |
+| loudest 128 | **-0.015** | **-0.029** | **-0.050** |
+| loudest 256 | **-0.007** | -0.013 | +0.003 |
+| loudest 512 | **-0.002** | +0.008 | +0.007 |
+| driving 32 | **-0.109** | **-0.138**, at chance (0.519) | **-0.133** |
+| 32 learned from page pairs, scored sites held out | **-0.098** | -0.048 | **-0.189** |
+| 32 shared with its own description | **-0.089** | -0.046 | **-0.057** |
+| the live atlas's own centres | **-0.012** | **+0.038** | +0.004 |
+
+- **Overturned:** "text and pictures barely align at layer 16". They align well. What was weak was the test.
+- **Overturned:** "the top 3 modes are at chance". They score 0.652 on the page question; still far the worst.
+- **Overturned:** "64 modes hold all of the signal". 128 still loses 0.050 on captions. **256 loses nothing that can be seen there.** So
+  the finest reading under the cursor is 256 coordinates, and keeps 0.89 of the text and 0.95 of the picture neighbours.
+- **Stands, more firmly:** the driving directions are not the meaning. They cannot tell one picture's words from its neighbour's.
+- **Stands:** neither learned nor shared directions beat the plain readout. No alignment step is adopted.
+- **The live atlas's centres are sound.** The food-heavy centre was in the research module, not in the app.
+
+**What it means for the atlas (292: "text and images must associate").** The model already ties pictures to words. The live atlas
+loses part of it by holding text as single short sentences. Proposal, not adopted: keep every sentence (296), and match pictures against
+the passage each sentence came from.
+
+**Checks.** 80 readouts repeated in random order match the first reading (cosine 1.0), so no readout leaks into the next. `check` runs the
+scoring on made-up activations with a known answer, and a picture that shares only its page scores 0.5 below page level.
+
+**Limits.** The passage and caption questions rest on 49 and 44 sites. The sites are what was browsed: food is still common. I expected the
+caption in the picture's place to be a ceiling; it is not (page 0.706, passage 0.657), so the best possible score is unknown. The learned
+directions had 201 pages to learn from; more could change that verdict.
+
+**Next, in this order**
+1. The same scores after the live atlas's own steps (`mnn_bridge`, then the 3D map), to find which step loses the match.
+2. Sentences matched through their passage, scored the same way.
+3. G after a picture; then how often a cursor contact has a real sample near enough (both from 304).
