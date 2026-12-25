@@ -771,7 +771,56 @@ scoring on made-up activations with a known answer, and a picture that shares on
 caption in the picture's place to be a ceiling; it is not (page 0.706, passage 0.657), so the best possible score is unknown. The learned
 directions had 201 pages to learn from; more could change that verdict.
 
-**Next, in this order**
-1. The same scores after the live atlas's own steps (`mnn_bridge`, then the 3D map), to find which step loses the match.
-2. Sentences matched through their passage, scored the same way.
-3. G after a picture; then how often a cursor contact has a real sample near enough (both from 304).
+**Next:** the live atlas's own steps, and sentences matched through their passage: both done, next section. Then G after a picture, and
+how often a cursor contact has a real sample near enough (both from 304).
+
+### Where the live atlas loses the match (`atlas/yardstick_live.py`)
+
+The same pairs through the live server's own code (`stream.place`, then its fitted 3D map). Chance is 0.5; the change is against the first
+row, bold where the interval over sites leaves out zero.
+
+| step, words read as lone sentences (as live) | page | passage | caption |
+|---|---|---|---|
+| centred | 0.764 | 0.604 | 0.733 |
+| bridged (40% toward its mutual neighbours of the other kind) | 0.714 (**-0.050**) | 0.569 (**-0.035**) | 0.674 (**-0.059**) |
+| planted: another picture's bridge | 0.675 (**-0.089**) | 0.561 (**-0.043**) | 0.651 (**-0.082**) |
+| drawn in 3D | 0.631 (**-0.133**) | 0.519 (**-0.085**), near chance | 0.540 (**-0.193**), near chance |
+
+**Unexpected: the bridge costs match.** It was added to bring pictures and words together. It moves every picture toward its neighbourhood's
+average words, so they are nearer to words in general and less near to their own.
+- The cost grows with its strength: page 0.821 without it, 0.806 at 0.1, 0.789 at 0.2, 0.762 at 0.4 (the live value).
+- It holds on the 111 pictures the atlas was built with: 0.634 centred, 0.600 bridged (-0.056 to -0.013).
+- The earlier gain (own-page 0.085 to 0.201) counted own-page items among ALL nearest neighbours. Unbridged, a picture's nearest neighbours
+  are all pictures, so any mixing raised that count.
+
+**But the map needs it.** Two maps fitted alike on the build:
+
+| map | words among a picture's neighbours | page score |
+|---|---|---|
+| fitted with the bridge (as live) | 0.41 | 0.661 |
+| fitted without it | 0.001: two islands | 0.471, chance |
+
+**So: bridge to draw, never to match.** Position from the bridged map; every question of what belongs with what from the centred
+coordinates. No 3D map tested tells a picture's words from its neighbour's, so that detail has to come from the coordinates (305).
+
+**Where the app matches with bridged coordinates today:** `stream.word_imagery`, which picks four picture features for a chunk without a
+picture (A8). Picture crops (`_matched`) already use centred ones. Not changed yet.
+
+### A sentence read with its passage
+
+| a sentence is read | page | passage | nearest lone sentence is its own | cosine with the next sentence |
+|---|---|---|---|---|
+| alone (as live) | 0.764 | 0.603 | 0.998 | 0.18 |
+| inside: its own tokens, the passage before them in view | 0.802 (**+0.038**) | 0.619 (**+0.015**) | 0.822 | 0.48 |
+| mixed: half alone, half its passage | 0.824 (**+0.060**) | 0.652 (**+0.048**) | 0.997, by construction | 0.71 |
+| its passage's reading, the same for every sentence | 0.832 (**+0.068**) | 0.676 (**+0.073**) | 0.000 (chance 0.238) | 1.00 |
+
+- **Mixed gets most of the gain and keeps each sentence apart**, but draws the sentences of a passage together (0.18 to 0.71). Good for matching;
+  on the map it would clump them, which the screenshot yardstick ("fine and distinct") would reject.
+- Every sentence stays a sample (296). Only the vector used for matching changes, at the cost of one more reading per passage.
+
+**Proposal, no authority:** each sample keeps three things. Its place, from the bridged map. Its own reading, for what it is. For a sentence, its
+passage's reading as well, used only when matching to pictures.
+
+**Limits.** The live map was built from 24 pages' text and mostly food pictures, and these samples are new to it. A map fitted on a wider build may do
+better on the page question; that is not tested. Only UMAP with the live settings was fitted.
