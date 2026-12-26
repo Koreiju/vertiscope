@@ -20,6 +20,7 @@
 | 14 | the pit-stop (307): the full progression of every atlas idea, from all transcripts, Gemini work and DeepSeek chats; intent evaluated at the very end; no atlas work | done: `docs/ATLAS_PROGRESSION.md`, 138 ideas (95 in the line, 43 from the field), checked against 140 blind groups. Waits for the user's reading and three rulings at its end |
 | 15 | "fully elucidate the intended design of our _real_ activation atlas idea" (308) | written: `docs/ATLAS_REAL_DESIGN.md`; design only, no build. All four decided (309) |
 | 16 | the founding document of the activation volume, standing alone, from the user's words (309); then the course of the inaugural research, discussed in chat; algorithms later | document written: `docs/ACTIVATION_VOLUME.md`. Research course and algorithms: in chat, no further documents |
+| 17 | a novel algorithm architecture, from how small-model activations influence outputs (310) | in chat; first measurement proposed, waits for the user's word |
 
 ## Rows
 

@@ -8912,3 +8912,10 @@ field; does only what is kept become ego (the last three with a yes as default).
 Read as: made things, seams and keep-to-ego are ruled yes, so A20 no longer keeps generation out of the design and its research; the app itself still changes only on
 the user's word. `docs/ACTIVATION_VOLUME.md` is the founding document. Facets and algorithms are discussed in chat, not in further documents. "Flat for volumes is norms" is
 read as: in a volume, flat is said of magnitude (the norm of the reading) and not of shape; to be confirmed.
+
+## Addendum 310 (2026-12-25) - a novel algorithm architecture, studied from how activations influence outputs
+
+> i'm thinking more like a novel algorithm architecture, like a novel contribution, like from the deep learning days with various considerations on representations, differential forms, information geometry, various theories and things, processing and so on. How could we analyze the problem locally by inspecting how small language model activations influence their original outputs? My thinking is that we're actually trying to still obtain the same generative qualities from forward passes, but from our own procedural generation standpoint, activation atlases, that sort of thing.
+
+Read as: the algorithm talk opens now, in chat. The aim is an architecture of our own that generates as forward passes do; the way in is measuring, on the local small model,
+how a reading influences the output. Nothing is built.
