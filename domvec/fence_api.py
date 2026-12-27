@@ -876,7 +876,9 @@ def _url(x):
     """The address a call was given: a page, an element (where its link leads; a searched passage, its page),
     a note's path, or the text of an address."""
     if isinstance(x, Tag):
-        return x.page.url if x.page is x or x.hit else x.get("href") or x.page.url
+        if x.page is x or x.hit or not x.get("href"):
+            return x.page.url
+        x = x["href"] if "://" in x["href"] else _up.unquote(x["href"])  # a link in a note leads to a note by its path
     vault = getattr(__main__, "Vault", None)
     if vault and str(x).endswith(".md") and "://" not in str(x):
         from domvec.vault import note_url
@@ -992,6 +994,7 @@ class Tag:
         self.page, self.xpath = page, xpath
         self.name = name or _STEP.sub("", xpath.rsplit("/", 1)[-1]) or "html"
         self._lines, self._up = lines, up  # a link inside a line of text: its element is `up`
+        self._in = []  # a table cell's links
 
     @property
     def lines(self):
@@ -1093,7 +1096,7 @@ class Tag:
     @property
     def children(self):
         """Elements directly inside it."""
-        return [] if self._up else [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])] + self.page._links.get(self.xpath, [])
+        return list(self._in) if self._up else [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])] + self.page._links.get(self.xpath, [])
 
     @property
     def descendants(self):
@@ -1173,6 +1176,16 @@ def _top_down(chunks):
 _ROW = _gym_re.compile(r"((.*/table(?:\[\d+\])?)/(?:[^/]+/)?tr(?:\[\d+\])?)/(td|th)(?:\[|/|\||$)")
 
 
+def _wiki(text):
+    """[[note|words]] as the link it is, so soup(link) opens the note. The bar is escaped inside a table."""
+    # shortcut: a link by a note's bare name is taken as a path from the top of the vault; look it up if notes use those
+    def one(m):
+        name, _, words = m.group(1).replace("\\|", "|").partition("|")
+        path = name.split("#")[0]
+        return "[%s](<%s>)" % (words or name, path if _gym_re.search(r"[.]\w+$", path) else path + ".md") if path else m.group(0)
+    return _gym_re.sub(r"(?<!!)\[\[([^\[\]]+)\]\]", one, text)
+
+
 def _cells(text, names):
     """A table row's cells: from its pipes, or from the `Name: value` form a row far from its table's head is kept in."""
     if text.startswith("| "):
@@ -1220,11 +1233,28 @@ class Page(Tag):
             rows = [{"text": l.render(), "key": l.address.key(), "control": bool(l.address.is_control), "cid": c.cid}
                     for c in render_trie(AddressTrie.from_tags(tags, self.url)) for l in c.lines]
             start = lambda x: self._at[x][0] if x in self._at else start(x.rsplit("/", 1)[0]) if x else 0
-            return sorted(rows, key=lambda r: start(r["key"].split("|")[1]))
+            return self._note_rows(sorted(rows, key=lambda r: start(r["key"].split("|")[1])))
         got = _domvec_get("/page_map?lines=1&url=" + _up.quote(self.url, safe=""), missing={}) or {}
         had = got.get("lines") or {}
         return [dict(l, cid=cid) for cid in _top_down(got.get("chunks") or {})
                 for l in had.get(cid) or (_domvec_get("/chunk/" + _up.quote(cid, safe="")) or {}).get("lines") or []]
+
+    def _note_rows(self, rows):
+        """A note's lines as a web page has them (316): a table's rows each a line, a link where its sentence has it."""
+        out, done = [], set()
+        for r in rows:
+            x, _, how = r["key"].split("|", 1)[1].partition("|")
+            table = x[:x.rfind("/table")] + "/" + x[x.rfind("/table") + 1:].split("/")[0] if "/table" in x else ""
+            if table in self._at:
+                a, b = self._at[table]
+                for k, line in enumerate([] if table in done else self._src[a:b + 1]):
+                    if k != 1:  # the rule under the head
+                        out.append(dict(r, control=False, text=_wiki(line.strip()),
+                                        key="%s|%s/tr[%d]/%s[1]" % (self.url, table, k or 1, "td" if k else "th")))
+                done.add(table)
+            elif "md_link" not in how and "md_wikilink" not in how:  # those stand in the text of their block already
+                out.append(r if _named(["code", "output", "frontmatter"], _STEP.sub("", x.rsplit("/", 1)[-1])) else dict(r, text=_wiki(r["text"])))
+        return out
 
     def __init__(self, url, lines=None):
         self.url = url = _url(url)
@@ -1232,7 +1262,7 @@ class Page(Tag):
         self._own, self._kids, self._tags, self._links, self._nth = {}, {}, {}, {}, {}
         first, n = {}, 0  # xpath -> when its first line (or one inside it) came
         lines, cells, heads = self._read() if lines is None else lines, {}, {}
-        for l in lines if not self._src else ():
+        for l in lines:
             m = _ROW.match(str(l.get("key") or "").partition("|")[2])
             if m and str(l.get("text") or "").startswith("| "):
                 heads.setdefault(m.group(2), [_plain(c) for c in _cells(l["text"], ())])
@@ -1270,11 +1300,12 @@ class Page(Tag):
         for x, lines in self._own.items():  # links inside a line of text are elements too
             t = self._tags[x]
             for l in lines if t.name != "a" else ():
-                have = {d.attrs.get("href") for d in t.descendants}
+                have = {d.attrs.get("href") for d in t.descendants if d.name == "a"}
                 for i, (words, u) in enumerate(_LINK.findall(str(l.get("text") or ""))):
                     if _href(url, u) not in have:
-                        self._links.setdefault(x, []).append(
-                            Tag(self, x, "a", [dict(l, text="[%s](%s)" % (words, u), control=bool(l.get("control")) and i == 0)], t))
+                        cell = next((c for c in self._links.get(x, []) if c.name != "a" and u in c.lines[0]["text"]), None)
+                        (self._links.setdefault(x, []) if cell is None else cell._in).append(
+                            Tag(self, x, "a", [dict(l, text="[%s](%s)" % (words, u), control=bool(l.get("control")) and i == 0)], cell or t))
 
     @property
     def title(self):
@@ -1310,6 +1341,8 @@ def soup(url):
     first."""
     url = _url(url)
     if not _note_file(url) and url not in pages():
+        if url.startswith("vault://"):
+            raise FileNotFoundError("no note at " + url.split("/", 3)[-1])
         Browser.go(url)
     return Page(url)
 

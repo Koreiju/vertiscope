@@ -248,6 +248,30 @@ def test_a_shown_note_section_does_not_end_the_output_block(monkeypatch, tmp_pat
     assert note.find("table")._repr_markdown_().startswith("| name")
 
 
+def test_a_notes_table_reads_as_rows_whose_links_open_the_saved_note(monkeypatch, tmp_path):
+    """316: another notebook reads the index row by row, as it reads a web page's table."""
+    p = a_note(monkeypatch, tmp_path, "# Index\n\nSee [[my chunk|the piece]] here.\n\n"
+               "| Journal | Website | Saved text |\n| --- | --- | --- |\n"
+               "| Nature | [site](https://www.nature.com/) | [[my chunk\\|saved text]] |\n"
+               "| Cell | [site](https://www.cell.com/) | [[gone\\|saved text]] |\n")
+    (p.parent / "my chunk.md").write_text("# Nature\n\nA weekly journal.\n", encoding="utf8")
+    went = []
+    monkeypatch.setattr(f, "Browser", type("B", (), {"go": staticmethod(went.append)}), raising=False)
+    note = f.soup("n.md")
+    head, nature, cell = note.find("table").find_all("tr")
+    assert [c.text for c in head.find_all("th")] == ["Journal", "Website", "Saved text"]
+    assert [c.text for c in nature.find_all("td")] == ["Nature", "site", "saved text"]
+    assert [a.text for a in cell.find_all("a")] == ["site", "saved text"]        # each link once
+    assert nature.find("a")["href"] == "https://www.nature.com/"
+    assert "A weekly journal." in f.soup(nature.find("a", string="saved text")).text
+    assert nature.find_all("td")[2].find("a")["href"] == "my%20chunk.md" and nature.find_all("td")[0].find("a") is None
+    assert "A weekly journal." in f.soup(note.find("a", string="the piece")).text
+    with pytest.raises(FileNotFoundError):
+        f.soup(cell.find("a", string="saved text"))
+    assert went == []                                                            # a note is never looked for in the browser
+    assert note.find("table").md.count("\n") >= 3
+
+
 # -- 312 e: browsers are objects with names
 
 def named(monkeypatch, answer=None):

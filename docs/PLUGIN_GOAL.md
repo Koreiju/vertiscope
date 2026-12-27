@@ -9049,3 +9049,17 @@ With a picture of the graph's buttons "sound off", "umap", "chunks", "panels: fl
 > yes, delete the old store copy and remove soup's editing calls
 
 Done: `graph.kuzu.orig-20261226` deleted (its counts matched the rebuilt store's at the swap). `append`, `replace_with` and `decompose` removed: soup reads a page or a note and never writes one, which overrules the writing half of 312 d.
+
+### 316 (2026-12-26): the review against the prompts; six names
+
+> let's review our current progress against my original prompts to catch things we might have missed, or perhaps consider more carefully the smolified code design choices per my feedback in prompts and related topics in the transcript
+
+> yes, go in that order, and keep those six names
+
+The order agreed to: (1) the journal index can be read row by row from another notebook, proved with a second one; (2) a cell is shown six names, `world`, `ego`, `web`, `soup`, `model`, `Vault`; old names go on working in old notebooks and are no longer suggested; (3) the journals cells in plain short lines, and the system prompt to match; (4) the small chat model writes those cells itself, and the ones that work the first time are counted (G-503); (5) then the JEV install notebook (312).
+
+> would `Vault` be technically just the notes as part of the `ego`?
+
+Yes, so five names: `world`, `ego`, `web`, `soup`, `model`. A note is read with `soup(path)`, saved with `ego.note(...)` and listed with `ego.pages()`. `Vault` goes on working and is no longer shown.
+
+(1) Done: `soup("research/Journals and Publications.md")` in a second notebook gives the index's 31 rows, four cells each; a cell holds its own links, and `soup(link)` opens the saved text. Before, a note's table was one block, and a link to a note was opened in the browser as a web address, which hung.
