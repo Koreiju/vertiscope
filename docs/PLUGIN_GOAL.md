@@ -9217,3 +9217,20 @@ once; 251 of 251 right answers score, 0 of 1,506 planted wrong ones. (2026-12-27
 - **What JEV gets wrong:** it takes the reply that shows one item where all were asked for, or presses where only typing was asked. Two of its ten misses are arguable tasks (the Lewin and asparagus ones).
 - **What holds up on every set:** run several tries and drop those that stop. No single way is best on both sets, and any simple rule over four tries is as good as the best of them, or better.
 - **The limit is Mistral's cells:** on 22 of 62 none of its replies is right; tables are worst (6 of 14).
+
+### 318 (2026-12-27): no retries, JEV out of code generation, and "snapping" as the harness
+
+> A few more rules:
+>
+> * No retrials or 'several attempts', which is basically cheating
+> * It seems like even results mean that we're not looking at effective alternatives.
+> * let's leave JEV out for code generation tasks
+> * why can't a multimodal model write simple code and text?
+>
+> I'm also wondering about the "harness" level of design. Whether or not we should add helpers, inject context from the code docstrings themselves/otherwise interlace the auto-suggest and python IDE-like helpers that are common in VSCode with how this would be mad, effectively, a generic layer over the code cell components.
+>
+> The main thing here is that we don't want to engineer system prompts, nor jig "retries" or other cheats. We want to still add as much descriptive context as we can while not inundating the model with too much text that it forgets the task, but still providing code IDE like helpers and auto-suggesters to enhance the contextual awareness of the quantized models. The real "harness design" portion would focus on the following:
+>
+> * assuming a standard quantized model, single pass, generic or nonexistent text prompts and minimal code comments on the task
+> * design various new configurations of the web/soup app/code-tool, in terms of how modules, objects, functions, and specializations are chained together, organize and link to one-another
+> * various hooks and helpers that add IDE-like intermediate steps and checks, i.e. 'snapping' an incorrect or partially correct output without triggering the agent to stop midway through generation, but still applying a code-structure-specific style of 'linting' but at the level of the syntax, library structure, and that sort of thing. This would be intended to generically enhance any code output by the quantized model as a post-processing step, and ideally enhances that overall quality of the results. it would be like if the model outputs something that's more or less close to a real code structure but just off in one way or another, and the post-hook would correct the various things that align to each component of the specific code's design. I'm sure there are multiple different ways and implications of this "snapping" feature, but if we're already at a toss-up and we want to also design for human interpretability and enhancements to enacting good code-as-tool calls in a handful of lines, then I'd argue that this "snapping" feature is truly where the harness engineering begins to show the meanigful differences, results, and potential for enhancing both the human and quantized model's coding experience with our web tooling.
