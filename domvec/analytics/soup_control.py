@@ -52,8 +52,8 @@ INDEX = "research/Journals and Publications.md"
 W = "https://en.wikipedia.org/wiki/"
 DDG = "https://html.duckduckgo.com/html/?q="
 IANA = "https://www.iana.org/"
-#: The models, by what is on this machine; the user named the three (317).
-MODELS = {"chat": "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf", "lfm": "LFM3-Omni-2B-Q8_0.gguf"}
+#: The models, by what is on this machine; the user named the three (317). DOMVEC_WRITER puts another file in the writer's place (322).
+MODELS = {"chat": os.environ.get("DOMVEC_WRITER") or "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf", "lfm": "LFM3-Omni-2B-Q8_0.gguf"}
 
 #: Opening cells: name -> (kind, address, which table).
 OPENINGS = {
