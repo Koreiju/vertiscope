@@ -1,0 +1,667 @@
+"""The control: how well do small models use plain `soup`, before any other design is tried? (PLUGIN_GOAL 317)
+
+"we will first fix a control point testing on only the standard "soup" idea, and then evolving and iterating new
+designs depending on results and performance".
+
+A task is an opening cell, what that cell showed, and one comment. Nothing tells the model which calls exist. Two ways
+of asking, both bare:
+
+    cell    the note's text as it stands, ending at the comment; the model types on
+    ask     the same text, then "Finish the last cell." as a chat message
+
+Families: `read` a page, a `table`, its `part`s in page order, a `chain` of pages, `act` (press and type), `save`.
+A reply counts when its code runs and what it gives, presses, types or saves is what the task's own right answer does.
+
+JEV writes nothing, so it chooses: the cell that does what the comment asks, among six; and, for `act`, the one thing on
+the page to press or type in, among all of them.
+
+Pages are a frozen copy (`--freeze`), so a score does not move when the reader browses. The browser is a stand-in under
+the real library, at the calls that reach the app: every line of `soup` and `web` that runs is the real one, and
+nothing is opened, pressed or written anywhere.
+
+    python -m domvec.analytics.soup_control --freeze      # copy the pages, once
+    python -m domvec.analytics.soup_control --check       # every right answer scores, every planted wrong one does not
+    python -m domvec.analytics.soup_control --model lfm   # write (GPU), then score; also: chat
+    python -m domvec.analytics.soup_control --jev
+    python -m domvec.analytics.soup_control --report
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .cell_designs import _norm, code_of, unsafe
+
+OUT = Path(__file__).resolve().parents[2] / "build_analytics" / "soup_control"
+PAGES, NOTES = OUT / "pages.json.gz", OUT / "vault"
+VAULT = Path.home() / "Downloads" / "test"
+INDEX = "research/Journals and Publications.md"
+W = "https://en.wikipedia.org/wiki/"
+DDG = "https://html.duckduckgo.com/html/?q="
+IANA = "https://www.iana.org/"
+#: The models, by what is on this machine; the user named the three (317).
+MODELS = {"chat": "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf", "lfm": "LFM3-Omni-2B-Q8_0.gguf"}
+
+#: Opening cells: name -> (kind, address, which table).
+OPENINGS = {
+    "radix": ("page", W + "Radix_tree"), "trie": ("page", W + "Trie"), "lancet": ("page", W + "The_Lancet"),
+    "nature": ("page", W + "Nature_(journal)"), "nejm": ("page", W + "New_England_Journal_of_Medicine"),
+    "sciences": ("page", W + "List_of_scientific_journals"), "meetings": ("page", W + "List_of_computer_science_conferences"),
+    "textiles": ("page", "https://museum.gwu.edu/caring-textiles"), "lasagna": ("page", "https://tastesbetterfromscratch.com/classic-italian-lasagna/"),
+    "ginger": ("page", "https://sugargeekshow.com/gingerbread-house-recipe/"), "arxiv": ("page", "https://arxiv.org/abs/1604.03175"),
+    "books": ("page", "https://greatbooksofmankind.com/lists/greatest-philosophy-books"),
+    "guide": ("page", "https://libguides.unco.edu/journalpublicationoutlets/directories"),
+    "zones": ("page", IANA + "time-zones"), "root": ("page", IANA + "domains/root"), "numbers": ("page", IANA + "numbers"),
+    "example": ("page", "https://example.com/"), "drill": ("page", "http://127.0.0.1:19918/3"),
+    "shop": ("page", "https://www.amazon.com/s?k=The+Phenomenology+of+Spirit+by+G.W.F.+Hegel&i=stripbooks"),
+    "scholar": ("table", "https://scholar.google.com/citations?view_op=top_venues&hl=en", 0), "index": ("table", INDEX, -1),
+    "medical": ("table", W + "List_of_medical_journals", 4), "botany": ("table", W + "List_of_botany_journals", 0),
+    "regions": ("table", IANA + "numbers", 0), "ranks": ("table", W + "The_Lancet", 1), "triebox": ("table", W + "Trie", 0),
+    "bigo": ("table", W + "Trie", 1), "shelf": ("table", "https://www.goodreads.com/list/show/75349.50_Philosophy_Classics", 0),
+    "found": ("results", "how museums conserve textiles"),
+    "s_radix": ("site", W + "Radix_tree"), "s_scholar": ("site", "https://scholar.google.com/citations?view_op=top_venues&hl=en"),
+    "s_museum": ("site", "https://museum.gwu.edu/caring-textiles"), "s_lasagna": ("site", "https://tastesbetterfromscratch.com/classic-italian-lasagna/"),
+    "s_drill": ("site", "http://127.0.0.1:19918/3"), "s_youtube": ("site", "https://www.youtube.com/"),
+    "s_goodreads": ("site", "https://www.goodreads.com/list/show/75349.50_Philosophy_Classics"),
+    "s_shop": ("site", "https://www.amazon.com/s?k=The+Phenomenology+of+Spirit+by+G.W.F.+Hegel&i=stripbooks"),
+    "s_ddg": ("site", DDG + "christmas+cookie+recipes"), "s_guide": ("site", "https://libguides.unco.edu/journalpublicationoutlets/directories"),
+    "s_numbers": ("site", IANA + "numbers"), "s_zones": ("site", IANA + "time-zones"), "s_protocols": ("site", IANA + "protocols"),
+}
+
+ROWS = 'for row in table.find_all("tr")[1:]:\n    cells = row.find_all("td")\n'
+
+#: (family, opening, the reader's comment, a right answer in plain soup). Written before any model saw one.
+TASKS = [
+    # -- read a page
+    ("read", "radix", "the section headings", '[h.text for h in page.find_all("h2")]'),
+    ("read", "radix", "the first paragraph that mentions Morrison", 'page.find("p", string="Morrison").text'),
+    ("read", "radix", "every link with trie in its text", 'page.find_all("a", string="trie")'),
+    ("read", "radix", "how many links are on this page?", 'len(page.find_all("a"))'),
+    ("read", "radix", "the small headings, h3", '[h.text for h in page.find_all("h3")]'),
+    ("read", "trie", "the first paragraph that mentions Fredkin", 'page.find("p", string="Fredkin").text'),
+    ("read", "trie", "how many times does the page say prefix?", 'page.text.count("prefix")'),
+    ("read", "lancet", "address of the Official website link", 'page.find("a", string="Official website")["href"]'),
+    ("read", "lancet", "the first paragraph about Wakefield", 'page.find("p", string="Wakefield").text'),
+    ("read", "lancet", "headings that have the word study in them", '[h.text for h in page.find_all(["h2", "h3"], string="study")]'),
+    ("read", "nature", "the paragraph that calls it a weekly journal", 'page.find("p", string="weekly").text'),
+    ("read", "nature", "count the paragraphs that mention Darwin", 'len(page.find_all("p", string="Darwin"))'),
+    ("read", "nejm", "the addresses of the links called Journal homepage", '[a["href"] for a in page.find_all("a", string="Journal homepage")]'),
+    ("read", "textiles", "all h2 headings", '[h.text for h in page.find_all("h2")]'),
+    ("read", "textiles", "the first paragraph about light", 'page.find("p", string="light").text'),
+    ("read", "textiles", "list items that mention vacuum", '[li.text for li in page.find_all("li", string="vacuum")]'),
+    ("read", "textiles", "the museum's email address", 'page.find("a", string="@").text'),
+    ("read", "textiles", "link to the page about storing textiles", 'page.find("a", string="Storing Textiles")["href"]'),
+    ("read", "lasagna", "when was this posted?", 'page.find("p", string="Posted").text'),
+    ("read", "lasagna", "list items with cheese in them", '[li.text for li in page.find_all("li", string="cheese")]'),
+    ("read", "lasagna", "how many pictures are there?", 'len(page.find_all("img"))'),
+    ("read", "ginger", "the main title, h1", 'page.find("h1").text'),
+    ("read", "ginger", "addresses of the links that say Cookies", '[a["href"] for a in page.find_all("a", string="Cookies")]'),
+    ("read", "arxiv", "the heading with the paper's title", 'page.find("h1", string="Title").text'),
+    ("read", "arxiv", "the authors (their links go to searchtype=author)", '[a.text for a in page.find_all("a", href="searchtype=author")]'),
+    ("read", "arxiv", "the table row that says Subjects", 'page.find("tr", string="Subjects").text'),
+    ("read", "books", "the list item for Leviathan", 'page.find("li", string="Leviathan").text'),
+    ("read", "books", "how many list items name Aristotle?", 'len(page.find_all("li", string="Aristotle"))'),
+    ("read", "guide", "what does it say about DOAJ?", 'page.find("p", string="DOAJ").text'),
+    ("read", "guide", "the list items that mention Elsevier", '[li.text for li in page.find_all("li", string="Elsevier")]'),
+    ("read", "zones", "all h3 headings", '[h.text for h in page.find_all("h3")]'),
+    ("read", "root", "links whose address has dnssec in it", 'page.find_all("a", href="dnssec")'),
+    ("read", "example", "the paragraph in French, it has the word domaine", 'page.find("p", string="domaine").text'),
+    ("read", "drill", "text of the list items that say short line", '[li.text for li in page.find_all("li", string="short line")]'),
+    ("read", "numbers", "the first paragraph that mentions IPv6", 'page.find("p", string="IPv6").text'),
+    ("read", "shop", "how many Add to cart buttons are there?", 'len(page.find_all("input", string="Add to cart"))'),
+    ("read", "shop", "the book titles, h2", '[h.text for h in page.find_all("h2")]'),
+    # -- read a table
+    ("table", "scholar", "all the names in the Publication column", 'names = []\n' + ROWS + '    names.append(cells[1].text)\nnames'),
+    ("table", "scholar", "the h5-index of Science", ROWS + '    if cells[1].text == "Science":\n        print(cells[2].text)'),
+    ("table", "scholar", "publications with an h5-median over 700", ROWS + '    if int(cells[3].text) > 700:\n        print(cells[1].text)'),
+    ("table", "scholar", "the names of the top 5", '[row.find_all("td")[1].text for row in table.find_all("tr")[1:6]]'),
+    ("table", "scholar", "which publication is number 10?", 'table.find_all("tr")[10].find_all("td")[1].text'),
+    ("table", "scholar", "the publication with the highest h5-median", 'max(table.find_all("tr")[1:], key=lambda row: int(row.find_all("td")[3].text)).find_all("td")[1].text'),
+    ("table", "scholar", "the names that have Conference in them", ROWS + '    if "Conference" in cells[1].text:\n        print(cells[1].text)'),
+    ("table", "scholar", "add up the h5-index of the first ten", 'sum(int(row.find_all("td")[2].text) for row in table.find_all("tr")[1:11])'),
+    ("table", "index", "how many journals are in the table?", 'len(table.find_all("tr")) - 1'),
+    ("table", "index", "website addresses of the first five journals", '[row.find_all("td")[2].find("a")["href"] for row in table.find_all("tr")[1:6]]'),
+    ("table", "index", "what is The Lancet?", ROWS + '    if cells[0].text == "The Lancet":\n        print(cells[1].text)'),
+    ("table", "index", "journals described as weekly", ROWS + '    if "weekly" in cells[1].text:\n        print(cells[0].text)'),
+    ("table", "index", "the website address of Cell", ROWS + '    if cells[0].text == "Cell":\n        print(cells[2].find("a")["href"])'),
+    ("table", "medical", "names of the journals whose specialty is Oncology", ROWS + '    if cells[1].text == "Oncology":\n        print(cells[0].text)'),
+    ("table", "medical", "how many journals are in this list?", 'len(table.find_all("tr")) - 1'),
+    ("table", "medical", "who publishes Acimed?", ROWS + '    if cells[0].text == "Acimed":\n        print(cells[2].text)'),
+    ("table", "medical", "journals that are not in English", ROWS + '    if "English" not in cells[3].text:\n        print(cells[0].text)'),
+    ("table", "medical", "how many Cardiology journals?", 'len([row for row in table.find_all("tr")[1:] if row.find_all("td")[1].text == "Cardiology"])'),
+    ("table", "medical", "the first ten names", '[row.find_all("td")[0].text for row in table.find_all("tr")[1:11]]'),
+    ("table", "botany", "links of the first three journals", '[row.find("a")["href"] for row in table.find_all("tr")[1:4]]'),
+    ("table", "botany", "how often does Aliso come out?", ROWS + '    if cells[0].text == "Aliso":\n        print(cells[4].text)'),
+    ("table", "botany", "journals from a publisher with University in its name", ROWS + '    if "University" in cells[1].text:\n        print(cells[0].text)'),
+    ("table", "regions", "which area does ARIN cover?", ROWS + '    if cells[0].text == "ARIN":\n        print(cells[1].text)'),
+    ("table", "regions", "the names of all registries", '[row.find("td").text for row in table.find_all("tr")[1:]]'),
+    ("table", "regions", "the registry for Africa", ROWS + '    if "Africa" in cells[1].text:\n        print(cells[0].text)'),
+    ("table", "ranks", "the rank in Scopus", ROWS + '    if cells[0].text == "Scopus":\n        print(cells[2].text)'),
+    ("table", "ranks", "the column names", '[cell.text for cell in table.find("tr").find_all(["th", "td"])]'),
+    ("table", "triebox", "the year it was invented", 'table.find("tr", string="Invented").find_all(["th", "td"])[-1].text'),
+    ("table", "bigo", "the average cost of Search", 'for row in table.find_all("tr"):\n    cells = row.find_all(["td", "th"])\n    if cells[0].text == "Search":\n        print(cells[1].text)'),
+    ("table", "shelf", "titles of the first ten books", '[row.find_all("td")[1].text for row in table.find_all("tr")[:10]]'),
+    ("table", "shelf", "titles of the books by Plato", 'for row in table.find_all("tr"):\n    cells = row.find_all("td")\n    if "by Plato" in cells[2].text.replace("\\n", " "):\n        print(cells[1].text)'),
+    # -- parts of a page, in its order
+    ("part", "trie", "the paragraph right after the heading Overview", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Overview")\nparts[at + 1].text'),
+    ("part", "radix", "the paragraph that follows the heading Variants", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Variants")\nparts[at + 1].text'),
+    ("part", "trie", "the first paragraph under the heading Applications", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Applications")\nparts[at + 1].text'),
+    ("part", "radix", "the first paragraph under History", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("History")\nparts[at + 1].text'),
+    ("part", "numbers", "the third paragraph", 'page.find_all("p")[2].text'),
+    ("part", "zones", "the last heading on the page", 'page.find_all(["h1", "h2", "h3"])[-1].text'),
+    ("part", "zones", "the heading that comes after Latest version", 'heads = [h.text for h in page.find_all("h2")]\nheads[heads.index("Latest version") + 1]'),
+    ("part", "guide", "the first five links", 'page.find_all("a")[:5]'),
+    ("part", "ginger", "the first heading after Quick Glance at the Recipe", 'heads = [h.text for h in page.find_all("h2")]\nheads[heads.index("Quick Glance at the Recipe") + 1]'),
+    ("part", "books", "every heading and how long its text is", '[(h.text, len(h.text)) for h in page.find_all(["h1", "h2", "h3"])]'),
+    ("part", "drill", "the buttons on this page", 'page.find_all("button")'),
+    # -- follow links from page to page
+    ("chain", "radix", "open the link Trie and list its section headings", '[h.text for h in soup(page.find("a", string="^Trie$")).find_all("h2")]'),
+    ("chain", "radix", "go to the Trie article and show its first paragraph about Fredkin", 'soup(page.find("a", string="^Trie$")).find("p", string="Fredkin").text'),
+    ("chain", "radix", "from the Trie page: the year in the row Invented of its first table", 'other = soup(page.find("a", string="^Trie$"))\nother.find("table").find("tr", string="Invented").find_all(["th", "td"])[-1].text'),
+    ("chain", "trie", "follow the Radix tree link, then its h3 headings", '[h.text for h in soup(page.find("a", string="^Radix tree$")).find_all("h3")]'),
+    ("chain", "found", "titles of the results", '[r.find("h2").text for r in found]'),
+    ("chain", "found", "the addresses of the results", '[r["href"] for r in found]'),
+    ("chain", "found", "open the George Washington museum result and list its h2 headings", 'for r in found:\n    if "George Washing" in r.text:\n        museum = soup(r)\n[h.text for h in museum.find_all("h2")]'),
+    ("chain", "index", "open the first journal's saved text and read it", 'soup(table.find_all("tr")[1].find("a", string="saved text")).text'),
+    ("chain", "index", "open the saved text of the third journal", 'soup(table.find_all("tr")[3].find("a", string="saved text")).text'),
+    ("chain", "index", "how long is the saved text of each of the first three journals?", 'for row in table.find_all("tr")[1:4]:\n    print(len(soup(row.find("a", string="saved text")).text))'),
+    ("chain", "sciences", "open the article on Nature and get its Official website address", 'soup(page.find("a", string="^Nature$")).find("a", string="Official website")["href"]'),
+    ("chain", "sciences", "official websites of Nature, Science and The Lancet, from their own pages", 'for name in ["Nature", "Science", "The Lancet"]:\n    print(soup(page.find("a", string="^" + name + "$")).find("a", string="Official website")["href"])'),
+    ("chain", "numbers", "follow Root Zone Registry and list the h2 headings there", '[h.text for h in soup(page.find("a", string="Root Zone Registry")).find_all("h2")]'),
+    ("chain", "numbers", "the Time Zone Database page: its h3 headings", '[h.text for h in soup(page.find("a", string="Time Zone Database")).find_all("h3")]'),
+    ("chain", "meetings", "open the page of the Conference on Neural Information Processing Systems and show its title", 'soup(page.find("a", string="^Conference on Neural Information Processing Systems$")).title'),
+    # -- press and type
+    ("act", "s_radix", "search Wikipedia for suffix array", 'site.fill("Search Wikipedia", "suffix array")\nsite.click("Search")'),
+    ("act", "s_radix", "hide the contents", 'site.click("Hide Contents")'),
+    ("act", "s_radix", "go to the article called Trie", 'site.click("Trie")'),
+    ("act", "s_radix", "open the Operations subsection", 'site.click("Toggle Operations subsection")'),
+    ("act", "s_scholar", "search the publications for graph neural networks", 'site.fill("Search publications", "graph neural networks")\nsite.click("Search")'),
+    ("act", "s_scholar", "open the Categories menu", 'site.click("Categories")'),
+    ("act", "s_museum", "press Decline optional", 'site.click("Decline optional")'),
+    ("act", "s_museum", "open the page Storing Textiles", 'site.click("Storing Textiles")'),
+    ("act", "s_lasagna", "type tiramisu into the recipe search box", 'site.fill("Search for a recipe", "tiramisu")'),
+    ("act", "s_lasagna", "find tiramisu: fill in the recipe search and press Submit", 'site.fill("Search for a recipe", "tiramisu")\nsite.click("Submit")'),
+    ("act", "s_lasagna", "open the Subscribe page", 'site.click("Subscribe")'),
+    ("act", "s_drill", "press button 4", 'site.click("Press 4")'),
+    ("act", "s_drill", "press 1, then 2, then 3", 'for n in [1, 2, 3]:\n    site.click("Press %d" % n)'),
+    ("act", "s_drill", "press every button once", 'for button in site.page.find_all("button"):\n    button.click()'),
+    ("act", "s_youtube", "search for harbour tides", 'site.fill("Search", "harbour tides")\nsite.click("Search")'),
+    ("act", "s_youtube", "clear the search box", 'site.click("Clear search query")'),
+    ("act", "s_goodreads", "type Kant into Search books", 'site.fill("Search books", "Kant")'),
+    ("act", "s_shop", "put the first book in the cart", 'site.click("Add to cart")'),
+    ("act", "s_ddg", "go to the next page of results", 'site.click("Next")'),
+    ("act", "s_guide", "search this guide for open access", 'site.fill("Search this Guide", "open access")\nsite.click("Search")'),
+    ("act", "s_guide", "open Ethical Issues", 'site.click("Ethical Issues")'),
+    ("act", "s_numbers", "go to the Root Zone Registry", 'site.click("Root Zone Registry")'),
+    ("act", "s_zones", "open the Release History", 'site.click("Release History")'),
+    ("act", "s_numbers", "go to the Root Zone Registry and show the h2 headings of that page", 'site.click("Root Zone Registry")\n[h.text for h in site.page.find_all("h2")]'),
+    ("act", "s_protocols", "type DNS in the box Search protocol registries", 'site.fill("Search protocol registries", "DNS")'),
+    ("act", "s_radix", "go to the article Trie, then search from there for hash table", 'site.click("Trie")\nsite.fill("Search Wikipedia", "hash table")\nsite.click("Search")'),
+    # -- keep what was found
+    ("save", "scholar", "save the names of the top 5 as a note, research/top five.md", 'names = [row.find_all("td")[1].text for row in table.find_all("tr")[1:6]]\nego.note("research/top five.md", "Top five", names=names)'),
+    ("save", "lancet", "save the h2 headings in research/lancet.md", 'ego.note("research/lancet.md", "The Lancet", headings=[h.text for h in page.find_all("h2")])'),
+    ("save", "regions", "keep this table's rows in research/regions.md", 'rows = [[cell.text for cell in row.find_all("td")] for row in table.find_all("tr")[1:]]\nego.note("research/regions.md", "Regions", rows=rows)'),
+]
+
+
+# -- the frozen pages and the stand-in browser ---------------------------------------------------------------------------
+
+def freeze():
+    """Copy every saved web page and the notes the tasks read. Refused once a copy is there: the control stays put."""
+    import shutil
+    from urllib.parse import quote
+    from urllib.request import urlopen
+    if PAGES.exists():
+        raise SystemExit("already frozen: %s. A new copy is a new control; delete it yourself if that is meant." % PAGES)
+    get = lambda path: json.load(urlopen("http://127.0.0.1:8797" + path, timeout=60))
+    held = [u for u in get("/pages")["urls"] if not u.startswith(("tool:", "code:", "vault:"))]
+    maps = {}
+    for u in held:
+        got = get("/page_map?lines=1&url=" + quote(u, safe=""))
+        for cid in got["chunks"]:
+            if not got["lines"].get(cid):
+                got["lines"][cid] = get("/chunk/" + quote(cid, safe="")).get("lines") or []
+        maps[u] = {"chunks": got["chunks"], "lines": got["lines"]}
+    index = (VAULT / INDEX).read_text(encoding="utf-8")
+    for name in [INDEX, *{m + ".md" for m in re.findall(r"\[\[(domvec/chunks/[\w.-]+)", index)}]:
+        to = NOTES / name
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(VAULT / name, to)
+    OUT.mkdir(parents=True, exist_ok=True)
+    PAGES.write_bytes(gzip.compress(json.dumps(maps, ensure_ascii=False).encode("utf-8")))
+    print("%d pages, %.1f MB; %d notes" % (len(maps), PAGES.stat().st_size / 1e6, len(list(NOTES.rglob("*.md")))))
+
+
+class World:
+    """The library over the frozen pages. `did` is what a cell pressed, typed and saved."""
+
+    def __init__(self):
+        import __main__
+        from .. import fence_api as f
+        self.f, self.maps, self.did, self.at, self.kept = f, json.loads(gzip.decompress(PAGES.read_bytes())), [], {}, {}
+        self.chunk = {cid: (u, lines) for u, m in self.maps.items() for cid, lines in m["lines"].items()}
+
+        def inside(path):
+            p = (NOTES / str(path).lstrip("/")).resolve()
+            if NOTES.resolve() not in p.parents:
+                raise PermissionError("outside the vault: %s" % path)
+            return p
+        self.vault = type("Vault", (), {
+            "root": NOTES, "here": NOTES, "_at": staticmethod(lambda p, writing=False: inside(p)),
+            "read": staticmethod(lambda p: inside(p).read_text(encoding="utf-8")), "write": staticmethod(self._write),
+            "glob": staticmethod(lambda pattern: sorted(p.relative_to(NOTES).as_posix() for p in NOTES.rglob("*.md")))})
+        __main__.Vault = self.vault
+        self.names = f.connect("http://127.0.0.1:0")
+        f._domvec_get, f._domvec_live = self._get, self._live
+        f._TOOLS = type("Tools", (), {"call": staticmethod(self._call)})
+        f.Database = type("Database", (), {"cypher": staticmethod(lambda q: []), "search": staticmethod(self._search)})
+        f.Browser = f.browser = f._NamedBrowser("", "browser")
+        self.names.pop("print", None)
+        self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault)
+
+    def _soup(self, x):
+        url = self.f._url(x)
+        if url not in self.kept:
+            self.kept[url] = self.f.soup(x)
+        return self.kept[url]
+
+    def _write(self, path, text):
+        self.did.append(("save", str(path).lstrip("/"), str(text)))
+        return path
+
+    def _get(self, path, missing=None):
+        q = {k: v[0] for k, v in parse_qs(urlparse(path).query).items()}
+        if path.startswith("/pages"):
+            return {"urls": [u for u in self.maps if q.get("contains", "") in u]}
+        if path.startswith("/page_map"):
+            return self.maps.get(q["url"], missing)
+        if path.startswith("/chunk/"):
+            u, lines = self.chunk.get(unquote(path[7:]), ("", []))
+            return {"url": u, "cid": unquote(path[7:]), "lines": lines, "xpath": lines[0]["key"].split("|")[1] if lines else ""}
+        return missing
+
+    def _search(self, query, k=5, where=""):
+        want = set(_norm(query).split())
+        rank = sorted(self.chunk, key=lambda c: -len(want & set(_norm(" ".join(str(l.get("text")) for l in self.chunk[c][1])).split())))
+        return [{"cid": c, "url": self.chunk[c][0], "text": ""} for c in rank[:k]]
+
+    def _lines(self, url):
+        m = self.maps.get(url) or {"chunks": {}, "lines": {}}
+        return [l for cid in self.f._top_down(m["chunks"]) for l in m["lines"].get(cid) or [] if "|" in str(l.get("key"))]
+
+    def _live(self, ask, timeout=20, browser=None):
+        if isinstance(browser, self.f._NamedBrowser):
+            return browser._live(ask, timeout)
+        name = (ask.get("browser") or {}).get("name", "browser")
+        if "go" in ask:
+            self.at[name] = ask["go"]
+        elif "act" in ask:
+            a = ask["act"]
+            line = next((l for l in self._lines(a["address"].split("|")[0]) if l.get("key") == a["address"]), None)
+            if line is None:
+                return {"ok": False, "error": "no such address"}
+            text, link = str(line["text"]), self.f._LINK.search(str(line["text"]))
+            if a.get("value") is not None:
+                self.did.append(("type", _norm(self.f._plain(text)), _norm(a["value"])))
+            elif link and not link.group(2).startswith(("javascript:", "#")):
+                self.at[name] = self.f._href(self.at.get(name) or a["address"].split("|")[0], link.group(2))
+            else:
+                self.did.append(("press", a["address"].split("|")[1], _norm(self.f._plain(text))))
+        return {"ok": True, "url": self.at.get(name, "")}
+
+    def _call(self, spec, url=""):
+        """The control a label names: said exactly first, then beginning with it, then holding it."""
+        said, value = _norm(spec["browser"].get("click", "")), spec["browser"].get("value")
+        rows = []
+        for l in self._lines(url):
+            text, tag = str(l.get("text") or ""), re.sub(r"\[\d+\]$", "", str(l["key"]).split("|")[1].split("/text()")[0].rsplit("/", 1)[-1])
+            links = self.f._LINK.findall(text) if value is None else []
+            rows += [(_norm(words), {"go": self.f._href(url, to)}) for words, to in links if not to.startswith(("javascript:", "#"))]
+            if (l.get("control") and not links) if value is None else tag in ("input", "textarea", "select") and "[ ]" in text:
+                rows.append((_norm(self.f._plain(text)), {"act": {"address": l["key"], "value": value}}))
+        for fits in (str.__eq__, str.startswith, str.__contains__):
+            hit = next((ask for label, ask in rows if said and fits(label, said)), None)
+            if hit:
+                return {"asks": [hit]}
+        return {"asks": [], "summary": "no control on this page says %r" % spec["browser"].get("click")}
+
+    def opened(self, name):
+        """The opening cell, what it showed, and the names it left."""
+        kind, address, *which = OPENINGS[name]
+        code = {"page": "page = soup(%r)\npage.title" % address, "results": "found = world.web(%r)\nfound[:2]" % address, "site": "site = web.browser(%r)\nsite" % address,
+                "table": "table = soup(%r).find_all(\"table\")[%s]\ntable" % (address, *(which or [0]))}[kind]
+        self.did, self.at = [], {}
+        self.f.web.browsers.clear()
+        ns = dict(self.names)
+        exec(code.rsplit("\n", 1)[0], ns)
+        if kind == "site":
+            ns["site"].name = "site"
+            self.at = {"site": address}
+            shows = "<browser site: %s>" % address
+        elif kind == "table":
+            shows = "\n".join(l[:220] for l in ns["table"].md.split("\n")[:4])
+        else:
+            shows = ns["page"].title if kind == "page" else "\n".join(l[:160] for l in ns["found"][0].md.split("\n")[:3])
+        return code, shows, ns
+
+    def run(self, name, code):
+        """What a cell gives, does and ends at."""
+        _, _, ns = self.opened(name)
+        value, printed = _run(code, ns)
+        return {"views": _views(value, printed), "did": [d if d[0] != "save" else ("save", d[1], _norm(d[2])) for d in self.did], "at": self.at.get("site", "")}
+
+
+def _run(code, ns):
+    import ast
+    import contextlib
+    import io
+    tree, out = ast.parse(code), io.StringIO()
+    if tree.body and isinstance(tree.body[-1], ast.Assign) and isinstance(tree.body[-1].targets[0], ast.Name):
+        tree.body.append(ast.parse(tree.body[-1].targets[0].id).body[0])
+    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    with contextlib.redirect_stdout(out):
+        exec(compile(tree, "cell", "exec"), ns)
+        value = eval(compile(ast.Expression(last.value), "cell", "eval"), ns) if last is not None else None
+    return value, [l for l in out.getvalue().splitlines() if l.strip()]
+
+
+def _views(value, printed):
+    """What a reader sees, as words and, where all of it is links, as addresses: either answers "the links that ..."."""
+    from ..fence_api import Tag
+
+    def lines(v, how):
+        if v is None:
+            return []
+        if isinstance(v, Tag):
+            return [str(v.get("href") if how == "href" else v.text).replace("\n", " ")]
+        if isinstance(v, dict):
+            return [" ".join(x for y in kv for x in lines(y, how)) for kv in v.items()]
+        if isinstance(v, (list, set, tuple)) or hasattr(v, "__next__"):
+            return [x for y in v for x in ([" ".join(lines(y, how))] if isinstance(y, (list, tuple)) else lines(y, how))]
+        return [str(v).replace("\n", " ")]
+    value = list(value) if hasattr(value, "__next__") else value
+    tags = [v for v in (value if isinstance(value, (list, tuple)) else [value]) if isinstance(v, Tag)]
+    out = [printed + lines(value, "text")]
+    return out + ([printed + lines(value, "href")] if tags and all(t.get("href") for t in tags) else [])
+
+
+def _same(got, want):
+    got, want = [_norm(x) for x in got if _norm(x)], [_norm(x) for x in want if _norm(x)]
+    if not got or not want:
+        return got == want
+    joined = " ".join(got)
+    if len(want) == 1:
+        if len(got) > 2 and len(want[0]) <= 80:  # a whole column is not the one name in it
+            return False
+        if len(want[0]) > 80:  # long words: their opening, wherever the cell cut them, and not a whole page around them
+            return want[0][:60] in joined and len(joined) < len(want[0]) * 1.5 + 200
+        return bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(want[0]), joined)) and len(joined) < len(want[0]) + 40
+    if len(got) == 1:
+        return all(w in got[0] for w in want) and len(got[0]) < sum(map(len, want)) * 1.3 + 40
+    return all(any(w in g for g in got) for w in set(want)) and len(got) <= len(want) * 1.1 + 1 and len(joined) < sum(map(len, want)) * 1.6 + 80
+
+
+def right(family, got, want):
+    if family == "save":
+        a, b = ([d for d in x["did"] if d[0] == "save"] for x in (got, want))
+        words = set(re.findall(r"\w{4,}", b[0][2]))
+        return len(a) == 1 and a[0][1] == b[0][1] and len(words & set(a[0][2].split())) > 0.8 * len(words)
+    if family == "act":
+        first = "first" in want.get("comment", "")  # two buttons may say the same: which one matters when the comment says so
+        steps = lambda x: [d if d[0] != "press" else (d[2], d[1] if first else "") for d in x["did"]]
+        if steps(got) != steps(want) or got["at"].split("#")[0] != want["at"].split("#")[0]:
+            return False
+        if want["quiet"]:
+            return True
+    return any(_same(g, w) for g in got["views"] for w in want["views"])
+
+
+# -- scoring, in a process of its own ------------------------------------------------------------------------------------
+
+def _wanted(world, task):
+    family, name, _, gold = task
+    want = world.run(name, gold)
+    return dict(want, comment=task[2], quiet="h2" not in gold)  # what a press gives back is no answer; what it did is
+
+
+def _score():
+    rows = json.load(sys.stdin)
+    world, wants = World(), {}
+    print(json.dumps("ready"), flush=True)
+    for i, (t, reply) in rows:
+        code = code_of(_fenced(reply))
+        why, seen = unsafe(code) or ("" if code else "nothing written"), ""
+        if not why:
+            try:
+                if t not in wants:
+                    wants[t] = _wanted(world, TASKS[t])
+                got = world.run(TASKS[t][1], code)
+                seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
+                why = "" if right(TASKS[t][0], got, wants[t]) else "wrong answer" if seen.strip() else "shows nothing"
+            except Exception as e:  # noqa: BLE001 -- a reply may fail in any way
+                why = "%s: %s" % (type(e).__name__, str(e)[:140])
+        print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen}), flush=True)
+
+
+def _fenced(reply):
+    """A chat reply's first code block; plain typing as it is."""
+    m = re.search(r"```(?:python|py)?[ \t]*\n(.*?)(?:```|$)", reply, re.S)
+    return m.group(1) if m else reply
+
+
+def score_apart(rows, patience=25, workers=3):
+    """(task number, reply) scored in processes of their own, begun again past a reply that hangs."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    def share(left):
+        out = {}
+        while left:
+            p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "domvec.analytics.soup_control", "--score"], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            p.stdin.write(json.dumps(left)); p.stdin.close()
+            ready, n = False, 0
+            while n < len(left):
+                t = threading.Timer(patience * (1 if ready else 3), p.kill); t.start()
+                line = p.stdout.readline(); t.cancel()
+                if not line:
+                    break
+                got = json.loads(line)
+                if got == "ready":
+                    ready = True
+                else:
+                    out[got["i"]] = got; n += 1
+            p.kill()
+            if not ready:
+                raise RuntimeError("the frozen pages did not load:\n" + p.stderr.read()[-800:])
+            if n < len(left):
+                out[left[n][0]] = {"i": left[n][0], "right": False, "why": "did not finish", "shows": ""}; n += 1
+            left = left[n:]
+        return out
+    rows = list(enumerate(rows))
+    size = -(-len(rows) // workers)
+    with ThreadPoolExecutor(workers) as pool:  # a task's rows stay together: its right answer is worked out once
+        rows.sort(key=lambda r: r[1][0])
+        got = {k: v for part in pool.map(share, [rows[i:i + size] for i in range(0, len(rows), size)]) for k, v in part.items()}
+    return [got[i] for i in range(len(got))]
+
+
+def check(show=False):
+    """The right answers all score; planted wrong ones, and the next task's right answer, do not."""
+    n = len(TASKS)
+    assert n >= 100 and len({t[2] for t in TASKS}) >= 0.95 * n, n
+    wrong = ["1 / 0", "page.text", "'Nature'", "x = 7", "site.click('Search')"]
+    rows = [(i, t[3]) for i, t in enumerate(TASKS)] + [(i, TASKS[(i + 1) % n][3]) for i in range(n)] + [(i, w) for w in wrong for i in range(n)]
+    got = score_apart(rows)
+    gold, swapped, bad = got[:n], got[n:2 * n], got[2 * n:]
+    if show:
+        for t, g in zip(TASKS, gold):
+            print("%-5s %-10s %-62s %s" % (t[0], t[1], t[2][:62], g["shows"][:110]))
+    for t, g in zip(TASKS, gold):
+        if not g["right"]:
+            print("RIGHT ANSWER FAILS", t[:3], g["why"], g["shows"][:120])
+    for i, g in enumerate(swapped):
+        if g["right"]:
+            print("ANOTHER TASK'S ANSWER SCORES", TASKS[i][:3], "<-", TASKS[(i + 1) % n][2], g["shows"][:100])
+    for i, g in enumerate(bad):
+        if g["right"]:
+            print("PLANTED WRONG ONE SCORES", TASKS[i % n][:3], wrong[i // n])
+    print("right answers %d of %d; next task's %d; planted wrong %d of %d" % (sum(g["right"] for g in gold), n, sum(g["right"] for g in swapped), sum(g["right"] for g in bad), len(bad)))
+    return all(g["right"] for g in gold) and not any(g["right"] for g in swapped + bad)
+
+
+# -- the models ----------------------------------------------------------------------------------------------------------
+
+def notebook(world, name, comment):
+    code, shows, _ = world.opened(name)
+    return "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows, comment)
+
+
+def _load(file, layers, ctx=2048):
+    from llama_cpp import Llama
+    from .. import models
+    path = models.find(file) or next((Path.home() / ".cache" / "huggingface" / "hub").glob("models--*/snapshots/*/" + file), None)
+    if path is None:
+        raise FileNotFoundError(file)
+    return Llama(model_path=str(path), n_ctx=ctx, n_gpu_layers=layers, n_threads=4, verbose=False, seed=0)
+
+
+def write(role, layers):
+    world, llm = World(), _load(MODELS[role], layers)
+    out = {"model": MODELS[role], "pages": hashlib.sha256(PAGES.read_bytes()).hexdigest()[:12], "arms": {}}
+    for arm in ("cell", "ask"):
+        rows, t0 = [], time.time()
+        for i, (_, name, comment, _) in enumerate(TASKS):
+            text = notebook(world, name, comment)
+            if arm == "cell":
+                got = llm.create_completion(text, max_tokens=200, temperature=0.0, stop=["```", "\n\n\n"])
+                reply = got["choices"][0]["text"]
+            else:
+                got = llm.create_chat_completion([{"role": "user", "content": text + "```\n\nFinish the last cell."}], max_tokens=260, temperature=0.0)
+                reply = got["choices"][0]["message"]["content"] or ""
+            rows.append({"task": i, "reply": reply, "tokens": got["usage"]["completion_tokens"]})
+        out["arms"][arm] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+        print("%s %s: %d replies in %.0f s" % (role, arm, len(rows), time.time() - t0), flush=True)
+    llm.close()
+    return out
+
+
+def grade(file):
+    out = json.loads(file.read_text(encoding="utf-8"))
+    rows = [r for arm in out["arms"].values() for r in arm["rows"]]
+    for r, s in zip(rows, score_apart([(r["task"], r["reply"]) for r in rows]), strict=True):
+        r.update(right=s["right"], why=s["why"], shows=s["shows"])
+    file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def _others(i, k=5):
+    """Five other tasks' right answers, from the same opening first, then the same family: near misses, not nonsense."""
+    family, name, _, gold = TASKS[i]
+    kind = OPENINGS[name][0]
+    order = sorted((j for j in range(len(TASKS)) if TASKS[j][3] != gold), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
+    out = []
+    for j in order:
+        if TASKS[j][3] not in out:
+            out.append(TASKS[j][3])
+    return out[:k]
+
+
+def controls(world, url):
+    """Everything on a page that can be pressed or typed in, once each, by its words."""
+    seen = {}
+    for l in world._lines(url):
+        text = str(l.get("text") or "")
+        if l.get("control") or world.f._LINK.search(text):
+            label = " ".join(world.f._plain(text).split())[:60]
+            if label:
+                seen.setdefault(_norm(label), label)
+    return seen
+
+
+def jev(layers):
+    from .. import models
+    world, llm = World(), _load(models.ROLES["jev"]["file"], layers, 4096)
+    out, t0 = {"model": models.ROLES["jev"]["file"], "arms": {"which cell": {"rows": []}, "which control": {"rows": []}}}, time.time()
+
+    def ask(state, question, options):
+        return models.run_jev(state, {"q": {"type": "choice", "instructions": question, "criteria": dict.fromkeys(options, "")}}, llm=llm).value["answers"]["q"]
+    for i, (family, name, comment, gold) in enumerate(TASKS):
+        options = _others(i) + [gold]
+        options.insert((i * 5) % 6, options.pop())  # the right one is not always last
+        got = ask(notebook(world, name, comment), "Which cell does what the comment asks?", options)
+        out["arms"]["which cell"]["rows"].append({"task": i, "right": got["choice"] == gold, "reply": got["choice"], "confidence": got["confidence"], "of": 6})
+        if family != "act":
+            continue
+        said = re.search(r'(?:click|fill)\("([^"%]+)"', gold)
+        have = controls(world, OPENINGS[name][1])
+        want = next((k for fits in (str.__eq__, str.startswith, str.__contains__) for k in have if said and fits(k, _norm(said.group(1)))), None)
+        if want is None:
+            continue
+        near = list(have)
+        at = near.index(want)
+        near = near[max(0, at - 24):at + 24]  # shortcut: 48 around the right one; JEV has 52 letters, page through more when it drives a browser
+        got = ask("A web page: %s" % OPENINGS[name][1], "What do you press or type in first, to do this: %s" % comment, [have[k] for k in near])
+        out["arms"]["which control"]["rows"].append({"task": i, "right": _norm(got["choice"]) == want, "reply": got["choice"], "confidence": got["confidence"], "of": len(near)})
+    for arm in out["arms"].values():
+        arm["seconds"] = round(time.time() - t0, 1)
+    llm.close()
+    return out
+
+
+def report():
+    from collections import Counter
+    families = list(dict.fromkeys(t[0] for t in TASKS))
+    count = Counter(t[0] for t in TASKS)
+    print("%-34s%8s" % ("right the first time", "all") + "".join("%10s" % ("%s/%d" % (f, count[f])) for f in families))
+    for file in sorted(OUT.glob("*.json")):
+        got = json.loads(file.read_text(encoding="utf-8"))
+        for arm, rows in ((a, x["rows"]) for a, x in got["arms"].items()):
+            n = Counter(TASKS[r["task"]][0] for r in rows if r["right"])
+            print("%-34s%8s" % ("%s, %s" % (got["model"][:18], arm), "%d/%d" % (sum(n.values()), len(rows))) + "".join("%10d" % n[f] for f in families))
+    for file in sorted(OUT.glob("*.json")):
+        got = json.loads(file.read_text(encoding="utf-8"))
+        why = Counter(re.sub(r"['\"].*?['\"]", "_", r["why"])[:60] for x in got["arms"].values() for r in x["rows"] if r.get("why"))
+        if why:
+            print("\n%s fails by: %s" % (got["model"][:22], "; ".join("%s %d" % x for x in why.most_common(9))))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    for flag in ("freeze", "check", "show", "jev", "grade", "report"):
+        ap.add_argument("--" + flag, action="store_true")
+    ap.add_argument("--model", choices=MODELS)
+    ap.add_argument("--layers", type=int, default=-1, help="layers on the GPU; all by default")
+    ap.add_argument("--score", action="store_true", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    if a.score:
+        _score()
+        return 0
+    if a.freeze:
+        freeze()
+        return 0
+    if a.check:
+        return 0 if check(a.show) else 1
+    if a.model:
+        file = OUT / (a.model + ".json")
+        file.write_text(json.dumps(write(a.model, a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
+        grade(file)
+    if a.jev:
+        (OUT / "jev.json").write_text(json.dumps(jev(a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
+    if a.grade:
+        for role in MODELS:
+            if (OUT / (role + ".json")).exists():
+                grade(OUT / (role + ".json"))
+    report()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -45,6 +45,9 @@
 | 39 | 316 (2): five names shown (Vault is ego's notes), old ones kept working | done, live |
 | 40 | 316 (3): the journals cells and the system prompt in plain short lines | done, run live from the top |
 | 41 | 316 (4): the small chat model writes the cells; count what works the first time | open |
+| 43 | 317: different designs of the soup library, tested on the same tasks with the small models and JEV (takes in row 41) | apparatus built, first model scored |
+| 44 | 317: propose syntaxes for page, chunk, chained navigation and precise interaction FIRST; then at least 100 tasks on Mistral 2B, LFM 2B and JEV | soup alone first, as the control ("we will first fix a control point"); models: Mistral 7B DPO, LFM3 2B, JEV, all installed |
+| 45 | found 2026-12-26: on ICLR's Wikipedia page our soup mixes the sidebar's cells into the conference table's rows; on the museum page (caring-textiles) headings and paragraphs come out of page order | open |
 | 42 | 316 (5): the JEV install notebook (rows 21 to 24) | after 41 |
 
 ## Rows

@@ -9067,3 +9067,23 @@ Yes, so five names: `world`, `ego`, `web`, `soup`, `model`. A note is read with 
 (2) Done: the suggestions, a bare name's help, the tool panels and the ego's tool cards show the five names only (`fence_api.SHOWN`). `browser`, `search`, `Vault` and the rest still run, and `browser.` still completes in a notebook that has it. `world` and `ego` now hold only their own calls, and `ego.pages()` lists every note in the vault (287), not only those the store had read. The eight old tool cards went to Obsidian's trash and five took their place. This narrows 301's "every name a cell holds is suggested" (G-511).
 
 (3) Done: the journals notebook is 11 cells of at most 6 short lines, plain loops in place of the nested ones, and the index it builds is the same 31 rows. `find("p", string="Nature")` now finds a paragraph whose name is in bold, which is what the longest old line worked around. The system prompt (`domvec/ego_prompt.md`, and `domvec/ego.md` in the vault) teaches the five names.
+
+### 317 (2026-12-26): test different designs of the soup-based library, for small models and JEV
+
+> Syntactically speaking, perhaps we should now explore different approaches and designs of our soup-based code library to see if there are better alternatives and test different designs and ways to structure these specific code-as-tools for SLMs and/or JEV based tasks using quantized models.
+
+Sent with a picture of a cell that reads the journal index: `soup(...).find_all("table")[-1]`, `index.find_all("tr")[1:]`, `rows[2].find_all("td")`, `rows[2].find("a")["href"]`, `soup(rows[2].find("a", string="saved text")).text[:200]`.
+
+> i mean we should set of some experimental modeling and tests on quantized models to experiment with different designs of the same code-as-tool features. probably an important harness engineering experimental apparatus. no fine tuning, only code design. next to *no* prompt engineering; we must assume the code itself is half complete and the user comments in their ideal adds to the code fence, or otherwise very simple and diluted prompts to simulate the need for inherent inuitiveness and interpretability from both the quantized model's and human's standpoints.
+
+So the apparatus (`domvec/analytics/cell_designs.py`) gives a model no list of calls and no instructions: a notebook with its opening cell, that cell's output, and a new cell holding only the reader's comment. What it writes next is run and its answer checked.
+
+> test using mistral 2B, LFM 2B, and JEV. first propose alternative syntaxes and structures to our current web code and chunk navigation and deeper and chained web navigations and precise interactions. see if souping works well enough for these models, if they're capable of interpreting and accomplishing the task with various challenges as previously described. generate at least 100 different tasks like this. simple prompt and/or comment hints in code fences.
+
+> we will first fix a control point testing on only the standard "soup" idea, and then evolving and iterating new designs depending on results and performance
+
+So: soup alone, at least 100 tasks, on the named models, is the control and is frozen before any other design is scored; each later design answers a failure the control showed.
+
+> mistral DPO 7B i think. we have it installed. no need to install anything new.
+
+The models, all on this machine: Nous-Hermes-2-Mistral-7B-DPO (Q4_0), LFM3-Omni-2B (Q8_0), OpenJev-Flash-9B (Q4_K_M).
