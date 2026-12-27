@@ -150,7 +150,7 @@ h1 h2 h3 h4 h5 h6 out up only own small large article articles right left after 
 _KINDS = ("p", "li", "a", "td", "th")
 #: What a comment calls a thing, and the elements that are one: those come first.
 _CALLED = [(r"paragraphs?|text about", ("p",)), (r"list items?", ("li",)), (r"links?|address(es)?|go to|open|follow", ("a", "button")), (r"headings?|h[1-6]", ("h1", "h2", "h3", "h4", "h5", "h6")),
-           (r"under|section", ("h1", "h2", "h3", "h4", "h5", "h6")), (r"buttons?|press|click|show|hide", ("button", "a")), (r"type|box|field", ("field",))]
+           (r"under|section", ("h1", "h2", "h3", "h4", "h5", "h6")), (r"buttons?|press|click|show|hide", ("button", "a")), (r"type|box|field|search", ("field",))]
 
 
 def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
@@ -177,6 +177,10 @@ def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
                 spots.append((e.name, " ".join(e.text.split())[:60] if e.name not in ("p", "li") else "", _f._bare(e.text)))
     out: Dict[str, list] = {}
     used: set = set()
+    typed = re.search(r"\b(?:search|look)\b.*?\bfor\s+(.+)|\b(?:type|enter|write)\s+(.+?)\s+(?:in|into)\b", comment, re.I) if table is None and isinstance(x, _f._NamedBrowser) else None
+    if typed:  # what is to be typed is not looked for on the page
+        a, b = typed.span(1 if typed.group(1) else 2)
+        used |= {i for i, (_, at, end) in enumerate(words) if at >= a and end <= b}
     for n in range(min(8, len(words)), 0, -1):
         for i in range(len(words) - n + 1):
             part = words[i:i + n]

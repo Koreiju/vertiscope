@@ -225,5 +225,6 @@ def test_a_comments_own_words_are_shown_where_they_stand(world):
     assert h.said_line("the heading Release History", page) == '# "Release History": in h3'  # the kind it asks for comes first
     assert h.said("journals whose specialty is Oncology", table)["specialty"] == [("column", "Specialty")]
     assert h.said_line("search wikipedia for tries", site, "site", True).startswith('# site.fill("Search Wikipedia", ...)')
+    assert h.said("type trie in the search box", site) == {} and h.said("open the page about Trie", site)  # what is to be typed is not a place
     for comment in ("the second paragraph", "the text about zzyzx", "how many links are there?"):
         assert h.said_line(comment, page) == ""

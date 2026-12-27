@@ -5,6 +5,7 @@ cell is never run, begun again, or compared with another.
 Who chooses: `closest` word, `random` (the control: same lists, blind), the `model` itself (its own next tokens, limited
 to the list), `jev`, `jev-none` (JEV, which may also say none of these),
 `jev-small` (a JEV of 1 GB that stays loaded beside the writer). `none` is the same model with no hook. With `--outline` the opening cell shows what the page holds.
+`jev-turned` and `jev-small-turned` list the options backwards: the picks that change were made by place, not by meaning.
 
 The two models do not fit on the GPU together, so the cells are written in rounds: all up to their next hook, then all
 the choices. A cell reads the same either way: nothing in it depends on another.
@@ -184,7 +185,8 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
             for j in (j for j in doing if j["at"]):
                 options, near = hooks.few(j["at"], sc.TASKS[j["task"]][2])
                 t1 = time.time()
-                pick = choose(way, need(way if way == "jev-small" else way != "model") if way in ("jev", "jev-none", "jev-small", "model") else None, j, options, near)
+                who = way.removesuffix("-turned")  # the same choice with its options read backwards: a chooser that reads them picks the same
+                pick = choose(who, need(who if who == "jev-small" else who != "model") if who in ("jev", "jev-none", "jev-small", "model") else None, j, options if who == way else dict(reversed(options.items())), near)
                 j["seconds"] += time.time() - t1
                 j["chose"].append({"said": j["at"].said, "what": j["at"].what, "of": list(options), "pick": pick})
                 j["go"] = hooks.write_in(j["cell"], j["at"], pick) if pick else j["cell"]

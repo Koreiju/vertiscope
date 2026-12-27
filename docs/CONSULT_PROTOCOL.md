@@ -76,6 +76,9 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C8 | when the frozen map must be refitted | decision v2 | 1 | decided: refit on our own low-support share | `atlas/drift_signal.py`, 12 arms |
 | C9 | a notebook drawn at the cursor's contact (303) | - | 0 | open: one ruling is the user's | - |
 | C10 | the driving directions of a multimodal atlas (304) | dossier v3 | 2 | decided: drives measured; variance, drive and shared meaning are three things | `atlas/influence.py`, `spectrum_control.py`, `shared.py` |
+| C11 | the web code tool for a person and a small model (321) | dossier v3, 5 models; deep research, 2 | 1 | building: a comment's own words shown where they stand; scored against a wrong line | `cell_hooks.said`, `fused_cells --told` |
+| C12 | five-line tasks, notebooks that call each other, memory, self-change (321) | dossier v3, 4 models; deep research, 2 | 1 | open: first test is a past solution of at most 5 lines shown as an example | - |
+| C13 | unit and integration tests of the harness, and what 66 tasks can show (321) | deep research, 2 | 1 | open: order below | - |
 
 ### Templates, and how they did
 
@@ -375,3 +378,17 @@ Prompts: `docs/consults/C10_driving_directions.md`, `docs/consults/C10_round2.md
 - **Verdict:** no single spectrum serves all three. One set of coordinates, read several ways.
 - **Its remaining objection, which stands:** "a display convention, not a shared mechanism", until one alignment claim passes a
   yardstick strong enough to fail it.
+
+### C11 to C13. The harness, 2026-12-27 (Addendum 321)
+
+Asked: Opus 5.5, Gemini Neon, Hydrogen and Helium over ACP, and DeepSeek; then Neon and Hydrogen at their highest effort, three deep-research jobs each.
+
+- **Deep research brief, version 4:** deciding questions first, two wordings each, evidence against its own answer, every number marked read, excerpt only or memory, design last.
+  It worked as a form. **What failed:** agents over ACP can search but not open a page, so every number they gave is from a search excerpt. A number is used here only after the source is read.
+- **C11, all agree:** link the comment's words to the page before the model writes; facts ("in li, a"), not a finished call, which a small model copies; what is to be typed is not looked for; menus come last; silent when a word is everywhere.
+  **They were wrong** that unknown names cause the missing-attribute errors: in 19 of 21, `find` had found nothing.
+- **C12, all agree:** a called notebook runs in a fresh copy that can be opened and stopped; its inputs are the plain values in its first cell; a cycle is refused. Past solutions of at most 5 lines, kept only after they worked, are the memory to try first.
+  Tests of a cell that changes itself are locked away from it, and a person accepts.
+- **C13, both agree:** results are compared task by task; "no difference found" is not "the same"; the sealed tasks are run once, for few questions. Worked out here: on 66 tasks a part that mends 10% and breaks none is seen 8 times in 10; one that mends 15% and breaks 3%, 6 or 7 times in 10.
+  So the sealed run answers one question (everything together against soup alone); the parts switched off in turn are shown, and called undecided unless the gap is that large.
+- **To do first, cheap:** a right answer is run again on a slightly changed page, to catch answers right by luck; a chooser's options read backwards; text written into the cache against the same text read afresh.
