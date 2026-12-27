@@ -23,6 +23,7 @@ nothing is opened, pressed or written anywhere.
     python -m domvec.analytics.soup_control --check       # every right answer scores, every planted wrong one does not
     python -m domvec.analytics.soup_control --model lfm   # write (GPU), then score; also: chat
     python -m domvec.analytics.soup_control --jev
+    python -m domvec.analytics.soup_control --pick        # JEV chooses among Mistral's four replies to each task
     python -m domvec.analytics.soup_control --report
 """
 from __future__ import annotations
@@ -670,7 +671,8 @@ def _score():
     world, wants = World(), {}
     print(json.dumps("ready"), flush=True)
     for i, (t, reply) in rows:
-        for code in _cells(reply):  # right if any reading of the reply is; else the last reading says why
+        for code in reply if isinstance(reply, list) else _cells(reply):  # right if any reading of the reply is; else the last reading says why
+            sees = key = ""  # what a reader would see of it: a chooser is shown this, never `right` or `why`
             why, seen = unsafe(re.sub(r"(?<![\w.])open\(", "_open(", code)) or ("" if code else "nothing written"), ""
             if not why:
                 try:
@@ -678,12 +680,20 @@ def _score():
                         wants[t] = _wanted(world, TASKS[t])
                     got = world.run(TASKS[t][1], code)
                     seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
+                    sees, key = _sees(got, OPENINGS[TASKS[t][1]][1]), hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
                     why = "" if right(TASKS[t][0], got, wants[t]) else "wrong answer" if seen.strip() else "shows nothing"
                 except Exception as e:  # noqa: BLE001 -- a reply may fail in any way
                     why = "%s: %s" % (type(e).__name__, str(e)[:140])
             if not why:
                 break
-        print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen}), flush=True)
+        print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen, "sees": sees, "key": key}), flush=True)
+
+
+def _sees(got, opening):
+    """What a cell shows and does, in words."""
+    did = {"type": 'types "{2}" in {1}', "press": "presses {2}", "save": "saves {1}: {2}"}
+    moved = got["at"] and got["at"].split("#")[0] != opening.split("#")[0]
+    return " ".join(filter(None, [" / ".join(got["views"][0])[:300], *("{%s}" % did[d[0]].format(*d)[:200] for d in got["did"]), moved and "{opens %s}" % got["at"]]))
 
 
 def _cells(reply):
@@ -728,7 +738,7 @@ def score_apart(rows, patience=25, workers=3):
             if not ready:
                 raise RuntimeError("the frozen pages did not load:\n" + p.stderr.read()[-800:])
             if n < len(left):
-                out[left[n][0]] = {"i": left[n][0], "right": False, "why": "did not finish", "shows": ""}; n += 1
+                out[left[n][0]] = {"i": left[n][0], "right": False, "why": "did not finish", "shows": "", "sees": "", "key": ""}; n += 1
             left = left[n:]
         return out
     rows = list(enumerate(rows))
@@ -847,18 +857,63 @@ def controls(world, url):
     return seen
 
 
+def _ask(llm, state, question, options):
+    from .. import models
+    return models.run_jev(state, {"q": {"type": "choice", "instructions": question, "criteria": options}}, llm=llm).value["answers"]["q"]
+
+
+def tries(replies):
+    """The different things a task's replies do: [{cell, sees, by}], from [(who wrote it, cell, its score)]. Cells that do the
+    same are one, by its shortest; a cell that stops or shows nothing is none. Whether one is right is never read here."""
+    out = {}
+    for who, cell, got in replies:
+        if got["sees"]:
+            one = out.setdefault(got["key"], {"cell": cell, "sees": got["sees"], "by": []})
+            one["by"] += [who] * (who not in one["by"])
+            one["cell"] = min(one["cell"], cell, key=len)
+    return list(out.values())
+
+
+def pick(layers, role="chat"):
+    """JEV chooses among a model's four replies to each task. Beside it: the first cell that runs (the best way of asking
+    first), what most replies do, and a blind choice. A pick is one cell, graded alone."""
+    import random
+    from .. import models
+    arms = json.loads((OUT / (role + ".earlier.json")).read_text(encoding="utf-8"))["arms"]
+    order = sorted(arms, key=lambda a: -sum(r["right"] for r in arms[a]["rows"]))
+    said = {i: [(a, c) for a in order for c in _cells(arms[a]["rows"][i]["reply"]) if c] for i in range(len(TASKS))}
+    each = sorted({(i, c) for i in said for _, c in said[i]})
+    score = dict(zip(each, score_apart([(i, [c]) for i, c in each])))
+    world, llm = World(), _load(models.ROLES["jev"]["file"], layers, 4096)
+    out = {"model": models.ROLES["jev"]["file"], "arms": {}}
+
+    def put(arm, i, cell, **more):
+        got = score.get((i, cell)) or {"right": False, "why": "nothing to pick"}
+        out["arms"].setdefault(arm, {"rows": []})["rows"].append({"task": i, "reply": cell, "right": got["right"], "why": got["why"], **more})
+
+    for i, (_, name, comment, _) in enumerate(TASKS):
+        have = tries([(a, c, score[i, c]) for a, c in said[i]])
+        put("the first that runs", i, have[0]["cell"] if have else "", of=len(have))
+        put("what most do", i, max(have, key=lambda h: len(h["by"]))["cell"] if have else "", of=len(have))
+        some = {"cells and what they show": {h["cell"]: "shows " + h["sees"] for h in have}, "cells only": dict.fromkeys((c for _, c in said[i]), "")}
+        for arm, options, seed in (("JEV, cells only", some["cells only"], 1), ("JEV, cells and what they show", some["cells and what they show"], 1), ("JEV, the same in another order", some["cells and what they show"], 2)):
+            options = random.Random(i * 10 + seed).sample(list(options.items()), len(options))
+            t0 = time.time()
+            got = _ask(llm, notebook(world, name, comment), "Which cell does what the comment asks?", dict(options)) if len(options) > 1 else {"choice": options[0][0] if options else "", "confidence": None}
+            put(arm, i, got["choice"], confidence=got["confidence"], of=len(options), blind=sum(score[i, c]["right"] for c, _ in options) / max(1, len(options)), seconds=round(time.time() - t0, 2))
+    llm.close()
+    return out
+
+
 def jev(layers, style="soup"):
     from .. import models
     world, llm = World(), _load(models.ROLES["jev"]["file"], layers, 4096)
     out, t0 = {"model": models.ROLES["jev"]["file"], "arms": {"which cell": {"rows": []}, "which control": {"rows": []}}}, time.time()
-
-    def ask(state, question, options):
-        return models.run_jev(state, {"q": {"type": "choice", "instructions": question, "criteria": dict.fromkeys(options, "")}}, llm=llm).value["answers"]["q"]
     for i, (family, name, comment, gold) in enumerate(TASKS):
         gold = answer(i, style)
         options = _others(i, style=style) + [gold]
         options.insert((i * 5) % 6, options.pop())  # the right one is not always last
-        got = ask(notebook(world, name, comment), "Which cell does what the comment asks?", options)
+        got = _ask(llm, notebook(world, name, comment), "Which cell does what the comment asks?", dict.fromkeys(options, ""))
         out["arms"]["which cell"]["rows"].append({"task": i, "right": got["choice"] == gold, "reply": got["choice"], "confidence": got["confidence"], "of": 6})
         if family != "act" or style != "soup":
             continue  # the page's controls are the same in every design
@@ -870,7 +925,7 @@ def jev(layers, style="soup"):
         near = list(have)
         at = near.index(want)
         near = near[max(0, at - 24):at + 24]  # shortcut: 48 around the right one; JEV has 52 letters, page through more when it drives a browser
-        got = ask("A web page: %s" % OPENINGS[name][1], "What do you press or type in first, to do this: %s" % comment, [have[k] for k in near])
+        got = _ask(llm, "A web page: %s" % OPENINGS[name][1], "What do you press or type in first, to do this: %s" % comment, dict.fromkeys((have[k] for k in near), ""))
         out["arms"]["which control"]["rows"].append({"task": i, "right": _norm(got["choice"]) == want, "reply": got["choice"], "confidence": got["confidence"], "of": len(near)})
     for arm in out["arms"].values():
         arm["seconds"] = round(time.time() - t0, 1)
@@ -899,7 +954,7 @@ def report():
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    for flag in ("freeze", "check", "show", "jev", "grade", "report"):
+    for flag in ("freeze", "check", "show", "jev", "pick", "grade", "report"):
         ap.add_argument("--" + flag, action="store_true")  # --grade: the control's own replies, run with the library as it is now
     ap.add_argument("--model", choices=MODELS)
     ap.add_argument("--style", choices=EARLIER, help="with --check or --jev: that design's answers")
@@ -921,6 +976,8 @@ def main(argv=None):
         grade(file)
     if a.jev:
         (OUT / ("jev.json" if a.style in (None, "soup") else "jev.%s.json" % a.style)).write_text(json.dumps(jev(a.layers, a.style or "soup"), indent=1, ensure_ascii=False), encoding="utf-8")
+    if a.pick:
+        (OUT / "pick.json").write_text(json.dumps(pick(a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.grade:
         for role in MODELS:
             if (OUT / (role + ".json")).exists():

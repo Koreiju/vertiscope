@@ -39,3 +39,13 @@ def test_a_reply_is_read_whole_and_in_the_models_own_words():
     said = "```python\nfrom bs4 import BeautifulSoup\nimport requests\nr = requests.get('u')\nsoup = BeautifulSoup(r.content, 'html.parser')\n```"
     assert c._cells(said) == ["r = 'u'\nsoup = _page(r)"]
     assert c.unsafe("import os") and c.unsafe(c._cells("```python\nimport os\n```")[0])
+
+
+def test_a_chooser_sees_what_the_cells_do_and_never_which_is_right():
+    did = lambda key, right: {"sees": key and "415", "key": key, "right": right, "why": "" if right else "wrong answer", "shows": ""}
+    replies = lambda flip: [("a", "row = 1\nprint(415)", did("k", flip)), ("b", "415", did("k", flip)), ("b", "9", did("m", not flip)), ("c", "1 / 0", did("", flip))]
+    got = c.tries(replies(True))
+    assert got == c.tries(replies(False))                                  # the grades turned round change nothing it sees
+    assert [(g["cell"], g["by"]) for g in got] == [("415", ["a", "b"]), ("9", ["b"])]
+    assert c._sees({"views": [[]], "did": [("press", "/a", "search")], "at": "u#x"}, "u") == "{presses search}"
+    assert c._sees({"views": [["x"]], "did": [], "at": "v"}, "u") == "x {opens v}"

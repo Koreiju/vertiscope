@@ -9166,3 +9166,26 @@ The same replies, on the library before and after the guesses (2026-12-27):
 - **JEV reads plain soup slightly better:** six cells lost and none won in the four.
 - **The wording is no longer what stops Mistral.** Most misses ask for something the page does not have (a class, a heading, a link it made up) or answer another question.
 - **At least one of Mistral's four replies is right on 112 of 189** (36 of the 66 later ones); the best single way is right on 64. 291 of its 519 wrong cells stop with an error, which a second try could read.
+
+> yes, build the JEV step and score it on the same tasks
+
+JEV chooses among Mistral's four replies to each task (two notes, two ways of asking; `soup_control --pick`). Every reply is run on the frozen pages first. One that stops
+or shows nothing is dropped, and those that do the same count as one. JEV sees each cell and what it showed, never its grade. A pick is one cell, graded alone (2026-12-27).
+
+| Who picks | shaping tasks, of 123 | later tasks, of 66 | all 189 |
+|---|---|---|---|
+| nobody: the best single way of asking | 39 | 25 | 64 |
+| the first reply that runs (best way of asking first) | 57 | 30 | 87 |
+| what most replies do | 57 | 31 | 88 |
+| a blind choice among those that run (expected) | | | 80 |
+| JEV, from the cells alone, nothing run | 51 | 23 | 74 |
+| **JEV, from the cells and what they show** | 70 | 32 | **102** |
+| the same, options in another order | 71 | 32 | 103 |
+| at least one reply is right (the most a pick can reach) | 76 | 36 | 112 |
+
+- **Running the replies does most of it** (64 to 87); **JEV adds 15 more** (20 won, 5 lost against the first that runs, p = 0.004), only 2 of them on the later tasks, where at most 6 were left to win.
+- **JEV has to see the result.** From the code alone it gets 74, worse than simply taking the first that runs.
+- **A choice mattered on 90 tasks.** Of the 72 with a right reply JEV found 62; blind, 40. On 75 tasks all that ran did the same (40 right); on 24 nothing ran.
+- **How sure JEV is says little:** right on 31 of 48 choices under 0.5, on 6 of 8 over 0.9. It cannot yet say "none of these".
+- **Cost a task:** about 6.6 s for the four replies, 0.3 s for the pick.
+- **Pressing and saving:** 17 to 20 of 48. Here they were run on a stand-in; in the app a try that presses or saves needs a dry run before it can be shown to JEV.
