@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 # Import name -> distribution name, where they differ.
 DIST = {"sklearn": "scikit-learn", "umap": "umap-learn", "websocket": "websocket-client",
-        "PIL": "pillow", "fitz": "pymupdf", "llama_cpp": "llama-cpp-python"}
+        "PIL": "pillow", "fitz": "pymupdf", "llama_cpp": "llama-cpp-python", "bs4": "beautifulsoup4"}
 # Pulled in by a declared dependency rather than imported in its own right.
 TRANSITIVE = {"pynndescent", "parso"}  # parso: jedi's
 # Sibling checkouts imported lazily (the activation-atlas repo), not distributions.

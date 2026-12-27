@@ -31,6 +31,21 @@ def store(cfg):
         yield st
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _library_as_it_was():
+    """The stand-in browser (`soup_control.World`) and the styles put their own names on the library; the next file's tests
+    get it back as it was (2026-12-27: test_gym_api failed after test_cell_hooks, and passed alone)."""
+    import domvec.fence_api as f
+    before = [(o, dict(vars(o))) for o in [f, *(v for v in vars(f).values() if isinstance(v, type) and v.__module__ == f.__name__)]]
+    yield
+    for o, had in before:
+        for name in [n for n in vars(o) if n not in had and not n.startswith("__")]:
+            delattr(o, name)
+        for name, v in had.items():
+            if vars(o).get(name) is not v and not name.startswith("__"):
+                setattr(o, name, v)
+
+
 def _plant_flags():
     """Every planted-defect flag (`PLANT_*` one-element lists) on a loaded domvec module or class."""
     out = []

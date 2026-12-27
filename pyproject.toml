@@ -41,6 +41,10 @@ obsidian = [
     "tiktoken>=0.5",
     "websocket-client>=1.6",
     "pandas>=2.0",
+    # page.find(xpath=...) and find(css=...) (domvec/parts.py)
+    "beautifulsoup4>=4.12",
+    "soupsieve>=2.4",
+    "lxml>=5.0",
     "pillow>=10.0",
     "pymupdf>=1.23",
     # `domvec/typegen.py` (the sidecar's /typegen): mined types are pydantic
