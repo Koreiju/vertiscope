@@ -144,7 +144,7 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
         if jev == "jev-small":  # beside the writer: nothing is swapped
             need(False)
             if not small:
-                small.append(sc._load(models.ROLES["jev"]["small"], SMALL_LAYERS, 4096))
+                small.append(sc._load(models.ROLES["jev"]["alt"], SMALL_LAYERS, 4096))
             return small[0]
         if holds != jev:
             llm.close()
@@ -314,7 +314,7 @@ def staging(ways=(0,)):
         t0 = time.time()
         got = do()
         return time.time() - t0, got
-    for file, layers in [(models.ROLES["jev"]["small"], n) for n in (0, -1)] + [(models.ROLES["jev"]["file"], n) for n in ways]:
+    for file, layers in [(models.ROLES["jev"]["alt"], n) for n in (0, -1)] + [(models.ROLES["jev"]["file"], n) for n in ways]:
         both, llm = [], None
         try:
             llm = sc._load(sc.MODELS["chat"], -1, 3072)

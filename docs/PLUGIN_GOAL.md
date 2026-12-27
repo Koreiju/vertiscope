@@ -9302,3 +9302,5 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 > I'm sure there are smaller JEV quantized models that fit with mistral 2B. Otherwise, we would pay more careful attention to staging on model's parameters immediately after another's so that switching back and forth can still happen in real-time
 
 > yes, download the 986 MB JEV model
+
+> yes, delete the 16.5 GB OpenJev-Q4_K_M.gguf

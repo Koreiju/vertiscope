@@ -72,8 +72,8 @@ ROLES: Dict[str, Dict[str, Any]] = {
     "long": {"file": "Meta-Llama-3.1-8B-Instruct-128k-Q4_0.gguf",
              "template": "<|start_header_id|>user<|end_header_id|>\n\n{msg}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n",
              "inputs": {"prompt": "str"}, "outputs": {"prose": "str", "code": "list[{lang, text, kg?}]"}},
-    "jev": {"file": "OpenJev-Flash-9B-Q4_K_M.gguf", "alt": "OpenJev-Q4_K_M.gguf",
-            "small": "Qwen2.5-1.5B-openjev-Q4_K_M.gguf",  # 986 MB: fits beside a 7B (PLUGIN_GOAL 320)
+    "jev": {"file": "OpenJev-Flash-9B-Q4_K_M.gguf",
+            "alt": "Qwen2.5-1.5B-openjev-Q4_K_M.gguf",  # 986 MB: fits beside a 7B (PLUGIN_GOAL 320)
             "inputs": {"state": "str", "questions": "dict[str, {type: choice|score|noul, instructions, criteria}]"},
             "outputs": {"answers": "dict[str, {option: probability}]"},
             # Runs through llama-cpp-python, NOT gpt4all: the answer is the
