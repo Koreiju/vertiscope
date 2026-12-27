@@ -1005,7 +1005,12 @@ def _hit(want, got):
         return got is not None and want.search(str(got)) is not None
     if isinstance(want, (list, tuple, set)):
         return any(_hit(w, got) for w in want)
-    return got is not None and _gym_re.search(str(want), str(got), _gym_re.I) is not None
+    if got is None:
+        return False
+    try:
+        return _gym_re.search(str(want), str(got), _gym_re.I) is not None
+    except _gym_re.error:  # words that are no pattern, such as "Lookup [edit": looked for as they stand
+        return str(want).lower() in str(got).lower()
 
 
 def _named(want, name):

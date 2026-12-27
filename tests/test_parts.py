@@ -106,3 +106,8 @@ def test_blocks_are_plain_python(site):
 
 def test_real_names_come_before_a_page_s_words(site):
     assert callable(site.page.find) and site.page.title == "Journals" and parts.slug("2016 Results") == "_2016_results" and parts.slug("Class") == "class_"
+
+
+def test_words_with_an_open_bracket_are_looked_for_as_they_stand(site):
+    assert f._hit("Lookup [edit", "Lookup [edit]") and not f._hit("Lookup [edit", "Insertion")
+    assert f._hit("^Tri", "Trie") and not f._hit("(", None)  # a pattern still is one

@@ -4,6 +4,7 @@ Each named agent is its own `agy acp` subprocess with one session (cwd = the pro
 Control is loopback HTTP, so a Claude Code session can talk to all of them from Bash:
 
     python scripts/agy_acp.py serve --cwd <project> --names a,b,c [--port 8899]
+                                                    (--names a=claude-opus-5-5-high,b=gemini-4-neon-xhigh picks the models)
     POST /prompt  {"name": "a", "text": "..."}     -> starts a turn (returns at once)
     GET  /log?name=a&since=0                        -> {"events": [...], "next": n, "busy": bool}
     GET  /status                                    -> per agent: session, busy, turns, last stop reason
@@ -31,7 +32,7 @@ AGY = os.environ.get("AGY") or str(Path.home() / "AppData" / "Local" / "agy" / "
 
 
 class Agent:
-    def __init__(self, name: str, cwd: str, decisions: list):
+    def __init__(self, name: str, cwd: str, decisions: list, model: str = ""):
         self.name, self.cwd, self.decisions = name, os.path.abspath(cwd), decisions
         self.proc = subprocess.Popen([AGY, "acp"], cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
@@ -51,6 +52,10 @@ class Agent:
         if "error" in got:
             raise RuntimeError("%s: session/new failed: %s" % (name, got["error"]))
         self.session = got["result"]["sessionId"]
+        if model:
+            got = self.call("session/set_model", {"sessionId": self.session, "modelId": model})
+            if "error" in got:
+                raise RuntimeError("%s: no model %s: %s" % (name, model, got["error"]))
 
     def _send(self, msg: dict) -> None:
         with self.lock:
@@ -135,7 +140,7 @@ def compact(events: list) -> list:
 
 def serve(cwd: str, names: list, port: int) -> None:
     decisions: list = []
-    agents = {n: Agent(n, cwd, decisions) for n in names}
+    agents = {n: Agent(n, cwd, decisions, model) for n, _, model in (x.partition("=") for x in names)}
 
     class H(BaseHTTPRequestHandler):
         def _json(self, code, body):
