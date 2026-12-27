@@ -78,7 +78,7 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C10 | the driving directions of a multimodal atlas (304) | dossier v3 | 2 | decided: drives measured; variance, drive and shared meaning are three things | `atlas/influence.py`, `spectrum_control.py`, `shared.py` |
 | C11 | the web code tool for a person and a small model (321) | dossier v3, 5 models; deep research, 2 | 1 | building: a comment's own words shown where they stand; scored against a wrong line | `cell_hooks.said`, `fused_cells --told` |
 | C12 | five-line tasks, notebooks that call each other, memory, self-change (321) | dossier v3, 4 models; deep research, 2 | 1 | open: first test is a past solution of at most 5 lines shown as an example | - |
-| C13 | unit and integration tests of the harness, and what 66 tasks can show (321) | deep research, 2 | 1 | open: order below | - |
+| C13 | unit and integration tests of the harness, and what 66 tasks can show (321) | deep research, 2, then DeepSeek | 1 | open: order below | `soup_control --luck` |
 
 ### Templates, and how they did
 
@@ -392,3 +392,7 @@ Asked: Opus 5.5, Gemini Neon, Hydrogen and Helium over ACP, and DeepSeek; then N
 - **C13, both agree:** results are compared task by task; "no difference found" is not "the same"; the sealed tasks are run once, for few questions. Worked out here: on 66 tasks a part that mends 10% and breaks none is seen 8 times in 10; one that mends 15% and breaks 3%, 6 or 7 times in 10.
   So the sealed run answers one question (everything together against soup alone); the parts switched off in turn are shown, and called undecided unless the gap is that large.
 - **To do first, cheap:** a right answer is run again on a slightly changed page, to catch answers right by luck; a chooser's options read backwards; text written into the cache against the same text read afresh.
+- **C13, DeepSeek:** kept: a test stays only if it alone catches a fault, or guards a fault we have had; five numbers for simplicity (kinds of extension, help shown against code written, interruptions a cell, steps outside the notebook, a person's
+  edits before accepting), kept in the run's log and never shown in the notebook. Corrected the other two: the "deterministic" build option of llama.cpp is an open proposal, not in the program.
+  Dropped: "reject an answer that changes when the page changes" is backwards; it must change with the page.
+- **Done from this:** right answers tried again on thinned pages. Of 116, 34 could be told; 1 did not read the page.
