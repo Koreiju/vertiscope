@@ -174,3 +174,17 @@ def test_the_answer_goes_into_the_note_and_the_writing_goes_on(world, monkeypatc
     cell, got = fc.advance(Typist("T", ["help(table)\ntable.columns"]), "T", "", ns, look=False, ask=True)
     assert cell == "help(table)\n" and got.startswith("100 rows")
     assert fc.advance(Typist("T", ["help(table)\ntable.columns"]), "T", "", ns, look=False) == ("help(table)\ntable.columns", None)  # planted: not answered
+
+
+def test_each_open_cell_keeps_its_own_browser(world):
+    """Planted: without `its`, a cell is offered the links of whatever page was opened last."""
+    from domvec.analytics import fused_cells as fc
+    jobs = []
+    for name in ("s_dinner", "s_numbers"):
+        ns = names(world, name)
+        jobs.append({"names": ns, "browser": (world.at, world.f.web._now)})
+    first = lambda ns: h.hook('site.find("Search")', ns)
+    assert "pioneerwoman" in fc.its(world, jobs[0])["site"].url and "iana" in fc.its(world, jobs[1])["site"].url
+    assert first(fc.its(world, jobs[0])) is None
+    fc.its(world, jobs[1])
+    assert first(jobs[0]["names"]) is not None

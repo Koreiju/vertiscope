@@ -3,7 +3,7 @@ library does not have, someone chooses among the few that exist, the choice is w
 cell is never run, begun again, or compared with another.
 
 Who chooses: `closest` word, `random` (the control: same lists, blind), the `model` itself (its own next tokens, limited
-to the list), `jev`. `none` is the same model with no hook. With `--outline` the opening cell shows what the page holds.
+to the list), `jev`, `jev-none` (JEV, which may also say none of these). `none` is the same model with no hook. With `--outline` the opening cell shows what the page holds.
 
 The two models do not fit on the GPU together, so the cells are written in rounds: all up to their next hook, then all
 the choices. A cell reads the same either way: nothing in it depends on another.
@@ -98,8 +98,16 @@ def choose(way, llm, job, options, near):
     before = job["text"] + job["cell"][:job["at"].start]
     if way == "model":
         return itself(llm, before, options)
+    if way == "jev-none":
+        options = dict(options, none="none of these: it stays as it was written")
     got = sc._ask(llm, before, "The cell goes on with %s, and there is no such %s. Which of these does its comment mean?" % (job["at"].said, job["at"].what), options)
-    return got["choice"]
+    return None if got["choice"] == "none" else got["choice"]
+
+
+def its(world, job):
+    """A cell's names, with its own browser standing where its opening cell left it: many cells are open at once."""
+    world.at, world.f.web._now = job["browser"]
+    return job["names"]
 
 
 def note(world, style):
@@ -138,26 +146,26 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
         if outline:
             opened = next((names[k] for k in ("page", "site", "table") if k in names and isinstance(names[k], (hooks._f.Tag, hooks._f._NamedBrowser))), None)
             shows += "\n" + hooks.outline(opened)
-        jobs.append({"task": i, "text": above + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows.rstrip(), comment), "names": names})
+        jobs.append({"task": i, "text": above + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows.rstrip(), comment), "names": names, "browser": (world.at, world.f.web._now)})
     t0 = time.time()
-    first = [advance(llm, j["text"], "", j["names"]) for j in jobs]  # the same for every way of choosing
+    first = [advance(llm, j["text"], "", its(world, j)) for j in jobs]  # the same for every way of choosing
     print("%sto the first hook: %d of %d cells stop, %.0f s" % (said, sum(c is not None for _, c in first), len(jobs), time.time() - t0), flush=True)
     for way in ways:
         t0, doing = time.time(), [dict(j, cell=c, at=at, chose=[], seconds=0.0) for j, (c, at) in zip(jobs, first)]
         if way == "none":
             for j in doing:
                 if j["at"]:
-                    j["cell"], j["at"] = advance(need(False), j["text"], j["cell"], j["names"], look=False)
+                    j["cell"], j["at"] = advance(need(False), j["text"], j["cell"], its(world, j), look=False)
         while any(j["at"] for j in doing):
             for j in (j for j in doing if j["at"]):
                 options, near = hooks.few(j["at"], sc.TASKS[j["task"]][2])
                 t1 = time.time()
-                pick = choose(way, need(way == "jev") if way in ("jev", "model") else None, j, options, near)
+                pick = choose(way, need(way != "model") if way in ("jev", "jev-none", "model") else None, j, options, near)
                 j["seconds"] += time.time() - t1
                 j["chose"].append({"said": j["at"].said, "what": j["at"].what, "of": list(options), "pick": pick})
                 j["go"] = hooks.write_in(j["cell"], j["at"], pick) if pick else j["cell"]
             for j in (j for j in doing if j["at"]):
-                j["cell"], j["at"] = advance(need(False), j["text"], j["go"], j["names"], look=len(j["chose"]) < MOST)
+                j["cell"], j["at"] = advance(need(False), j["text"], j["go"], its(world, j), look=len(j["chose"]) < MOST)
         out["arms"][said + way] = {"rows": [{"task": j["task"], "reply": j["cell"], "chose": j["chose"], "seconds": round(j["seconds"], 2)} for j in doing], "seconds": round(time.time() - t0, 1)}
         print("%s%s: %d choices, %.0f s" % (said, way, sum(len(j["chose"]) for j in doing), time.time() - t0), flush=True)
         save(out)  # a later way that stops takes nothing with it
@@ -239,7 +247,7 @@ def timing(layers=-1):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ways", nargs="+", default=["none", "closest", "random", "model", "jev"])
+    ap.add_argument("--ways", nargs="+", default=["none", "closest", "random", "model", "jev", "jev-none"])
     ap.add_argument("--outline", action="store_true")
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
