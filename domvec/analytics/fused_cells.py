@@ -256,11 +256,11 @@ def main(argv=None):
     ap.add_argument("--every", type=int, default=1, help="only each nth task")
     a = ap.parse_args(argv)
     if a.style:
-        return styled(a.style, range(0, len(sc.TASKS), a.every), a.way)
+        return styled(a.style, range(0, sc.THIRD, a.every), a.way)
     if a.discover:
         file = sc.OUT.parent / "fused_cells" / ("discover.outline.json" if a.outline else "discover.json")
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps(discover(range(0, len(sc.TASKS), a.every), a.outline), indent=1, ensure_ascii=False), encoding="utf-8")
+        file.write_text(json.dumps(discover(range(0, sc.THIRD, a.every), a.outline), indent=1, ensure_ascii=False), encoding="utf-8")
         sc.grade(file)
         for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
             print("%-34s right %3d of %d; %d cells ask" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"]), sum(bool(r["asks"]) for r in x["rows"])))
@@ -270,7 +270,7 @@ def main(argv=None):
         return 0
     file = sc.OUT.parent / "fused_cells" / ("outline.json" if a.outline else "plain.json")
     file.parent.mkdir(parents=True, exist_ok=True)
-    run(a.ways, range(0, len(sc.TASKS), a.every), a.outline, save=lambda out: file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8"))
+    run(a.ways, range(0, sc.THIRD, a.every), a.outline, save=lambda out: file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8"))
     sc.grade(file)
     got = json.loads(file.read_text(encoding="utf-8"))["arms"]
     base = {r["task"]: r["right"] for r in got.get(("outline, " if a.outline else "") + "none", {"rows": []})["rows"]}

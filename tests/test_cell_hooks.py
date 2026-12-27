@@ -89,7 +89,7 @@ def test_words_in_a_comment_or_a_plain_string_are_no_choice(world):
 def test_right_answers_never_fire(world):
     """The planted arm is the wrong name put into the same cells: those must fire."""
     fired, planted, asked = [], 0, 0
-    for i, (family, name, comment, _) in enumerate(sc.TASKS):
+    for i, (family, name, comment, _) in enumerate(sc.TASKS[:sc.THIRD]):
         ns = names(world, name)
         cell = sc.answer(i, "four") + "\n"
         if h.hook(cell, ns):

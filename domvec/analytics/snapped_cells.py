@@ -75,7 +75,7 @@ def main(argv=None):
         _share()
         return 0
     if a.gold:
-        rows = [(i, sc.answer(i, style)) for style in ("soup", "four") for i in range(len(sc.TASKS))]
+        rows = [(i, sc.answer(i, style)) for style in ("soup", "four") for i in range(sc.THIRD)]
         got = compare(rows, shuffled=a.shuffled, spelling=a.spelling)
         tell("the right answers", got, a.show)
         return 1 if any(r["was"] and not r["right"] for r in got) else 0

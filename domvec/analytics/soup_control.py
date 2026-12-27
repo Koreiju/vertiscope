@@ -385,9 +385,96 @@ TASKS += [
 ]
 
 
+#: 320, 11: the last test, on pages no task before it opened. Written and committed before any model saw one; run once.
+THIRD = len(TASKS)
+KINDLE = "https://www.amazon.com/Hegel-Phenomenology-Decoded-Maryana-Rights-ebook/dp/B0F1ZDB5XG/ref=sr_1_11?dib_tag=se&keywords=The+Phenomenology+of+Spirit+by+G.W.F.+Hegel&qid=1797572412&s=books&sr=1-11"
+WILL = "https://www.amazon.com/s?k=The+World+as+Will+and+Representation+by+Arthur+Schopenhauer&i=stripbooks"
+HUNDRED, EXAMPLES = "https://www.shortform.com/best-books/genre/best-philosophy-books-of-all-time", IANA + "help/example-domains"
+ABS, ECCV, PNAS = "https://arxiv.org/abs/", W + "European_Conference_on_Computer_Vision", W + "Proceedings_of_the_National_Academy_of_Sciences"
+NEURIPS = W + "Conference_on_Neural_Information_Processing_Systems"
+OPENINGS.update({
+    "pnas": ("page", PNAS), "ncomms": ("page", W + "Nature_Communications"), "nmat": ("page", W + "Nature_Materials"), "neurips": ("page", NEURIPS),
+    "iclr": ("page", W + "International_Conference_on_Learning_Representations"), "hundred": ("page", HUNDRED), "examples": ("page", EXAMPLES),
+    "law": ("page", W + "List_of_law_journals"), "humanities": ("page", W + "List_of_humanities_journals"), "economics": ("page", W + "List_of_economics_journals"),
+    "biology": ("page", W + "List_of_biology_journals"), "cachenet": ("page", ABS + "2007.01793"), "specter": ("page", ABS + "2612.23488"),
+    "will": ("page", WILL), "kindle": ("page", KINDLE),
+    "eccv": ("table", ECCV, 1), "genranks": ("table", W + "Nature_Genetics", 1), "nmatbox": ("table", W + "Nature_Materials", 0), "energybox": ("table", W + "Energy_(journal)", 0),
+    "s_pnas": ("site", PNAS), "s_neurips": ("site", NEURIPS), "s_eccv": ("site", ECCV), "s_examples": ("site", EXAMPLES), "s_specter": ("site", ABS + "2612.23488"),
+    "s_steering": ("site", ABS + "2604.19018"), "s_will": ("site", WILL), "s_hundred": ("site", HUNDRED),
+})
+TASKS += [
+    ("read", "pnas", "the paragraph about PNAS Nexus", 'page.find("p", string="PNAS Nexus").text'),
+    ("read", "pnas", "who was the first managing editor? show the paragraph", 'page.find("p", string="first managing editor").text'),
+    ("read", "pnas", "its h3 headings, all of them", '[h.text for h in page.find_all("h3")]'),
+    ("read", "ncomms", "the paragraph about random number generation", 'page.find("p", string="random number generation").text'),
+    ("read", "ncomms", "the paragraph that says who the founding editor was", 'page.find("p", string="Lesley Anson").text'),
+    ("read", "nmat", "the paragraph that mentions review articles", 'page.find("p", string="review articles").text'),
+    ("read", "neurips", "where was it held from 1987 until 2000? show the paragraph", 'page.find("p", string="From 1987 until 2000").text'),
+    ("read", "neurips", "the paragraph about the Breiman Lectureship", 'page.find("p", string="Breiman Lectureship to").text'),
+    ("read", "neurips", "how many h2 headings are there?", 'len(page.find_all("h2"))'),
+    ("read", "iclr", "the paragraph about open peer review", 'page.find("p", string="peer review").text'),
+    ("read", "hundred", "how many h2 headings does it have?", 'len(page.find_all("h2"))'),
+    ("read", "hundred", "the paragraph about the Ring of Gyges", 'page.find("p", string="Ring of Gyges").text'),
+    ("read", "hundred", "the paragraph with Snapchat in it", 'page.find("p", string="Snapchat").text'),
+    ("read", "examples", "the paragraph that mentions ICANN", 'page.find("p", string="ICANN").text'),
+    ("read", "examples", "the address behind Privacy Policy", 'page.find("a", string="Privacy Policy")["href"]'),
+    ("read", "law", "the list items with Human Rights in them", '[li.text for li in page.find_all("li", string="Human Rights")]'),
+    ("read", "humanities", "all the h2 headings", '[h.text for h in page.find_all("h2")]'),
+    ("read", "economics", "list items that start with Review of", '[li.text for li in page.find_all("li", string="^Review of")]'),
+    ("read", "biology", "how many list items have Biochemistry in them?", 'len(page.find_all("li", string="Biochemistry"))'),
+    ("read", "cachenet", "the abstract", 'page.find("blockquote").text'),
+    ("read", "specter", "where does the TeX Source link go?", 'page.find("a", string="TeX Source")["href"]'),
+    ("read", "will", "the headings with Volume in them", '[h.text for h in page.find_all("h2", string="Volume")]'),
+    ("read", "kindle", "the paragraph about the Master-Slave dialectic", 'page.find("p", string="Master-Slave").text'),
+    ("table", "eccv", "where was it in 2008?", ROWS + '    if cells[1].text == "2008":\n        print(cells[2].text)'),
+    ("table", "eccv", "the years it was in Germany", ROWS + '    if "Germany" in cells[2].text:\n        print(cells[1].text)'),
+    ("table", "eccv", "every location, in order", '[row.find_all("td")[2].text for row in table.find_all("tr")[1:]]'),
+    ("table", "eccv", "how many conferences are listed?", 'len(table.find_all("tr")) - 1'),
+    ("table", "eccv", "the location in the first row", 'table.find_all("tr")[1].find_all("td")[2].text'),
+    ("table", "eccv", "the locations of the conferences after 2015", '[row.find_all("td")[2].text for row in table.find_all("tr")[1:] if int(row.find_all("td")[1].text) > 2015]'),
+    ("table", "eccv", "the year it was in Dublin", ROWS + '    if "Dublin" in cells[2].text:\n        print(cells[1].text)'),
+    ("table", "genranks", "the percentile for Scopus", 'table.find("tr", string="Scopus").find_all("td")[3].text'),
+    ("table", "genranks", "the ranks for Genetics & Heredity", '[row.find_all("td")[2].text for row in table.find_all("tr") if "GENETICS & HEREDITY" in row.text]'),
+    ("table", "genranks", "all the sources", '[row.find_all("td")[0].text for row in table.find_all("tr")[1:]]'),
+    ("table", "genranks", "the lowest percentile", 'min(float(row.find_all("td")[3].text) for row in table.find_all("tr")[1:])'),
+    ("table", "nmatbox", "who publishes it?", 'table.find("tr", string="Publisher").find_all(["th", "td"])[-1].text'),
+    ("table", "nmatbox", "how often does it come out?", 'table.find("tr", string="Frequency").find_all(["th", "td"])[-1].text'),
+    ("table", "energybox", "the name of its editor", 'table.find("tr", string="Edited by").find_all(["th", "td"])[-1].text'),
+    ("table", "energybox", "the language", 'table.find("tr", string="Language").find_all(["th", "td"])[-1].text'),
+    ("part", "ncomms", "the first paragraph under Subjournals", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Subjournals")\nparts[at + 1].text'),
+    ("part", "neurips", "the first paragraph under Topics", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Topics")\nparts[at + 1].text'),
+    ("part", "nmat", "the first paragraph under Coverage", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Coverage")\nparts[at + 1].text'),
+    ("part", "hundred", "the heading that comes after Walden", 'heads = [h.text for h in page.find_all("h2")]\nheads[heads.index("Walden") + 1]'),
+    ("part", "humanities", "the heading right after Music", 'heads = [h.text for h in page.find_all("h2")]\nheads[heads.index("Music") + 1]'),
+    ("chain", "ncomms", "go to the article on Nature and show its h2 headings", '[h.text for h in soup("https://en.wikipedia.org/wiki/Nature_(journal)").find_all("h2")]'),
+    ("chain", "neurips", "open the International Conference on Machine Learning page and show its title", 'soup(page.find("a", string="^International Conference on Machine Learning")).title'),
+    ("chain", "iclr", "open the Conference on Neural Information Processing Systems page and list its h2 headings", '[h.text for h in soup(page.find("a", string="^Conference on Neural Information Processing Systems")).find_all("h2")]'),
+    ("chain", "biology", "open the list for Chemistry and show its title", 'soup(page.find("a", string="^Chemistry$")).title'),
+    ("chain", "examples", "follow the link Time Zone Database and list the h2 headings there", '[h.text for h in soup(page.find("a", string="^Time Zone Database$")).find_all("h2")]'),
+    ("act", "s_pnas", "search Wikipedia for coral reefs", 'site.fill("Search Wikipedia", "coral reefs")\nsite.click("Search")'),
+    ("act", "s_pnas", "type tides in the search box", 'site.fill("Search Wikipedia", "tides")'),
+    ("act", "s_neurips", "go to the page about Terrence Sejnowski", 'site.click("Terrence Sejnowski")'),
+    ("act", "s_neurips", "hide the main menu", 'site.click("Hide Main menu")'),
+    ("act", "s_eccv", "open the article International Conference on Computer Vision, then show its title", 'site.click("International Conference on Computer Vision")\nsite.page.title'),
+    ("act", "s_examples", "open the page of the Time Zone Database", 'site.click("Time Zone Database")'),
+    ("act", "s_examples", "go to Number Resources and show its title", 'site.click("Number Resources")\nsite.page.title'),
+    ("act", "s_specter", "open the menu", 'site.click("Open menu")'),
+    ("act", "s_specter", "type patent retrieval in the box for searching papers", 'site.fill("Search papers", "patent retrieval")'),
+    ("act", "s_specter", "show the related papers", 'site.click("Related Papers")'),
+    ("act", "s_steering", "get the BibTeX citation: press its export button", 'site.click("export BibTeX citation")'),
+    ("act", "s_steering", "go to the page of Julian Skifstad", 'site.click("Julian Skifstad")'),
+    ("act", "s_will", "search Amazon for Kant", 'site.fill("Search Amazon", "Kant")\nsite.click("Go")'),
+    ("act", "s_will", "go back to the top", 'site.click("Back to top")'),
+    ("act", "s_hundred", "toggle the navigation menu", 'site.click("Toggle navigation menu")'),
+    ("save", "eccv", "save the locations in research/eccv.md", 'places = [row.find_all("td")[2].text for row in table.find_all("tr")[1:]]\nego.note("research/eccv.md", "ECCV", places=places)'),
+    ("save", "humanities", "save the h2 headings in research/humanities.md", 'ego.note("research/humanities.md", "Humanities", headings=[h.text for h in page.find_all("h2")])'),
+    ("save", "genranks", "keep the sources in research/ranks.md", 'sources = [row.find_all("td")[0].text for row in table.find_all("tr")[1:]]\nego.note("research/ranks.md", "Ranks", sources=sources)'),
+]
+
+
 def batch(i):
-    """0 the tasks that shaped the library, 1 the later ones, 2 those written for the second try."""
-    return (i >= FIRST) + (i >= SECOND)
+    """0 the tasks that shaped the library, 1 the later ones, 2 those written for the second try, 3 the last test (320, 11)."""
+    return (i >= FIRST) + (i >= SECOND) + (i >= THIRD)
 
 
 #: The same answers in the four designs built on the control (317): columns and rows by name, `section`, `open`, the
@@ -1085,7 +1172,7 @@ def jev(layers, style="soup"):
 def report():
     from collections import Counter
     families = list(dict.fromkeys(t[0] for t in TASKS))
-    for part, among in (("the first tasks, which shaped it", range(FIRST)), ("the later tasks", range(FIRST, SECOND)), ("the second try's own tasks", range(SECOND, len(TASKS)))):
+    for part, among in (("the first tasks, which shaped it", range(FIRST)), ("the later tasks", range(FIRST, SECOND)), ("the second try's own tasks", range(SECOND, THIRD))):
         count = Counter(TASKS[i][0] for i in among)
         print("\n%-40s%8s" % (part, "all") + "".join("%10s" % ("%s/%d" % (f, count[f])) for f in families))
         for file in sorted(OUT.glob("*.json")):
@@ -1124,21 +1211,21 @@ def main(argv=None):
         file = OUT / (a.model + (".earlier" if a.earlier else "") + ".json")
         old = json.loads(file.read_text(encoding="utf-8")) if a.more else {"arms": {}}
         done = {r["task"] for x in old["arms"].values() for r in x["rows"]}
-        got = write(a.model, a.layers, tuple(EARLIER) if a.earlier else ("",), [i for i in range(len(TASKS)) if i not in done])
+        got = write(a.model, a.layers, tuple(EARLIER) if a.earlier else ("",), [i for i in range(THIRD) if i not in done])
         for arm, x in old["arms"].items():
             got["arms"][arm] = {"rows": x["rows"] + got["arms"][arm]["rows"], "seconds": x["seconds"] + got["arms"][arm]["seconds"]}
         file.write_text(json.dumps(got, indent=1, ensure_ascii=False), encoding="utf-8")
         grade(file)
     if a.second:
         file = OUT / ("chat.second.%s.json" % a.second)
-        file.write_text(json.dumps(second("chat", a.layers, range(1, SECOND, 3) if a.second == "old" else range(SECOND, len(TASKS))), indent=1, ensure_ascii=False), encoding="utf-8")
+        file.write_text(json.dumps(second("chat", a.layers, range(1, SECOND, 3) if a.second == "old" else range(SECOND, THIRD)), indent=1, ensure_ascii=False), encoding="utf-8")
         grade(file)
     if a.jev:
         (OUT / ("jev.json" if a.style in (None, "soup") else "jev.%s.json" % a.style)).write_text(json.dumps(jev(a.layers, a.style or "soup"), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.pick:
         file, out = OUT / "chat.second.new.json", {}
         for way in (None, *AFTER):  # this step's own tasks: the first tries alone, then with each kind of second try
-            got = pick(a.layers, among=range(SECOND, len(TASKS)), more=way and (file, way))
+            got = pick(a.layers, among=range(SECOND, THIRD), more=way and (file, way))
             out.update({"%s; %s" % (way or "first tries", arm): x for arm, x in got["arms"].items()})
         (OUT / "pick.new.json").write_text(json.dumps(dict(got, arms=out), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.grade:
