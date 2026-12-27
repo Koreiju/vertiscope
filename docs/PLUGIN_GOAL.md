@@ -9321,6 +9321,14 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 
 > please take a much larger perspective on our plans for our own harness coding and tasks for our research agents.
 
+> im focused mostly on the code auto-suggest, specialized models, unit and integration tests for these various facets, and research on extended IDE helpers, coding models, and other harness-level things in terms of how coding agents, code helpers, and humans interact with each other on the same unified notebook interface. I'm happy you noted some of our current notebook tasks to ground us as well.
+>
+> research agents as part of the harness means, in fact, harnessing *yourself* with ACP and deepseek. not to be confused with quantized agents, our code-tool designs, and so on. agents mean ACP and deepseek, but can also mean separately the quantized language models acting agentically in 5-line code tool calls. these are independent of each other. research from very large models informs our design of the harness, being the set of features in our obsidian jupyter notebook 'things' incuding fence-specific cell interfaces with code analogues.
+>
+> Part of our tests are on the syntax of our web code tools, partly on specialized models, partly on the IDE helpers and snap-style designs that we're researching for.
+
+(This corrects the reading given before it, in which the research agents worked inside the notebooks. Research agents: ACP and DeepSeek, used by the assistant to inform the design. Quantized agents: the small models in 5-line cells, part of what is designed.)
+
 ### 322 (2026-12-27): a model for each job, chained with the code tools and the helpers
 
 > We can also consider expanding our model-set and harnessing to accompany specialized models to each task as well, so the harness is sort of this chained workflow that integrates with the code-tools, as well as our snapping/IDE and various helpers themselves:

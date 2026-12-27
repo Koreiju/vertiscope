@@ -145,6 +145,14 @@ def line(i, comment, names, how):
     return "".join(l + "\n" for l in [hooks.said_line(comment, names[name], name, how == "code")] if l)
 
 
+def placed(above, code, shows, comment, fact, over=False):
+    """The note up to the cell to be written. A fact at the cursor is copied: the model writes more such lines (106 right to 65,
+    2026-12-27). `over` puts it where a page speaks, under the cell before, so that the model's own cell holds only the comment."""
+    if over and fact:
+        shows, fact = shows.rstrip() + "\n" + fact.removeprefix("# "), ""
+    return above + "```python\n%s\n```\n%s\n\n```python\n# %s\n%s" % (code, shows.rstrip(), comment, fact)
+
+
 def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: None, style="four", told=""):
     from .. import models
     world, jobs = sc.World(), []
@@ -171,7 +179,8 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
         if outline:
             opened = next((names[k] for k in ("page", "site", "table") if k in names and isinstance(names[k], (hooks._f.Tag, hooks._f._NamedBrowser))), None)
             shows += "\n" + hooks.outline(opened)
-        jobs.append({"task": i, "text": above + "```python\n%s\n```\n%s\n\n```python\n# %s\n%s" % (code, shows.rstrip(), comment, line(i, comment, names, told)), "names": names, "browser": (world.at, world.f.web._now)})
+        fact = line(i, comment, names, told.removesuffix("-above"))
+        jobs.append({"task": i, "text": placed(above, code, shows, comment, fact, told.endswith("-above")), "names": names, "browser": (world.at, world.f.web._now)})
     t0 = time.time()
     first = [advance(llm, j["text"], "", its(world, j)) for j in jobs]  # the same for every way of choosing
     print("%sto the first hook: %d of %d cells stop, %.0f s" % (said, sum(c is not None for _, c in first), len(jobs), time.time() - t0), flush=True)
@@ -368,7 +377,7 @@ def main(argv=None):
     ap.add_argument("--outline", action="store_true")
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
-    ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control)")
+    ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control); with -above, in the output over the cell")
     ap.add_argument("--timing", action="store_true")
     ap.add_argument("--staging", action="store_true", help="Mistral and JEV both loaded, or swapped: seconds a choice")
     ap.add_argument("--discover", action="store_true", help="help(x) and a bare name are answered while the model writes")

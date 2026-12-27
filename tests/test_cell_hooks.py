@@ -228,3 +228,11 @@ def test_a_comments_own_words_are_shown_where_they_stand(world):
     assert h.said("type trie in the search box", site) == {} and h.said("open the page about Trie", site)  # what is to be typed is not a place
     for comment in ("the second paragraph", "the text about zzyzx", "how many links are there?"):
         assert h.said_line(comment, page) == ""
+
+
+def test_a_fact_over_the_cell_leaves_the_cursor_to_the_model():
+    from domvec.analytics.fused_cells import placed
+    at_cursor, over = (placed("", "page", "Trie", "open Trie", '# "Trie": in a\n', where) for where in (False, True))
+    assert over.endswith('Trie\n"Trie": in a\n\n```python\n# open Trie\n')
+    assert at_cursor.endswith('# open Trie\n# "Trie": in a\n')  # planted: the place the model copied from
+    assert placed("", "page", "Trie", "open Trie", "", True) == placed("", "page", "Trie", "open Trie", "")

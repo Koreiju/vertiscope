@@ -55,7 +55,7 @@
 | 49 | 321: strong agy models (ACP) and DeepSeek asked about the web code tool, then five-line tasks and chained notebooks, then unit and integration tests; Hydrogen and Neon agents do deep research on each | 6 reviews of the web tool and 4 of notebooks read; 6 deep reports running; the one step all agree on (a comment's words shown where they stand) is built, its score is queued |
 | 50 | 321: commit and push; the README tells how the web tools serve as a backend | done: pushed 2026-12-27 |
 | 51 | 322: a specialized model for each job, chained with the code tools; world models listed as candidates | answered in chat; nothing downloaded. (1) code models against Mistral: queued behind the running scores. (2) mystery buttons counted: about 55 of 1,611 (322 in PLUGIN_GOAL), so WebWorld is skipped (user, 2026-12-27: "skip WebWorld, compare the code models against Mistral when they finish") |
-| 52 | 321: "a much larger perspective on our plans for our own harness coding and tasks for our research agents" | answered in chat; waits for the user's word on the order |
+| 52 | 321: "a much larger perspective on our plans for our own harness coding and tasks for our research agents" | corrected by the user: focus on auto-suggest, IDE helpers and snaps, specialized (coding) models, their unit and integration tests, and how models, helpers and people share one notebook; research agents are ACP and DeepSeek, used by the assistant; the small models in cells are separate |
 
 ## Rows
 
