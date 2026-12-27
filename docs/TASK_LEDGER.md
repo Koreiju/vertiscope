@@ -54,7 +54,7 @@
 | 48 | 320: one fused harness: the model writes, a hook fires where suggestions exist, JEV chooses, snaps fix, the changed text goes back into the model's cache; styles 11 to 13 out, 5 to 10, 14 to 16 in | open |
 | 49 | 321: strong agy models (ACP) and DeepSeek asked about the web code tool, then five-line tasks and chained notebooks, then unit and integration tests; Hydrogen and Neon agents do deep research on each | 6 reviews of the web tool and 4 of notebooks read; 6 deep reports running; the one step all agree on (a comment's words shown where they stand) is built, its score is queued |
 | 50 | 321: commit and push; the README tells how the web tools serve as a backend | done: pushed 2026-12-27 |
-| 51 | 322: a specialized model for each job, chained with the code tools; world models listed as candidates | answered in chat; nothing downloaded. (1) code models against Mistral: queued behind the running scores. (2) mystery buttons counted: about 55 of 1,611 (322 in PLUGIN_GOAL), so WebWorld is not worth its 5 GB for now |
+| 51 | 322: a specialized model for each job, chained with the code tools; world models listed as candidates | answered in chat; nothing downloaded. (1) code models against Mistral: queued behind the running scores. (2) mystery buttons counted: about 55 of 1,611 (322 in PLUGIN_GOAL), so WebWorld is skipped (user, 2026-12-27: "skip WebWorld, compare the code models against Mistral when they finish") |
 
 ## Rows
 
