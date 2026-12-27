@@ -33,7 +33,7 @@ import type { ForceNodeDelta } from "./forcetree";
 import type { CentralDiff } from "./types";
 import * as THREE from "three";
 import { BrowseCentroid } from "./browsecentroid";
-import { chunkFenceNote, chunkNoteState } from "./planecard";
+import { chunkFenceNote, ensureChunkNote, chunkNoteState } from "./planecard";
 import { UnitPointLayer, parseUnitId } from "./pbrglyphs";  // 260: PBR glyphs, material from the projector
 import { SplatLayer as AtlasLayer } from "./splatlayer";
 import { TileAtlas } from "./tileatlas";
@@ -8902,24 +8902,7 @@ export class GraphView extends ItemView {
   plantHoverBillboard = false;
   hoverPreviewStats: any = { shown: 0, notes_made: 0, tools: 0, left: 0 };
   async chunkNotePath(cid: string, fallback = ""): Promise<string> {
-    const folder = "domvec/chunks", path = `${folder}/${String(cid).replace(/[^\w.-]+/g, "_")}.md`;
-    const vault = this.app.vault;
-    if (!vault.getAbstractFileByPath(path)) {
-      if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
-      const pay: any = await this.chunkPayload(cid);
-      const body = (pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "") || fallback;
-      const title = mdTitle(String(pay?.lines?.[0]?.text || "")) || String(cid).slice(0, 16);
-      await vault.create(path, chunkFenceNote(String(cid), body, title, String(pay?.url || ""))).catch(() => undefined);
-      this.hoverPreviewStats.notes_made++;
-      // A note made this instant is not indexed yet, and the hover preview of an
-      // unindexed note opens nothing: wait (<= 1.5 s) for the metadata cache.
-      for (let i = 0; i < 30; i++) {
-        const f: any = vault.getAbstractFileByPath(path);
-        if (f && this.app.metadataCache.getFileCache(f)) break;
-        await new Promise((r) => window.setTimeout(r, 50));
-      }
-    }
-    return path;
+    return ensureChunkNote(this.app, cid, () => this.chunkPayload(cid), fallback, () => this.hoverPreviewStats.notes_made++);
   }
   /** 285 h: an atlas cell's own multimodal note -- its strongest samples of every kind (the
    *  picture crop with its patch outlined, the sentence, the recording), each linking to the web

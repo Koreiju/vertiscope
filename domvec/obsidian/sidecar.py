@@ -509,7 +509,7 @@ _CHECKPOINTING = [False]
 _SHUTTING = [False]
 
 
-def _checkpoint_due(size: int, now: float, last_write: float, last_request: float) -> bool:
+def _checkpoint_due(size: int, now: float, last_write: float, last_request: float, store: int = 0) -> bool:
     """Fold the WAL in now?
 
     Past the ceiling, always. Otherwise only with something to fold, and only
@@ -522,6 +522,10 @@ def _checkpoint_due(size: int, now: float, last_write: float, last_request: floa
     does not see.
     """
     if size >= _CHECKPOINT_CEILING:
+        return True
+    # 2026-12-26: folding a 30 MB log crashed Kuzu every time (a copy did the same, 2 or 4 GiB pool). A store under
+    # 4 GB folds in about a second (`store_growth.log`), so its log is folded at 1 MB, 20 s after the last write.
+    if 0 < store < 4 << 30 and size >= 1 << 20 and now - last_write >= 20 and not _PLANT_REQUEST_QUIET[0]:
         return True
     if size < _CHECKPOINT_MIN_WAL:
         return False
@@ -550,10 +554,11 @@ def _checkpoint_forever(workspace, stop) -> None:
             # its readers can run beside a write), so past a ceiling the WAL is
             # folded in even mid-session: reads pause for it, nothing fails.
             # Checked every second, so a two-second lull between polls is seen.
-            if not _checkpoint_due(size, time.time(), _LAST_WRITE[0], _LAST_REQUEST[0]):
+            db = Path(str(workspace.store.path))
+            if not _checkpoint_due(size, time.time(), _LAST_WRITE[0], _LAST_REQUEST[0],
+                                   db.stat().st_size if db.is_file() else 0):
                 continue
             _CHECKPOINTING[0] = True
-            db = Path(str(workspace.store.path))
             before = db.stat().st_size if db.exists() else 0
             try:
                 with _WORK_LOCK:
@@ -2762,7 +2767,10 @@ def search_payload(workspace, query: str, k: int = 8, *,
                 ego_load(workspace)
                 if where == "ego" and not _in_ego(stored):
                     continue
-                if where == "web" and stored.url in EGO["urls"]:
+                if where in ("web", "pages") and stored.url in EGO["urls"]:
+                    continue
+                # 312 e: `pages` is the saved web alone; `web` also holds the app's own tool and code pages.
+                if where == "pages" and _interface_of(str(stored.url), "") != "web chunk":
                     continue
             direct_ego_cid = (
                 where == "ego"
@@ -3112,7 +3120,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if not isinstance(ask, dict) or not ask:
                     self._send(400, {"ok": False, "error": "ask must be a non-empty object"})
                     return
-                self._send(200, _la.push(ask, float(body.get("timeout") or 20)))
+                self._send(200, _la.push(ask, float(body.get("timeout") or 20), str(body.get("note") or "")))
             else:
                 _la.answer(int(body.get("id") or 0), body.get("result") or {})
                 self._send(200, {"ok": True})
@@ -4197,7 +4205,7 @@ class _Handler(BaseHTTPRequestHandler):
                 from .. import code_intel as _ci
                 t0 = time.time()
                 out = _ci.handle(body, workspace=self.workspace, kernel_pool=self.kernel_pool,
-                                 labels=lambda: page_labels(self.workspace, str(BROWSER_STATE.get("url") or "")))
+                                 labels=lambda: page_labels(self.workspace, str(body.get("page") or BROWSER_STATE.get("url") or "")))
                 out["ms"] = round((time.time() - t0) * 1000, 2)
             except Exception as exc:                # noqa: BLE001
                 self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
@@ -4338,6 +4346,8 @@ class _Handler(BaseHTTPRequestHandler):
                         return
                 from .. import tool_cells as _tc
                 b_state = dict(BROWSER_STATE) if isinstance(globals().get("BROWSER_STATE"), dict) else {}
+                if body.get("url"):              # a named browser's page, not the one last used (312 e)
+                    b_state["url"] = str(body["url"])
                 s_last = dict(SHELL_LAST.get(next(iter(SHELL_LAST), ""), {})) if isinstance(globals().get("SHELL_LAST"), dict) and SHELL_LAST else {}
                 out = _tc.execute(
                     body,
@@ -7036,7 +7046,10 @@ class _Handler(BaseHTTPRequestHandler):
             _profile("page_map", {"url": url[-60:], "chunks": len(chunks),
                                   "addresses": len(rows), "nodes": len(nodes),
                                   "edges": len(edges), "ms": ms})
-            self._send(200, {"url": url, "chunks": chunks, "ms": ms,
+            # `lines=1` (312 e): the page's text in this one answer; a request a chunk took a cell 8 s on a long page.
+            want = (parse_qs(parts.query).get("lines") or [""])[0]
+            lines = {c: (chunk_payload(self.workspace, c) or {}).get("lines") or [] for c in chunks} if want else {}
+            self._send(200, {"url": url, "chunks": chunks, "ms": ms, **({"lines": lines} if want else {}),
                              "nodes": nodes + ([page_node] if page_node else []),
                              "edges": edges})
             return

@@ -321,3 +321,19 @@ def test_a_non_python_language_is_refused_by_name(ws):
         assert code == 400 and "bash" in body["error"], body
     finally:
         _stop(server)
+
+
+def test_printed_page_elements_come_out_as_markdown_in_order(pool):
+    """312 e: print() of soup shows it; what else was printed keeps its place around it."""
+    boot = """import domvec.fence_api as f
+f._domvec_get = lambda path, missing=None: ({"chunks": {"c": ["/html"]}} if path.startswith("/page_map") else
+    {"lines": [{"text": "[A](/a)", "key": "u|/html/p[1]/a[1]|h"}, {"text": "[B](/b)", "key": "u|/html/p[2]/a[1]|h"}]})
+f.Database = None
+page, print = f.Page("https://a.test/"), f._print"""
+    assert pool.run("n.md", boot)["ok"]
+    got = pool.run("n.md", "print('before', 1)\nprint('one:', page.find('a'))\nprint(set(page.find_all('a')[:1]))\nprint('after')")
+    F = "`" * 4
+    assert got["ok"], got["error"]
+    assert got["markdown"] == ("%stext\nbefore 1\none:\n%s\n\n[A](https://a.test/a)\n\n1. [A](https://a.test/a)\n\n%stext\nafter\n%s" % (F, F, F, F))
+    plain = pool.run("n.md", "print('x', [1])\n[2]")
+    assert plain["markdown"] is None and plain["stdout"] == "x [1]\n" and plain["value"] == "[2]"

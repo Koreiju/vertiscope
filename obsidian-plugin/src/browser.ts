@@ -3923,16 +3923,20 @@ export class BrowserView extends ItemView {
    * makes that an A/B on one page in one session rather than a comparison
    * between two numbers recorded on different days by different code.
    */
-  async scan(opts: { fixed?: boolean } = {}): Promise<void> {
+  async scan(opts: { fixed?: boolean } = {}): Promise<string> {
     const wv = this.webview;
-    if (!wv) return;
-    const url = wv.getURL();
-    if (!url || url === "about:blank") { this.say("nothing to scan"); return; }
+    if (!wv) return "no page";
+    const fail = (why: string) => { this.say(why); return why; };
+    // Under the name the stream saves it by: a page that renames itself once open (a Wikipedia redirect) was scanned
+    // as a page of its own, whose first half the store had under the other name, and refused.
+    this.noteShown(String(wv.getURL() || ""));
+    const url = this.currentPage();
+    if (!url || url === "about:blank") return fail("nothing to scan");
 
     if (!BrowserView.sensorSource) {
       this.say("fetching the sensor…");
       const got = await this.sidecar.sensor();
-      if (!got || !got.source) { this.say("no sensor from the sidecar"); return; }
+      if (!got || !got.source) return fail("no sensor from the sidecar");
       BrowserView.sensorSource = got.source;
     }
 
@@ -3951,10 +3955,9 @@ export class BrowserView extends ItemView {
         return typeof h.drain === "function";
       })()`);
     } catch (e) {
-      this.say(`the sensor did not run: ${String(e).slice(0, 120)}`);
-      return;
+      return fail(`the sensor did not run: ${String(e).slice(0, 120)}`);
     }
-    if (!booted) { this.say("the sensor installed no drain handle"); return; }
+    if (!booted) return fail("the sensor installed no drain handle");
 
     // Several passes, scrolling between them, because a page that loads on
     // scroll has not finished being itself when it first paints. Scrolling
@@ -3988,20 +3991,22 @@ export class BrowserView extends ItemView {
         steps.push(Math.round(step * 100) / 100);
         await new Promise((r) => setTimeout(r, pause));
       }
+      const streamed = await this.streamStored();
       let payload: any = null;
       try {
         payload = await wv.executeJavaScript(
           `window[${JSON.stringify(HANDLE)}].drain()`);
       } catch (e) {
-        this.say(`drain ${passes} failed: ${String(e).slice(0, 100)}`);
-        return;
+        return fail(`drain ${passes} failed: ${String(e).slice(0, 100)}`);
       }
       const reply = await this.sidecar.capture(
         url, { payload, title: this.webview?.getTitle() || "" });
       if (!reply || reply.error) {
-        if (reply && (reply as any).resync && !this.plant.has("no-resync")) { this.onRefused(url); return; }
-        this.say(`capture failed: ${reply ? reply.error : "no reply"}`);
-        return;
+        if (reply && (reply as any).resync && !this.plant.has("no-resync")) {
+          await this.resyncSensor();     // the page scanned is the one shown, whatever address it now gives itself
+          return "the sidecar wants the page again";
+        }
+        return fail(`capture failed: ${reply ? reply.error : "no reply"}`);
       }
       const dirty = reply.dirty || 0;
       total += dirty;
@@ -4020,7 +4025,7 @@ export class BrowserView extends ItemView {
           ? SCROLL_STEP
           : Math.min(step * 1.5, SCROLL_STEP_MAX);
       }
-      quiet = dirty ? 0 : quiet + 1;
+      quiet = dirty || streamed ? 0 : quiet + 1;
 
       this.say(`pass ${passes}: ${reply.addresses} addresses, ` +
                `${dirty} rewritten, ${reply.ms} ms, next in ${pause} ms`);
@@ -4046,19 +4051,34 @@ export class BrowserView extends ItemView {
         ? Math.round(pauses.reduce((a, b) => a + b, 0) / pauses.length) : 0,
     };
 
+    await this.streamStored();
+    if (this.captureQueue.some((j) => !j.settle) && !this.plant.has("scan-no-wait")) return fail("the page is still being saved");
     // One complete write from the settled trie. The per-drain writes are
     // deltas and never retire a chunk that re-partitioning replaced.
     const done = await this.sidecar.capture(url, {
       settle: true, title: wv.getTitle() || "" });
     if (!done || done.error) {
-      this.say(`settle failed: ${done ? done.error : "no reply"}`);
-      return;
+      return fail(`settle failed: ${done ? done.error : "no reply"}`);
     }
     this.noteDiff(done.diff);
     this.say(`scanned · ${done.addresses} addresses · ${done.chunks} chunks ` +
              `· ${total} rewrites over ${passes + 1} passes ` +
              `· ${(elapsedMs / 1000).toFixed(1)}s` +
              (this.lastScan.settled ? " · settled" : " · capped"));
+    return "";
+  }
+
+  /**
+   * Wait until the stream's own drains of this page are stored; true when there were any. The sensor pushes to
+   * the stream while a scan runs, so a scan could find nothing left to read, call the page finished, and hand a
+   * cell a page of which most still waited in the queue (2026-12-26: 215 of 743 links). Planted `scan-no-wait`.
+   */
+  private async streamStored(): Promise<boolean> {
+    if (this.plant.has("scan-no-wait")) return false;
+    const held = () => this.capturing || this.captureQueue.some((j) => !j.settle);
+    const had = held();
+    for (const t0 = Date.now(); held() && Date.now() - t0 < 40000;) await new Promise((r) => setTimeout(r, 50));
+    return had;
   }
 
   private say(text: string): void {

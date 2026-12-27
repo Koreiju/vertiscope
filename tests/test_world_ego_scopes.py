@@ -11,8 +11,8 @@ def test_world_and_ego_search_their_own_side(monkeypatch):
             return [{"cid": where}]
     monkeypatch.setattr(fa, "Database", DB(), raising=False)
     monkeypatch.setattr(fa, "_domvec_get", lambda path, missing=None: missing)
-    assert fa.world.search("x")[0]["cid"] == "web" and fa.ego.search("x")[0]["cid"] == "ego"
-    assert seen == ["web", "ego"]
+    assert fa.world.search("x")[0]["cid"] == "pages" and fa.ego.search("x")[0]["cid"] == "ego"
+    assert seen == ["pages", "ego"]   # 312 e: the saved web alone, not the app's own tool pages
 
 
 def test_pages_split_and_ego_still_callable(monkeypatch):

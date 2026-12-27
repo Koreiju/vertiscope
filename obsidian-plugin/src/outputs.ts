@@ -128,13 +128,14 @@ export interface CellResult {
  * output block means "never run" and a reader needs to tell that from "ran, said
  * nothing".
  */
-export function renderOutput(result: CellResult, hash: string, opened: string[] = []): string[] {
+export function renderOutput(result: CellResult, hash: string, opened: Array<string | Opened> = []): string[] {
   const parts: string[] = [];
-  if (result.stdout && result.stdout.trim()) parts.push(result.stdout.replace(/\n+$/, ""));
+  const md = result.error ? "" : (result.markdown || "").trim();
+  if (!md && result.stdout && result.stdout.trim()) parts.push(  // `markdown` holds what was printed too, in order (312 e)
+    result.stdout.replace(/\n+$/, ""));
   if (result.stderr && result.stderr.trim()) parts.push(result.stderr.replace(/\n+$/, ""));
   if (result.error) parts.push(result.error.replace(/\n+$/, ""));
-  else if (result.value && !result.markdown) parts.push(result.value);
-  const md = result.error ? "" : (result.markdown || "").trim();
+  else if (result.value && !md) parts.push(result.value);
 
   const status = result.error ? "error" : "ok";
   // `format`: `markdown` when the value is a piece of a page, so its links are
@@ -149,11 +150,14 @@ export function renderOutput(result: CellResult, hash: string, opened: string[] 
   // 277: pages the cell opened are produced as an interactive fence, not a line of text --
   // the last one live (```browser, its url on line 1), any earlier ones as links above it.
   const live: string[] = [];
-  const pages = Array.from(new Set(opened.filter((u) => /^https?:/i.test(u))));
-  if (pages.length) {
-    if (pages.length > 1) live.push(pages.slice(0, -1).map((u) => `[${u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}](${u})`).join(" · "));
-    live.push("```browser", pages[pages.length - 1], "```");
+  const by = new Map<string, string[]>();   // each browser's pages: a named one keeps a fence of its own (312 e)
+  for (const o of opened) {
+    const { url, name = "" } = typeof o === "string" ? { url: o } as Opened : o;
+    if (/^https?:/i.test(url)) by.set(name, [...(by.get(name) || []).filter((u) => u !== url), url]);
   }
+  const earlier = Array.from(by.values()).flatMap((pages) => pages.slice(0, -1));
+  if (earlier.length) live.push(earlier.map((u) => `[${u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}](${u})`).join(" · "));
+  for (const [name, pages] of by) live.push(...browserBlock(pages[pages.length - 1], name));
   if (md) live.unshift("", ...md.split("\n"), "");
   if (!parts.length) return [head, ...live, "<!-- /nb-output -->"];
 
@@ -223,7 +227,8 @@ export function markdownOutputs(lines: string[]): Array<{ openLine: number; from
       let from = i + 1, to = close - 1;
       const printed = /^(`{4,})text$/.exec(lines[from] || "");
       if (printed) { do from++; while (from < close && lines[from] !== printed[1]); from++; }
-      if (lines[close - 3] === "```browser") to = close - 4;
+      const live = lines.indexOf("```browser", from);
+      if (live >= 0 && live < close) to = live - 1;
       if (to >= from && lines.slice(from, to + 1).some((l) => l.trim())) {
         out.push({ openLine: i, from, to, view: attrs.view === "full" || attrs.view === "hidden" ? attrs.view : "window" });
       }
@@ -233,27 +238,49 @@ export function markdownOutputs(lines: string[]): Array<{ openLine: number; from
   return out;
 }
 
-/** 312 d: the ```browser fence that shows what the cell closing at `closeLine` does: the first one
- *  below it, before the next python cell. Its opening line, or -1. */
-export function browserUnder(lines: string[], closeLine: number): number {
-  for (let i = closeLine + 1; i < lines.length; i++) {
-    if (/^`{3,}(py|python)\b/.test(lines[i])) return -1;
-    if (/^`{3,}browser\s*$/.test(lines[i])) return i;
+/** A page a cell opened, and the named browser it opened in ("" or none: the note's own). */
+export interface Opened { url: string; name?: string }
+
+/** A ```browser fence: its page, then the name of its browser when it has one. */
+export function browserBlock(url: string, name = ""): string[] {
+  return ["```browser", url, ...(name ? ["name: " + name] : []), "```"];
+}
+
+/** Every ```browser fence of a note, with its page and its browser's name. */
+export function browserFences(lines: string[]): Array<{ line: number; url: string; name: string }> {
+  const out: Array<{ line: number; url: string; name: string }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^`{3,}browser\s*$/.test(lines[i])) continue;
+    out.push({ line: i, url: (lines[i + 1] || "").trim(), name: /^name:\s*(.+?)\s*$/.exec(lines[i + 2] || "")?.[1] || "" });
   }
-  return -1;
+  return out;
+}
+
+/** 312 d: the browser that shows what the cell closing at `closeLine` does: the first of that name below
+ *  it, before the next python cell. Its opening line, or -1. */
+export function browserUnder(lines: string[], closeLine: number, name = ""): number {
+  const next = lines.findIndex((l, i) => i > closeLine && /^`{3,}(py|python)\b/.test(l));
+  return browserFences(lines).find((f) => f.name === name && f.line > closeLine && (next < 0 || f.line < next))?.line ?? -1;
 }
 
 /** 312 d: the note with a browser under that cell on `url`, so a running cell's first page is seen as it
  *  opens. In the cell's own output (a new one, `status=running`, when it has none); the run's output
  *  replaces it. */
-export function withBrowser(text: string, closeLine: number, url: string): string {
+export function withBrowser(text: string, closeLine: number, url: string, name = ""): string {
   const lines = text.split("\n");
-  if (browserUnder(lines, closeLine) >= 0) return text;
-  const fence = ["```browser", url, "```"];
+  if (browserUnder(lines, closeLine, name) >= 0) return text;
+  const fence = browserBlock(url, name);
   let at = closeLine + 1;
   while (at < lines.length && !lines[at].trim()) at++;
   const end = /^<!-- nb-output /.test(lines[at] || "") ? lines.indexOf("<!-- /nb-output -->", at) : -1;
   if (end >= 0) lines.splice(end, 0, ...fence);
   else lines.splice(closeLine + 1, 0, "<!-- nb-output hash=running count=0 status=running format=text -->", ...fence, "<!-- /nb-output -->");
+  return lines.join("\n");
+}
+
+/** 312 e: the note with the named browser's fence on the page it now shows. */
+export function withBrowserPage(text: string, name: string, url: string): string {
+  const lines = text.split("\n"), f = browserFences(lines).find((x) => x.name === name);
+  if (f && url) lines[f.line + 1] = url;
   return lines.join("\n");
 }

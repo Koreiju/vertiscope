@@ -19,7 +19,7 @@ def fake_get(path, missing=None):
 def test_tree_find_attrs_and_act(monkeypatch):
     monkeypatch.setattr(f, "_domvec_get", fake_get)
     acts = []
-    monkeypatch.setattr(f, "_domvec_live", lambda ask, timeout=20: acts.append(ask) or {"ok": True})
+    monkeypatch.setattr(f, "_domvec_live", lambda ask, timeout=20, browser=None: acts.append(ask) or {"ok": True})
     p = f.Page(U)
     assert p.find("h1").text == "Cookies"
     a = p.find("a", href="recipes")
@@ -90,11 +90,11 @@ def test_an_element_stands_for_the_address_its_link_leads_to(monkeypatch):
 def test_results_show_as_markdown_and_other_lists_as_before(monkeypatch):
     store(monkeypatch, "https://html.duckduckgo.com/html/?q=q", SEARCH)
     got = f._Scope("web").web("q")
-    md = f._md_list(got)
+    md = f._as_md(got)
     assert md.startswith("1. [Journals - DOAJ](https://doaj.test/)\n   [doaj.test]") and "\n2. [Databases [Update 2026] - Paper](https://p.test/x_(y))" in md
-    assert f._md_list(["https://doaj.test/"]) is None and f._md_list([]) is None and f._md_list([got[0], 3]) is None
+    assert f._as_md(["https://doaj.test/"]) is None and f._as_md([]) is None and f._as_md([got[0], 3]) is None
     store(monkeypatch, U, {"c": [("/html/pre", "```"), ("/html/a", "[x](/x)")]})
-    assert f._md_list([f.Page(U)]) is None  # a fence would end the note's own output
+    assert f._as_md([f.Page(U)]).startswith("1. ")  # shown whatever is in it: see the next test
 
 
 def test_every_link_is_an_element_with_its_address(monkeypatch):
@@ -130,7 +130,7 @@ def test_a_note_with_words_above_its_first_heading_is_read_whole(monkeypatch):
 def test_a_shown_list_leaves_out_pictures_with_no_words(monkeypatch):
     store(monkeypatch, U, {"a": [("/html/body/div/a", "[T](/t)"), ("/html/body/div/img", "![](/i.ico)"), ("/html/body/p/img", "![](/p.png)")]})
     div, p = f.Page(U).find("div"), f.Page(U).find("p")
-    assert "![]" in div.md and f._md_list([div]) == "1. [T](https://x.test/t)" and f._md_list([p]) == "1. ![](https://x.test/p.png)"
+    assert "![]" in div.md and f._as_md([div]) == "1. [T](https://x.test/t)" and f._as_md([p]) == "1. ![](https://x.test/p.png)"
 
 
 import os, pytest
@@ -185,7 +185,7 @@ def test_a_search_of_saved_pages_gives_elements(monkeypatch):
     assert isinstance(r, f.Tag) and (r["cid"], r["url"], r["text"]) == ("c1", u, "Journals")
     assert r.find("a")["href"] == "https://a.test/j" and f._url(r) == u and f._url(r.find("a")) == "https://a.test/j"
     assert gone.text == "left the store"
-    assert "from <https://a.test/>" in f._md_list([r])
+    assert "from <https://a.test/>" in f._as_md([r])
     assert not any(p.startswith("/page_map") for p in asked)      # one read per result, not its whole page
     assert "Elsewhere" in r.parent.text                           # climbing out reads the rest
 
@@ -285,4 +285,99 @@ def test_a_windows_note_keeps_its_line_ends(monkeypatch, tmp_path):
 def test_a_shown_note_section_does_not_end_the_output_block(monkeypatch, tmp_path):
     a_note(monkeypatch, tmp_path)
     note = f.soup("n.md")
-    assert note.find("section")._repr_markdown_() is None and note.find("table")._repr_markdown_().startswith("| name")
+    shown = note.find("section")._repr_markdown_()
+    assert "<!--" not in shown and "```python" not in shown and "```text\nx = 1\n```" in shown  # read, not run
+    assert note.find("table")._repr_markdown_().startswith("| name")
+
+
+# -- 312 e: browsers are objects with names
+
+def named(monkeypatch, answer=None):
+    asks = []
+
+    def live(ask, timeout=20, browser=None):
+        asks.append(ask)
+        return (answer or (lambda a: {"ok": True, "url": a.get("go") or a["browser"]["url"]}))(ask)
+    monkeypatch.setattr(f, "_domvec_live", live)
+    monkeypatch.setattr(f, "BASE", "http://x", raising=False)
+    return f._Web(), asks
+
+
+def test_a_browser_is_named_after_its_variable_and_keeps_its_own_page(monkeypatch):
+    web, asks = named(monkeypatch)
+    doaj = web.browser("https://doaj.test/")
+    papers = web.browser("https://p.test/")
+    assert (doaj.name, papers.name) == ("doaj", "papers") and set(web.browsers) == {"doaj", "papers"}
+    assert [(a["go"], a["browser"]["name"]) for a in asks] == [("https://doaj.test/", "doaj"), ("https://p.test/", "papers")]
+    assert doaj.url == "https://doaj.test/" and papers.url == "https://p.test/"   # one's page is not the other's
+    assert web["doaj"] is doaj and web.browser(name="doaj") is doaj               # the same name is the same browser
+
+
+def test_what_is_clicked_on_its_page_is_clicked_in_that_browser(monkeypatch):
+    store(monkeypatch, "https://doaj.test/", {"c": [("/html/body/a[1]", "[Journals](/j)")]})
+    real = f._domvec_live
+    web, asks = named(monkeypatch)
+    sent = []
+    monkeypatch.setattr(f._NamedBrowser, "_live", lambda self, ask, timeout=20: sent.append((self.name, ask)) or {"ok": True})
+    doaj = web.browser(name="doaj")
+    doaj._at = "https://doaj.test/"
+    page = doaj.page
+    monkeypatch.setattr(f, "_domvec_live", real)
+    monkeypatch.setattr(page.find("a"), "_control", lambda: "k")
+    page.find("a").click()
+    assert sent[-1] == ("doaj", {"act": {"address": "k", "value": None}})
+
+
+def test_a_named_browser_that_could_not_act_says_so(monkeypatch):
+    import pytest
+    web, _ = named(monkeypatch, lambda a: {"ok": False, "error": "no browser named doaj is open"})
+    with pytest.raises(RuntimeError, match="doaj"):
+        web.browser("https://doaj.test/", name="doaj")
+    with pytest.raises(KeyError):
+        web["never"]
+
+
+def test_a_table_row_has_its_cells_in_either_wording(monkeypatch):
+    """312 e: a row far from its table's head is stored as `Name: value · ...`; soup reads it as the row it is."""
+    T = "/html/body/table/tbody/tr[%d]/%s/text()[1]"
+    rows = [(T % (1, "th"), "|  | Publication | h5 |"), (T % (2, "td"), "| 1. | Nature | [490](/v?n=1) |"),
+            (T % (9, "td"), "8. · Publication: Cell · Reports · h5: [301](/v?n=8)"), ("/html/body/p/text()[1]", "A · note: here")]
+    store(monkeypatch, U, {"c1": rows})
+    p = f.Page(U)
+    got = [[c.text for c in r.find_all(["td", "th"])] for r in p.find_all("tr")]
+    assert got == [["", "Publication", "h5"], ["1.", "Nature", "490"], ["8.", "Cell · Reports", "301"]]
+    assert p.find_all("td")[-1]["href"] == "https://x.test/v?n=8" and p.find("p").text == "A · note: here"
+    assert p.find("table").md.splitlines()[-1].startswith("| 8. | Cell · Reports | [301]")
+    monkeypatch.setattr(f, "_cells", lambda text, names: ())      # planted: the line stays one cell
+    assert len(f.Page(U).find_all("tr")[1].find_all("td")) == 1
+
+
+def test_rows_of_elements_show_as_a_table_with_links_to_their_chunks(monkeypatch):
+    """312 e: the journal index. Rows with no page element in them stay the plain list they are."""
+    store(monkeypatch, U, {"c1": [("/html/body/p/text()[1]", "A | b"), ("/html/body/a/text()[1]", "[Site](/s)")]})
+    p = f.Page(U)
+    got = f._as_md([{"Name": "x", "About": p.find("p"), "Saved": p.find("p").saved}, {"Name": "y", "Site": p.find("a")}]).split("\n")
+    assert got == ["| Name | About | Saved | Site |", "| --- | --- | --- | --- |",
+                   "| x | A \\| b | [[domvec/chunks/c1\\|saved text]] |  |", "| y |  |  | [Site](https://x.test/s) |"]
+    assert f._as_md([{"Name": "x"}]) is None and f._as_md([{"a": p.find("p")}, 3]) is None
+
+
+def test_a_paragraph_reads_in_page_order(monkeypatch):
+    """312 e: Wikipedia's "is a British weekly ___ publishing": the words that are links came after the sentence."""
+    P = "/html/body/p"
+    store(monkeypatch, U, {"c1": [(P + "/b/text()[1]", "Nature"), (P + "/text()[1]", "is a"), (P + "/a", "[weekly journal](/w)"), (P + "/text()[2]", "of science.")]})
+    p = f.Page(U).find("p")
+    assert p.get_text(" ") == "Nature is a weekly journal of science."
+    assert p.md.split("\n")[2] == "[weekly journal](https://x.test/w)"
+    p.page._nth.clear()                                # planted: no page order
+    assert p.get_text(" ") != "Nature is a weekly journal of science."
+
+
+def test_a_link_reads_as_the_page_shows_it():
+    """312 e: a wiki's tooltip is the page's name, kept in front of the words shown."""
+    W = "https://en.wikipedia.org/wiki/"
+    for words, at, shown in [("Impact factor impact factors", "Impact_factor", "impact factors"), ("Nature (journal) Nature", "Nature_(journal)", "Nature"),
+                             ("Princess of Asturias Awards Prince of Asturias Award", "Princess_of_Asturias_Awards", "Prince of Asturias Award"),
+                             ("Bora Bora", "Bora_Bora", "Bora Bora"), ("Nature Communications", "Nature", "Nature Communications"),
+                             ("Journals directory", "journals/", "Journals directory"), ("[ 1 ]", "Nature#cite-1", "[ 1 ]"), ("Site", "", "Site")]:
+        assert f._plain("[%s](%s%s)" % (words, W, at)) == shown

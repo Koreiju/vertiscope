@@ -9013,3 +9013,15 @@ terms: read only; a result is the largest element around a link that leads nowhe
 With a picture of the graph's buttons "sound off", "umap", "chunks", "panels: fly-to":
 
 > let's keep these as default settings
+
+### 312 e (2026-12-26): printing soup is showing it; browsers as named objects; the journal index
+
+> You misinterpret how and what I mean by melding notebooks with beautifulsoup. this is so that we *dont* need to call duplicative "render to notebook". This is more about how, if I print a soup object or a set of soup objects in the python code cell, it should auto-format and render as its markdown equivalent in the terminal output.
+
+> yes, commit it all, then add the journal index cells.
+
+> On the "Good to know"
+> * `world.search` sometimes returns domvec's own tool pages alongside your saved web pages. I left that alone: likely means retrieval algorithm needs improvements
+> * If a notebook isn't on screen, its code still uses whichever browser you used last: web browsers should be instantiated as named objects rather than a "web" module, perhaps `web` can help manage and navigated `browser` instances across notebook cells with instantiated browser objects, each with their own variable name in the shared namespace of the notebooks. could also extend this for auto-suggest's treatment and suggesting vars and objects in the namespace
+
+**Measured, not yet changed (search).** Tool pages are out of `world.search`. Of 31 journals, each asked for by its own description with its name removed, the right page comes first for 9 and is in the first five for 18. Cause: `search.content_share` counts a link standing inside a sentence as menu clutter, so Wikipedia's opening paragraphs score 0.09 to 0.52 and lose up to 90% of their score. Counting links in mid-sentence as text gives 25 first and 29 in the first five, but that rule also lifts some "See also" lists. A rule read from the trie (a link whose block element also holds text) is the candidate; it needs a test on menu-heavy pages first, because item 59 asked for boilerplate to be excluded. The 31 questions are drawn from paragraphs, so they cannot by themselves show what the factor is good for.

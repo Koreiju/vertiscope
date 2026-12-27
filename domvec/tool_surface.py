@@ -125,7 +125,8 @@ def kernel_stubs() -> str:
         body = [stub(b, name) for b in cls.body if isinstance(b, ast.FunctionDef) and not b.name.startswith("_")]
         # attributes set in __init__: their names, for the dot
         body += ["%s = None" % a for a in sorted(_init_attrs(cls)) if a not in {b.name for b in cls.body if isinstance(b, ast.FunctionDef)}]
-        text = "\n".join(["class %s:" % name, repr(doc), *body])
+        bases = [b.id for b in cls.bases if isinstance(b, ast.Name) and b.id in classes]   # what it inherits is suggested too
+        text = "\n".join(["class %s%s:" % (name, "(%s)" % ", ".join(bases) if bases else ""), repr(doc), *body])
         out.append(text.split("\n")[0] + "\n" + "\n".join("    " + l for l in text.split("\n")[1:]))
     seen: Set[str] = set()
     for node in ast.walk(tree):

@@ -1,3 +1,4 @@
+import { mdTitle } from "./titles";
 /**
  * A panel on the 2D plane is DRAGGABLE and CONTAINED (PLUGIN_GOAL 57,
  * 2026-11-01: "the panels should still be draggable and contained within the
@@ -309,6 +310,28 @@ export function chunkFenceNote(cid: string, body: string, title = "", url = ""):
   const cleanTitle = String(title || "").replace(/[\r\n#]+/g, " ").trim().slice(0, 80);
   const lead = cleanTitle ? ["# " + cleanTitle, ""] : [""];
   return [...lead, F + "chunk", "cid: " + chunkIdOf(cid, url), ...(text ? ["---", text] : []), F, ""].join(NL);
+}
+
+/** The path of a chunk's note, written the first time it is asked for. */
+export async function ensureChunkNote(app: any, cid: string, payload: () => Promise<any>, fallback = "", made: () => void = () => {}): Promise<string> {
+  const folder = "domvec/chunks", path = `${folder}/${String(cid).replace(/[^\w.-]+/g, "_")}.md`;
+  const vault = app.vault;
+  if (!vault.getAbstractFileByPath(path)) {
+    if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder).catch(() => undefined);
+    const pay: any = await payload();
+    const body = (pay ? (pay.lines || []).map((l: any) => String(l.text || "")).join("\n").trim() : "") || fallback;
+    const title = mdTitle(String(pay?.lines?.[0]?.text || "")) || String(cid).slice(0, 16);
+    await vault.create(path, chunkFenceNote(String(cid), body, title, String(pay?.url || ""))).catch(() => undefined);
+    made();
+    // A note made this instant is not indexed yet, and the hover preview of an
+    // unindexed note opens nothing: wait (<= 1.5 s) for the metadata cache.
+    for (let i = 0; i < 30; i++) {
+      const f: any = vault.getAbstractFileByPath(path);
+      if (f && app.metadataCache.getFileCache(f)) break;
+      await new Promise((r) => window.setTimeout(r, 50));
+    }
+  }
+  return path;
 }
 
 export function chunkNoteState(path: string): any {

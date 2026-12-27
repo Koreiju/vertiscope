@@ -20,6 +20,7 @@
 
 import { RunControl, runLine } from "./runcontrol";
 import { mdLink } from "./egolinks";
+import { ensureChunkNote } from "./planecard";
 import { TOOLS_FOLDER, syncToolCards } from "./toolcards";
 import { UBLOCK_SHIM } from "./ublockshim";
 import { profiler } from "./profile";
@@ -42,7 +43,7 @@ import {
 import { installHarness } from "./harness";
 import { TERMINAL_VIEW, TerminalView } from "./terminal";
 import { CODE_VIEW, CodeView } from "./codeview";
-import { BROWSER_FENCE, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
+import { BROWSER_FENCE, NotebookBrowserCell, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
 import {
   RunHost, RunRequest, livePreviewRunButtons, readingViewRunButtons,
 } from "./runbutton";
@@ -51,7 +52,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { browserUnder, withBrowser, hashCell, renderOutput, withOutput } from "./outputs";
+import { browserFences, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -1433,7 +1434,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (browser && typeof (browser as any).go === "function" && !this.plantNoBrowserAsk) {
         if (this.runNow?.opened === a.go) this.runNow!.opened = "";   // its browser has just opened on this page
         else (browser as any).go(a.go);
-        this.runOpened?.push(a.go);         // 277: the running cell's readout produces this page's fence
+        if (!a.browser) this.runNow?.pages.push(a.go);         // 277: the running cell's readout produces this page's fence
         // The "full scan" (2026-12-12: "skeptical if the web scraping ... is respectful of the
         // full scan approach"): a cell's go waits for the page to load, then scans it to the
         // bottom until the trie stops changing, so what the cell reads next is the whole page,
@@ -1449,7 +1450,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           try { at = String(wv?.getURL?.() || ""); loading = !!wv?.isLoading?.(); } catch { /* not attached yet */ }
           if (!loading && at.replace(/[#?].*$/, "").replace(/\/+$/, "").startsWith(want.slice(0, 40))) break;
         }
-        await (browser as any).scan();
+        // A scan that failed said so only in the browser's own bar, and the cell read half a page as a whole one.
+        let bad = await (browser as any).scan();
+        if (bad) { await new Promise((r) => window.setTimeout(r, 1500)); bad = await (browser as any).scan(); }
+        if (bad) throw new Error(`${a.go} was opened but not saved: ${bad}`);
         const sc: any = (browser as any).lastScan || {};
         this.askStats.scanned = (this.askStats.scanned || 0) + 1;
         return `go: ${a.go} scanned in ${sc.passes} passes, ${sc.addresses} addresses, ${sc.settled ? "settled" : "capped at " + sc.elapsedMs + " ms"}`;
@@ -1529,13 +1533,17 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         this.liveAskStats.taken++;
         let result: any;
         try {
-          await this.useRunBrowser(String(it.ask?.go || "").trim());
-          const carry = this.carryAnyAsk(it.ask);
+          this.runNow = this.runs.get(String(it.note || "")) || this.runNow;   // two notes' cells can run at once
+          await this.useRunBrowser(it.ask);
+          const named = String(it.ask?.browser?.name || "");
+          if (named && !this.runNow?.browser && !(window as any).__domvecPlantAnyBrowser) throw new Error(`no browser named ${named} is open`);
+          const carry = it.ask?.look ? Promise.resolve("") : this.carryAnyAsk(it.ask);
           const said = (window as any).__domvecPlantLiveAskUnbounded ? await carry
             : await Promise.race([carry, new Promise((_, j) => window.setTimeout(() => j(new Error("ask timed out after 60 s")), 60000))]);
-          await sleep(it.ask && (it.ask.go || it.ask.web) ? 1500 : 700);   // the page's next drain
+          if (!it.ask?.look) await sleep(it.ask && (it.ask.go || it.ask.web) ? 1500 : 700);   // the page's next drain
           let url = "";
-          try { url = String((this.activeBrowser() as any)?.webview?.getURL?.() || ""); } catch { /* no pane */ }
+          try { const b: any = this.activeBrowser(); url = String((it.ask?.browser && b?.currentPage?.()) || b?.webview?.getURL?.() || ""); } catch { /* no pane */ }
+          if (named && !this.runNow?.elsewhere) this.runNow!.pages.push({ url, name: named });
           result = { ok: true, said, url };
           this.liveAskStats.answered++;
         } catch (e) {
@@ -1602,64 +1610,109 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
   /** 273: the last 50 cell runs, for the harness. */
   runLog: any[] = [];
-  /** 312 d: the cell running now, and the browser it drives. */
-  private runNow: { note: string; line: number; code: string; browser: any; opened: string } | null = null;
+  /** 312 d: the cell running now, the browser its present ask drives, and those opened out of sight for it. */
+  private runNow: { note: string; line: number; code: string; browser: any; own: any; opened: string; elsewhere: boolean; parked: Map<string, NotebookBrowserCell>; pages: Array<string | Opened> } | null = null;
+  /** The run in flight of each note, and the last one asked for: a note's cells run one at a time, in the order asked. */
+  private runs = new Map<string, NonNullable<DomvecPlugin["runNow"]>>();
+  private runTurn = new Map<string, Promise<void>>();
 
   /**
    * 312 d ("the browser ... must still show live updates from the preceding code interactions as its own
    * cell"): a running cell drives the browser under it, opened there on its first `go`; a cell with none
    * of its own (it only clicks or reads) drives the nearest one above. The browser last used on screen, as
-   * before, when the note's own is not drawn. Planted `__domvecPlantAnyBrowser`: always that one.
+   * before, when the note's own is not drawn.
+   *
+   * 312 e ("web browsers should be instantiated as named objects"): an ask that names its browser drives
+   * that one, under the cell that made it, whichever cell asks. Not drawn (scrolled away, or its note is not
+   * on screen), it runs out of sight and its fence is given the page it ended on. Never another browser.
+   * Planted `__domvecPlantAnyBrowser`: always the one last used.
    */
-  private async useRunBrowser(url = ""): Promise<void> {
-    const run = this.runNow;
-    if (!run || run.browser?.containerEl?.isConnected || (window as any).__domvecPlantAnyBrowser) return;
+  private async useRunBrowser(ask: any, run = this.runNow): Promise<void> {
+    if (!run || (window as any).__domvecPlantAnyBrowser) return;
+    const name = String(ask?.browser?.name || ""), url = String(ask?.go || "").trim();
+    run.elsewhere = false;
+    run.browser = name ? null : run.own?.containerEl?.isConnected ? run.own : null;
+    if (run.browser) return;
+    const use = (view: any) => { run.browser = view; if (!name) run.own = view; };
+    // By its code, nearest its line: another cell's output written above moves it while it runs.
+    const cellOf = (text: string) => {
+      const cell = findFences(text).filter((f) => cellSource(f.body) === run.code).sort((a, b) => Math.abs(a.openLine - run.line) - Math.abs(b.openLine - run.line))[0];
+      if (cell) run.line = cell.openLine;
+      return cell;
+    };
     const cells = () => {
       const out: { line: number; view: any }[] = [];
       for (const v of this.markdownLeaves().map((l) => l.view as MarkdownView)) {
         const cm = v?.file?.path === run.note && v.getMode?.() === "source" ? (v.editor as any)?.cm : null;
         for (const nb of cm ? notebookBrowsers : []) {
-          if (nb.view && nb.containerEl.offsetWidth > 0 && cm.dom.contains(nb.containerEl))
+          if (nb.view && nb.name === name && nb.containerEl.offsetWidth > 0 && cm.dom.contains(nb.containerEl))
             out.push({ line: cm.state.doc.lineAt(cm.posAtDOM(nb.containerEl)).number - 1, view: nb.view });
         }
       }
       return out;
     };
+    const ready = (view: any) => { try { return typeof view?.webview?.getURL() === "string"; } catch { return false; } };   // a call to the page before it attaches throws
     const file = this.app.vault.getAbstractFileByPath(run.note);
     if (!(file instanceof TFile)) return;
-    const under = async (): Promise<number> => {
+    const look = async () => {
       const v = this.markdownLeaves().map((l) => l.view as MarkdownView).find((x) => x?.file?.path === run.note && x.getMode?.() === "source");
-      const text = v?.editor ? v.editor.getValue() : "";
-      const cell = findFences(text).find((f) => f.openLine === run.line && cellSource(f.body) === run.code);
-      return cell ? browserUnder(text.split("\n"), cell.closeLine) : -2;
+      const text = v?.editor ? v.editor.getValue() : name ? await this.app.vault.read(file) : "", lines = text.split("\n");
+      const cell = cellOf(text);
+      return { under: cell ? browserUnder(lines, cell.closeLine, name) : -2, home: name ? browserFences(lines).find((f) => f.name === name) : undefined, seen: !!v?.editor };
     };
-    let at = await under();
-    if (at === -1 && url) {
+    let at = await look();
+    const start = url || at.home?.url || String(ask?.browser?.url || "");
+    if (name && !at.home && !start) return;      // asked after, never opened
+    if (at.under === -1 && !at.home && start) {
       await this.editNote(file, (text) => {
-        const cell = findFences(text).find((f) => f.openLine === run.line && cellSource(f.body) === run.code);
-        return cell ? withBrowser(text, cell.closeLine, url) : text;
+        const cell = cellOf(text);
+        return cell ? withBrowser(text, cell.closeLine, start, name) : text;
       });
-      at = await under();
-      run.opened = at >= 0 ? url : "";
+      at = await look();
+      run.opened = at.under >= 0 ? start : "";
     }
-    if (at < 0) {
-      if (!url) run.browser = cells().filter((c) => c.line < run.line).sort((a, b) => b.line - a.line)[0]?.view || null;
+    const line = at.under >= 0 ? at.under : at.home?.line ?? -1;
+    run.elsewhere = !!name && at.under < 0;
+    if (line < 0) {
+      if (!url) use(cells().filter((c) => c.line < run.line).sort((a, b) => b.line - a.line)[0]?.view || null);
       return;
     }
-    // Its frame is drawn, then its page attaches: a call to the page before that throws.
-    for (let i = 0; i < 50; i++) {
-      const view = cells().find((c) => c.line >= at && c.line <= at + 2)?.view;
-      let ready = false;
-      try { ready = typeof view?.webview?.getURL() === "string"; } catch { /* attaching */ }
-      if (ready) { run.browser = view; return; }
-      if (!url) return;
+    for (let i = 0; at.seen && i < (run.opened ? 50 : 3); i++) {   // a new one is drawn first, then its page attaches
+      const view = cells().find((c) => c.line >= line && c.line <= line + 2)?.view;
+      if (ready(view)) { use(view); return; }
+      if (!url && !name) return;
       await new Promise((r) => window.setTimeout(r, 100));
     }
     run.opened = "";
+    if (!name) return;
+    // shortcut: kept for this run only, so a later cell out of sight loads its page again; keep it between runs if that is slow
+    let cell = run.parked.get(name);
+    if (!cell) {
+      const frame = document.body.createDiv({ cls: "domvec-nb-browser" });
+      // Behind the app, not beside it: a page outside the window is not drawn by Chromium, and its scan read nothing in 54 s.
+      frame.style.cssText = "position:fixed;left:0;top:0;width:1100px;height:800px;z-index:-1;pointer-events:none";
+      run.parked.set(name, cell = this.addChild(new NotebookBrowserCell(this.app, frame, start, run.note, name)));
+      run.opened = start;
+    }
+    for (let i = 0; i < 80 && !ready(cell.view); i++) await new Promise((r) => window.setTimeout(r, 100));
+    if (!ready(cell.view)) { run.opened = ""; return; }
+    const loaded = () => { try { return /^https?:/.test(cell!.view.webview.getURL()) && !cell!.view.webview.isLoading(); } catch { return false; } };
+    for (let i = 0; !url && i < 60 && !loaded(); i++) await new Promise((r) => window.setTimeout(r, 250));   // asked what it shows: once it shows it
+    use(cell.view);
   }
 
-  /** 277: pages a go opened during the cell run in flight (null between runs). */
-  runOpened: string[] | null = null;
+  /** The browsers a run kept out of sight are closed; a fence elsewhere in the note gets the page they ended on. */
+  private async closeParked(run: { note: string; parked: Map<string, NotebookBrowserCell> }): Promise<void> {
+    for (const [name, cell] of run.parked) {
+      let url = "";
+      try { url = cell.view?.webview?.getURL() || ""; } catch { /* it never attached */ }
+      this.removeChild(cell);
+      cell.containerEl.remove();
+      const file = this.app.vault.getAbstractFileByPath(run.note);
+      if (/^https?:/.test(url) && file instanceof TFile) await this.editNote(file, (text) => withBrowserPage(text, name, url));
+    }
+  }
+
   async onRunFence(req: RunRequest): Promise<any> {
     const note = req.path || this.app.workspace.getActiveFile()?.path || "";
     if (!note) {
@@ -1670,15 +1723,22 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
     const isQuiet = !!(req as any).quiet;
     const runT0 = Date.now();
-    this.runOpened = [];
+    // A run started while the note's last one is still going (an edit re-runs its cells by itself) waits for it: both
+    // shared one record of their browser, and the first lost it. Planted `__domvecPlantRunsCollide`.
+    const before = (window as any).__domvecPlantRunsCollide ? undefined : this.runTurn.get(note);
+    let done = () => {};
+    const turn = new Promise<void>((r) => { done = r; });
+    this.runTurn.set(note, turn);
+    await Promise.race([before, new Promise((r) => window.setTimeout(r, 120000))]);   // never held up by a run that never ended
     const running = isQuiet ? null : new Notice(`domvec: running ${req.lang}…`, 0);
     let reply;
     // The computation, LIT while it runs (PLUGIN_GOAL 99): the panel's header
     // node on the plane, the craft's node in 3D -- the same moment.
     this.light(note, true);
-    const outer = this.runNow;
-    this.runNow = { note, line: req.line, code: req.code, browser: null, opened: "" };
-    void this.useRunBrowser();
+    const run: NonNullable<DomvecPlugin["runNow"]> = { note, line: req.line, code: req.code, browser: null, own: null, opened: "", elsewhere: false, parked: new Map(), pages: [] };
+    this.runs.set(note, run);
+    this.runNow = this.runNow || run;
+    void this.useRunBrowser(null, run);
     try {
       // Brace-free (213): no `{ref}` inputs. Planted `__domvecPlantNoRefs` is moot.
       const refs: string[] = [];
@@ -1700,7 +1760,12 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     } finally {
       running?.hide();
       this.light(note, false);
-      this.runNow = outer;
+      if (this.runs.get(note) === run) this.runs.delete(note);
+      if (this.runNow === run) this.runNow = [...this.runs.values()].pop() || null;
+      try { await this.closeParked(run); } finally {
+        done();
+        if (this.runTurn.get(note) === turn) this.runTurn.delete(note);
+      }
     }
 
     if (!reply) {
@@ -1723,8 +1788,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (reply.kernel) notes.push(reply.kernel);
     if (reply.evicted) notes.push(`retired ${reply.evicted}'s kernel`);
 
-    const opened = (window as any).__domvecPlantNoOpenedFence ? [] : (this.runOpened || []);   // planted: opens stay text
-    this.runOpened = null;
+    // Links to chunks (312 e, `tag.saved`): a chunk's note is written when first asked for, and a link to none opens an empty one.
+    const cids = new Set([...String((reply as any).markdown || "").matchAll(/\[\[domvec\/chunks\/([\w.-]+)/g)].map((m) => m[1]));
+    await Promise.all([...cids].slice(0, 200).map((cid) => ensureChunkNote(this.app, cid, () => this.sidecar.chunk(cid))));
+    const opened = (window as any).__domvecPlantNoOpenedFence ? [] : run.pages;   // planted: opens stay text
     const stored = await this.storeOutput(note, req, reply, opened);
     // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.
     const errLast = String(reply.error || "").trim().split("\n").filter((x: string) => x.trim()).pop() || "";
@@ -1786,7 +1853,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    * the source is what stops an output landing under the wrong cell.
    */
   private async storeOutput(note: string, req: RunRequest,
-                            reply: KernelReply, opened: string[] = []): Promise<string> {
+                            reply: KernelReply, opened: Array<string | Opened> = []): Promise<string> {
     const file = this.app.vault.getAbstractFileByPath(note);
     if (!(file instanceof TFile)) return "";
     const hash = await hashCell(req.code);

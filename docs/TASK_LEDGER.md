@@ -34,6 +34,11 @@
 | 28 | 312 d: `world.search` / `ego.search` return page elements | built, tested and used from a cell live; `search()` and `Database.search` keep the plain rows |
 | 29 | 312 d: the browser under a cell follows its code live | built, checked live; a note that is not on screen uses the browser last used, as before |
 | 30 | 312 d: graph starts with sound off, umap, chunks, panels: fly-to | built, checked after a reload |
+| 31 | 312 e: printing or ending a cell in soup shows its markdown; rows of soup show as a table | built, tested, seen live; `append`/`replace_with`/`decompose` left in, the user may want them gone |
+| 32 | 312 e: named browsers (`doaj = web.browser(url)`), found from any cell, with suggestions | built, seen live in a tab, on a 2D card and out of sight; waits for the user to look |
+| 33 | 312 e: the journal index in `research/Journals and Publications.md` | done: 31 venues named by both Google Scholar's 100 most cited and Wikipedia's lists; waits for the user to look |
+| 34 | 312 e: `world.search` ranking | cause found and measured (PLUGIN_GOAL 312 e); the fix waits for a test on menu-heavy pages |
+| 35 | The store crashed after a forced sidecar restart (2026-12-26) | rebuilt from a verified copy, no crash since; the user is to say whether `graph.kuzu.orig-20261226` (1.1 GB) can go |
 
 ## Rows
 

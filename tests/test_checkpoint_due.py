@@ -28,3 +28,12 @@ def test_planted_request_quiet_never_folds_under_polling(monkeypatch):
     assert not sc._checkpoint_due(50 * MB, now, now - 1800, now - 3)
     # It still folds in a true silence.
     assert sc._checkpoint_due(50 * MB, now, now - 1800, now - 200)
+
+
+def test_a_small_store_folds_its_log_while_it_is_small():
+    """2026-12-26: a 30 MB log crashed the fold every time; ten quiet minutes let it grow that far."""
+    now = 10_000.0
+    assert sc._checkpoint_due(2 * MB, now, now - 25, now - 0.2, store=900 * MB)
+    assert not sc._checkpoint_due(2 * MB, now, now - 5, now - 0.2, store=900 * MB)      # still writing
+    assert not sc._checkpoint_due(MB // 2, now, now - 25, now - 0.2, store=900 * MB)    # nothing much to fold
+    assert not sc._checkpoint_due(2 * MB, now, now - 25, now - 0.2, store=32_000 * MB)  # a big store pauses reads for 10-19 s

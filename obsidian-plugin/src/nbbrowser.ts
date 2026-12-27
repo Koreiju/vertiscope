@@ -18,6 +18,7 @@
  */
 import { MarkdownRenderChild, setIcon, type App } from "obsidian";
 import { BROWSER_VIEW } from "./browser";
+import { browserFences } from "./outputs";
 
 export const BROWSER_FENCE = "browser";
 
@@ -49,7 +50,8 @@ export function registerNotebookLeaves(app: App): () => void {
 
 export class NotebookBrowserCell extends MarkdownRenderChild {
   leaf: any = null;
-  constructor(private app: App, containerEl: HTMLElement, readonly url: string, readonly sourcePath: string) {
+  /** `name`: the variable a notebook holds this browser in (`doaj = web.browser(...)`), "" for the note's own. */
+  constructor(private app: App, containerEl: HTMLElement, readonly url: string, readonly sourcePath: string, readonly name = "") {
     super(containerEl);
   }
 
@@ -142,6 +144,7 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
     }
     await this.leaf.setViewState({ type: BROWSER_VIEW, active: false });
     const v = this.view;
+    if (this.name) v?.titleEl?.setText?.(this.name);
     if (!v || !this.url || typeof v.go !== "function") return;
     // A webview takes no `loadURL` until it is attached and dom-ready; before
     // then the call throws, and `getURL` with it -- which is the gate.
@@ -179,6 +182,7 @@ export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement,
     if (toolCell && !(window as any).__domvecPlantBrowserFenceBare) void toolCell(source, el.createDiv({ cls: "domvec-nb-browser-tool" }), ctx);
     const frame = el.createDiv({ cls: "domvec-nb-browser" });
     frame.setAttr("data-url", url);
-    ctx.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath));
+    const name = browserFences(["```browser", ...source.split(/\r?\n/)])[0].name;
+    ctx.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath, name));
   };
 }

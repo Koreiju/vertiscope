@@ -38,3 +38,16 @@ def test_planted_no_plugin_times_out_and_says_so():
     r = la.push({"go": "x"}, timeout=0.5)
     assert r["ok"] is False and "did not answer" in r["error"]
     assert time.monotonic() - t0 < 2
+
+
+def test_an_ask_says_whose_cell_it_is():
+    # 312 e: cells of two notes can run at once; each ask must act in its own note's browser.
+    seen = []
+    def plugin():
+        while len(seen) < 2:
+            for item in la.take(wait=0.5):
+                seen.append((item["ask"]["go"], item["note"]))
+                la.answer(item["id"], {"ok": True})
+    threading.Thread(target=plugin, daemon=True).start()
+    la.push({"go": "x"}, 5, "a.md"); la.push({"go": "y"}, 5)
+    assert seen == [("x", "a.md"), ("y", "")]

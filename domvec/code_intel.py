@@ -404,8 +404,8 @@ def complete(
     return out[:limit]
 
 
-#: `browser.click("Ne` -- the call, the quote, what is typed so far (G-512).
-_LIVE_ARG = re.compile(r"""\b[bB]rowser\.(click|fill)\(\s*(["'])((?:(?!\2).)*)$""")
+#: `browser.click("Ne` -- the call, the quote, what is typed so far (G-512); `doaj.click("Ne` too, a browser by name (312 e).
+_LIVE_ARG = re.compile(r"""\b[A-Za-z_]\w*\.(click|fill)\(\s*(["'])((?:(?!\2).)*)$""")
 
 
 def live_arguments(before: str, labels: Any) -> Optional[List[Dict[str, Any]]]:
@@ -603,7 +603,9 @@ def handle(
 
     if op == "complete":
         rows = cells[cell_index].replace("\r\n", "\n").split("\n") if 0 <= cell_index < len(cells) else []
-        live = live_arguments(rows[line - 1][:col], labels) if 0 < line <= len(rows) else None
+        before = rows[line - 1][:col] if 0 < line <= len(rows) else ""
+        # any `x.click(` reads like a browser's: only `browser`, or a name the app says is one, by its page
+        live = live_arguments(before, labels) if body.get("page") or re.search(r"\b[bB]rowser\.(click|fill)\(", before) else None
         if live is not None:
             return {"items": live, "live": True}
         return {

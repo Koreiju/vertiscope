@@ -17,16 +17,16 @@ import time
 
 _cv = threading.Condition()
 _ids = itertools.count(1)
-_pending: dict[int, dict] = {}
+_pending: dict[int, tuple] = {}
 _results: dict[int, dict] = {}
 STATS = {"pushed": 0, "answered": 0, "timeouts": 0, "taken": 0}
 
 
-def push(ask: dict, timeout: float = 20.0) -> dict:
-    """Queue `ask` for the plugin and wait for its result."""
+def push(ask: dict, timeout: float = 20.0, note: str = "") -> dict:
+    """Queue `ask` for the plugin and wait for its result. `note`: whose cell asks (two can run at once)."""
     with _cv:
         i = next(_ids)
-        _pending[i] = ask
+        _pending[i] = (ask, note)
         STATS["pushed"] += 1
         _cv.notify_all()
         end = time.monotonic() + max(0.1, timeout)
@@ -45,7 +45,7 @@ def take(wait: float = 1.0) -> list:
     with _cv:
         if not _pending:
             _cv.wait(max(0.0, wait))
-        out = [{"id": i, "ask": a} for i, a in _pending.items()]
+        out = [{"id": i, "ask": a, "note": n} for i, (a, n) in _pending.items()]
         _pending.clear()
         STATS["taken"] += len(out)
         return out

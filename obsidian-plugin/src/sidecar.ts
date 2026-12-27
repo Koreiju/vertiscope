@@ -30,6 +30,8 @@ export class Sidecar {
 
   /** G-447 / G-450 / G-459 / G-460: Python code intelligence, cross-notebook rename/refs, notebook tools, and multi-graph RAG. */
   async codeIntel(body: {
+    /** The page of the browser a call names (`doaj.click("`). */
+    page?: string;
     op: "complete" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
     cells?: string[];
     code?: string;
@@ -1029,4 +1031,3 @@ export class Sidecar {
     } catch { return null; }
   }
 }
-

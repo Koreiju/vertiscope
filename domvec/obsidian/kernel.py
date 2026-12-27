@@ -32,6 +32,7 @@ says the state was lost.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -207,6 +208,22 @@ _ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
 _CALLED = {"_Scope": "world", "_GymBrowser": "browser", "_WebBrowser": "browser", "_Notes": "notes", "_Tools": "Tools"}
 
 
+def _readout(shown) -> "str | None":
+    """All a cell showed, in order, as markdown: page elements as they are, printed text in a fence (312 e).
+    None when it showed no element: plain text stays plain."""
+    if not any(md for md, _ in shown):
+        return None
+    out: list = []
+    for md, words in shown:
+        if out and out[-1][0] == md is False:
+            out[-1][1] += words
+        else:
+            out.append([md, words])
+    ticks = "`" * max([4] + [len(r) + 1 for _, w in out for r in re.findall("`+", w)])
+    return "\n\n".join(w.strip("\n") if md else "%stext\n%s\n%s" % (ticks, w.rstrip("\n"), ticks)
+                       for md, w in out if w.strip())
+
+
 def short_error(full: str, ename: str = "", evalue: str = "") -> str:
     """A cell's error in at most five lines (PLUGIN_GOAL 311 b, d): the reader's line, the call it failed in, one
     thing to try, how to open all of it, and the message last, where Python puts it. An error that is short already is left alone."""
@@ -370,7 +387,8 @@ class _JupyterKernel:
             except queue.Empty:
                 break
         msg_id = self.kc.execute(code, store_history=True, allow_stdin=False)
-        out, err, value, error, markdown = [], [], None, None, None
+        out, err, value, error = [], [], None, None
+        shown = []                              # (is it markdown, words), in the order they came
         try:
             while True:
                 left = deadline - time.time()
@@ -382,12 +400,16 @@ class _JupyterKernel:
                 kind, c = m["msg_type"], m["content"]
                 if kind == "stream":
                     (err if c.get("name") == "stderr" else out).append(c.get("text", ""))
+                    if c.get("name") != "stderr":
+                        shown.append((False, c.get("text", "")))
                 elif kind in ("execute_result", "display_data"):
-                    text = (c.get("data") or {}).get("text/plain")
+                    text, md = ((c.get("data") or {}).get(k) for k in ("text/plain", "text/markdown"))
                     if kind == "execute_result":
-                        value, markdown = text, (c.get("data") or {}).get("text/markdown")
+                        value = text
                     elif text:
                         out.append(text + "\n")
+                    if md or (text and kind == "display_data"):
+                        shown.append((bool(md), md or text + "\n"))
                 elif kind == "error":
                     full = _ANSI.sub("", "\n".join(c.get("traceback") or [])) or f"{c.get('ename')}: {c.get('evalue')}"
                     # `%tb` opens the last error in full: the short form is a way in, never the only one (311 d)
@@ -411,7 +433,7 @@ class _JupyterKernel:
         self.executions += 1
         self.last_used = time.time()
         return {"ok": error is None, "stdout": "".join(out), "stderr": "".join(err),
-                "value": value, "markdown": markdown, "error": error, "count": count or self.executions, "jupyter": self.kernel_name}
+                "value": value, "markdown": _readout(shown), "error": error, "count": count or self.executions, "jupyter": self.kernel_name}
 
 
 class KernelPool:

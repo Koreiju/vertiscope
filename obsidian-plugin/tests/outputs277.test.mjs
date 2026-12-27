@@ -1,7 +1,7 @@
 // 277: a cell that opened pages produces an interactive ```browser fence in its readout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { browserUnder, withBrowser, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
+import { browserFences, browserUnder, withBrowser, withBrowserPage, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
 
 test("the last opened page is a live browser fence, earlier ones links; the block still parses", () => {
   const out = renderOutput({ ok: true, value: "[]", count: 3 }, "h", ["https://a.com/x", "https://b.com/y", "https://b.com/y"]);
@@ -19,7 +19,8 @@ test("no pages opened: no fence (planted arm of the same call)", () => {
 
 test("a value that is a piece of a page is written as markdown, not as code (312 c)", () => {
   const md = "1. [DOAJ](https://doaj.org/)\n   An index.";
-  const out = renderOutput({ ok: true, value: "[<div 'DOAJ'>]", markdown: md, stdout: "hi\n", count: 1 }, "h", ["https://s.com/"]);
+  const out = renderOutput({ ok: true, value: "[<div 'DOAJ'>]", markdown: "````text\nhi\n````\n\n" + md, stdout: "hi\n", count: 1 }, "h", ["https://s.com/"]);
+  assert.equal(out.filter((l) => l === "hi").length, 1);
   assert.ok(out[0].includes("format=markdown") && out.includes("1. [DOAJ](https://doaj.org/)") && !out.join("\n").includes("<div"));
   assert.ok(out.indexOf("hi") < out.indexOf("1. [DOAJ](https://doaj.org/)") && out.indexOf("```browser") > out.indexOf("   An index."));
   const lines = ["```python", "x", "```", ...out, "after"];
@@ -58,4 +59,19 @@ test("312 d: a running cell gets a browser under it, and only one", async () => 
   const kept = withBrowser([...cell, "<!-- nb-output hash=a count=1 status=ok -->", "old", "<!-- /nb-output -->"].join("\n"), 2, "https://a.test/");
   assert.ok(kept.includes("old\n" + F + "browser\nhttps://a.test/\n" + F + "\n<!-- /nb-output -->"));   // the last result stays until the new one
   assert.equal(browserUnder([...cell, ...cell, F + "browser", "x", F], 2), -1);  // the next cell's is not this one's
+});
+
+test("312 e: each named browser keeps a fence of its own", () => {
+  const F = "`".repeat(3);
+  const out = renderOutput({ ok: true, markdown: "1. A", count: 1 }, "h",
+    [{ url: "https://a.test/", name: "doaj" }, { url: "https://p.test/", name: "papers" }, { url: "https://a.test/2", name: "doaj" }]);
+  assert.deepEqual(browserFences(out).map((f) => [f.name, f.url]), [["doaj", "https://a.test/2"], ["papers", "https://p.test/"]]);
+  const lines = [F + "python", "x", F, ...out];
+  const [o] = markdownOutputs(lines);
+  assert.ok(lines.slice(o.from, o.to + 1).includes("1. A") && !lines.slice(o.from, o.to + 1).some((l) => l.includes("browser")));   // outside the window
+  assert.equal(browserUnder(lines, 2, "papers"), lines.indexOf("https://p.test/") - 1);
+  assert.equal(browserUnder(lines, 2), -1);                                       // the note's own is not one of them
+  const text = withBrowser(lines.join("\n"), 2, "https://c.test/", "third");
+  assert.equal(browserFences(text.split("\n")).length, 3);
+  assert.equal(browserFences(withBrowserPage(text, "papers", "https://p.test/9").split("\n"))[1].url, "https://p.test/9");
 });
