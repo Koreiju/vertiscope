@@ -49,6 +49,8 @@
 | 44 | 317: propose syntaxes for page, chunk, chained navigation and precise interaction FIRST; then at least 100 tasks on Mistral 2B, LFM 2B and JEV | soup alone first, as the control ("we will first fix a control point"); done 2026-12-26: Mistral 29 and 36 of 123, LFM 2 and 4, JEV picks 121 of 123. Next: propose the syntaxes, each answering a failure |
 | 45 | found 2026-12-26: on ICLR's Wikipedia page our soup mixes the sidebar's cells into the conference table's rows; on the museum page (caring-textiles) headings and paragraphs come out of page order | open |
 | 42 | 316 (5): the JEV install notebook (rows 21 to 24) | after 41 |
+| 46 | 318: single pass, no retries, no JEV for code; context, library designs and "snapping" as the harness | answered in chat 2026-12-27; takes over the "next" of row 43; the design goes on in 47 |
+| 47 | 319: define the full space of code snaps and IDE helpers; and, apart from it, the well-known shapes of a web code tool, few tokens; grid both on the small models | proposing in chat; nothing built |
 
 ## Rows
 
