@@ -1253,7 +1253,7 @@ class Tag:
     __str__ = lambda self: self.md
 
     def _repr_markdown_(self):
-        return _as_md(self)
+        return "\n\n".join(filter(None, [_holds(self), _as_md(self)]))
 
     @property
     def string(self):
@@ -2023,6 +2023,9 @@ class _NamedBrowser(_GymBrowser):
     def __repr__(self):
         return "<browser %s: %s>" % (self.name, self._at or "no page yet")
 
+    def _repr_markdown_(self):
+        return "\n\n".join(filter(None, ["browser %s: %s" % (self.name, self._at or "no page yet"), self._at and _holds(self)]))
+
 
 class _Web:
     """web: this notebook's browsers, each a named object. `doaj = web.browser("https://doaj.org/")` opens one named
@@ -2200,6 +2203,15 @@ class _Notes:
 
 
 notes = _Notes()
+
+def _holds(x):
+    """What a page or a browser alone on a line says of itself first: the names a cell can use (320, 1). A table's own first
+    row is its columns already."""
+    if isinstance(x, Tag) and x.name == "table":
+        return ""
+    from domvec.cell_hooks import outline
+    return "  \n".join("*%s*" % l.replace("*", "\\*") for l in outline(x).split("\n") if l)
+
 
 def _as_md(x):
     """What a cell shows for page elements: one as its markdown, several as a numbered list, rows of them (dicts) as a

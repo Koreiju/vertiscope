@@ -1,0 +1,456 @@
+"""Help while a cell is being written (PLUGIN_GOAL 320): an outline of what a name holds, and a hook where a choice exists.
+
+The model types on. After each piece `hook` looks at the cell so far: a name or a quoted label that the page or the
+library does not have is a decision point. It gives the few that do exist, each with a few words; someone chooses (the
+closest, the model itself, JEV, a reader), the choice is written in place of the miss, and the model goes on from there.
+Everything offered is read from the page's trie or from the library's own docstrings. Nothing is pressed, typed or saved
+to find out: only reading calls are followed (`READS`)."""
+
+from __future__ import annotations
+
+import ast
+import difflib
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional, Tuple
+
+from . import fence_api as _f
+
+#: Calls that only read, so a half-written cell may be followed through them.
+READS = {"find", "find_all", "find_next", "find_parent", "section", "open", "soup", "get", "get_text", "text", "strip", "lower", "upper", "split",
+         "replace", "len", "sorted", "list", "str", "int", "enumerate", "zip"}
+FEW = 8  # few and different beats many and alike (note, 2026-12-23)
+_HEAD = r"h[1-6]"
+
+
+@dataclass
+class Choice:
+    start: int  # the span of the cell that a choice replaces
+    end: int
+    said: str
+    what: str  # "heading", "field", ...: for the question
+    options: Dict[str, str] = field(default_factory=dict)  # the code to write -> a few words on it
+    words: Dict[str, str] = field(default_factory=dict)  # the code to write -> the words it is matched by
+
+
+def _strings(line: str):
+    """Closed quoted strings of a line, as (start, end) with their quotes; a comment ends the line."""
+    out, at, quote = [], 0, ""
+    for i, c in enumerate(line):
+        if quote:
+            if c == quote and line[i - 1] != "\\":
+                out.append((at, i + 1)); quote = ""
+        elif c in "\"'":
+            at, quote = i, c
+        elif c == "#":
+            break
+    return out, bool(quote)
+
+
+def _before(text: str) -> str:
+    """The expression that ends `text`: names, dots, and balanced brackets, read backwards."""
+    i, depth, quote = len(text), 0, ""
+    while i:
+        c = text[i - 1]
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'" and depth:
+            quote = c
+        elif c in ")]":
+            depth += 1
+        elif c in "([":
+            if not depth:
+                break
+            depth -= 1
+        elif not depth and not (c.isalnum() or c in "_."):
+            break
+        i -= 1
+    return text[i:].strip()
+
+
+def _reads_only(tree) -> bool:
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")) not in READS:
+            return False
+        if isinstance(n, (ast.Import, ast.ImportFrom, ast.While, ast.With, ast.Delete, ast.Lambda, ast.FunctionDef, ast.ClassDef)):
+            return False
+    return True
+
+
+def value(expr: str, cell: str, names: Dict[str, Any]) -> Any:
+    """What an expression of a half-written cell holds, by reading only; None when that cannot be told."""
+    names = dict(names)
+    for line in cell.split("\n")[:-1]:  # what the lines above it named
+        try:
+            tree = ast.parse(line)
+            if tree.body and isinstance(tree.body[0], ast.Assign) and _reads_only(tree):
+                exec(compile(tree, "cell", "exec"), names)
+        except Exception:  # noqa: BLE001 -- a half-written line names nothing yet
+            continue
+    try:
+        tree = ast.parse(expr, mode="eval")
+        for n in {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} - set(names):
+            over = re.search(r"\bfor\s+%s\s+in\s+(.+?)(?::|\]|\bif\b|\n|$)" % re.escape(n), cell)
+            first = value(over.group(1).strip(), "", names) if over else None
+            if first is not None:
+                names[n] = next(iter(first), None)
+        return eval(compile(tree, "cell", "eval"), names) if _reads_only(tree) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def outline(x, budget: int = 150) -> str:
+    """What a page, a browser or a table holds, by the names a cell can use: what a name alone on a line shows."""
+    from . import tokens
+    if isinstance(x, _f.Tag) and x.name == "table":
+        return "%d rows; columns: %s" % (len(x.rows), ", ".join(c for c in x.columns if c) or "none") if x.rows else ""
+    page = _page(x) if isinstance(x, (_f.Page, _f._NamedBrowser)) else None
+    if page is None:
+        return ""
+    own = [l for lines in page._own.values() for l in lines]
+    title = next((t.text for t in page.find_all("h1")), "")
+    names = lambda tags: list(dict.fromkeys(w for w in (" ".join(t.text.split()) for t in tags) if len(w) > 2))
+    pressed = _labels(page, False)
+    parts = [("headings", names(root_heads(page))), ("fields", [w for w in _labels(page, True) if len(w) > 2 and not w.startswith("=")]),
+             ("buttons", [w for w, d in pressed.items() if d == "a button" and len(w) > 2]),
+             ("links", _content_links(page, title, own))]
+    tables = page.find_all("table")
+    cut = lambda w: w if len(w) <= 40 else w[:39].rstrip() + "…"
+    for most in (8, 6, 4, 3, 2):  # the most that fits
+        some = lambda have: ", ".join(map(cut, have[:most])) + (", … %d in all" % len(have) if len(have) > most else "")
+        lines = ["%s: %s" % (k, some(v)) for k, v in parts if v]
+        if tables:
+            lines.append("tables: %d; columns: %s" % (len(tables), " | ".join(some([c for c in t.columns if c]) or "none" for t in tables[:3])))
+        out = "\n".join(lines)
+        if tokens.count(out) <= budget:
+            break
+    return out
+
+
+def _content_links(page, title, own):
+    """Its links, those that stand after its title first: a site's menu comes before it, and says little about the page."""
+    out, past = {}, not title
+    for l in own:
+        text = str(l.get("text") or "")
+        past = past or bool(title) and _f._bare(_f._plain(text)) == _f._bare(title)
+        for w, _ in _f._LINK.findall(text):
+            w = " ".join(w.split())
+            if len(w) > 2:
+                out[w] = out.get(w, False) or past
+    return sorted(out, key=lambda w: not out[w])
+
+
+# -- the places where a choice exists --------------------------------------------------------------------------------------
+
+#: Every trigger: where the cursor stands, what it offers, and when it says nothing (320, 2). `offers` and `hook` follow it.
+TRIGGERS = [
+    ("after a dot", 'table.', "its calls, and the page's own words as names", "the object is not a page, a browser, a table or a column of one"),
+    ("inside a bracket", 'table["', "the table's columns; a page's fields, buttons, headings and links", "the column is there, or the key is an attribute (href, src, alt)"),
+    ("first argument", 'site.fill("', "fill: fields; click: buttons and links; open: links; section: headings; find: the elements that say it", "the page has it, or the words are an HTML tag"),
+    ("second argument", 'site.fill("Search", "', "fill: what to type (a hint, no list); find: the words of that tag; where: a column's values", "the element is found, or the argument is free text"),
+    ("loop variable", 'for row in table.rows: row["', "what the first one of them has, as if it were named", "the loop is over something this cell only gets by acting"),
+]
+#: What each argument is for, in a few words: shown beside the list, or instead of one.
+ARGS = {"fill": ("the field's words", "the words to type"), "write": ("the words to type", "the field's words"), "click": ("the button's or link's words",), "open": ("the link's words",),
+        "section": ("the heading's words",), "find": ("a tag, or the words on it", "the words in it"), "find_all": ("a tag, or the words on it", "the words in it"),
+        "where": ("a column's name", "the value to look for"), "search": ("the words to look for",), "read": ("a class with typed fields",)}
+_BLOCK = {"a": "a link", "p": "a paragraph", "td": "a table cell", "li": "a list item", "th": "a table heading", "input": "a field", "button": "a button"}
+
+
+@dataclass
+class Slot:
+    """One place in a cell: what stands before it, and what could stand in it."""
+    kind: str  # one of TRIGGERS
+    on: Any  # the object the name or the words belong to
+    method: str = ""
+    tag: str = ""  # find("h2", "...
+    start: int = 0  # where a choice begins: at the method's name, for a call
+    column: str = ""  # where(Country="...
+
+
+def _quote(words: str, q: str = '"') -> str:
+    return q + words.replace("\\", "").replace(q, "") + q
+
+
+def _page(x) -> Optional["_f.Page"]:
+    try:
+        return x.page if isinstance(x, (_f.Tag, _f._NamedBrowser)) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _root(x):
+    return x.page if isinstance(x, _f._NamedBrowser) else x
+
+
+def root_heads(on):
+    return _root(on).find_all(re.compile("^%s$" % _HEAD))
+
+
+def _labels(page, wants_field: bool) -> Dict[str, str]:
+    """A page's fields, or what can be pressed on it, by their words."""
+    out: Dict[str, str] = {}
+    for lines in page._own.values():
+        for l in lines:
+            text = str(l.get("text") or "")
+            links = [w for w, _ in _f._LINK.findall(text)]
+            if not (l.get("control") or links) or ("[ ]" in text) != wants_field:
+                continue
+            for words in links or [_f._plain(text)]:
+                words = " ".join(words.split())[:60]
+                if words:
+                    out.setdefault(words, "a field" if wants_field else "a link" if links else "a button")
+    return out
+
+
+def _table_of(x):
+    return x if isinstance(x, _f.Tag) and x.name == "table" else x.find_parent("table") if isinstance(x, _f.Tag) and x.name == "tr" else None
+
+
+def _slot(cell: str, start: int, names) -> Optional[Slot]:
+    """The place where a quoted string begins at `start`."""
+    head = cell[:start]
+    if head.rstrip().endswith("["):
+        expr = _before(head.rstrip()[:-1])
+        on = value(expr, head, names) if expr else None
+        if on is None and re.fullmatch(r"\w+", expr or "") and expr not in names:  # [row["..."] for row in: named before it is told what it is
+            table = next((v for v in names.values() if isinstance(v, _f.Tag) and v.name == "table"), None)
+            on = table.rows[0] if table is not None and table.rows else None
+        if on is None:
+            return None
+        return Slot("loop variable" if re.search(r"\bfor\s+%s\s+in\b" % re.escape(expr), cell) else "inside a bracket", on, "[", start=start)
+    m = re.search(r"\((?P<args>[^()]*)$", head)
+    call = _before(head[:m.start()]) if m else ""
+    if "." not in call:
+        return None
+    expr, method = call.rsplit(".", 1)
+    if method not in ARGS:
+        return None
+    on, args = value(expr, head, names), m.group("args").strip()
+    if _page(on) is None:
+        return None
+    slot = Slot("first argument", on, method, start=m.start() - len(method))
+    if args:
+        tag, column = re.fullmatch(r"""["'](\w+)["'],\s*(?:string\s*=\s*)?""", args), re.search(r"(?:^|,\s*)(\w+)\s*=$", args)
+        slot.kind = "second argument"
+        if method in ("find", "find_all") and tag:
+            slot.tag = tag.group(1).lower()
+        elif method == "where" and column:
+            slot.column = column.group(1)
+        elif method not in ("fill", "write"):
+            return None
+    elif method in ("click", "fill", "write") and not isinstance(on, _f._NamedBrowser):  # on an element, the words are what to type
+        return None
+    return slot
+
+
+def _says(on, said: str, method: str = "find") -> Dict[str, Tuple[str, str]]:
+    """Where else some words stand: find(tag, words) for the nearest element of each kind that says them."""
+    out: Dict[str, Tuple[str, str]] = {}
+    want = _f._bare(said)
+    for t in _root(on).descendants if len(want) > 2 else ():
+        if (t.name in _BLOCK or re.fullmatch(_HEAD, t.name)) and t.name not in {c.split('"')[1] for c in out} and want in _f._bare(t.text):
+            out['%s("%s", %s' % (method, t.name, _quote(said))] = (" ".join(t.text.split())[:60], _BLOCK.get(t.name, "a heading"))
+    return out
+
+
+def _options(slot: Slot, said: str = "") -> Dict[str, Tuple[str, str]]:
+    """What could stand here: code -> (the words to match, a few words on it)."""
+    on, method = slot.on, slot.method
+    if method == "[":
+        table = _table_of(on)
+        if table is not None:
+            return {_quote(c): (c, "a column") for c in table.columns if c}
+        page = _page(on)
+        if page is None or on is not page and not isinstance(on, _f._NamedBrowser):
+            return {}
+        return {_quote(w): (w, d) for w, d in {**_labels(page, True), **_labels(page, False), **{" ".join(t.text.split())[:60]: "a heading" for t in root_heads(on)}}.items() if w}
+    if method == "where":
+        table = next((t for t in ([on] if getattr(on, "name", "") == "table" else _root(on).find_all("table")) if t.columns), None)
+        if table is None:
+            return {}
+        if not slot.column:
+            return {"where(%s" % _quote(c): (c, "a column") for c in table.columns if c}
+        at = table._column(slot.column)
+        return {} if at is None else {_quote(w): (w, "a value there") for w in dict.fromkeys(" ".join(c.text.split())[:60] for c in table[table.columns[at]]) if w}
+    if method in ("search", "read") or slot.kind == "second argument" and not slot.tag:
+        return {}
+    page = _page(on)
+    if method in ("fill", "write"):
+        have = _labels(page, True)
+    elif method == "click":
+        have = _labels(page, False)
+    elif method == "open":
+        have = {w: d for w, d in _labels(page, False).items() if d == "a link" or isinstance(on, _f._NamedBrowser)}
+    elif method == "section":
+        have = {" ".join(t.text.split())[:60]: "a heading" for t in root_heads(on)}
+    elif slot.tag:
+        have = {" ".join(t.text.split())[:60]: _BLOCK.get(slot.tag, "a heading" if slot.tag[0] == "h" else slot.tag) for t in _root(on).find_all(slot.tag)}
+        return {**_says(on, said, method), **{'%s("%s", %s' % (method, slot.tag, _quote(w)): (w, d) for w, d in have.items() if w}}
+    else:
+        have = {" ".join(t.text.split())[:60]: _BLOCK.get(t.name, "a heading") for t in _root(on).descendants if t.name in ("a", "button", "th") or re.fullmatch(_HEAD, t.name)}
+        return {**_says(on, said, method), **{"%s(%s" % (method, _quote(w)): (w, d) for w, d in have.items() if w}}
+    more = _says(on, said) if method in ("section", "open") else {}
+    return {**more, **{"%s(%s" % (method, _quote(w)): (w, d) for w, d in have.items() if w}}
+
+
+def _there(slot: Slot, said: str) -> bool:
+    """Whether what was written is there already."""
+    on, method = slot.on, slot.method
+    want = _f._bare(said)
+    if method in ("search", "read") or slot.kind == "second argument" and not slot.tag and not slot.column:
+        return True
+    try:
+        if method == "[":
+            table = _table_of(on)
+            if table is None:
+                return said in ("href", "src", "alt", "url", "text", "cid") or not isinstance(on, (_f.Page, _f._NamedBrowser)) or _page(on).__getitem__(said) is not None
+            return table._column(said) is not None or on.name == "tr" and on.get(said) is not None or table is on and any(_f._bare(c.text) == want for r in table._head()[0] for c in r._cells())
+        if method == "where":
+            tables = [on] if getattr(on, "name", "") == "table" else _root(on).find_all("table")
+            return any(t._column(slot.column or said) is not None for t in tables) and (not slot.column or bool(on.where(**{slot.column: said})))
+        if method in ("find", "find_all"):
+            return not slot.tag and (want in _f._HTML or said.startswith(("//", "/html"))) or (_root(on).find(slot.tag, said) if slot.tag else on.find(said)) is not None
+    except (KeyError, LookupError, AttributeError):
+        return False
+    return any(want in _f._bare(w) for w, _ in _options(slot).values())
+
+
+def _members(on, called: bool) -> Dict[str, Tuple[str, str]]:
+    """What may follow a dot: its calls and values with their own first words, and the page's words as names."""
+    out: Dict[str, Tuple[str, str]] = {}
+    kinds = [type(on)] + ([_f.Page] if isinstance(on, _f._NamedBrowser) else [])
+    for n in dict.fromkeys(n for k in kinds for n in dir(k)):
+        got = next((getattr(k, n) for k in kinds if hasattr(k, n)), None)
+        doc = getattr(got, "__doc__", None)
+        if n.startswith("_") or not doc or isinstance(on, (list, dict)):
+            continue
+        does = doc.strip().split("\n")[0].rstrip(".")
+        if callable(got):
+            out[n + "("] = (n.replace("_", " "), does)
+        elif not called:
+            out[n] = (n.replace("_", " "), does)
+    if called:
+        return out
+    from . import parts
+    if isinstance(on, (_f.Page, _f._NamedBrowser)):
+        for k in ("links", "buttons", "fields", "headings", "sections", "tables"):
+            out[k] = (k, "its " + k)
+        for t in root_heads(on):
+            out.setdefault(parts.slug(t.text), (" ".join(t.text.split())[:60], "a section"))
+    elif _table_of(on) is not None:
+        for c in _table_of(on).columns:
+            if c:
+                out.setdefault(parts.slug(c), (c, "a column"))
+    elif isinstance(on, parts.Column):
+        for c in on:
+            out.setdefault(parts.slug(c.text), (" ".join(c.text.split())[:60], "a value there"))
+    elif isinstance(on, parts.Parts):
+        for n in on.names:
+            out.setdefault(parts.slug(n), (n[:60], "a " + on.what))
+    out.pop("", None)
+    return out
+
+
+def _dotted(on) -> bool:
+    from . import parts
+    return isinstance(on, (_f.Tag, _f._NamedBrowser, parts.Column, parts.Parts))
+
+
+def _name_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
+    """A name after a dot that its object does not have."""
+    said, expr = cell[start:end], _before(cell[:start - 1])
+    on = value(expr, cell[:start], names) if expr else None
+    if on is None or not _dotted(on) or hasattr(on, said):
+        return None
+    called = cell[end:end + 1] == "("
+    opts = _members(on, called)
+    if called and isinstance(on, _f._NamedBrowser):  # site.hide_tools(): what the page itself can do comes as its own button
+        words = [w for w in said.lower().split("_") if len(w) > 2 and w not in ("click", "press", "button", "the")]
+        press = {'click(%s' % _quote(w): (w, d) for w, d in _labels(_page(on), False).items() if any(re.search(r"\b" + re.escape(x), w, re.I) for x in words)}
+        opts = {**press, **opts}
+    return Choice(start, end + called, said, "call", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
+
+
+def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
+    """Quoted words: None if the page has them, or if nothing can be told."""
+    said = cell[start + 1:end - 1]
+    if not said.strip() or re.search(r"%[sd]|[{}]", said):  # still being put together
+        return None
+    slot = _slot(cell[:end], start, names)
+    if slot is None or _there(slot, said):
+        return None
+    if slot.method == "fill" and not cell[end:].lstrip().startswith(","):  # site.fill("tides") types into the search box
+        return None
+    opts = _options(slot, said)
+    whole = slot.method != "[" and not slot.column
+    return Choice(slot.start if whole else start, end, said, {"[": "column" if _table_of(slot.on) is not None else "name", "section": "heading", "open": "link", "click": "button or link", "fill": "field",
+                                                             "write": "field", "where": "value" if slot.column else "column"}.get(slot.method, "element"),
+                  {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
+
+
+def hook(cell: str, names: Dict[str, Any], after: int = 0) -> Optional[Choice]:
+    """The first miss at or after `after`, with the few that exist; None when there is nothing to choose."""
+    at = 0
+    for line in cell.split("\n"):
+        spans, _ = _strings(line)
+        found = [(s, e, _label_choice) for s, e in spans]
+        found += [(m.start(1), m.end(1), _name_choice) for m in re.finditer(r"\.([A-Za-z_]\w*)(?=\W)", line + ("\n" if at + len(line) < len(cell) else ""))
+                  if not any(s <= m.start() < e for s, e in spans) and "#" not in line[:m.start()]]
+        for s, e, look in sorted(found, key=lambda x: x[1]):
+            if at + s >= after:
+                got = look(cell, at + s, at + e, names)
+                if got and got.options:
+                    return got
+        at += len(line) + 1
+    return None
+
+
+def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[str, Any]]:
+    """What the editor shows where the cursor stands, at the end of `cell`: the same lists the hook chooses from, before a
+    name is finished. {trigger, start, typed, hint, options: {code: a few words}}; None where nothing is offered."""
+    line = cell.rsplit("\n", 1)[-1]
+    base = len(cell) - len(line)
+    spans, unclosed = _strings(line)
+    if unclosed:
+        end = spans[-1][1] if spans else 0
+        start = base + end + min(i for i in (line[end:].find(q) for q in "\"'") if i >= 0)
+        slot, typed = _slot(cell, start, names), cell[start + 1:]
+        if slot is None:
+            return None
+        opts = {w: (w, d) for w, d in _options(slot).values()}
+        hint, trigger, at = ARGS.get(slot.method, ("a name on it",)), slot.kind, start + 1
+        hint = hint[min(len(hint) - 1, slot.kind == "second argument")]
+    else:
+        m = re.search(r"\.(\w*)$", line)
+        on = value(_before(line[:m.start()]), cell, names) if m and "#" not in line[:m.start()] else None
+        if on is None or not _dotted(on):
+            return None
+        opts, typed, hint, trigger, at = _members(on, False), m.group(1), "", "after a dot", base + m.start(1)
+    want = _f._bare(typed).replace("_", " ")
+    first = [c for c, (w, _) in opts.items() if _f._bare(w).startswith(want)]
+    rest = [c for c, (w, _) in opts.items() if want in _f._bare(w) and c not in first]
+    if trigger == "after a dot":  # the page's own words before the library's calls: those are what differs from page to page
+        first.sort(key=lambda c: opts[c][1] not in ("a value there", "a column", "a section", "a link", "a field", "a button"))
+    return {"trigger": trigger, "start": at, "typed": typed, "hint": hint, "options": {c: opts[c][1] for c in (first + rest)[:most]}}
+
+
+def few(choice: Choice, task: str, k: int = FEW) -> Tuple[Dict[str, str], float]:
+    """The k options nearest to what was written, then to the task's words; and how near the first is (0 to 1)."""
+    said, words = _f._bare(choice.said.replace("_", " ")), set(re.findall(r"\w{3,}", task.lower() + " " + choice.said.lower().replace("_", " ")))
+
+    def near(code):
+        bare = _f._bare(choice.words.get(code, code))
+        return max(difflib.SequenceMatcher(None, said, bare).ratio(), 0.95 * bool(said in bare or len(bare) > 3 and bare in said))
+    score = {c: (near(c), len(words & set(re.findall(r"\w{3,}", choice.words.get(c, c).lower())))) for c in choice.options}
+    by_said = sorted(score, key=lambda c: score[c], reverse=True)
+    by_task = sorted(score, key=lambda c: (score[c][1], score[c][0]), reverse=True)
+    out = list(dict.fromkeys(x for pair in zip(by_said, by_task) for x in pair))[:k]
+    out.sort(key=lambda c: score[c], reverse=True)
+    return {c: choice.options[c] for c in out}, score[by_said[0]][0]
+
+
+def write_in(cell: str, choice: Choice, code: str) -> str:
+    """The cell with the choice in the place of the miss. What was typed right after the miss stays: a model that wrote `")`
+    as one piece, and is shown the quote alone, goes on as if the bracket were still to be argued (320, 4)."""
+    return cell[:choice.start] + code + cell[choice.end:]

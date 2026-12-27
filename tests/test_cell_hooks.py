@@ -1,0 +1,158 @@
+"""PLUGIN_GOAL 320: a hook fires where a half-written cell names what is not there, and offers what is."""
+
+import pytest
+
+from domvec import cell_hooks as h
+from domvec.analytics import soup_control as sc
+
+pytestmark = pytest.mark.skipif(not sc.PAGES.exists(), reason="the frozen pages are not on this machine")
+
+
+@pytest.fixture(scope="module")
+def world():
+    return sc.World()
+
+
+def names(world, opening):
+    return world.opened(opening)[2]
+
+
+def test_a_miss_offers_what_the_page_has_and_a_hit_offers_nothing(world):
+    ns = names(world, "scholar")
+    got = h.hook('table["h5 medians"]', ns)
+    assert got.what == "column" and '"h5-median"' in got.options
+    assert next(iter(h.few(got, "the h5-median")[0])) == '"h5-median"'
+    assert h.hook('table["h5-median"]', ns) is None
+    assert h.write_in('table["h5 medians"]', got, '"h5-median"') == 'table["h5-median"]'  # what was typed after it stays
+    assert h.hook('table["h5 median"]', ns) is None  # the library reads that as "h5-median" by itself
+
+
+def test_a_row_named_before_the_loop_is_known(world):
+    ns = names(world, "scholar")
+    assert h.hook('[row["Title"]', ns).what == "column"
+    assert h.hook('for row in table.rows:\n    row["Title"]', ns).what == "column"
+    assert h.hook('for row in table.rows:\n    row["Publication"]', ns) is None
+
+
+def test_a_wrong_call_offers_the_library_with_its_own_words(world):
+    ns = names(world, "scholar")
+    got = h.hook("table.colums ", ns)
+    assert got.what == "call" and got.options["columns"] and next(iter(h.few(got, "")[0])) == "columns"
+    assert h.hook("table.columns ", ns) is None
+    assert h.hook("table.colum", ns) is None  # still being typed
+
+
+def test_nothing_is_pressed_or_typed_to_find_out(world):
+    site = next(n for n, o in sc.OPENINGS.items() if o[0] == "site")
+    ns = names(world, site)
+    h.hook('x = site.click("Search")\nx.find("zzzz")\nsite.fill("zzzz", "a")', ns)
+    assert world.did == []
+    assert h.value('site.click("Search")', "", ns) is None
+
+
+def test_each_trigger_offers_what_it_says(world):
+    """320, 2: the written table, held to what `offers` does; planted: a finished right name, and free text, offer no list."""
+    table, site = names(world, "scholar"), names(world, "s_radix")
+    got = h.offers("table.", table)
+    assert got["trigger"] == "after a dot" and list(got["options"])[:2] == ["publication", "h5_index"] and "rows" in h.offers("table.ro", table)["options"]
+    assert h.offers('table["h5', table)["options"] == {"h5-index": "a column", "h5-median": "a column"}
+    first, second = h.offers('site.fill("', site), h.offers('site.fill("Search Wikipedia", "', site)
+    assert first["trigger"] == "first argument" and first["hint"] == "the field's words" and "Search Wikipedia" in first["options"]
+    assert second["trigger"] == "second argument" and second["hint"] == "the words to type" and not second["options"]
+    assert set(h.offers('site.section("Ope', site)["options"]) == {"Operations", "Additional operations"}
+    assert "Lookup" in h.offers('site.find("h3", "', site)["options"]
+    loop = h.offers('for row in table.rows:\n    row["', table)
+    assert loop["trigger"] == "loop variable" and list(loop["options"]) == ["Publication", "h5-index", "h5-median"]
+    assert list(h.offers("table.publication.nat", table)["options"])[0].startswith("nat")  # one column's values, as names
+    assert h.offers('print("', table) is None and h.offers("x = 1", table) is None and h.offers("# table.", table) is None
+    assert {t[0] for t in h.TRIGGERS} == {got["trigger"], "inside a bracket", first["trigger"], second["trigger"], loop["trigger"]}
+
+
+def test_a_call_that_is_not_there_offers_the_page_s_own_button(world):
+    got = h.hook("site.press_4()\n", names(world, "s_drill"))
+    assert got is None or 'click("Press 4"' in got.options
+    got = h.hook("site.hide_menu()\n", names(world, "s_radix"))
+    assert next(iter(h.few(got, "hide the menu")[0])).startswith('click("') and h.write_in("site.hide_menu()\n", got, 'click("hide"') == 'site.click("hide")\n'
+
+
+def test_words_that_stand_elsewhere_are_offered_there(world):
+    got = h.hook('page.section("Fredkin")', names(world, "trie"))
+    assert got.what == "heading" and 'find("p", "Fredkin"' in got.options
+    assert h.write_in('page.section("Fredkin")', got, 'find("p", "Fredkin"') == 'page.find("p", "Fredkin")'
+
+
+def test_words_in_a_comment_or_a_plain_string_are_no_choice(world):
+    ns = names(world, "scholar")
+    assert h.hook('# table["zzz"]\nprint("zzz")', ns) is None
+
+
+def test_right_answers_never_fire(world):
+    """The planted arm is the wrong name put into the same cells: those must fire."""
+    fired, planted, asked = [], 0, 0
+    for i, (family, name, comment, _) in enumerate(sc.TASKS):
+        ns = names(world, name)
+        cell = sc.answer(i, "four") + "\n"
+        if h.hook(cell, ns):
+            fired.append((i, comment, h.hook(cell, ns).said))
+        if ".rows" in cell:
+            asked += 1
+            planted += h.hook(cell.replace(".rows", ".rowz"), ns) is not None
+    assert not fired, fired
+    assert planted == asked > 10
+
+
+class Typist:
+    """A model that types a script, and after a choice goes on with the rest of its script for what now stands."""
+
+    def __init__(self, text, scripts):
+        self.text, self.scripts = text, scripts
+
+    def tokenize(self, b, add_bos=True):
+        return list(b)
+
+    def create_completion(self, prompt, **_):
+        cell = prompt[len(self.text):]
+        for c in next(s for s in self.scripts if s.startswith(cell))[len(cell):]:
+            yield {"choices": [{"text": c}]}
+
+
+def test_the_loop_stops_at_the_miss_and_goes_on_from_the_choice(world):
+    from domvec.analytics import fused_cells as fc
+    ns = names(world, "scholar")
+    wrong, mended = 'table["h5 medians"][:3]', 'table["h5-median"][0]'
+    llm = Typist("T", [wrong, mended])
+    cell, at = fc.advance(llm, "T", "", ns)
+    assert cell == 'table["h5 medians"' and at.what == "column"
+    options, near = h.few(at, "")
+    pick = fc.choose("closest", None, {"task": 0, "chose": []}, options, near)
+    assert fc.advance(llm, "T", h.write_in(cell, at, pick), ns) == (mended, None)
+    assert h.write_in('page.find("td", "Sciences").', h.Choice(5, 26, "Sciences", "element"), 'find("th", "Science"') == 'page.find("th", "Science").'
+    assert fc.advance(llm, "T", "", ns, look=False) == (wrong, None)  # planted: no hook, and the miss stands
+
+
+def test_what_is_far_from_every_name_is_left_alone():
+    from domvec.analytics import fused_cells as fc
+    assert fc.choose("closest", None, {}, {'"Year"': ""}, 0.3) is None
+
+
+def test_a_bare_name_says_what_can_be_used_in_few_words(world):
+    """320, 1. At most 200 of the writing model's tokens on every page the tasks open; planted: no limit goes over."""
+    from llama_cpp import Llama
+    from domvec import models
+    file = models.find(sc.MODELS["chat"])
+    if file is None:
+        pytest.skip("the writing model is not installed")
+    llm = Llama(str(file), vocab_only=True, verbose=False)
+    size = lambda x, **k: len(llm.tokenize(h.outline(x, **k).encode(), add_bos=False))
+    long, free = 0, 0
+    for name in sc.OPENINGS:
+        ns = names(world, name)
+        for k in ("page", "site", "table"):
+            if isinstance(ns.get(k), (h._f.Tag, h._f._NamedBrowser)):
+                long, free = max(long, size(ns[k])), max(free, size(ns[k], budget=10**6))
+    assert 100 < long <= 200 < free
+    table, page = names(world, "scholar")["table"], names(world, "trie")["page"]
+    head = table._repr_markdown_().split("\n")[0]  # its own first row says it
+    assert all(c in head for c in ("Publication", "h5-index", "h5-median"))
+    assert page._repr_markdown_().startswith("*headings: ") and "*fields: Search Wikipedia" in page._repr_markdown_()
+    assert not page.find("p")._repr_markdown_().startswith("*headings")  # a part of a page is shown as itself
