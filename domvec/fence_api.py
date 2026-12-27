@@ -211,13 +211,19 @@ def page_sections(lines, names):
     return out
 
 
-class _Scope:
-    """272: one side of the map, with its own search and tooling for notebook cells.
-    `world` is the web the browser has captured; `ego` is the reader's own notes, cells
-    and the chunks tagged into them. `ego()` still returns the ego's record, as before."""
+def _menu(name, obj):
+    """What a bare name shows: its calls, one a line, each with its few words."""
+    import inspect
+    bare = lambda fn: inspect.signature(fn).replace(return_annotation=inspect.Signature.empty)
+    calls = {n: fn for c in reversed(type(obj).__mro__) for n, fn in vars(c).items()
+             if inspect.isfunction(fn) and fn.__doc__ and not n.startswith("_")}
+    return "\n".join("%s.%s(%s  # %s" % (name, n, _gym_re.sub(r"^\(self(, )?", "", str(bare(fn))), fn.__doc__.split("\n")[0].rstrip("."))
+                     for n, fn in calls.items())
 
-    def __init__(self, where):
-        self.where = where
+
+class _Scope:
+    """272: one side of the map, with its own search. Steps of 1-5 lines: each call does one job a small model can
+    name (273), and is on the side it belongs to (316)."""
 
     def search(self, query, k=8):
         """Ranked passages, as page elements.
@@ -234,20 +240,21 @@ class _Scope:
         """Nearest neighbours of a chunk."""
         return similar(cid, k)
 
-    def pages(self, contains=""):
-        """Page addresses on this side.
-
-        The pages on this side (the world's captured urls; the ego's vault:// notes)."""
-        own = [u for u in pages(contains) if u.startswith(("vault://", "code://"))]
-        return own if self.where == "ego" else [u for u in pages(contains) if u not in own]
-
     def attach(self, cid):
         """Tag a chunk into the ego.
 
         Tag a chunk into the ego (from either side)."""
         return attach(cid)
 
-    # -- 273: steps of 1-5 lines. Each tool does one job a small model can name. --
+    def __repr__(self):
+        return _menu("ego" if self.where == "ego" else "world", self)
+
+
+class _World(_Scope):
+    """world: the web pages already read, and the web beyond them."""
+
+    where = "web"
+    note = lambda self, *a, **k: ego.note(*a, **k)  # 316: saving is the ego's; notebooks written before go on working
 
     def web(self, query, k=5):
         """Search results, as page elements.
@@ -288,6 +295,27 @@ class _Scope:
         stripped but quantities ("1-1/2 cups") are kept."""
         return page_sections([t for c in Browser.chunks(_url(url)) for t in (c.md or "").splitlines()], names)
 
+    def pages(self, contains=""):
+        """Addresses of the pages read."""
+        return [u for u in pages(contains) if not u.startswith(("vault://", "code://"))]
+
+    def __call__(self):
+        return {"pages": len(self.pages())}
+
+
+class _Ego(_Scope):
+    """ego: the reader's own notes and cells, and the passages tagged into them. `ego()` is its record."""
+
+    where = "ego"
+
+    def pages(self, contains=""):
+        """Paths of your notes.
+
+        Every note in the vault, or those whose path contains a string. `soup(path)` reads one. The saved texts of
+        web pages (domvec/chunks) belong to the world and are left out."""
+        return [p for p in __main__.Vault.glob("*.md") if str(contains).lower() in p.lower()
+                and not p.startswith("domvec/chunks/") and "/." not in "/" + p]
+
     def note(self, path, title, **fields):
         """Save results as a notebook.
 
@@ -298,14 +326,11 @@ class _Scope:
         return str(path)
 
     def __call__(self):
-        return (_domvec_get("/ego") or {}) if self.where == "ego" else {"pages": len(self.pages())}
-
-    def __repr__(self):
-        return ("ego" if self.where == "ego" else "world") + "(search, chunk, similar, pages, attach)"
+        return _domvec_get("/ego") or {}
 
 
-world = _Scope("web")
-ego = _Scope("ego")
+world = _World()
+ego = _Ego()
 
 def types(q=""):
     """Patterns repeated across pages.
@@ -1179,11 +1204,11 @@ _ROW = _gym_re.compile(r"((.*/table(?:\[\d+\])?)/(?:[^/]+/)?tr(?:\[\d+\])?)/(td|
 def _wiki(text):
     """[[note|words]] as the link it is, so soup(link) opens the note. The bar is escaped inside a table."""
     # shortcut: a link by a note's bare name is taken as a path from the top of the vault; look it up if notes use those
-    def one(m):
+    def _one(m):
         name, _, words = m.group(1).replace("\\|", "|").partition("|")
         path = name.split("#")[0]
         return "[%s](<%s>)" % (words or name, path if _gym_re.search(r"[.]\w+$", path) else path + ".md") if path else m.group(0)
-    return _gym_re.sub(r"(?<!!)\[\[([^\[\]]+)\]\]", one, text)
+    return _gym_re.sub(r"(?<!!)\[\[([^\[\]]+)\]\]", _one, text)
 
 
 def _cells(text, names):
@@ -1633,7 +1658,7 @@ class _Web:
         return self.browsers.setdefault(name, got)
 
     def __repr__(self):
-        return "web: " + (", ".join(map(repr, self.browsers.values())) or "no browsers yet")
+        return "\n".join([_menu("web", self), *map(repr, self.browsers.values())])
 
 
 web = _Web()
@@ -1830,6 +1855,9 @@ def gym():
     return {"Browser": Browser, "browser": browser}
 
 
+#: 316: the names a reader and a model are shown, in suggestions, tool panels and cards. The rest go on working.
+SHOWN = ("world", "ego", "web", "soup", "model")
+
 # Browser and browser come from gym() alone: handed out here, a second connect kept the first one's address
-_OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN", "Browser", "browser"}
+_OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN", "SHOWN", "Browser", "browser"}
 EXPORTS = ['soup', 'Tag', 'Page', 'Database', 'WebBrowser', 'Agent', 'Search', 'Terminal', 'search', '_domvec_drain_asks', 'create', 'link', 'invoke', 'commit', 'review', '_domvec_live', '_domvec_get', 'similar', 'chunk', 'page_form', 'resolve', 'pages', 'ego', 'world', 'types', 'check', 'focus', 'unfold', 'attach', 'view', 'run_role', 'browse', '_domvec_asks']

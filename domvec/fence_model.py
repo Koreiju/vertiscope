@@ -58,6 +58,9 @@ class jev(_Model):
     kind = "jev"
 
     def decide(self, state, options, question="Which option fits best?"):
+        """Pick one of your options.
+
+        {"choice": the option that fits `state` best, "options": each one's share}."""
         crit = options if isinstance(options, dict) else {str(o): "" for o in options}
         state = state if isinstance(state, (dict, list)) else str(state)  # a page element reads as its markdown
         v = self._call(state=state, questions={"q": {"type": "choice", "instructions": question, "criteria": crit}})
@@ -93,6 +96,7 @@ class _Library:
         self._run, self._cards = run, None
 
     def cards(self):
+        """Every model on this machine."""
         if self._cards is None:
             self._cards = [c for c in gguf_card.cards(_dirs()) if c["kind"] not in ("projector", "draft")]
             for c in self._cards:  # JEV and Triplex read as chat from the header; the file says what they are
@@ -101,12 +105,17 @@ class _Library:
         return self._cards
 
     def find(self, q=""):
-        """Cards whose name, kind or io mention `q`: [{name, kind, io, context, path}]."""
+        """Models that match a word.
+
+        Cards whose name, kind or io mention `q`: [{name, kind, io, context, path}]."""
         q = str(q).lower()
         return [c for c in self.cards() if not q or q in (c["name"] + " " + c["kind"] + " "
                 + " ".join(c["io"]["in"] + c["io"]["out"]) + " " + Path(c["path"]).name).lower()]
 
     def load(self, name):
+        """A model, ready to use.
+
+        A chat model is called with a prompt; `model.load("jev")` picks between options with `decide`."""
         hits = self.find(name)
         if not hits:
             raise KeyError("no model matching %r" % name)
@@ -115,6 +124,7 @@ class _Library:
         return next((m for m in loaded if m.role), loaded[0])
 
     def register(self, kind, cls):
+        """Add a kind of model."""
         REGISTRY[str(kind)] = cls
 
     def __repr__(self):

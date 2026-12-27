@@ -26,12 +26,17 @@ def _suggested(text):
     return {i["label"] for i in ci.complete([text], 0, text.count("\n") + 1, len(text.split("\n")[-1]), limit=2000)}
 
 
-def test_every_tool_a_cell_holds_is_suggested(tmp_path, monkeypatch):
-    real = _cell_names(tmp_path, monkeypatch) - {"model"}  # `model` reads its classes from a model file's header
+def test_the_five_names_are_suggested_and_the_older_ones_go_on_working(tmp_path, monkeypatch):
+    """316: "yes, go in that order, and keep those six names"; Vault is the ego's notes, so five."""
+    real = _cell_names(tmp_path, monkeypatch) - {"print"}  # Python's own name
     got = _suggested("x = 1\n")
-    assert {"browser", "world", "notes", "invoke", "commit"} <= real
-    assert not real - got, sorted(real - got)
-    assert not {"Tools", "connect", "gym"} & got
+    assert {"browser", "search", "notes", "invoke", "commit", "Vault", *fence_api.SHOWN} <= real
+    assert real & got == set(fence_api.SHOWN), sorted(real & got)
+    assert not {"Tools", "connect", "gym", "Tag", "Page"} & got
+    assert {i["label"] for i in ci.complete(["x = 1\n"], 0, 2, 0)[:5]} == set(fence_api.SHOWN)
+    assert "browser" in _suggested("browser = web.browser()\nbro")   # a name of the reader's own is theirs
+    monkeypatch.setattr(ci, "_UNSHOWN", set())                       # planted: nothing held back
+    assert {"browser", "search"} <= _suggested("x = 1\n")
 
 
 def test_methods_and_chains_complete():
@@ -41,10 +46,16 @@ def test_methods_and_chains_complete():
     assert {"search", "read", "add"} == _suggested("notes.")
 
 
+def _reads(monkeypatch, source):
+    """The kernel's source, as if fence_api.py held this."""
+    real = ts.Path.read_text
+    monkeypatch.setattr(ts.Path, "read_text", lambda self, **k: source if self.name == "fence_api.py" else real(self, **k))
+
+
 def test_planted_a_call_added_to_the_kernel_alone_reaches_both(monkeypatch):
     src = ts.Path(fence_api.__file__).read_text(encoding="utf-8")
     grown = src.replace("class _Notes:", "class _Notes:\n    def forget(self, id):\n        \"\"\"Drop one.\"\"\"\n", 1)
-    monkeypatch.setattr(ts.Path, "read_text", lambda self, **k: grown)
+    _reads(monkeypatch, grown)
     assert "def forget(self, id)" in ts.kernel_stubs()
     assert any(c == "notes.forget(id)" for c, _ in tp._calls()["notes"])
 
@@ -100,7 +111,7 @@ def test_every_description_is_a_handful_of_words():
 
 def test_planted_a_reworded_call_is_reworded_everywhere(monkeypatch):
     src = ts.Path(fence_api.__file__).read_text(encoding="utf-8")
-    monkeypatch.setattr(ts.Path, "read_text", lambda self, **k: src.replace("Join two cards.", "Tie two cards.", 1))
+    _reads(monkeypatch, src.replace("Join two cards.", "Tie two cards.", 1).replace("Paths of your notes.", "Every note of yours.", 1))
     assert tp.purposes()["link"] == "Tie two cards"
-    assert "link(a, b)" in tp.render()["editor"] and "Tie two cards" in tp.render()["editor"]
+    assert "Every note of yours" in tp.render()["ego"]
     assert "Tie two cards." in ts.kernel_stubs()

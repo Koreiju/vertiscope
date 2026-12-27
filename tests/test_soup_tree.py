@@ -71,7 +71,7 @@ SEARCH = {  # the shape of a real results page, its chunks under ids that sort t
 def test_a_search_result_is_its_whole_piece_of_the_page(monkeypatch):
     """312 c: results were addresses with a title stuck on; "[Update 2026]" lost its title, and the page's first result came last."""
     store(monkeypatch, "https://html.duckduckgo.com/html/?q=q", SEARCH)
-    first, second = f._Scope("web").web("q")
+    first, second = f.world.web("q")
     assert isinstance(first, f.Tag) and first.find("h2").text == "Journals - DOAJ" and first["href"] == "https://doaj.test/"
     assert first.md == "[Journals - DOAJ](https://doaj.test/)\n[doaj.test](https://doaj.test/)\n[An index of journals.](https://doaj.test/)"
     assert second.find("h2").text == "Databases [Update 2026] - Paper" and second["href"] == "https://p.test/x_(y)"
@@ -79,7 +79,7 @@ def test_a_search_result_is_its_whole_piece_of_the_page(monkeypatch):
 
 def test_an_element_stands_for_the_address_its_link_leads_to(monkeypatch):
     store(monkeypatch, "https://html.duckduckgo.com/html/?q=q", SEARCH)
-    first, second = f._Scope("web").web("q")
+    first, second = f.world.web("q")
     assert first == "https://doaj.test/" and first in ["https://doaj.test/"] and first != second
     assert {first: 1}["https://doaj.test/"] == 1 and f._url(second) == "https://p.test/x_(y)"
     monkeypatch.setattr(f, "pages", lambda: ["https://doaj.test/"])
@@ -89,7 +89,7 @@ def test_an_element_stands_for_the_address_its_link_leads_to(monkeypatch):
 
 def test_results_show_as_markdown_and_other_lists_as_before(monkeypatch):
     store(monkeypatch, "https://html.duckduckgo.com/html/?q=q", SEARCH)
-    got = f._Scope("web").web("q")
+    got = f.world.web("q")
     md = f._as_md(got)
     assert md.startswith("1. [Journals - DOAJ](https://doaj.test/)\n   [doaj.test]") and "\n2. [Databases [Update 2026] - Paper](https://p.test/x_(y))" in md
     assert f._as_md(["https://doaj.test/"]) is None and f._as_md([]) is None and f._as_md([got[0], 3]) is None
@@ -122,7 +122,7 @@ def test_a_note_with_words_above_its_first_heading_is_read_whole(monkeypatch):
     store(monkeypatch, U, {"a": [("/p[1]", "Intro."), ("/section[1]/h2[1]", "## Search")], "b": [("/section[2]/h2[1]", "## Keep"), ("/section[2]/li[1]", "1. [DOAJ](https://doaj.test/)")]})
     note = f.Page(U)
     assert note.find("p").text == "Intro." and [h.text for h in note.find_all("h2")] == ["Search", "Keep"]
-    assert [a["href"] for a in f._Scope("web").links(U, offsite=True)] == ["https://doaj.test/"]
+    assert [a["href"] for a in f.world.links(U, offsite=True)] == ["https://doaj.test/"]
     store(monkeypatch, U, {"a": [("/section[1]/h1[1]", "# T")]})
     assert f.Page(U).name == "section" and f.Page(U).find("h1").text == "T"
 
@@ -149,7 +149,7 @@ def test_links_reads_every_link_on_a_line_and_other_sites_when_asked(monkeypatch
     """312: a list page names several journals on one line, on their own sites; only the first, same-site one came back."""
     store(monkeypatch, "https://list.org/j", {"c1": [("/html/body/p", "[About](/about) | [Nature](https://www.nature.com/) | "
                                                       "[Science](https://www.science.org/) [mail](mailto:a@b.c)")]})
-    world = f._Scope("web")
+    world = f.world
     assert world.links("https://list.org/j") == ["https://list.org/about"]
     away = world.links("https://list.org/j", offsite=True)
     assert [a["href"] for a in away] == ["https://www.nature.com/", "https://www.science.org/"] and away[1].text == "Science"

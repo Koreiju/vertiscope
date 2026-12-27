@@ -205,7 +205,7 @@ PLANT_NO_COMM_READER = [False]
 
 _ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
 #: The notebook's objects by the class their frames name.
-_CALLED = {"_Scope": "world", "_GymBrowser": "browser", "_WebBrowser": "browser", "_Notes": "notes", "_Tools": "Tools"}
+_CALLED = {"_Scope": "world", "_World": "world", "_Ego": "ego", "_Web": "web", "_Library": "model", "_GymBrowser": "browser", "_WebBrowser": "browser", "_Notes": "notes", "_Tools": "Tools"}
 
 
 def _readout(shown) -> "str | None":

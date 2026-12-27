@@ -16,10 +16,18 @@ def test_world_and_ego_search_their_own_side(monkeypatch):
 
 
 def test_pages_split_and_ego_still_callable(monkeypatch):
+    """316: the ego lists every note in the vault, not only those the store has read; saved web text is the world's."""
+    import sys
+    from types import SimpleNamespace
+    held = ["n.md", "research/Never read.md", "domvec/chunks/abc.md", ".trash/old.md", "research/.x/y.md"]
+    monkeypatch.setattr(sys.modules["__main__"], "Vault", SimpleNamespace(glob=lambda pattern: held), raising=False)
     monkeypatch.setattr(fa, "pages", lambda contains="": ["https://a.com/", "vault://n.md", "code://x.py"])
     monkeypatch.setattr(fa, "_domvec_get", lambda path, missing=None: {"notes": 3} if path == "/ego" else None)
-    assert fa.world.pages() == ["https://a.com/"] and fa.ego.pages() == ["vault://n.md", "code://x.py"]
+    assert fa.world.pages() == ["https://a.com/"] and fa.ego.pages() == ["n.md", "research/Never read.md"]
+    assert fa.ego.pages("never") == ["research/Never read.md"]
     assert fa.ego() == {"notes": 3} and fa.world() == {"pages": 1}
+    assert not hasattr(fa.ego, "web") and callable(fa.world.note)   # each call on its own side; an old notebook's still runs
+    assert "world.web(query, k=5)  # Search results, as page elements" in repr(fa.world) and "world.note" not in repr(fa.world)
     assert "world" in fa.EXPORTS and "ego" in fa.EXPORTS
 
 

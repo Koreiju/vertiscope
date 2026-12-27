@@ -14,6 +14,7 @@ internals opaque per `COMPUTATION_GRAPH_EDITOR_SPEC` §13n boundary 2.
 
 from __future__ import annotations
 
+import ast
 import collections
 import pathlib
 import re
@@ -22,6 +23,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import tool_surface
+from .fence_api import SHOWN
 
 #: Planted (G-447): `/code_intel` returns empty results, leaving fences bare.
 PLANT_NO_CODE_INTEL = [False]
@@ -90,6 +92,8 @@ threading.Thread(target=_warm_jedi_bg, name="domvec-jedi-warm", daemon=True).sta
 _KERNEL_STUBS = tool_surface.kernel_stubs()
 
 _STUB_LINES = _KERNEL_STUBS.count("\n")
+#: 316: the kernel's other names go on working, and are not offered.
+_UNSHOWN = {getattr(n, "name", None) or n.targets[0].id for n in ast.parse(_KERNEL_STUBS).body} - set(SHOWN)
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -264,6 +268,8 @@ def complete(
             query_col = k if cache_key is not None else safe_col
             script = jedi.Script(code=vdoc, project=proj)
             raw_items = script.complete(safe_line, query_col)
+            if not is_attr:  # the five first: by alphabet, Python's own 150 names filled the list before `soup`
+                raw_items = sorted(raw_items, key=lambda c: c.name not in SHOWN)
             max_collect = 800 if cache_key is not None else limit
             for c in raw_items:
                 name = str(c.name or "")
@@ -272,6 +278,8 @@ def complete(
                 if name.startswith("_") and not want_private:
                     continue
                 if name in seen:
+                    continue
+                if not is_attr and name in _UNSHOWN and (c.line or 0) <= _STUB_LINES:
                     continue
                 seen.add(name)
                 c_type = str(c.type or "variable")
@@ -391,7 +399,7 @@ def complete(
             )
             for kind, name, qname in rows:
                 nm = str(name or "")
-                if nm and nm not in seen:
+                if nm and nm not in seen and nm not in _UNSHOWN:
                     seen.add(nm)
                     out.append({
                         "label": nm,

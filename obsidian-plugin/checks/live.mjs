@@ -8574,7 +8574,7 @@ export function makeChecks(env) {
             // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
             const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
             const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
-            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 5); i++) await sleep(1000);
             return r;
           })() };
           const r = await window.__domvecToolPanels.p;
@@ -10786,7 +10786,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-382",
-      asks: "the kernel's tool panels are pages, searchable and placed in 3D (PLUGIN_GOAL 170 a, 172 [2]; mortegon UR O.22): after POST /tool_panels the six tool://kernel/ pages (the five objects and the editor) are drawn as graph nodes, and the store's search finds the Database panel by what it does; planted: a nonsense query does not rank a tool panel first",
+      asks: "the kernel's tool panels are pages, searchable and placed in 3D (PLUGIN_GOAL 170 a, 172 [2]; mortegon UR O.22): after POST /tool_panels the five tool://kernel/ pages (316: the names a cell is shown) are drawn as graph nodes, and the store's search finds the Database panel by what it does; planted: a nonsense query does not rank a tool panel first",
       async run() {
         const got = await evaluate(`(async () => {
           ${PREP}
@@ -10798,22 +10798,20 @@ export function makeChecks(env) {
             // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
             const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
             const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
-            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 5); i++) await sleep(1000);
             return r;
           })() };
           const r = await window.__domvecToolPanels.p;
           const after = drawn();
           const top = async (q) => { const j = await (await fetch(base + "/search?q=" + encodeURIComponent(q) + "&k=5")).json();
                                      return (j.hits || []).map((h) => h.url); };
-          const found = await top("read-only Cypher query over the store");
+          const found = await top("save results as a notebook, paths of your notes");
           const nonsense = await top("zebra marmalade quarterback");
           return { before, stored: (r.panels || []).filter((x) => String(x.url).startsWith("tool://kernel/")).length, drawn: [...new Set(after)].sort(), found: found.slice(0, 3), nonsense_top: nonsense[0] || null, ms: r.ms };
         })()`);
-        // The panel set is RENDERED from the kernel's bootstrap (tool_panels.render), so
-        // it grows with the kernel: 11 by run 58 (Search, Browser, Chat, Terminal, Tools
-        // joined). Every panel published is drawn, and the original six are among them.
-        const six = ["search", "Database", "WebBrowser", "Agent", "Vault", "editor"].map((n) => "tool://kernel/" + n);
-        return { pass: got.stored >= 6 && got.drawn.length === got.stored && six.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/Database")
+        // One panel per name a cell is shown (`fence_api.SHOWN`, 316), and each is drawn.
+        const five = ["world", "ego", "web", "soup", "model"].map((n) => "tool://kernel/" + n);
+        return { pass: got.stored === 5 && five.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/ego")
                        && !String(got.nonsense_top || "").startsWith("tool://"), evidence: got };
       },
     },
@@ -14287,7 +14285,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-516",
-      asks: "the code tools stand on the ego as cards (PLUGIN_GOAL 301 a): each is linked in domvec/ego.md under ## Code tools and is a node of the craft; its calls are the kernel's, in a fence nothing runs; a notebook that reads browser is linked to the browser card in the 3D craft and on the plane, and a notebook that binds its own notes is not linked to the notes card. Planted: tool cards name nothing, so neither line is drawn",
+      asks: "the code tools stand on the ego as cards (PLUGIN_GOAL 301 a): each is linked in domvec/ego.md under ## Code tools and is a node of the craft; its calls are the kernel's, in a fence nothing runs; one card for each of the five names a cell is shown (316); a notebook that reads web is linked to the web card in the 3D craft and on the plane, and a notebook that binds its own model is not linked to the model card. Planted: tool cards name nothing, so neither line is drawn",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -14295,7 +14293,7 @@ export function makeChecks(env) {
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const pl = app.plugins.getPlugin("domvec-bridge"), desk = pl.desk, craft = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view?.craft;
           if (!craft) return { error: "no craft" };
-          const tool = "domvec/tools/browser tool.md", note = "domvec-checks/g516 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const tool = "domvec/tools/web tool.md", note = "domvec-checks/g516 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           const egoFile = app.vault.getAbstractFileByPath("domvec/ego.md");
           const keepEgo = await app.vault.read(egoFile), wasOpen = !!desk.panelOf(tool);
           window.__domvecPlantNoToolLinks = ${planted};
@@ -14304,7 +14302,7 @@ export function makeChecks(env) {
             const cp = pl.cockpit, ego = cp.view()?.editor ? cp.view().editor.getValue() : keepEgo;
             const at = ego.indexOf("## Code tools"), listed = paths.filter((p) => at >= 0 && ego.indexOf("(" + encodeURI(p) + ")") > at);
             const text = await app.vault.read(app.vault.getAbstractFileByPath(tool));
-            await desk.create("notebook", { path: note, text: F + "python" + NL + "page = browser.url" + NL + "notes = [1]" + NL + "len(notes)" + NL + F + NL });
+            await desk.create("notebook", { path: note, text: F + "python" + NL + "page = web.browsers" + NL + "model = [1]" + NL + "len(model)" + NL + F + NL });
             await desk.open(app.vault.getAbstractFileByPath(tool));
             await until(() => desk.panelOf(tool) && desk.viewOf(note)?.editor);
             desk.drawLinks();
@@ -14313,8 +14311,8 @@ export function makeChecks(env) {
             await until(() => craft.stats.builds > n0 && craft.allNodes.some((n) => n.path === note));
             const edge = (x, y) => craft.allEdges.some((e) => (e.a === "craft:" + x && e.b === "craft:" + y) || (e.a === "craft:" + y && e.b === "craft:" + x));
             return { cards: paths.length, listed: listed.length, nodes: paths.filter((p) => craft.allNodes.some((n) => n.id === "craft:" + p)).length,
-              calls: text.includes(F + "pyi" + NL + "browser."), runnable: new RegExp(F + "python").test(text),
-              plane: pair(note, tool), craft: edge(note, tool), own_notes: edge(note, "domvec/tools/notes tool.md") };
+              calls: text.includes(F + "pyi" + NL + "web.browser("), runnable: new RegExp(F + "python").test(text),
+              plane: pair(note, tool), craft: edge(note, tool), own_model: edge(note, "domvec/tools/model tool.md") };
           } finally {
             window.__domvecPlantNoToolLinks = false;
             try { desk.closePath(note); if (!wasOpen) desk.closePath(tool); } catch {}
@@ -14323,8 +14321,8 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const ok = !!clean && clean.cards >= 8 && clean.listed === clean.cards && clean.nodes === clean.cards && clean.calls && !clean.runnable
-          && clean.plane && clean.craft && !clean.own_notes;
+        const ok = !!clean && clean.cards === 5 && clean.listed === clean.cards && clean.nodes === clean.cards && clean.calls && !clean.runnable
+          && clean.plane && clean.craft && !clean.own_model;
         const caught = !!planted && planted.nodes === planted.cards && !planted.plane && !planted.craft;
         return { pass: ok && caught, evidence: { clean, planted } };
       },
@@ -14795,9 +14793,9 @@ export function makeChecks(env) {
             })).json();
             return {
               planted: ${planted},
-              ego_has_tool_inst: egoSys.includes("tool") && egoSys.includes("browser"),
+              ego_has_tool_inst: egoSys.includes("soup(") && egoSys.includes("web.browser("),
               has_sys_ui: !!sysBar && !!sysTa,
-              sys_ui_matches_ego: !!sysTa && sysTa.value.includes("Obsidian markdown computation-graph"),
+              sys_ui_matches_ego: !!sysTa && sysTa.value.trim() === egoSys.trim(),
               streamed_in_note: streamedInNote,
               system_chars: sessResp?.last?.system_chars || 0,
             };

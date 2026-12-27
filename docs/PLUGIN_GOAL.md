@@ -9063,3 +9063,5 @@ The order agreed to: (1) the journal index can be read row by row from another n
 Yes, so five names: `world`, `ego`, `web`, `soup`, `model`. A note is read with `soup(path)`, saved with `ego.note(...)` and listed with `ego.pages()`. `Vault` goes on working and is no longer shown.
 
 (1) Done: `soup("research/Journals and Publications.md")` in a second notebook gives the index's 31 rows, four cells each; a cell holds its own links, and `soup(link)` opens the saved text. Before, a note's table was one block, and a link to a note was opened in the browser as a web address, which hung.
+
+(2) Done: the suggestions, a bare name's help, the tool panels and the ego's tool cards show the five names only (`fence_api.SHOWN`). `browser`, `search`, `Vault` and the rest still run, and `browser.` still completes in a notebook that has it. `world` and `ego` now hold only their own calls, and `ego.pages()` lists every note in the vault (287), not only those the store had read. The eight old tool cards went to Obsidian's trash and five took their place. This narrows 301's "every name a cell holds is suggested" (G-511).

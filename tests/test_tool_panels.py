@@ -15,8 +15,7 @@ from domvec import tool_surface as ts
 from domvec.obsidian import purge_prefix as pp
 from domvec.obsidian import sidecar as sc
 
-# world/ego (273) and Browser (gym, 255) joined when the kernel names moved into domvec.fence_api (073ed36)
-PANELS = ("search", "Database", "WebBrowser", "Agent", "Vault", "Chat", "Terminal", "Search", "editor", "web", "world", "ego", "Browser", "notes")
+PANELS = ("world", "ego", "web", "soup", "model")  # 316: the names a cell is shown
 
 
 def test_every_panel_line_is_a_call_the_kernel_has():
@@ -27,12 +26,14 @@ def test_every_panel_line_is_a_call_the_kernel_has():
         block = text.split("```python\n", 1)[1].split("```", 1)[0]
         s = ts.parse("# " + name + "\n" + block, names)
         assert s.problems == [] and all(l.resolves for l in s.lines), (name, s.problems)
-    assert "Database.search(query, k=5, where='')" in panels["Database"]
+    assert "world.sections(url, *names)" in panels["world"]
+    assert "soup(url).find_all(" in panels["soup"] and "web.browser(url).open(" in panels["web"]   # what the call gives back
+    assert "model.load(name).decide(" in panels["model"]
 
 
 def test_planted_call_the_kernel_lacks_is_refused(monkeypatch):
     real = tp._calls
-    monkeypatch.setattr(tp, "_calls", lambda: {**real(), "WebBrowser": real()["WebBrowser"] + [("WebBrowser.teleport(x)", "no such")]})
+    monkeypatch.setattr(tp, "_calls", lambda: {**real(), "web": real()["web"] + [("web.browser(url).teleport(x)", "no such")]})
     with pytest.raises(ValueError, match="teleport"):
         tp.render()
 
@@ -63,7 +64,7 @@ def test_the_route_stores_them_and_the_purge_removes_them(server):
     assert all(p["chunks"] >= 1 for p in got["panels"])
     assert urls <= set(pp._get(base, "/pages")["urls"])
     # a search finds a tool panel by what it does -- the point of O.22
-    hits = ws.search("read-only Cypher query over the store", k=10)
+    hits = ws.search("paths of your notes", k=10)
     assert any(str(getattr(h, "url", "")).startswith("tool://") for h in hits)
     out = pp.purge(base, ["tool://"])
     assert out["purged"] == len(PANELS) + len(tp.render_panes()) and out["left_under_prefixes"] == 0

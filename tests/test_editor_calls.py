@@ -48,8 +48,7 @@ def test_the_calls_are_on_the_tool_surface_and_a_panel():
     names = ts.kernel_names()
     for n in ("create", "link", "invoke", "commit", "review"):
         assert n in names and names[n] == set()
-    panels = tp.render()
-    assert "editor" in panels and "invoke(name)" in panels["editor"]
+    assert "invoke(name)" in [c for c, _ in tp._calls()["editor"]]
 
 
 def test_a_second_boot_reaches_its_own_sidecar():

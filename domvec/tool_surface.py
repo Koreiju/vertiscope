@@ -27,6 +27,8 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
+#: 316: what a shown name's main call gives back, whose own calls belong on the same card: (that call, its class).
+MADE = {"soup": ("soup(url)", "Page"), "web": ("web.browser(url)", "_NamedBrowser"), "model": ("model.load(name)", "jev")}
 MAX_LINES = 25            # "25 lines or so"
 _BLOCK = re.compile(r"```python\n(.*?)```", re.S)
 
@@ -53,8 +55,9 @@ def boot_tree() -> ast.Module:
     """The kernel's globals as one AST: the boot, the vault boot, and domvec.fence_api, which the boot only
     imports since 073ed36. Class methods are pushed off col 4 so a scan for top-level defs skips them."""
     from .obsidian import kernel_objects as ko
-    from . import fence_api
+    from . import fence_api, fence_model
     fa = ast.parse(Path(fence_api.__file__).read_text(encoding="utf-8"))
+    fa.body += ast.parse(Path(fence_model.__file__).read_text(encoding="utf-8")).body  # `model`'s classes
     for n in fa.body:
         if isinstance(n, ast.ClassDef):
             for b in n.body:
@@ -87,6 +90,12 @@ def kernel_names() -> Dict[str, Set[str]]:
                                 and isinstance(s.value, ast.Name) and s.value.id == "self" \
                                 and not s.attr.startswith("_"):
                             classes[node.name].add(s.attr)
+    for node in ast.walk(tree):  # and what each class inherits
+        if isinstance(node, ast.ClassDef):
+            for b in node.bases:
+                classes[node.name] |= classes.get(getattr(b, "id", ""), set())
+    for made, cls in MADE.values():
+        out[re.sub(r"\([^()]*\)", "()", made)] = classes[cls]
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_") \
                 and node.col_offset <= 4:
@@ -159,6 +168,8 @@ def _target(expr: ast.expr) -> Optional[str]:
         return e.id
     if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
         return "%s.%s" % (e.value.id, e.attr)
+    if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Call) and _target(e.value):
+        return "%s().%s" % (_target(e.value), e.attr)
     return None
 
 
@@ -191,8 +202,8 @@ def parse(block: str, names: Dict[str, Set[str]]) -> Surface:
             s.problems.append("line %d: not a single call or attribute read" % i)
         else:
             ln.target = _target(stmts[0].value)
-            head, _, member = (ln.target or "").partition(".")
-            ln.resolves = head in names and (not member or member in names[head])
+            head, _, member = (ln.target or "").rpartition(".")
+            ln.resolves = member in names.get(head, ()) if head else member in names
             if ln.claim == "exists" and not ln.resolves:
                 s.problems.append("line %d: claims `exists` but the kernel has no `%s`" % (i, ln.target))
             if ln.claim == "new" and ln.resolves:

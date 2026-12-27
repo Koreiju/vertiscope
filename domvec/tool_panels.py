@@ -23,6 +23,9 @@ from __future__ import annotations
 import ast
 from typing import Dict, List, Tuple
 
+from .fence_api import SHOWN
+from .tool_surface import MADE
+
 ROOT = "tool://kernel/"
 PLANT_UNCHECKED = [False]
 #: The editor's own calls (G-386), one panel: the plane, by the gestures' methods.
@@ -37,10 +40,11 @@ def _first_line(doc: str) -> str:
 
 
 def _sig(fn: ast.FunctionDef, skip_self: bool) -> str:
-    """The parameters as written, defaults included: `query, k=5, where=""`."""
+    """The parameters as written, defaults included: `query, k=5, where=""`, `url, *names`."""
     args = fn.args.args[1:] if skip_self else fn.args.args
     defaults = [None] * (len(args) - len(fn.args.defaults)) + list(fn.args.defaults)
-    return ", ".join(a.arg if d is None else "%s=%s" % (a.arg, ast.unparse(d)) for a, d in zip(args, defaults))
+    more = [star + a.arg for star, a in (("*", fn.args.vararg), ("**", fn.args.kwarg)) if a]
+    return ", ".join([a.arg if d is None else "%s=%s" % (a.arg, ast.unparse(d)) for a, d in zip(args, defaults)] + more)
 
 
 def _calls() -> Dict[str, List[Tuple[str, str]]]:
@@ -50,9 +54,9 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
     classes: Dict[str, ast.ClassDef] = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     out: Dict[str, List[Tuple[str, str]]] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "search" and node.col_offset <= 4:
-            out["search"] = [("search(%s)" % _sig(node, False),
-                              _first_line(ast.get_docstring(node) or ""))]
+        if isinstance(node, ast.FunctionDef) and node.name in ("search", "soup") and node.col_offset <= 4:
+            out[node.name] = [("%s(%s)" % (node.name, _sig(node, False)),
+                               _first_line(ast.get_docstring(node) or ""))]
         if isinstance(node, ast.FunctionDef) and node.name in EDITOR and node.col_offset <= 4:
             out.setdefault("editor", []).append(("%s(%s)" % (node.name, _sig(node, False)),
                                                  _first_line(ast.get_docstring(node) or "")))
@@ -61,17 +65,25 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
             name = node.targets[0].id
             if name.startswith("_"):  # private backends (`_TOOLS`) are not a name a cell sees
                 continue
-            cls = classes[node.value.func.id]
-            rows = []
-            for b in cls.body:
-                if not isinstance(b, ast.FunctionDef) or b.name.startswith("_"):
-                    continue
-                is_prop = any(isinstance(d, ast.Name) and d.id == "property" for d in b.decorator_list)
-                call = "%s.%s" % (name, b.name) + ("" if is_prop else "(%s)" % _sig(b, True))
-                rows.append((call, _first_line(ast.get_docstring(b) or "") or b.name.replace("_", " ")))
+            rows = _members(name, classes[node.value.func.id], classes)
             if rows:
                 out[name] = rows
+    for name, (made, cls) in MADE.items():
+        out[name] += _members(made, classes[cls], classes)
     return out
+
+
+def _members(name: str, cls: ast.ClassDef, classes: Dict[str, ast.ClassDef]) -> List[Tuple[str, str]]:
+    """A class's calls as written on `name`, its own first, then what it inherits."""
+    rows: Dict[str, Tuple[str, str]] = {}
+    for c in [cls] + [classes[b.id] for b in cls.bases if isinstance(b, ast.Name) and b.id in classes]:
+        for b in c.body:
+            if not isinstance(b, ast.FunctionDef) or b.name.startswith("_"):
+                continue
+            is_prop = any(isinstance(d, ast.Name) and d.id == "property" for d in b.decorator_list)
+            call = "%s.%s" % (name, b.name) + ("" if is_prop else "(%s)" % _sig(b, True))
+            rows.setdefault(b.name, (call, _first_line(ast.get_docstring(b) or "") or b.name.replace("_", " ")))
+    return list(rows.values())
 
 
 def purposes() -> Dict[str, str]:
@@ -80,11 +92,11 @@ def purposes() -> Dict[str, str]:
 
 
 def render() -> Dict[str, str]:
-    """Panel name -> its markdown: a title line, then the surface as a python block."""
+    """Shown name -> its panel's markdown: a title line, then the surface as a python block."""
     from .tool_surface import kernel_names, parse
-    names = kernel_names()
+    names, calls = kernel_names(), _calls()
     panels: Dict[str, str] = {}
-    for name, rows in _calls().items():
+    for name, rows in ((n, calls[n]) for n in SHOWN):
         width = max(len(c) for c, _ in rows) + 2
         lines = ["%s# exists: %s" % (c.ljust(width), purpose) for c, purpose in rows]
         surface = parse("# " + name + "\n" + "\n".join(lines) + "\n", names)
