@@ -636,6 +636,20 @@ def freeze():
     print("%d pages, %.1f MB; %d notes" % (len(maps), PAGES.stat().st_size / 1e6, len(list(NOTES.rglob("*.md")))))
 
 
+def thinned(maps, seed):
+    """The same pages with a quarter of their paragraphs, list items and table rows gone (321): what is read by luck, or by
+    a number that happened to fit, comes out wrong on them. Rows with table headings stay."""
+    from zlib import crc32
+    out = {}
+    for u, m in maps.items():
+        lines = [l for ls in m["lines"].values() for l in ls if "|" in str(l.get("key"))]
+        part = lambda l: re.match(r"(.*/(?:p|li|tr)(?:\[\d+\])?)(?:/|$)", l["key"].split("|")[1])
+        head = {part(l).group(1) for l in lines if part(l) and re.search(r"/th(\[|/|$)", l["key"].split("|")[1])}
+        gone = {p for l in lines if part(l) and (p := part(l).group(1)) not in head and crc32(("%d %s %s" % (seed, u, p)).encode()) % 4 == 0}
+        out[u] = {**m, "lines": {c: [l for l in ls if "|" not in str(l.get("key")) or not part(l) or part(l).group(1) not in gone] for c, ls in m["lines"].items()}}
+    return out
+
+
 class World:
     """The library over the frozen pages. `did` is what a cell pressed, typed and saved."""
 
@@ -643,6 +657,8 @@ class World:
         import __main__
         from .. import fence_api as f
         self.f, self.maps, self.did, self.at, self.kept = f, json.loads(gzip.decompress(PAGES.read_bytes())), [], {}, {}
+        if os.environ.get("DOMVEC_THINNED"):
+            self.maps = thinned(self.maps, int(os.environ["DOMVEC_THINNED"]))
         self.chunk = {cid: (u, lines) for u, m in self.maps.items() for cid, lines in m["lines"].items()}
 
         def inside(path):
@@ -1064,6 +1080,40 @@ def grade(file, into=None):
     (into or file).write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def luck(rows, seeds=(1, 2, 3)):
+    """Replies that were right, tried on thinned pages: {row: (times the right answer changed there, times the reply went with it)}."""
+    tasks = sorted({t for t, _ in rows})
+    before = {t: s["key"] for t, s in zip(tasks, score_apart([(t, TASKS[t][3]) for t in tasks]))}
+    out = {i: [0, 0] for i in range(len(rows))}
+    for seed in seeds:
+        os.environ["DOMVEC_THINNED"] = str(seed)  # read by the scoring processes
+        try:
+            got = score_apart([(t, TASKS[t][3]) for t in tasks] + list(rows))
+        finally:
+            del os.environ["DOMVEC_THINNED"]
+        moved = {t for t, s in zip(tasks, got) if s["right"] and s["shows"].strip() and s["key"] != before[t]}  # it still has an answer there, and another one
+        for i, (t, _) in enumerate(rows):
+            if t in moved:
+                out[i][0] += 1
+                out[i][1] += got[len(tasks) + i]["right"]
+    return out
+
+
+def lucky(file, arm):
+    """The right replies of one arm on thinned pages; the control is each answer typed in as it was, which cannot follow the page."""
+    rows = [(r["task"], r["reply"]) for r in json.loads(Path(file).read_text(encoding="utf-8"))["arms"][arm]["rows"] if r["right"]]
+    world = World()
+    typed = [(t, "print(%r)" % "\n".join(world.run(TASKS[t][1], TASKS[t][3])["views"][0])) for t, _ in rows if TASKS[t][0] not in ("act", "save")]
+    typed = [x for x, s in zip(typed, score_apart(typed)) if s["right"]]
+    got = luck(rows + typed)
+    for name, part in (("right replies", range(len(rows))), ("answers typed in", range(len(rows), len(got)))):
+        tried = [i for i in part if got[i][0]]
+        lost = [i for i in tried if got[i][1] < got[i][0]]
+        print("%s: %d; on a thinned page %d have another answer, and %d do not follow it" % (name, len(part), len(tried), len(lost)))
+        for i in lost if part.start == 0 else ():
+            print("  %d %s | %s" % (rows[i][0], TASKS[rows[i][0]][2], rows[i][1].strip()[:140].replace("\n", " // ")))
+
+
 def _others(i, k=5, style="soup"):
     """Five other tasks' right answers, from the same opening first, then the same family: near misses, not nonsense."""
     family, name, _, gold = TASKS[i]
@@ -1198,10 +1248,14 @@ def main(argv=None):
     ap.add_argument("--style", choices=EARLIER, help="with --check or --jev: that design's answers")
     ap.add_argument("--earlier", action="store_true", help="with --model: in a note already using each design")
     ap.add_argument("--layers", type=int, default=-1, help="layers on the GPU; all by default")
+    ap.add_argument("--luck", nargs=2, metavar=("FILE", "ARM"), help="the right replies of an arm, tried again on thinned pages")
     ap.add_argument("--score", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.score:
         _score()
+        return 0
+    if a.luck:
+        lucky(*a.luck)
         return 0
     if a.freeze:
         freeze()

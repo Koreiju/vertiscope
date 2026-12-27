@@ -70,3 +70,12 @@ def test_a_second_try_is_told_what_stopped_the_first_and_never_a_grade():
     assert not wrong["right"] and wrong["sees"] and wrong["error"] == wrong["hint"] == "" and good["error"] == ""  # a wrong answer is not said to be one
     assert refused["error"] and not refused["sees"] and empty["error"] == "" and "found nothing" in empty["hint"]
     assert c.AFTER["blind"](find) == "" and find["hint"] not in c.AFTER["error"](find) and find["hint"] in c.AFTER["error and why"](find)
+
+
+def test_a_thinned_page_tells_reading_from_luck():
+    """321: planted: the answer typed in, and a number that happened to fit; neither follows the page."""
+    t = next(i for i, x in enumerate(c.TASKS) if x[2] == "the first ten names")
+    seen = c.World().run(c.TASKS[t][1], c.TASKS[t][3])["views"][0]
+    got = c.luck([(t, c.TASKS[t][3]), (t, "print(%r)" % "\n".join(seen))])
+    assert got[0][0] and got[0][0] == got[0][1]  # our own answer follows
+    assert got[1][0] and got[1][1] == 0
