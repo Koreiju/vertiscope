@@ -1141,10 +1141,11 @@ class Tag:
     def find_all(self, name=None, string=None, limit=None, **attrs):
         """All elements that match.
 
-        Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes")."""
+        Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes"). With a tag name, `string`
+        may stand anywhere in it, a bold word or a link included; without one, in an element's own words."""
         out = []
         for t in self.descendants:
-            if _named(name, t.name) and _hit(string, t.string if string is not None else "") and all(_hit(v, t.attrs.get(k)) for k, v in attrs.items()):
+            if _named(name, t.name) and _hit(string, "" if string is None else t.text if name else t.string) and all(_hit(v, t.attrs.get(k)) for k, v in attrs.items()):
                 out.append(t)
                 if limit and len(out) >= limit:
                     break

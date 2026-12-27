@@ -43,7 +43,7 @@
 | 37 | 314: observe while the user uses the plugin, as a hook | built: the plugin notes the faults, the hook and a watch hand them over; waits for real use |
 | 38 | 316 (1): the index read from another notebook | done, proved from a second notebook |
 | 39 | 316 (2): five names shown (Vault is ego's notes), old ones kept working | done, live |
-| 40 | 316 (3): the journals cells and the system prompt in plain short lines | open |
+| 40 | 316 (3): the journals cells and the system prompt in plain short lines | done, run live from the top |
 | 41 | 316 (4): the small chat model writes the cells; count what works the first time | open |
 | 42 | 316 (5): the JEV install notebook (rows 21 to 24) | after 41 |
 

@@ -344,6 +344,13 @@ def test_rows_of_elements_show_as_a_table_with_links_to_their_chunks(monkeypatch
     assert f._as_md([{"Name": "x"}]) is None and f._as_md([{"a": p.find("p")}, 3]) is None
 
 
+def test_a_paragraph_is_found_by_a_word_in_bold(monkeypatch):
+    """316: an article opens "**Nature** is a weekly ..."; found by its own words alone, that paragraph was passed over."""
+    store(monkeypatch, U, {"a": [("/html/body/p[1]/b[1]", "Nature"), ("/html/body/p[1]", "is a weekly journal."), ("/html/body/p[2]", "Nature began in 1869.")]})
+    assert f.Page(U).find("p", string="Nature").text == "Nature\nis a weekly journal."
+    assert f.Page(U).find(string="Nature").name == "b"
+
+
 def test_a_paragraph_reads_in_page_order(monkeypatch):
     """312 e: Wikipedia's "is a British weekly ___ publishing": the words that are links came after the sentence."""
     P = "/html/body/p"
