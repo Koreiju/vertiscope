@@ -56,7 +56,7 @@ def _calls() -> Dict[str, List[Tuple[str, str]]]:
         if isinstance(node, ast.FunctionDef) and node.name in EDITOR and node.col_offset <= 4:
             out.setdefault("editor", []).append(("%s(%s)" % (node.name, _sig(node, False)),
                                                  _first_line(ast.get_docstring(node) or "")))
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) \
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Call) \
                 and isinstance(node.value.func, ast.Name) and node.value.func.id in classes:
             name = node.targets[0].id
             if name.startswith("_"):  # private backends (`_TOOLS`) are not a name a cell sees

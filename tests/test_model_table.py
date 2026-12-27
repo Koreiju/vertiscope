@@ -35,3 +35,35 @@ def test_the_kernel_bootstrap_carries_run_role():
     ns = {}
     exec(compile(ko.boot("http://127.0.0.1:9"), "<boot>", "exec"), ns)
     assert callable(ns["run_role"])
+
+
+def test_a_cells_chat_uses_the_chat_cells_copy_and_never_loads_a_second(monkeypatch):
+    """312: `model.load("chat")` loaded the same file again and answered from the CPU in 15-19 s."""
+    from domvec import chat_cuda
+    loaded, asked = [], []
+
+    class Old:
+        def generate(self, text, **kw):
+            return "old"
+    monkeypatch.setattr(models, "_model", lambda role, device=None: loaded.append((role, device)) or Old())
+    monkeypatch.setattr(chat_cuda, "stream", lambda msgs, n, temperature: asked.append((msgs, temperature)) or iter(["he", "llo"]))
+    res = models.run_chat("hi")
+    assert res.value["prose"] == "hello" and loaded == [] and asked == [([{"role": "user", "content": "hi"}], 0.0)]
+    # Another file keeps its own route: the check above can tell the two apart.
+    assert models.run_chat("hi", role="coder").value["prose"] == "old" and loaded == [("coder", None)]
+
+
+def test_a_cells_chat_still_answers_when_the_gpu_is_refused(monkeypatch):
+    from domvec import chat_cuda
+
+    def refused(*a, **k):
+        raise RuntimeError("the GPU arbiter did not grant the chat model memory")
+        yield
+    devices = []
+
+    class Old:
+        def generate(self, text, **kw):
+            return "slow"
+    monkeypatch.setattr(chat_cuda, "stream", refused)
+    monkeypatch.setattr(models, "_model", lambda role, device=None: devices.append(device) or Old())
+    assert models.run_chat("hi").value["prose"] == "slow" and devices == ["cpu"]

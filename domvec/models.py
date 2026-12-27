@@ -233,9 +233,19 @@ def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, r
     """A prompt -> prose + code role (chat, coder, code, plan, long), parsed to its type."""
     if ROLES.get(role, {}).get("outputs", {}).get("code") is None:
         return TypedResult(role, error="%s is not a prompt -> prose + code role" % role)
-    from .gpu_gate import cuda_turn
-    with cuda_turn():  # a load and a generate never overlap another thread's gpt4all CUDA work
-        raw = _model(role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
+    raw = None
+    if device is None and ROLES[role]["file"] == ROLES["chat"]["file"]:
+        # The chat cell's own copy (312): a second one did not fit beside it and answered in 15-19 s from the CPU.
+        from . import chat, chat_cuda
+        try:
+            with chat.GEN_LOCK:
+                raw = "".join(chat_cuda.stream([{"role": "user", "content": prompt}], max_tokens, temperature=0.0))
+        except (RuntimeError, ValueError):  # no GPU memory granted, or the load failed: slow, but it answers
+            device = "cpu"
+    if raw is None:
+        from .gpu_gate import cuda_turn
+        with cuda_turn():  # a load and a generate never overlap another thread's gpt4all CUDA work
+            raw = _model(role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
     res = parse_chat(raw)
     res.role = role                                 # the role RUN, not the parser's name
     return res

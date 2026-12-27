@@ -293,6 +293,7 @@ export class Verifier {
       await this.runChecks(chosen, wakeProjector);
     } finally {
       this.state.swept = await this.sweepCopies(this.state.startedAt);
+      await this.graphUnit("chunk");
       this.state.running = false;
       this.state.current = "";
       this.state.finishedAt = Date.now();
@@ -1155,8 +1156,18 @@ export class Verifier {
       if (!g || !g.billboards) continue;
       for (const id of Array.from(g.billboards.keys())) { g.closeBillboard(id); out.billboards++; }
     }
+    await this.graphUnit("");   // the checks are written from the pages view; the graph itself starts on chunks (2026-12-26)
     this.restoreLive();
     return out;
+  }
+
+  /** The graph's pages/chunks button, pressed if the view is on the other one. */
+  private async graphUnit(level: "" | "chunk"): Promise<void> {
+    const g: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+    const unit = g && Array.from(g.containerEl.querySelectorAll(".domvec-graph-bar button") as NodeListOf<HTMLElement>).find((b) => /^(pages|chunks)$/.test((b.textContent || "").trim()));
+    if (!unit || g.level === level) return;
+    unit.click();
+    for (let i = 0; i < 80 && !(g.graph?.graphData().nodes.length); i++) await sleep(250);
   }
 
   /** The url the browser cell shows, if any. */

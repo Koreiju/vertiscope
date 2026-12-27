@@ -21,6 +21,19 @@
 | 15 | "fully elucidate the intended design of our _real_ activation atlas idea" (308) | written: `docs/ATLAS_REAL_DESIGN.md`; design only, no build. All four decided (309) |
 | 16 | the founding document of the activation volume, standing alone, from the user's words (309); then the course of the inaugural research, discussed in chat; algorithms later | document written: `docs/ACTIVATION_VOLUME.md`. Research course and algorithms: in chat, no further documents |
 | 17 | a novel algorithm architecture, from how small-model activations influence outputs (310) | in chat; first measurement proposed, waits for the user's word |
+| 18 | our predecessors' work first, researched through domvec's own notebooks, browser and small-model agents, seen in the 3D projector; start with a few basic notebooks (311) | continues as 19 to 25 |
+| 19 | "Journals and Publications": open one new notebook, title and blurb only; then plan in chat how to find and collect the sources (312) | first two cells in and run: 8 results in page order (DOAJ first), JEV keeps 6 and drops an article and a publisher's own list. Next: open the kept pages, gather the journals; waits for the user's word |
+| 20 | the chat model "needs an oil change ... stopped providing outputs ... promptly" (312) | fixed: a cell's `model.load("chat")` now uses the chat cell's copy; 15-19 s before, 5.1 s cold and 1.1 s after. `world.links` reads every link on a line and takes `offsite=True`. Not committed |
+| 21 | install a quantized JEV model end to end from a notebook, as a new user; its card opens as a notebook; a standard form for downloads (312) | planned in chat; not started |
+| 22 | JEV chooses web navigation actions; how suggestions help it (312) | after 21 |
+| 23 | suggestions purely as infilling and correcting while typing, "snapping", the same for people and models (312) | design in chat, after 21 |
+| 24 | a decision fence in the notebook, with a code-tool parallel (312) | design in chat, after 21 |
+| 25 | one set of calls, 5 lines at most, over web, chunks, database and notebooks; linked notebooks proved with these two (312) | begun (312 c): search results, links, pages and notebooks are read with the same soup, seen live. Writing to a notebook and saved-page searches: done (rows 27, 28). Not committed |
+| 26 | 312 d: outputs in a scrollable window (expand, minimize, hide) | built, checked live in the tab, reading view and on a 2D card; waits for the user to look |
+| 27 | 312 d: soup writes to a notebook (append, replace_with, decompose) | built, tested and used from a cell live |
+| 28 | 312 d: `world.search` / `ego.search` return page elements | built, tested and used from a cell live; `search()` and `Database.search` keep the plain rows |
+| 29 | 312 d: the browser under a cell follows its code live | built, checked live; a note that is not on screen uses the browser last used, as before |
+| 30 | 312 d: graph starts with sound off, umap, chunks, panels: fly-to | built, checked after a reload |
 
 ## Rows
 

@@ -583,7 +583,7 @@ export class GraphView extends ItemView {
   private space = "";
   /** Which unit the fit draws: "" for the server's default, which is pages
    *  (`G-53`), or "chunk" for every chunk. */
-  private level = "";
+  private level = "chunk";  // 2026-12-26: starts on chunks; "" is pages
   /** Watches the canvas's box so the controls are recalibrated whenever
    *  it actually changes. Disconnected in `onClose`: an observer left on a
    *  detached canvas keeps the view, its WebGL context and its 5,337 node
@@ -655,7 +655,7 @@ export class GraphView extends ItemView {
       this.atlasBtn = atlasBtn;
       atlasBtn.onclick = () => this.setAtlasOn(!this.atlasOn);
     }
-    const unit = bar.createEl("button", { text: "pages" });
+    const unit = bar.createEl("button", { text: this.level === "chunk" ? "chunks" : "pages" });
     unit.onclick = () => {
       this.level = this.level === "chunk" ? "" : "chunk";
       unit.setText(this.level === "chunk" ? "chunks" : "pages");
@@ -9084,7 +9084,7 @@ export class GraphView extends ItemView {
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
   /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
   tileAtlas: TileAtlas | null = null;
-  atlasOn = !ATLAS_PARKED;  // 2026-12-13: the atlas is the priority view (user: "i dont see an atlas yet")
+  atlasOn = false;  // 2026-12-26: starts on the umap view; the button turns the atlas on
   atlasBtn: HTMLElement | null = null;
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;

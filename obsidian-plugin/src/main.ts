@@ -18,7 +18,7 @@
  * the native graph work for free.
  */
 
-import { RunControl } from "./runcontrol";
+import { RunControl, runLine } from "./runcontrol";
 import { mdLink } from "./egolinks";
 import { TOOLS_FOLDER, syncToolCards } from "./toolcards";
 import { UBLOCK_SHIM } from "./ublockshim";
@@ -51,7 +51,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { hashCell, renderOutput, withOutput } from "./outputs";
+import { browserUnder, withBrowser, hashCell, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -80,6 +80,7 @@ import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
 import { CodeRows } from "./coderows";
 import { markerHide } from "./markerhide";
+import { outputWindows, readingOutputWindows } from "./outputwindow";
 import { NoteMarks } from "./marks";
 import { ChatCellHost, chatCell, ensureChatFence, plusChat, streamPromptIntoNote, writeTurnAboveChatFence } from "./chatcell";
 import { chunkBlockProcessor, chunkCellExtension, chunkMarkdownInsideField, executeChunkFenceOnExit, formatChunkFence } from "./chunkcell";
@@ -615,6 +616,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.registerEditorExtension(chunkHalves());
     // nb-output marker lines hidden off the cursor (G-490): `markerhide.ts`.
     this.registerEditorExtension(markerHide);
+    // A cell's markdown output in a window: scrollable, expanded or hidden (312 d).
+    this.registerEditorExtension(outputWindows(this.app, (state) => state.field(editorInfoField, false)?.file?.path ?? ""));
+    this.registerMarkdownPostProcessor(readingOutputWindows(this.app));
     // B-255's planted fault: a cleanup that throws, registered AFTER the editor
     // extensions so it runs BEFORE their removal (cleanups pop last-in first).
     this.register(() => { if ((window as any).__domvecPlantThrowingCleanup) throw new Error("planted throwing cleanup (B-255)"); });
@@ -1258,6 +1262,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   activeBrowser(): any {
     const leaves = this.app.workspace.getLeavesOfType(BROWSER_VIEW).map((l) => l.view as any).filter(Boolean);
     const first = leaves[0] || null;
+    if (this.runNow?.browser?.containerEl?.isConnected) return this.runNow.browser;   // 312 d: the running cell's own
     if (this.plantFirstBrowser) return first;
     // A plane card's browser is NO workspace leaf (live, 2026-11-29: two plane
     // browsers, 1 leaf, neither among them), so only the views it was pressed in
@@ -1426,7 +1431,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       this.askStats.last = a.go;
       const browser = this.activeBrowser() as BrowserView | undefined;
       if (browser && typeof (browser as any).go === "function" && !this.plantNoBrowserAsk) {
-        (browser as any).go(a.go);
+        if (this.runNow?.opened === a.go) this.runNow!.opened = "";   // its browser has just opened on this page
+        else (browser as any).go(a.go);
         this.runOpened?.push(a.go);         // 277: the running cell's readout produces this page's fence
         // The "full scan" (2026-12-12: "skeptical if the web scraping ... is respectful of the
         // full scan approach"): a cell's go waits for the page to load, then scans it to the
@@ -1523,6 +1529,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         this.liveAskStats.taken++;
         let result: any;
         try {
+          await this.useRunBrowser(String(it.ask?.go || "").trim());
           const carry = this.carryAnyAsk(it.ask);
           const said = (window as any).__domvecPlantLiveAskUnbounded ? await carry
             : await Promise.race([carry, new Promise((_, j) => window.setTimeout(() => j(new Error("ask timed out after 60 s")), 60000))]);
@@ -1595,6 +1602,62 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
   /** 273: the last 50 cell runs, for the harness. */
   runLog: any[] = [];
+  /** 312 d: the cell running now, and the browser it drives. */
+  private runNow: { note: string; line: number; code: string; browser: any; opened: string } | null = null;
+
+  /**
+   * 312 d ("the browser ... must still show live updates from the preceding code interactions as its own
+   * cell"): a running cell drives the browser under it, opened there on its first `go`; a cell with none
+   * of its own (it only clicks or reads) drives the nearest one above. The browser last used on screen, as
+   * before, when the note's own is not drawn. Planted `__domvecPlantAnyBrowser`: always that one.
+   */
+  private async useRunBrowser(url = ""): Promise<void> {
+    const run = this.runNow;
+    if (!run || run.browser?.containerEl?.isConnected || (window as any).__domvecPlantAnyBrowser) return;
+    const cells = () => {
+      const out: { line: number; view: any }[] = [];
+      for (const v of this.markdownLeaves().map((l) => l.view as MarkdownView)) {
+        const cm = v?.file?.path === run.note && v.getMode?.() === "source" ? (v.editor as any)?.cm : null;
+        for (const nb of cm ? notebookBrowsers : []) {
+          if (nb.view && nb.containerEl.offsetWidth > 0 && cm.dom.contains(nb.containerEl))
+            out.push({ line: cm.state.doc.lineAt(cm.posAtDOM(nb.containerEl)).number - 1, view: nb.view });
+        }
+      }
+      return out;
+    };
+    const file = this.app.vault.getAbstractFileByPath(run.note);
+    if (!(file instanceof TFile)) return;
+    const under = async (): Promise<number> => {
+      const v = this.markdownLeaves().map((l) => l.view as MarkdownView).find((x) => x?.file?.path === run.note && x.getMode?.() === "source");
+      const text = v?.editor ? v.editor.getValue() : "";
+      const cell = findFences(text).find((f) => f.openLine === run.line && cellSource(f.body) === run.code);
+      return cell ? browserUnder(text.split("\n"), cell.closeLine) : -2;
+    };
+    let at = await under();
+    if (at === -1 && url) {
+      await this.editNote(file, (text) => {
+        const cell = findFences(text).find((f) => f.openLine === run.line && cellSource(f.body) === run.code);
+        return cell ? withBrowser(text, cell.closeLine, url) : text;
+      });
+      at = await under();
+      run.opened = at >= 0 ? url : "";
+    }
+    if (at < 0) {
+      if (!url) run.browser = cells().filter((c) => c.line < run.line).sort((a, b) => b.line - a.line)[0]?.view || null;
+      return;
+    }
+    // Its frame is drawn, then its page attaches: a call to the page before that throws.
+    for (let i = 0; i < 50; i++) {
+      const view = cells().find((c) => c.line >= at && c.line <= at + 2)?.view;
+      let ready = false;
+      try { ready = typeof view?.webview?.getURL() === "string"; } catch { /* attaching */ }
+      if (ready) { run.browser = view; return; }
+      if (!url) return;
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+    run.opened = "";
+  }
+
   /** 277: pages a go opened during the cell run in flight (null between runs). */
   runOpened: string[] | null = null;
   async onRunFence(req: RunRequest): Promise<any> {
@@ -1613,6 +1676,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // The computation, LIT while it runs (PLUGIN_GOAL 99): the panel's header
     // node on the plane, the craft's node in 3D -- the same moment.
     this.light(note, true);
+    const outer = this.runNow;
+    this.runNow = { note, line: req.line, code: req.code, browser: null, opened: "" };
+    void this.useRunBrowser();
     try {
       // Brace-free (213): no `{ref}` inputs. Planted `__domvecPlantNoRefs` is moot.
       const refs: string[] = [];
@@ -1634,6 +1700,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     } finally {
       running?.hide();
       this.light(note, false);
+      this.runNow = outer;
     }
 
     if (!reply) {
@@ -1701,8 +1768,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           .filter((s) => s && s.trim()).join("\n").trim() || "ok, no output")
       : (last || "failed");
     if (!isQuiet) {
-      new Notice(`domvec [${reply.count ?? "?"}] ${shown}` +
-                 (notes.length ? `\n(${notes.join("; ")})` : ""), 8000);
+      new Notice(`domvec [${reply.count ?? "?"}] ${runLine(reply.ok, shown, notes)}`, 8000);
     }
     return reply;
   }
@@ -1744,41 +1810,46 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       return withOutput(text, target.closeLine, renderOutput(reply, hash, opened));
     };
     try {
-      // **Into the open editor when there is one.** A note open in an editor
-      // has two copies, the file and the editor's text, and a write to the
-      // FILE races the editor's autosave: a cell typed and run at once
-      // printed 42 and kept nothing, the editor's save of the older text
-      // landing after ours (2026-10-25, `+ code`, P-M4) -- and a save forced
-      // first did not close it. So the output is an edit in the editor (the
-      // changed span only, so the cursor and undo history survive), and the
-      // editor's own save persists it. Planted `__domvecPlantFileOutput`.
-      const open = (window as any).__domvecPlantFileOutput ? undefined
-        : this.markdownLeaves().map((l) => l.view as MarkdownView)
-            .find((v) => v?.file?.path === note && v.getMode() === "source");
-      if (open) {
-        const ed = open.editor;
-        const before = ed.getValue();
-        const after = place(before);
-        if (after !== before) {
-          let a = 0;
-          while (a < before.length && a < after.length && before[a] === after[a]) a++;
-          let b = 0;
-          while (b < before.length - a && b < after.length - a
-                 && before[before.length - 1 - b] === after[after.length - 1 - b]) b++;
-          ed.replaceRange(after.slice(a, after.length - b), ed.offsetToPos(a), ed.offsetToPos(before.length - b));
-          await open.save();
-        }
-        return outcome;
-      }
-      // `process` is read-modify-write under one lock. `read` then `modify`
-      // would drop whatever the reader typed in between, which for a slow cell
-      // is a real window and loses THEIR work rather than ours.
-      await this.app.vault.process(file, place);
+      await this.editNote(file, place);
     } catch (err) {
       outcome = `output not stored: ${
         err instanceof Error ? err.message : String(err)}`;
     }
     return outcome;
+  }
+
+  /** `place` applied to a note's text, in its open editor when it has one. */
+  private async editNote(file: TFile, place: (text: string) => string): Promise<void> {
+    // **Into the open editor when there is one.** A note open in an editor
+    // has two copies, the file and the editor's text, and a write to the
+    // FILE races the editor's autosave: a cell typed and run at once
+    // printed 42 and kept nothing, the editor's save of the older text
+    // landing after ours (2026-10-25, `+ code`, P-M4) -- and a save forced
+    // first did not close it. So the output is an edit in the editor (the
+    // changed span only, so the cursor and undo history survive), and the
+    // editor's own save persists it. Planted `__domvecPlantFileOutput`.
+    const open = (window as any).__domvecPlantFileOutput ? undefined
+      : this.markdownLeaves().map((l) => l.view as MarkdownView)
+          .find((v) => v?.file?.path === file.path && v.getMode() === "source");
+    if (open) {
+      const ed = open.editor;
+      const before = ed.getValue();
+      const after = place(before);
+      if (after !== before) {
+        let a = 0;
+        while (a < before.length && a < after.length && before[a] === after[a]) a++;
+        let b = 0;
+        while (b < before.length - a && b < after.length - a
+               && before[before.length - 1 - b] === after[after.length - 1 - b]) b++;
+        ed.replaceRange(after.slice(a, after.length - b), ed.offsetToPos(a), ed.offsetToPos(before.length - b));
+        await open.save();
+      }
+      return;
+    }
+    // `process` is read-modify-write under one lock. `read` then `modify`
+    // would drop whatever the reader typed in between, which for a slow cell
+    // is a real window and loses THEIR work rather than ours.
+    await this.app.vault.process(file, place);
   }
 
   marks!: NoteMarks;

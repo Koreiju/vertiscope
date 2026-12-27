@@ -2,8 +2,9 @@
  * PLUGIN_GOAL 276: one play / pause / stop control in two scopes -- the whole notebook
  * (global) and one cell (local). "Same button": both scopes are this one class.
  *
- * - play: a cell runs, and while its readout is an unfinished list (a step that returns
- *   what is still waiting, e.g. `browser.open`) it runs again, until it returns `[]`;
+ * - play: a cell runs once. Only a cell that ends in what is LEFT (`browser.open(...)`, or
+ *   the rest of a list, `todo[1:]`) runs again, until `[]` or until a run changes nothing (311 a:
+ *   any list used to repeat 12 times, so a cell that showed its papers searched the web 24 times);
  *   the notebook plays every python cell top to bottom, each with that cycle.
  * - pause: the cell in flight finishes; nothing after it starts. play resumes from there.
  * - stop: the cell in flight is interrupted (its kernel keeps its variables) and the
@@ -22,11 +23,20 @@ export interface RunHostLike {
   interrupt(note: string): Promise<boolean>;
 }
 
-/** A readout that says the step has more to do: a non-empty list printed as `[...]`. */
-export function unfinished(reply: any): boolean {
+/** The cell ends in what is left to do, and its readout is a non-empty list. */
+export function unfinished(reply: any, code: string): boolean {
   if (!reply || reply.ok === false) return false;
+  const last = code.trim().split("\n").pop() || "";
+  if (!/^browser\.open\(|^\w+\[\d+:\]\s*(#.*)?$/.test(last)) return false;
   const v = String(reply.value ?? "").trim();
   return v.startsWith("[") && v.endsWith("]") && v !== "[]";
+}
+
+/** A run's pop-up: one short line. The result itself is under the cell (312 b). */
+export function runLine(ok: boolean, shown: string, notes: string[] = []): string {
+  const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+  const said = ok && (shown.includes("\n") || shown.length > 40) ? "done" : cut(shown.replace(/\s+/g, " "), 80);
+  return said + (notes.length ? ` (${cut(notes.join("; ").replace(/\s+/g, " "), 60)})` : "");
 }
 
 export class RunControl {
@@ -61,10 +71,11 @@ export class RunControl {
         const fresh = this.line === null ? (await this.host.cells(this.note))[this.next]
           : (await this.host.cells(this.note)).find((c) => c.code === todo[0].code);
         if (!fresh) break;
-        for (let i = 0; i < this.maxCycles; i++) {
+        for (let i = 0, was = ""; i < this.maxCycles; i++) {
           const r = await this.host.run(this.note, fresh);
           this.stats.cells++;
-          if (this.stopFlag || !unfinished(r)) break;
+          if (this.stopFlag || !unfinished(r, fresh.code) || r.value === was) break;
+          was = r.value;
           this.stats.cycles++;
           if (this.pauseFlag) break;
         }

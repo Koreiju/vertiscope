@@ -113,6 +113,8 @@ export interface CellResult {
   stdout?: string;
   stderr?: string;
   value?: string | null;
+  /** The value as markdown, when it is a piece of a page (312 c): shown as it reads, not as code. */
+  markdown?: string | null;
   error?: string;
   count?: number;
 }
@@ -131,20 +133,18 @@ export function renderOutput(result: CellResult, hash: string, opened: string[] 
   if (result.stdout && result.stdout.trim()) parts.push(result.stdout.replace(/\n+$/, ""));
   if (result.stderr && result.stderr.trim()) parts.push(result.stderr.replace(/\n+$/, ""));
   if (result.error) parts.push(result.error.replace(/\n+$/, ""));
-  else if (result.value) parts.push(result.value);
+  else if (result.value && !result.markdown) parts.push(result.value);
+  const md = result.error ? "" : (result.markdown || "").trim();
 
   const status = result.error ? "error" : "ok";
-  // `format` is written even though it is always `text` today, because it is
-  // the field that lets a richer format arrive without migrating every note
-  // already on disk. §1's comparison cites HTML tables and plots; those are a
-  // later step, and a reader of the file should be able to see that this block
-  // is not claiming to be one.
+  // `format`: `markdown` when the value is a piece of a page, so its links are
+  // links in the note and the note's own soup finds them; `text` otherwise.
   //
   // `text` is also the right DEFAULT rather than a placeholder: stdout is
   // preformatted by nature. A cell printing aligned columns must not have them
   // reflowed, and markdown would do exactly that.
   const attrs = [`hash=${hash}`, `count=${result.count ?? 0}`,
-                 `status=${status}`, "format=text"];
+                 `status=${status}`, `format=${md ? "markdown" : "text"}`];
   const head = `<!-- nb-output ${attrs.join(" ")} -->`;
   // 277: pages the cell opened are produced as an interactive fence, not a line of text --
   // the last one live (```browser, its url on line 1), any earlier ones as links above it.
@@ -154,6 +154,7 @@ export function renderOutput(result: CellResult, hash: string, opened: string[] 
     if (pages.length > 1) live.push(pages.slice(0, -1).map((u) => `[${u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}](${u})`).join(" · "));
     live.push("```browser", pages[pages.length - 1], "```");
   }
+  if (md) live.unshift("", ...md.split("\n"), "");
   if (!parts.length) return [head, ...live, "<!-- /nb-output -->"];
 
   const body = parts.join("\n");
@@ -174,6 +175,8 @@ export function withOutput(text: string, closeLine: number,
   const lines = text.split("\n");
   const existing = outputAfter(lines, closeLine);
   if (existing) {
+    // A re-run keeps how the reader had it: expanded, or hidden (312 d).
+    if (existing.attrs.view) block = [withView(block[0], existing.attrs.view as OutputView), ...block.slice(1)];
     lines.splice(existing.openLine, existing.closeLine - existing.openLine + 1,
                  ...block);
   } else {
@@ -191,4 +194,66 @@ export function withOutput(text: string, closeLine: number,
  */
 export function isStale(block: OutputBlock | null, hash: string): boolean {
   return !block || block.attrs.hash !== hash;
+}
+
+/** How an output is shown: in a scrollable window, at full length, or as one line (312 d). */
+export type OutputView = "window" | "full" | "hidden";
+
+/** An opening marker with its view set. `window` is the default and is not written. */
+export function withView(marker: string, view: OutputView): string {
+  const bare = marker.replace(/\s+view=\S+/, "");
+  return view === "window" ? bare : bare.replace(/\s*-->\s*$/, ` view=${view} -->`);
+}
+
+/**
+ * Every markdown output in a note: its marker's line and the lines its markdown takes
+ * (0-based, inclusive), without what the cell printed (a fence above) and without the page
+ * it opened (a ```browser fence below), which stay as they are.
+ */
+export function markdownOutputs(lines: string[]): Array<{ openLine: number; from: number; to: number; view: OutputView }> {
+  const out: Array<{ openLine: number; from: number; to: number; view: OutputView }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = OPEN.exec(lines[i]);
+    if (!open) continue;
+    const attrs = parseAttrs(open[1]);
+    let close = i + 1;
+    while (close < lines.length && !CLOSE.test(lines[close])) close++;
+    if (close >= lines.length) break;  // no closer: a truncated write, left alone (see outputAfter)
+    if (attrs.format === "markdown") {
+      let from = i + 1, to = close - 1;
+      const printed = /^(`{4,})text$/.exec(lines[from] || "");
+      if (printed) { do from++; while (from < close && lines[from] !== printed[1]); from++; }
+      if (lines[close - 3] === "```browser") to = close - 4;
+      if (to >= from && lines.slice(from, to + 1).some((l) => l.trim())) {
+        out.push({ openLine: i, from, to, view: attrs.view === "full" || attrs.view === "hidden" ? attrs.view : "window" });
+      }
+    }
+    i = close;
+  }
+  return out;
+}
+
+/** 312 d: the ```browser fence that shows what the cell closing at `closeLine` does: the first one
+ *  below it, before the next python cell. Its opening line, or -1. */
+export function browserUnder(lines: string[], closeLine: number): number {
+  for (let i = closeLine + 1; i < lines.length; i++) {
+    if (/^`{3,}(py|python)\b/.test(lines[i])) return -1;
+    if (/^`{3,}browser\s*$/.test(lines[i])) return i;
+  }
+  return -1;
+}
+
+/** 312 d: the note with a browser under that cell on `url`, so a running cell's first page is seen as it
+ *  opens. In the cell's own output (a new one, `status=running`, when it has none); the run's output
+ *  replaces it. */
+export function withBrowser(text: string, closeLine: number, url: string): string {
+  const lines = text.split("\n");
+  if (browserUnder(lines, closeLine) >= 0) return text;
+  const fence = ["```browser", url, "```"];
+  let at = closeLine + 1;
+  while (at < lines.length && !lines[at].trim()) at++;
+  const end = /^<!-- nb-output /.test(lines[at] || "") ? lines.indexOf("<!-- /nb-output -->", at) : -1;
+  if (end >= 0) lines.splice(end, 0, ...fence);
+  else lines.splice(closeLine + 1, 0, "<!-- nb-output hash=running count=0 status=running format=text -->", ...fence, "<!-- /nb-output -->");
+  return lines.join("\n");
 }

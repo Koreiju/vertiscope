@@ -1879,3 +1879,20 @@ body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer
 .domvec-nb-popped { padding: 6px 10px; color: var(--text-muted); cursor: pointer; font-size: var(--font-ui-small); }
 .domvec-nb-popped:hover { color: var(--text-normal); }
 .domvec-preview-anchor { position: fixed; width: 1px; height: 1px; pointer-events: none; z-index: -1; }
+
+/* 312 d: a cell's markdown output in a window (outputwindow.ts). */
+.domvec-out { position: relative; margin: 4px 0 8px; white-space: normal; }  /* the editor's break-spaces doubled every line break */
+.domvec-out-bar { display: flex; justify-content: flex-end; gap: 4px; height: 22px; }
+.domvec-out-bar > button {
+  font-size: 11px; font-family: var(--font-interface); line-height: 1.2; height: auto; padding: 2px 6px; margin: 0;
+  border: none; border-radius: var(--radius-s); background: none; box-shadow: none; color: var(--text-muted); cursor: pointer;
+}
+.domvec-out-bar > button:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.domvec-out-md { padding: 2px 12px 2px 4px; }
+.domvec-out-md > :first-child { margin-top: 0; }
+.domvec-out-md > :last-child { margin-bottom: 0; }
+.domvec-out[data-view="window"] > .domvec-out-md {
+  max-height: 260px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 8px 12px 8px 4px;
+}
+.domvec-out[data-view="hidden"] > .domvec-out-md { display: none; }
+.domvec-out[data-view="hidden"] > .domvec-out-bar { justify-content: flex-start; }

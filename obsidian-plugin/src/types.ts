@@ -130,6 +130,8 @@ export interface KernelReply {
   /** `repr()` of a trailing expression, absent when the cell ended in a
    *  statement. `None` is deliberately not reported. */
   value?: string | null;
+  /** That value as markdown, when it is a piece of a page. */
+  markdown?: string | null;
   /** A formatted traceback when the cell raised, or the server's own refusal. */
   error?: string;
   detail?: string;

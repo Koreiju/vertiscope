@@ -164,6 +164,29 @@ def test_an_error_is_reported_and_the_kernel_survives_it(pool):
     assert after["ok"] and after["value"] == "7", after
 
 
+def test_a_long_error_says_where_and_what_to_try_and_how_to_open_it():
+    """311 b: one interrupted search printed 70 lines. Short errors stay as Python wrote them."""
+    from domvec.obsidian.kernel import short_error
+    deep = "\n".join(["  %d x" % i for i in range(12)])
+    cell = "Cell In[3], line 2\n      1 q = 1\n----> 2 world.web(q)\n"
+    ours = cell + "\nFile ~\\Documents\\domvec\\domvec\\fence_api.py:253, in _Scope.web(self, query, k)\n" + deep
+    assert short_error(ours, "ValueError", "no\nanswer").splitlines() == [
+        "line 2: world.web(q)", "in world.web", "try: help(world.web)", "open: %tb", "ValueError: no answer"]
+    assert "try:" not in short_error(ours, "KeyboardInterrupt", "")
+    theirs = cell + "\nFile C:\\x\\site-packages\\numpy\\core.py:9, in dot(a)\n" + deep
+    assert 'try: world.web("numpy ValueError bad shape site:github.com")' in short_error(theirs, "ValueError", "bad 'shape'")
+    assert "site:stackoverflow.com" in short_error(cell + deep, "KeyError", "'a'")
+    assert short_error("NameError: x", "NameError", "x") == "NameError: x"
+
+
+def test_tb_opens_the_whole_of_the_last_error(pool):
+    """311 d: the short error is a way in, not a lid."""
+    short = pool.run("a.md", "import json\njson.loads('{')")["error"]
+    whole = pool.run("a.md", "%tb")["error"]
+    assert "open: %tb" in short and "raw_decode" not in short, short
+    assert "raw_decode" in whole and len(whole.splitlines()) > 8, whole
+
+
 def test_a_cell_writing_to_the_real_stdout_does_not_kill_the_kernel(pool):
     """The reply shares stdout with the cell, so replies are MARKED.
 

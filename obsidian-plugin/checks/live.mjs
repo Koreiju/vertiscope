@@ -26626,6 +26626,47 @@ export function makeChecks(env) {
         };
       },
     },
+    {
+      id: "G-510",
+      asks: "the projector's ambient pad follows the hovered node (PLUGIN_GOAL 274): hovering two chunk nodes of different hue gives two chords with two roots from ONE pad (built at most once, never retriggered); planted __domvecPlantPadFixedChord: one root for both",
+      async run() {
+        const runArm = (planted) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph");
+          await sleep(400);
+          const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!gv || !gv.padStats) return { error: "no graph or no pad" };
+          const nodes = (gv.graph?.graphData()?.nodes || []).filter((n) => n.level === "chunk" && Array.isArray(n.hsv) && n.hsv.length >= 6);
+          const a = nodes[0], b = nodes.find((n) => Math.abs(((n.hsv[0] - (a?.hsv[0] || 0) + 540) % 360) - 180) > 60);
+          if (!a || !b) return { error: "no two chunk nodes of different hue", n: nodes.length };
+          const was = { atlas: gv.atlasOn, muted: localStorage.getItem("domvec-muted"), pinned: gv.hoverBbPending };
+          gv.atlasOn = false; localStorage.setItem("domvec-muted", "");
+          window.__domvecPlantPadFixedChord = ${planted};
+          const s0 = { ...gv.padStats }, roots = [];
+          try {
+            for (const n of [a, b]) {
+              gv.hoverBbPending = false;
+              await gv.hoverPanel(n);
+              roots.push(gv.hoverStats.lastHz);
+              await sleep(300);
+            }
+            return { planted: ${planted}, roots, chords: gv.padStats.chords - s0.chords, built: gv.padStats.built - s0.built,
+                     hues: [Math.round(a.hsv[0]), Math.round(b.hsv[0])] };
+          } finally {
+            window.__domvecPlantPadFixedChord = false;
+            gv.atlasOn = was.atlas; if (was.muted === null) localStorage.removeItem("domvec-muted"); else localStorage.setItem("domvec-muted", was.muted);
+            if (gv.hoverBb) gv.closeBillboard?.(gv.hoverBb);
+          }
+        })()`, { timeout: 25000 });
+        const clean = await runArm(false);
+        const planted = await runArm(true);
+        const ok = (r) => !!r && !r.error && r.chords === 2 && r.built <= 1 && r.roots.length === 2 && r.roots.every((x) => x > 0);
+        return {
+          pass: ok(clean) && clean.roots[0] !== clean.roots[1] && ok(planted) && planted.roots[0] === planted.roots[1],
+          evidence: { clean, planted },
+        };
+      },
+    },
   );
 
   // SUPERSEDED by PLUGIN_GOAL 158 (batch item 25, 2026-11-29, replacing the open

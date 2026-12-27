@@ -10,6 +10,7 @@ def test_world_and_ego_search_their_own_side(monkeypatch):
             seen.append(where)
             return [{"cid": where}]
     monkeypatch.setattr(fa, "Database", DB(), raising=False)
+    monkeypatch.setattr(fa, "_domvec_get", lambda path, missing=None: missing)
     assert fa.world.search("x")[0]["cid"] == "web" and fa.ego.search("x")[0]["cid"] == "ego"
     assert seen == ["web", "ego"]
 

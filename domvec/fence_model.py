@@ -59,6 +59,7 @@ class jev(_Model):
 
     def decide(self, state, options, question="Which option fits best?"):
         crit = options if isinstance(options, dict) else {str(o): "" for o in options}
+        state = state if isinstance(state, (dict, list)) else str(state)  # a page element reads as its markdown
         v = self._call(state=state, questions={"q": {"type": "choice", "instructions": question, "criteria": crit}})
         ans = (v or {}).get("answers", {}).get("q")
         if not isinstance(ans, dict):

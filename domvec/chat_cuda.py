@@ -242,7 +242,7 @@ def model(path: Optional[str] = None):
         return _MODEL[0]
 
 
-def stream(text_or_messages, max_tokens: int = 400) -> Iterator[str]:
+def stream(text_or_messages, max_tokens: int = 400, temperature: float = 0.3) -> Iterator[str]:
     """The reply to `text_or_messages` (a single user string or a multi-turn
     `[{"role": ..., "content": ...}]` list, G-444), piece by piece on CUDA."""
     import time
@@ -257,6 +257,7 @@ def stream(text_or_messages, max_tokens: int = 400) -> Iterator[str]:
     try:
         m = model()
         m.max_tokens = int(max_tokens)
+        m.temperature = float(temperature)
         if isinstance(text_or_messages, list):
             msgs = [
                 ChatMessage(role=role_map.get(str(item.get("role") or "user"), MessageRole.USER),

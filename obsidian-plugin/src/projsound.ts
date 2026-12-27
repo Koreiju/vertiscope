@@ -6,7 +6,7 @@ let lastAt = -1e9, voices = 0;
 export let skipped = 0;
 /** Mute (user, 2026-12-17: "add a mute button for sound"). Remembered across reloads; suspends the
  *  context so a held pad stops too. Every voice in the plugin checks this one switch. */
-export const isMuted = (): boolean => localStorage.getItem("domvec-muted") === "1";
+export const isMuted = (): boolean => localStorage.getItem("domvec-muted") !== "";  // off until the reader turns it on (2026-12-26)
 export function setMuted(on: boolean): void {
   localStorage.setItem("domvec-muted", on ? "1" : "");
   if (ac) void (on ? ac.suspend() : ac.resume());
@@ -40,6 +40,7 @@ export function nodeChord(hsv: number[] | null | undefined): { root: number; sem
   if (!s) return null;
   const [r, m] = hsv!.slice(3, 5).map((v) => Math.min(1, Math.max(0, v || 0)));
   const semis = r > 0.6 ? [0, 3, 7, 12] : m > 0.6 ? [0, 4, 7, 11] : [0, 4, 7, 12];
+  if ((globalThis as any).__domvecPlantPadFixedChord) return { root: 110, semis: [0, 4, 7, 12] };   // planted: every node, one chord
   return { root: s.hz / 2, semis };
 }
 

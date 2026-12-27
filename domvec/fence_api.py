@@ -216,10 +216,11 @@ class _Scope:
         self.where = where
 
     def search(self, query, k=8):
-        """Ranked passages from this side.
+        """Ranked passages, as page elements.
 
-        Ranked chunks from this side only: [{cid, url, text}]."""
-        return Database.search(query, k, self.where)
+        Passages from this side, best first. Each is the element of its page that holds it: r.text, r.md,
+        r.find("a"), and r["url"], r["cid"]. `soup(r)` reads its whole page."""
+        return [_passage(h) for h in Database.search(query, k, self.where)]
 
     def chunk(self, cid):
         """One chunk and its lines."""
@@ -245,31 +246,34 @@ class _Scope:
     # -- 273: steps of 1-5 lines. Each tool does one job a small model can name. --
 
     def web(self, query, k=5):
-        """New web addresses for a query.
+        """Search results, as page elements.
 
-        The web's result links for a query: the browser cell opens the search page
-        (full scan) and its result links are read back. [url, ...]"""
+        The web's results for a query: the browser cell opens the search page (full scan), and each
+        result is the element of that page that holds it. r["href"] is where it leads, r.find("h2").text
+        its title, r.md its markdown. `browser.open`, `soup` and the calls here take one as an address."""
         page = "https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query))
         Browser.go(page)
-        out = []
-        for c in Browser.chunks(page):
-            for l in c.links:
-                u = _up.parse_qs(_up.urlparse(l.get("href", "")).query).get("uddg", [""])[0]
-                if u.startswith("http") and u not in out:
-                    out.append(u)
-        return out[:int(k)]
+        out = {}
+        for a in Page(page).find_all("a"):
+            u = a.attrs.get("href") or ""
+            if u.startswith("http") and u not in out and not _up.urlparse(u).netloc.endswith("duckduckgo.com"):
+                out[u] = _whole(a)
+        return list(out.values())[:int(k)]
 
-    def links(self, url, like=""):
+    def links(self, url, like="", offsite=False):
         """Links listed on a read page.
 
-        A captured page's links on its own site, optionally matching a regex. [url, ...]"""
-        host, out = _up.urlparse(url).netloc, []
-        for c in Browser.chunks(url):
-            for l in c.links:
-                u = _up.urljoin(url, l.get("href", "")).split("#")[0]
-                if _up.urlparse(u).netloc == host and u != url and u not in out and (not like or _gym_re.search(like, u, _gym_re.I)):
-                    out.append(u)
-        return out
+        The `a` elements of a captured page or notebook that lead elsewhere on its own site, or with
+        `offsite=True` to other sites, optionally matching a regex. One per address."""
+        url = _url(url)
+        host, out = _up.urlparse(url).netloc, {}
+        for a in Page(url).find_all("a"):
+            u = (a.attrs.get("href") or "").split("#")[0]
+            at = _up.urlparse(u)
+            if at.scheme in ("http", "https") and (at.netloc != host) == bool(offsite) and u != url \
+                    and (not like or _gym_re.search(like, u, _gym_re.I)) and (u not in out or not out[u].text):
+                out[u] = a  # a logo and a name often lead to one place: the one with words stands for it
+        return list(out.values())
 
     def sections(self, url, *names):
         """Lines under the headings you name.
@@ -278,14 +282,14 @@ class _Scope:
         sections(url, "ingredient", "method") -> {"title", "ingredient": [...], "method": [...]}.
         Images, checkboxes, bare links and scaler buttons are dropped; list markers are
         stripped but quantities ("1-1/2 cups") are kept."""
-        return page_sections([t for c in Browser.chunks(url) for t in (c.md or "").splitlines()], names)
+        return page_sections([t for c in Browser.chunks(_url(url)) for t in (c.md or "").splitlines()], names)
 
     def note(self, path, title, **fields):
         """Save results as a notebook.
 
         Write a notebook object into the vault: `# title`, then one python cell binding
         each field (`name = value`), so the note is itself runnable. Returns the path."""
-        cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False)) for k, v in fields.items())
+        cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False, default=_url)) for k, v in fields.items())
         __main__.Vault.write("/" + str(path).lstrip("/"), "# %s\n\n```python\n%s\n```\n" % (title, cell))
         return str(path)
 
@@ -434,17 +438,17 @@ class _WebBrowser:
         """Open an address now.
 
         Open a url in the reader's browser cell, now (253); returns what the app did."""
-        return _domvec_live({"go": str(url)}, timeout=55)   # load + full scan (25 s cap) + capture
+        return _domvec_live({"go": _url(url)}, timeout=55)   # load + full scan (25 s cap) + capture
 
     def chunks(self, url=None):
         """Chunk ids stored for a page.
 
         The chunk ids the store holds for a page (default: the one shown)."""
-        u = url or self.url
+        u = _url(url or self.url)
         if not u:
             return []
         with _ur.urlopen(self._base + "/page_map?url=" + _up.quote(u, safe=""), timeout=60) as r:
-            return sorted(((_json.load(r) or {}).get("chunks") or {}).keys())
+            return _top_down((_json.load(r) or {}).get("chunks") or {})
 
     def pin(self, xpath):
         """Pin an element as a panel.
@@ -576,7 +580,7 @@ class _ControlHandle:
         self.kind = str(line_dict.get("cls") or line_dict.get("control") or "control")
         self.target = str(line_dict.get("target") or "")
         t = _gym_re.sub(r"^#{1,6}\s+", "", self.raw_text.strip())
-        m_link = _gym_re.match(r"^\[([^\]]+)\]\(([^)]*)\)", t)
+        m_link = _LINK.match(t)
         m_btn = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
         m_fld = _gym_re.match(r"^\[[ xX]?\]\s*(.*)$", t)
         if m_link:
@@ -666,9 +670,8 @@ class _ChunkSoup:
         """Its links."""
         out = []
         for l in self.lines:
-            m = _gym_re.search(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)", str(l.get("text") or ""))
-            if m:
-                out.append({"text": m.group(1), "href": m.group(2), "key": str(l.get("control_key") or l.get("key") or "")})
+            for text, href in _LINK.findall(str(l.get("text") or "")):
+                out.append({"text": text, "href": href, "key": str(l.get("control_key") or l.get("key") or "")})
         return out
 
     @property
@@ -679,7 +682,7 @@ class _ChunkSoup:
         out = []
         for l in self.lines:
             txt = str(l.get("text") or "")
-            for alt, src in _gym_re.findall(r"!\[([^\]]*)\]\(([^)\s]+)\)", txt):
+            for alt, src in _IMG.findall(txt):
                 out.append({"alt": alt, "src": src, "kind": "image", "key": str(l.get("key") or "")})
         return out
 
@@ -783,7 +786,7 @@ class _ChunkCollection:
 
     def __call__(self, url=None):
         """Scope `Browser.chunks(url)` to a specific page URL (or current browser URL when omitted)."""
-        return _ChunkCollection(self._browser, url=url)
+        return _ChunkCollection(self._browser, url=url and _url(url))
 
     def _cids(self):
         if self._cids_cache is None:
@@ -792,7 +795,7 @@ class _ChunkCollection:
                 self._cids_cache = []
             else:
                 got = _domvec_get("/page_map?url=" + _up.quote(u, safe=""), missing={}) or {}
-                self._cids_cache = sorted((got.get("chunks") or {}).keys())
+                self._cids_cache = _top_down(got.get("chunks") or {})
         return self._cids_cache
 
     def __len__(self):
@@ -852,9 +855,84 @@ class _ChunkCollection:
 
 # -- 280: a page as a BeautifulSoup tree. The trie IS the tree: a tag's children are the
 # captured addresses one xpath step below it. Chunks stay underneath; nothing here is new state.
-_LINK = _gym_re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
-_IMG = _gym_re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+# A link's words may hold [brackets] or an image, its address (parentheses).
+_LINK = _gym_re.compile(r"(?<!!)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(<?((?:[^()\n<>]|\([^()\n]*\))+)>?\)")
+_IMG = _gym_re.compile(r"!\[([^\]]*)\]\(<?((?:[^()\s<>]|\([^()\s]*\))+)>?\)")
 _STEP = _gym_re.compile(r"\[\d+\]$")
+_TEXT = _gym_re.compile(r"/text\(\)(\[\d+\])?$")
+
+
+def _href(base, u):
+    """Where a link leads: made whole against its page, and past a search engine's redirect."""
+    u = _up.urljoin(base, u.strip()).replace(" ", "%20")
+    return _up.parse_qs(_up.urlparse(u).query).get("uddg", [u])[0]
+
+
+def _url(x):
+    """The address a call was given: a page, an element (where its link leads; a searched passage, its page),
+    a note's path, or the text of an address."""
+    if isinstance(x, Tag):
+        return x.page.url if x.page is x or x.hit else x.get("href") or x.page.url
+    vault = getattr(__main__, "Vault", None)
+    if vault and str(x).endswith(".md") and "://" not in str(x):
+        from domvec.vault import note_url
+        return note_url(vault.root.name, str(x))
+    return str(x)
+
+
+def _passage(h):
+    """A search hit as the element it is. Only its own lines are read; `parent` reads the rest of the page."""
+    url, cid = str(h.get("url") or ""), str(h.get("cid"))
+    c = _domvec_get("/chunk/" + _up.quote(cid, safe=""), missing={}) or {}
+    x = _TEXT.sub("", c.get("xpath") or "") or "/html"
+    page = Page(url, [dict(l, cid=cid) for l in c.get("lines") or [{"text": h.get("text") or "", "key": url + "|" + x}]])
+    while x and x not in page._tags:
+        x = x.rsplit("/", 1)[0]
+    t = page._tags.get(x, page)
+    page._part, t.hit = t.xpath, True
+    return t
+
+
+def _note_file(url, writing=False):
+    """The file behind a vault:// address in this notebook's vault, or None."""
+    from domvec.vault import note_path_of
+    at, vault = note_path_of(str(url)), getattr(__main__, "Vault", None)
+    if not at or vault is None or at[0] != vault.root.name:
+        return None
+    p = vault._at("/" + at[1], writing=writing)
+    return p if p.is_file() else None
+
+
+def _note_lines(p):
+    """A note's lines with their own line ends, so writing them back changes nothing else, and where each block sits."""
+    from domvec.vault import tag_note
+    with open(p, encoding="utf-8", newline="") as f:
+        text = f.read()
+    at = {}
+    return text.splitlines(keepends=True), at, tag_note(text, lines_at=at)
+
+
+def _extent(lines, at, x):
+    """First and last line of a block of a note. A section runs to the next one, its cells' outputs included."""
+    if x not in at and _STEP.sub("", x.rsplit("/", 1)[-1]) != "section":
+        return None
+    mine = [s for y, s in at.items() if y == x or y.startswith(x + "/")]
+    if not mine:
+        return None
+    a, b = min(s[0] for s in mine), max(s[1] for s in mine)
+    if x not in at:
+        b = min((s[0] for y, s in at.items() if s[0] > a and not y.startswith(x + "/")), default=len(lines)) - 1
+        while b > a and not lines[b].strip():
+            b -= 1
+    return a, b
+
+
+def _whole(a):
+    """The largest element around a link that leads nowhere else: a search result, whole."""
+    u, t = a.attrs["href"], a
+    while t.parent is not None and {x.attrs["href"] for x in [t.parent, *t.parent.descendants] if "href" in x.attrs} == {u}:
+        t = t.parent
+    return t
 
 
 def _plain(t):
@@ -879,18 +957,30 @@ def _hit(want, got):
     return got is not None and _gym_re.search(str(want), str(got), _gym_re.I) is not None
 
 
+def _named(want, name):
+    """bs4 matching for a tag name: the exact name, any of a list, or a compiled pattern. "a" is not "nav" or "span"."""
+    if isinstance(want, (list, tuple, set)):
+        return any(_named(w, name) for w in want)
+    return want is None or (want.search(name) is not None if hasattr(want, "search") else str(want).lower() == name.lower())
+
+
 class Tag:
     """One element of a captured page. Read it like BeautifulSoup (name, text, ["href"],
-    find, find_all, parent, children); act on it with click() and fill(value)."""
+    find, find_all, parent, children); act on it with click() and fill(value). Where a call wants
+    an address, an element stands for the one its link leads to. In a note, write with append(md),
+    replace_with(md) and decompose()."""
 
-    def __init__(self, page, xpath):
+    hit = False  # True for the element a search returned
+
+    def __init__(self, page, xpath, name=None, lines=None, up=None):
         self.page, self.xpath = page, xpath
-        self.name = _STEP.sub("", xpath.rsplit("/", 1)[-1]) or "html"
+        self.name = name or _STEP.sub("", xpath.rsplit("/", 1)[-1]) or "html"
+        self._lines, self._up = lines, up  # a link inside a line of text: its element is `up`
 
     @property
     def lines(self):
         """Its lines, each with an address."""
-        return self.page._own.get(self.xpath, [])
+        return self.page._own.get(self.xpath, []) if self._lines is None else self._lines
 
     @property
     def address(self):
@@ -908,15 +998,53 @@ class Tag:
                 a.setdefault("src", m.group(2)); a.setdefault("alt", m.group(1))
             m = _LINK.search(t)
             if m:
-                a.setdefault("href", _up.urljoin(self.page.url, m.group(2)))
+                a.setdefault("href", _href(self.page.url, m.group(2)))
         return a
 
     def __getitem__(self, k):
-        return self.attrs[k]
+        got = self.get(k)
+        if got is None:
+            raise KeyError(k)
+        return got
 
     def get(self, k, default=None):
-        """One attribute."""
-        return self.attrs.get(k, default)
+        """One attribute.
+
+        One attribute; for "href", its own link or the first one inside it. "url", "cid" and "text" are its
+        page's address, its chunk's id and its words."""
+        got = self.attrs.get(k)
+        if got is None and k in ("url", "text"):
+            return self.page.url if k == "url" else self.text
+        if got is None and k == "cid":
+            got = next((l["cid"] for t in [self, *self.descendants] for l in t.lines if l.get("cid")), None)
+        if got is None and k == "href":
+            got = next((t.attrs["href"] for t in self.descendants if "href" in t.attrs), None)
+        return default if got is None else got
+
+    def __eq__(self, other):
+        if isinstance(other, str):
+            return self.get("href") == other
+        return isinstance(other, Tag) and (self.address, self.name, self.lines) == (other.address, other.name, other.lines)
+
+    def __hash__(self):
+        return hash(self.get("href") or self.address)
+
+    @property
+    def md(self):
+        """Its markdown."""
+        at = self._extent()
+        if at:  # a note's own source, as written: change it and give it back to replace_with
+            return "".join(self.page._src[at[0]:at[1] + 1]).replace(chr(13), "").rstrip()
+        whole = lambda m: "[%s](%s)" % (m.group(1), _href(self.page.url, m.group(2)))
+        seen = lambda m: "![%s](%s)" % (m.group(1), _up.urljoin(self.page.url, m.group(2)))
+        rows = [_LINK.sub(whole, _IMG.sub(seen, str(l.get("text") or ""))).strip() for t in [self, *self.descendants] if t is self or t._up is None
+                for l in t.lines]
+        return "\n".join(r for r in rows if r)
+
+    __str__ = lambda self: self.md
+
+    def _repr_markdown_(self):
+        return None if _gym_re.search("```|~~~|<!--", self.md) else self.md  # would end the note's own output block
 
     @property
     def string(self):
@@ -932,12 +1060,12 @@ class Tag:
 
     def get_text(self, sep="\n"):
         """All text inside it, joined."""
-        return sep.join(s for s in (t.string for t in [self, *self.descendants]) if s)
+        return sep.join(s for s in (t.string for t in [self, *self.descendants] if t is self or t._up is None) if s)
 
     @property
     def children(self):
         """Elements directly inside it."""
-        return [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])]
+        return [] if self._up else [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])] + self.page._links.get(self.xpath, [])
 
     @property
     def descendants(self):
@@ -949,8 +1077,10 @@ class Tag:
     @property
     def parent(self):
         """The element around it."""
-        up = self.xpath.rsplit("/", 1)[0]
-        return self.page._tags.get(up)
+        up, p = self.xpath.rsplit("/", 1)[0], self.page
+        if p._part is not None and not self._up and not (up + "/").startswith(p._part + "/"):
+            p._rest = p = p._rest or Page(p.url)  # out of a searched passage: the rest of its page
+        return self._up or p._tags.get(up)
 
     def find_all(self, name=None, string=None, limit=None, **attrs):
         """All elements that match.
@@ -958,7 +1088,7 @@ class Tag:
         Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes")."""
         out = []
         for t in self.descendants:
-            if _hit(name, t.name) and _hit(string, t.string if string is not None else "") and all(_hit(v, t.get(k)) for k, v in attrs.items()):
+            if _named(name, t.name) and _hit(string, t.string if string is not None else "") and all(_hit(v, t.attrs.get(k)) for k, v in attrs.items()):
                 out.append(t)
                 if limit and len(out) >= limit:
                     break
@@ -980,6 +1110,8 @@ class Tag:
         """Press this element.
 
         Press this element (or the first control inside it) on the live page."""
+        if self._up and not any(l.get("control") for l in self.lines):
+            return Browser.go(self["href"])  # a later link in a line of text: the trie holds the line's address only
         return _domvec_live({"act": {"address": self._control(), "value": None}})
 
     def fill(self, value):
@@ -988,46 +1120,174 @@ class Tag:
         Type `value` into this field (or the first field inside it)."""
         return _domvec_live({"act": {"address": self._control(), "value": str(value)}})
 
+    # -- 312 d: writing. A note is lines, and an element of one is some of them.
+
+    def _extent(self):
+        if not self.page._src or self._up:
+            return None
+        return (0, len(self.page._src) - 1) if self.page is self else _extent(self.page._src, self.page._at, self.xpath)
+
+    def _edit(self, md, inside):
+        page, p = self.page, _note_file(self.page.url, writing=True)
+        me = self.parent if inside and _gym_re.fullmatch("h[1-6]", self.name) else self  # under a heading is in its section
+        if p is None or page._part is not None:
+            raise ValueError("only a note can be written to, read whole: soup(%r)" % page.url)
+        at = me._extent()
+        if me is not page and at is None or me is page and not inside:
+            raise ValueError("%r is not a block of its own; use the line, list item, table or section it is in" % self)
+        if inside and me.name in ("code", "output", "frontmatter"):
+            raise ValueError("add to a %s with replace_with(its new text)" % me.name)
+        from domvec.vault import _NB_OUTPUT, _NB_OUTPUT_CLOSE
+        if me is not page and next((bool(_NB_OUTPUT.match(l)) for l in reversed(page._src[:at[0]])
+                                    if _NB_OUTPUT.match(l) or _NB_OUTPUT_CLOSE.match(l)), False):
+            raise ValueError("that is a cell's result; the next run would undo the change")
+        lines, spans, _ = _note_lines(p)
+        nl = chr(13) + chr(10) if lines and lines[0].endswith(chr(13) + chr(10)) else chr(10)
+        md = md if isinstance(md, str) else chr(10).join(map(str, md if isinstance(md, (list, tuple)) else [md]))
+        new = [l + nl for l in md.strip(chr(10)).splitlines()]
+        if me is page:
+            a, b = 0, len(lines) - 1
+        else:  # the note may have moved since it was read: find these lines in it as it is now
+            import difflib
+            last = at[0] if inside else at[1]
+            by = next((m.b - m.a for m in difflib.SequenceMatcher(None, *([l.splitlines()[0] for l in ls] for ls in (page._src, lines)), autojunk=False).get_matching_blocks()
+                       if m.a <= at[0] and last < m.a + m.size), None)
+            if by is None:
+                raise ValueError("the note changed here since it was read; read it again: soup(%r)" % page.url)
+            a, b = at[0] + by, at[1] + by
+            if inside:
+                name = _gym_re.compile("/h[1-6]" if me.name == "section" else "/" + me.name)
+                x = next(x for x, s in spans.items() if s[0] == a and name.match(x[x.rfind("/"):]))
+                a, b = _extent(lines, spans, x.rsplit("/", 1)[0] if me.name == "section" else x)
+        bare = lambda ls: [l.rstrip() for l in ls]
+        if inside:
+            if not new or any(bare(lines[i:i + len(new)]) == bare(new) for i in range(a, b + 2 - len(new))):
+                return page.url  # already there: a cell that runs again adds nothing
+            while b >= a and not lines[b].strip():
+                b -= 1
+            if b >= 0 and not lines[b].endswith(chr(10)):
+                lines[b] += nl
+            if me is page or me.name == "section":
+                new = [nl] * (b >= 0) + new + [nl] * (b + 1 < len(lines) and bool(lines[b + 1].strip()))
+            lines[b + 1:b + 1] = new
+        else:
+            lines[a:b + 1] = new
+            if not new and a < len(lines) and not lines[a].strip() and (a == 0 or not lines[a - 1].strip()):
+                del lines[a]
+        p.write_bytes("".join(lines).encode("utf-8"))
+        return page.url
+
+    def append(self, md):
+        """Add markdown inside it (notes).
+
+        Write markdown at its end: under a heading, a new row of a table, a new list item, or the end of the
+        note. What is already there is not added twice. Returns the note's address; read it again with soup."""
+        return self._edit(md, True)
+
+    def replace_with(self, md):
+        """Write markdown in its place (notes).
+
+        Write markdown in place of this paragraph, cell, table, list item or section of a note."""
+        return self._edit(md, False)
+
+    def decompose(self):
+        """Take it out of the note.
+
+        Remove this paragraph, cell, table, list item or section from its note."""
+        return self._edit("", False)
+
     def __repr__(self):
         t = self.text.replace("\n", " ")
         return "<%s %r>" % (self.name, t[:60] + ("..." if len(t) > 60 else ""))
 
 
 def _order(xpath):
-    # shortcut: xpath indices count per tag name, so siblings of different tags sort by name, not document order
+    # shortcut: xpath indices count per tag name, so siblings of different tags sort by name, not document order.
+    # `_siblings` puts them right from the lines' order in a chunk; two chunks that split one parent may still swap.
     return [(s.split("[")[0], int(s.split("[")[1][:-1]) if "[" in s else 1) for s in xpath.strip("/").split("/")]
+
+
+def _top_down(chunks):
+    """{cid: [xpath, ...]} -> its cids from the top of the page down. By id, a search's first result came anywhere (312 b)."""
+    return sorted(chunks, key=lambda c: (min(map(_order, chunks[c]), default=[]), c))
+
+
+def _siblings(kids, first):
+    """Children in page order: by index within a tag name, by where their first line came between names."""
+    last, at = {}, {}
+    kids = sorted(kids, key=_order)
+    for x in kids:
+        n = _STEP.sub("", x.rsplit("/", 1)[-1])
+        at[x] = last[n] = max(last.get(n, 0), first[x])
+    return sorted(kids, key=at.get)
 
 
 class Page(Tag):
     """A captured page as a tree of Tags, plus search(q): its passages ranked by meaning."""
 
-    def __init__(self, url):
-        self.url = url
-        self._own, self._kids, self._tags = {}, {}, {}
-        got = _domvec_get("/page_map?url=" + _up.quote(url, safe=""), missing={}) or {}
-        # shortcut: one /chunk call per chunk (~140 on a recipe page); add a bulk route if pages grow
-        for cid in (got.get("chunks") or {}):
-            for l in (_domvec_get("/chunk/" + _up.quote(cid, safe="")) or {}).get("lines") or []:
-                parts = str(l.get("key") or "").split("|")
-                if len(parts) > 1 and parts[1].startswith("/"):
-                    self._own.setdefault(parts[1], []).append(dict(l, cid=cid))
-        for x in sorted(self._own, key=_order):
+    _part = _rest = None  # a searched passage's page holds that passage only: its address, and the whole page once read
+
+    def _read(self):
+        """Its lines in page order: a note's from its file as it is now, a captured page's from the store."""
+        p = _note_file(self.url)
+        if p:
+            from domvec.markdown import render_trie
+            from domvec.trie import AddressTrie
+            self._src, self._at, tags = _note_lines(p)
+            rows = [{"text": l.render(), "key": l.address.key(), "control": bool(l.address.is_control), "cid": c.cid}
+                    for c in render_trie(AddressTrie.from_tags(tags, self.url)) for l in c.lines]
+            start = lambda x: self._at[x][0] if x in self._at else start(x.rsplit("/", 1)[0]) if x else 0
+            return sorted(rows, key=lambda r: start(r["key"].split("|")[1]))
+        got = _domvec_get("/page_map?url=" + _up.quote(self.url, safe=""), missing={}) or {}
+        # shortcut: one /chunk call per chunk (255 took 5.6 s); add a bulk route if whole pages are read often
+        return [dict(l, cid=cid) for cid in _top_down(got.get("chunks") or {})
+                for l in (_domvec_get("/chunk/" + _up.quote(cid, safe="")) or {}).get("lines") or []]
+
+    def __init__(self, url, lines=None):
+        self.url = url = _url(url)
+        self._src, self._at = [], {}
+        self._own, self._kids, self._tags, self._links = {}, {}, {}, {}
+        first, n = {}, 0  # xpath -> when its first line (or one inside it) came
+        for l in self._read() if lines is None else lines:
+            parts = str(l.get("key") or "").split("|")
+            if len(parts) > 1 and parts[1].startswith("/"):
+                x = _TEXT.sub("", parts[1])  # a text node's line belongs to its element, where bs4 has it
+                if len(_LINK.findall(str(l.get("text") or ""))) > 1 and _STEP.sub("", x.rsplit("/", 1)[-1]) == "a":
+                    x = x.rsplit("/", 1)[0]  # several links in one line: it is their parent's, not the first link's
+                self._own.setdefault(x, []).append(l)
+                n += 1
+                while x and first.setdefault(x, n) == n:
+                    x = x.rsplit("/", 1)[0]
+        for x in self._own:
             while x and x not in self._tags:
                 self._tags[x] = None
                 up = x.rsplit("/", 1)[0]
-                if up:
-                    self._kids.setdefault(up, []).append(x)
+                self._kids.setdefault(up, []).append(x)
                 x = up
         for k in self._kids:
-            self._kids[k].sort(key=_order)
-        root = "/html" if "/html" in self._tags else (min(self._tags, key=len) if self._tags else "/html")
+            self._kids[k] = _siblings(self._kids[k], first)
+        tops = self._kids.get("", [])  # a note with words above its first heading has several, and "" holds them all
+        root = "/html" if "/html" in tops or not tops else tops[0] if len(tops) == 1 else ""
+        self._tags[root] = None
         Tag.__init__(self, self, root)
         self._tags = {x: (self if x == root else Tag(self, x)) for x in self._tags}
+        for x, lines in self._own.items():  # links inside a line of text are elements too
+            t = self._tags[x]
+            for l in lines if t.name != "a" else ():
+                have = {d.attrs.get("href") for d in t.descendants}
+                for i, (words, u) in enumerate(_LINK.findall(str(l.get("text") or ""))):
+                    if _href(url, u) not in have:
+                        self._links.setdefault(x, []).append(
+                            Tag(self, x, "a", [dict(l, text="[%s](%s)" % (words, u), control=bool(l.get("control")) and i == 0)], t))
 
     @property
     def title(self):
         """The page title."""
-        t = self.find("title") or self.find("h1")  # the trie rarely holds <title>
+        # the store holds the document's own title; a first h1 is often the site's (arXiv: "Bibliographic and Citation Tools")
+        got = Database.cypher("MATCH (p:Page) WHERE p.url = '%s' RETURN p.title" % str(self.url).replace("'", "%27"))
+        if got and got[0][0]:
+            return str(got[0][0]).strip()
+        t = self.find("title") or self.find("h1")
         return t.text.split("\n")[0] if t else ""
 
     def search(self, query, k=5):
@@ -1044,14 +1304,16 @@ class Page(Tag):
         return out[:k]
 
     def __repr__(self):
-        return "<Page %s: %d tags>" % (self.url, len(self._tags))
+        return "<Page %s: %d tags%s>" % (self.url, len(self._tags), "" if self._part is None else ", one passage")
 
 
 def soup(url):
     """A page as a tag tree.
 
-    A web page as a BeautifulSoup-style tree (opened and full-scanned first if new)."""
-    if url not in pages():
+    A web page or a note (its path) as a BeautifulSoup-style tree; a new web page is opened and full-scanned
+    first. A note can be written to: soup(path).find("h2", string="Sources").append(markdown)."""
+    url = _url(url)
+    if not _note_file(url) and url not in pages():
         Browser.go(url)
     return Page(url)
 
@@ -1183,10 +1445,10 @@ class _GymBrowser:
         up to ~45 s and a cell has 60 s (a timeout kills the kernel and its state), so 1 a
         run. Pages the store already holds count as opened: their scan is not redone. A
         page whose go failed is NOT counted as opened."""
-        urls = [urls] if isinstance(urls, str) else list(urls)
+        urls = [urls] if isinstance(urls, (str, Tag)) else list(urls)
         held = set(pages()) if urls else set()
-        _OPENED.update(u for u in urls if u in held)
-        todo = [u for u in urls if u not in _OPENED]
+        _OPENED.update(_url(u) for u in urls if _url(u) in held)
+        todo = [u for u in urls if _url(u) not in _OPENED]
         for u in todo[:int(at_most)]:
             got = self.go(u)
             # a site's bot check (Amazon redirected to /checkpoint/continue after 2 searches,
@@ -1195,8 +1457,8 @@ class _GymBrowser:
             if _gym_re.search(r"/checkpoint|captcha|/sorry/|robot.?check|challenge", at, _gym_re.I):
                 raise RuntimeError("bot check at %s -- stopped; not solved from here" % at[:120])
             if not isinstance(got, dict) or got.get("ok") is not False:
-                _OPENED.add(u)
-        return [u for u in todo if u not in _OPENED]
+                _OPENED.add(_url(u))
+        return [u for u in todo if _url(u) not in _OPENED]
 
     def search(self, query, chunks=True):
         """Search the web."""
@@ -1350,6 +1612,27 @@ class _Notes:
 
 notes = _Notes()
 
+def _md_list(tags):
+    """A list of page elements as a numbered markdown list; None for any other list, which shows as before."""
+    if not tags or not all(isinstance(t, Tag) for t in tags):
+        return None
+    # an image with no words is the page's decoration (a site's icon, full width in a note): shown only where it is all there is
+    bare = lambda md: "\n".join(r for r in md.split("\n") if not _gym_re.fullmatch(r"!\[\]\([^)]*\)", r)) or md
+    rows = [bare(t.md) + ("\n*from <%s>*" % t.page.url.replace(" ", "%20") if t.hit else "") for t in tags[:50]]
+    if any("```" in r or "<!--" in r for r in rows):  # would end the note's own output block
+        return None
+    return "\n".join("%d. %s" % (i + 1, r.replace("\n", "\n   ")) for i, r in enumerate(rows)) + (
+        "\n\n%d more" % (len(tags) - 50) if len(tags) > 50 else "")
+
+
+def _show_markdown():
+    """In a notebook kernel, a cell that ends in page elements shows them as the markdown they are."""
+    ip = __import__("sys").modules.get("IPython")
+    ip = ip and ip.get_ipython()
+    if ip:
+        ip.display_formatter.formatters["text/markdown"].for_type(list, _md_list)
+
+
 def connect(base):
     """Bind to the sidecar at `base`; the names a cell sees."""
     global BASE, Database, WebBrowser, Agent, Search, Terminal, model
@@ -1359,6 +1642,7 @@ def connect(base):
     Agent = _Agent(BASE)
     Search = _Search()
     Terminal = _Terminal()
+    _show_markdown()
     from domvec.fence_model import _Library
     model = _Library(run_role)  # 255: `model` replaces Chat; classes from the GGUF header
     # Every name, private helpers and import aliases too: the vault boot's `Chat` uses `_ur`/`_json`.

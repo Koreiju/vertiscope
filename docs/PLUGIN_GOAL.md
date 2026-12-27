@@ -8919,3 +8919,97 @@ read as: in a volume, flat is said of magnitude (the norm of the reading) and no
 
 Read as: the algorithm talk opens now, in chat. The aim is an architecture of our own that generates as forward passes do; the way in is measuring, on the local small model,
 how a reading influences the output. Nothing is built.
+
+## Addendum 311 (2026-12-25) - our predecessors first: research workflows in domvec's own notebooks
+
+> I'm wondering how much of our own questions have already been fully studied and developed by our predecessors that we are overlooking. We have to prioritize utilizing and perfecting the donvec web browsering research workflows for this significantly. We will return to our UMAP projector view for the time being as we research for our atlas within the 3D projector's vault. That way, we will have fully developed a complex reservoir of notebooks with our own SLM agents acting on the smol code-as-tools, even creating other agent-focused notebooks. For all roadblocks, bottlenecks, pressure-points, and ways of using our domvec's notebook reservoir oriented set of code plugin tools, as we build our complex research workflows geared towards findings these nuances in the good works of our predecessors, untill we have fully encapsulated and conceptualized the various aptitudes of our novel activation volume design, and related verbatim, findings, analyses, and prompts as placed in the fence a few prompts back in our own transcript. perhaps we can start simple with some basic notebooks we know we'll want to use all the time for different questions and parts of larger research workflows and go from there, keeping in mind our performance constraints in the harness and the design requirements and constraints on how well we can make machine interpretation accessible to humans in a handful of bite-sized 'things' without overloading our sensory systems with irrelevant peripheral details showing up prima-facie.
+
+Read as: the research on the activation volume is done through domvec itself (its web search, browser, notebooks and small-model agents), in the vault the 3D projector
+shows. The projector is the view for now. Start with a few basic notebooks used all the time; what gets in the way while using them is the work list for the plugin. A
+notebook shows a handful of small things first and keeps the rest behind them.
+
+### 311 a (2026-12-25) - a workflow is not a helper or a step
+
+> I'm wary of how we're referencing 'workflow' versus general code IDE helpers and intermittent steps that can be written ourselves as regular users of these code-as-tool features.
+
+Read as: a call is a helper; a cell is a step anyone writes in the moment; a notebook is one question and its cells; "workflow" is kept for a sequence that has recurred
+across real notebooks, named afterwards. Ordinary steps are not packaged as workflows.
+
+### 311 b (2026-12-25) - the harness is the workflow; few kinds of extension
+
+> So, in this case, we take the 'harness-as-workflow' approach where, similar to how we paid careful attention to retrieval linking flows/gestures and the way we design our fences with simple interactive and online code acting on the part that is shown as the UI to humans, most/all of the design assumes only a standard SLM with basic knowledge and very limited context, and so a serious constraint on multimodal and code-based-tooling interfaces reflect as human-interactive 'apps' like browsers, code that runs after the SLM finishes its outputs, etc. Things like auto-suggest and so on are also there as a bridge to help both humans and SLMs to allow for complex things like inline edits with automatic retriggers, navigating and articulating complex issues and web searches in tracebacks (i.e. how and what and where to search, stackoverflow or github, etc). there shouldn't be *too many different kinds* of extensions to the same base notebook's interpretability either, which risks things like duplicative and extractive ambiguation.
+
+Read as: what guides a run lives in the notebook harness (what a cell shows, what it suggests next, what an error says), made for a small model with little context and
+equally for a person. An error is short and says what to search and where. No new cell kinds where an existing one can carry it.
+
+### 311 c (2026-12-25) - an everyday notebook for people who do not code, beside small models
+
+> the main point to strike here is that we somewhat drift from the "workflow" style to include general human interpretable extensions of jupyter notebooks with specialized and interactive code-as-tool fences and neat things and bugs and whistles that bridge between editing computation graphs and managing human-designed concepts and ideas as code that utilizes the strength of both quantized models as well as an optimally tuned harness design that works for general-purpose and everyday things. This is important for new users who aren't coders to have clear, responsive, and minimal features to navigate and watch happening before their eyes autonomously as the reservoir begins to generate and evolve parts of its own design, along with allowing the human to navigate and sort of 'scratchpad' their own workflows with SLMs and simplified code tools for things like software projects, research, but also for things like collecting and organizing novelty and rare thought forms that are as human as their creators.
+
+Read as: the notebook is a general scratchpad first (research is one use of it). Each change is asked: would a new user who does not code understand what they just saw?
+
+### 311 d (2026-12-25) - uncover what is under the hood; my readings were off
+
+> your own interpretation of the generalities of my prompt is off by a long shot. this doesn't necessarily mean building more black box under the hood, but the opposite; uncovering what is under the hood really, which means finding out all the hidden potential in each step.
+
+The readings of 311 b and 311 c above are set aside where they say "show less". Read as: each step can be opened to what it is made of, and what it could also do is
+found and shown, in the same notebook. To be confirmed.
+
+### 311 e (2026-12-25) - plan from the user's prompts, not from mine
+
+> you're way too impulsive. i never asked you to code anything yet. we should be planning things, not molesting the code with half baked impulse-ideas
+>
+> what's the right plan for all of this?
+>
+> No, that's not at all the right plan. it totally inverts the direction of authority. the authority over all of this is my own prompts. not your half-baked ideas and hauntological atrocities to semantics and human sanctity.
+>
+> thanks. with that in mind, what's the right order of things to look after and plan for before we even begin? From the design standpoint and prompts only.
+>
+> i mean like the best next steps. what's confusing you or throwing you off so much here?
+
+Read as: no code until asked; the user's prompts are the authority; name the best next steps plainly.
+
+## Addendum 312 (2026-12-26) - two notebooks to begin with: Journals and Publications, and installing a model
+
+> Here's the thing... I'm wondering if the real answer is to first open up our plugin and start one new blank notebook. We will title it "Journals and Publications" and have a small little blurb that intros on how this first notebook will be a search for and an automatic collection of all possible sources of reputable literature that lists regular publications and can be relied upon for research. Before writing anything else, we will return to our chat in this app/session to assess the best plan for searching and navigating the web to find all of these sources automatically with our smol-ified code-as-tool gym/library, perhaps making use of our quantized language model.
+>
+> Another good notebook idea would be to show how we can get a closed loop on installing and automatically adding quantized models to our smolified library. we've done a little bit of work on this, but we should verify that a new user would be able to make sense of the process end-to-end, going from searching the web in a notebook's browser, perhaps calling some code-as-tool lines to navigate to relevant pages with the current quantized model that we have on-hand (which needs an oil change and a half itself since it's stopped providing outputs to the notebook promptly and swiftly). we would show that we can navigate to a quantized JEV model on huggingface, find the GGUF more or less straightforwardly with our code tooling, and be able to install it and see it open up a new notebook producing the model card. Perhaps we can set that as a standard form for downloading files in general and how it reflects in our interface, starting with GGUFs and showing our own downloaded model card rendered as a standard markdown notebook with its own behind-the-scenes markdown rendering that also shows how to use the GGUF in our own code-tools.
+>
+> We could then, having installed the quantized JEV model, then use it to more advantageously decide on web navigation actions in the code tools themselves. We can also spend some time on how the context's injection of code auto-suggests could best help with JEV's decisions as well, since then, we could essentially meld our smolified code tools, some quantized generative SLMs or more complex workflow-notebook-reservoirs (since these are essentially the same idea put together for our app, or should at least be viewed in this way especially. perhaps saving this as a memory since it's a very advantageous thing to think about how interlacing in-notebook context with quantized models within our code-as-tools-themselves could be another important 'loop' or set of interacting features in our plugin that interface with all the elements it's built to harness put together). We will start simply, where when we have installed the quantized JEV model and can prove the simple example code runs in its card, we can then return to design questions and grilling on how we hook and harness our auto-suggest and other related 'dynamic' features that come with various gestures and typing in our notebook itself. We would ideally have something that exists as a unitary interface that melds both with how humans and quantized models interact and read various parts of our notebook. This is partially also where chain code tool suggestions (which are themselves a very uncertain domain without any real understanding of how this would practically work for both the human and the quantized models as a single notebook-mechanic that doesn't stray too far from pure-markdown). I would almost recommend keeping all auto-suggest, trie, and similar dynamic rendering-style components purely as infilling and auto-correcting for markdown, code (especially tool interactions and names) whenever either the agent or human types things in, so that as they type, they see the hidden features of our notebooks start to percolate upwards with them and their agents dynamically, kind of like "snapping" shapes and parts together in CAD, but here it's for the specialized code and syntactical structures and mechanisms that underly our custom and intuitive extensions to jupyter notebooks to make them essentially free-form interactive information structures that aggregate over web data, user notes, generative models, different code-apps (i.e. browser, chat, etc), /-style retrieval, code suggestion, overall notebook autocorrect including in-code, especially but not exclusively with our smolified code-tools, and the remainder of features. It would be neat for us to grill-design on how a custom JEV-style interface could best be seamlessly integrated into our notebook fencing as well. Since there's strictness in input-output types, it seems like fertile ground for inlaying on above/below its cell in the notebook as its own cool decision fence interface. of course, that doesn't also stop it from having a code-tool parallel since that's what drives it to installation, and would be the primary spot for using as part of a more complex set of code-as-tool cells, same as quantized chat and retrieval models.
+>
+> Since for this case, we're dealing with only two notebooks, I'm sure there would be ample room for us to prove and fix the linked-notebook reservoir mechanics as well. the end result would be some kind of index of journals, perhaps as a markdown table with descriptions and hyperlinks to their urls, as well as a second column with links to their chunks, that we could then somehow efficiently iterate over in other linked notebooks. Since we're linking to web chunks as well, we could even think of ways to merge web navigation and chunk navigation and database navigation with similar or the same set of code-as-tool designs, again, smolified to only ever be 5 lines for any specific task or action that an SLM would be prompted to take. Can we merge how our notebooks/markdowns track web data with our beautifulsoup style library in a way that lets SLMs manipulate our markdown notebooks as unstructured web data? so that we're dealing, still, with the same set of web chunks but also interlacing the notebook chunks?
+
+Read as: the first notebook is opened with its title and blurb only, and the plan for the rest is made in chat before anything more is written. The second closes the loop from web search to an installed JEV model whose card opens as a notebook and runs. Then, in chat: suggestions as snapping, a decision fence, the linked reservoir, and one set of calls over web chunks and notebook chunks.
+
+### 312 a (2026-12-26) - fix both; then example cells, in chat first
+
+> fix both. then, provide some examples of what we *could* write in the notebook, some cells or what have you, but keeping it in-chat first. very simple, no need for a huge song and dance.
+
+Read as: the chat route from a cell and the link call are fixed now; example cells are shown in chat, and nothing goes into the notebook yet.
+
+### 312 b (2026-12-26) - the first two cells run; the search order and the pop-up
+
+> put the first two in the notebook and run them
+
+> yes, fix the search order and shorten the pop-up too
+
+Read as: the notebook now holds the search cell and the JEV cell with the sharper question. A page's chunks are read from the top down, and a run's pop-up is one line.
+
+### 312 c (2026-12-26) - results are web-chunk markdown soup, not a made-up type
+
+> why is it that results aren't in a markdown-soup form? please see my previous prompt on this. That way, we don't make false assumptions on how to standardize or present search results; they're web-chunk-markdown-soup object things. that would then solve the two things; the lacking results and the JEV decisions. we should also fix the bugs you've spotted if they're leftover in the soup
+
+Read as: a search result, a link and a notebook's own pieces are one kind of object, an element of a captured page (`Tag`), shown as the markdown it is and given to JEV as it is. In trie
+terms: read only; a result is the largest element around a link that leads nowhere else. No separate result type may come back.
+
+### 312 d (2026-12-26): outputs in a scrollable window; soup that writes; the browser cell live; graph defaults
+
+> we should keep the current markdown rendering of the code cell outputs, but make the code cell markdown renderings in a scrollable window that we can expand into the full notebook or minimize into a scrollable markdown window, also with the ability to hide/minimize the rendered markdown output. that way, we can see the chain of cells immediately still and inspect the web data as markdown seamlessly.
+
+> You can also fix up the following: * Soup can read a notebook but can't write to one. * Searches of your saved pages (`world.search`) still return the old plain form.
+
+> note; the browser is not in this scrollable cell output, but likely must still show live updates from the preceding code interactions as its own cell.
+
+With a picture of the graph's buttons "sound off", "umap", "chunks", "panels: fly-to":
+
+> let's keep these as default settings

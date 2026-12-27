@@ -203,6 +203,36 @@ PLANT_SUBPROCESS_KERNEL = [False]
 PLANT_NO_COMM_READER = [False]
 
 _ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
+#: The notebook's objects by the class their frames name.
+_CALLED = {"_Scope": "world", "_GymBrowser": "browser", "_WebBrowser": "browser", "_Notes": "notes", "_Tools": "Tools"}
+
+
+def short_error(full: str, ename: str = "", evalue: str = "") -> str:
+    """A cell's error in at most five lines (PLUGIN_GOAL 311 b, d): the reader's line, the call it failed in, one
+    thing to try, how to open all of it, and the message last, where Python puts it. An error that is short already is left alone."""
+    import re
+    if len(full.strip().splitlines()) <= 8:
+        return full
+    out, own = [], ""
+    at = re.search(r"^-+> (\d+) ?(.*)$", full, re.M)
+    if at:
+        out.append("line %s: %s" % (at.group(1), at.group(2).strip()[:120]))
+    frames = re.findall(r"^File (.+?):\d+, in ([\w.<>]+)", full, re.M)
+    for path, name in frames:
+        if re.search(r"[\\/]domvec[\\/](fence_api|obsidian)", path):
+            cls, _, call = name.rpartition(".")
+            own = (_CALLED.get(cls, cls) + "." if cls else "") + call
+            out.append("in " + own)
+            break
+    said = " ".join((evalue or "").split())[:200]
+    if own and ename != "KeyboardInterrupt":
+        out.append("try: help(%s)" % own)
+    elif ename != "KeyboardInterrupt":
+        pkg = next((m.group(1) for p, _ in frames for m in [re.search(r"site-packages[\\/](\w+)", p)] if m), "")
+        words = re.sub(r"[\"'\\]", " ", "%s %s %s" % (pkg or "python", ename, said[:80]))
+        out.append('try: world.web("%s site:%s")' % (" ".join(words.split()), "github.com" if pkg else "stackoverflow.com"))
+    out.append("open: %tb")
+    return "\n".join(out + ["%s: %s" % (ename, said)])
 
 
 def jupyter_available() -> bool:
@@ -340,7 +370,7 @@ class _JupyterKernel:
             except queue.Empty:
                 break
         msg_id = self.kc.execute(code, store_history=True, allow_stdin=False)
-        out, err, value, error = [], [], None, None
+        out, err, value, error, markdown = [], [], None, None, None
         try:
             while True:
                 left = deadline - time.time()
@@ -355,11 +385,13 @@ class _JupyterKernel:
                 elif kind in ("execute_result", "display_data"):
                     text = (c.get("data") or {}).get("text/plain")
                     if kind == "execute_result":
-                        value = text
+                        value, markdown = text, (c.get("data") or {}).get("text/markdown")
                     elif text:
                         out.append(text + "\n")
                 elif kind == "error":
-                    error = _ANSI.sub("", "\n".join(c.get("traceback") or [])) or f"{c.get('ename')}: {c.get('evalue')}"
+                    full = _ANSI.sub("", "\n".join(c.get("traceback") or [])) or f"{c.get('ename')}: {c.get('evalue')}"
+                    # `%tb` opens the last error in full: the short form is a way in, never the only one (311 d)
+                    error = full if code.strip().startswith("%tb") else short_error(full, str(c.get("ename") or ""), str(c.get("evalue") or ""))
                 elif kind == "status" and c.get("execution_state") == "idle":
                     break
             # The shell reply to THIS request: the startup's kernel_info reply
@@ -379,7 +411,7 @@ class _JupyterKernel:
         self.executions += 1
         self.last_used = time.time()
         return {"ok": error is None, "stdout": "".join(out), "stderr": "".join(err),
-                "value": value, "error": error, "count": count or self.executions, "jupyter": self.kernel_name}
+                "value": value, "markdown": markdown, "error": error, "count": count or self.executions, "jupyter": self.kernel_name}
 
 
 class KernelPool:
