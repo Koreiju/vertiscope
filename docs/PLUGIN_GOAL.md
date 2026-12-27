@@ -9043,3 +9043,9 @@ With a picture of the graph's buttons "sound off", "umap", "chunks", "panels: fl
 **Watching.** The recorder in `lagprobe.ts` also notes four hover faults, measured from the screen: a note away from its node or out of the window, closed within half a second, missing 2.5 s after its node was hovered, and a flight sent to three other nodes in 3 s. `.claude/hooks/noticed.mjs` hands them over: with each message the user sends, and as they happen while a watch runs. Only faults with the user's own hands on the app count.
 
 **Not explained:** stalls of 0.45 to 0.57 s seen at 20:58 while the user hovered, with no script of ours running; the watch now records what each stall was waiting on.
+
+### 315 (2026-12-26): the old store copy and soup's editing calls go
+
+> yes, delete the old store copy and remove soup's editing calls
+
+Done: `graph.kuzu.orig-20261226` deleted (its counts matched the rebuilt store's at the swap). `append`, `replace_with` and `decompose` removed: soup reads a page or a note and never writes one, which overrules the writing half of 312 d.

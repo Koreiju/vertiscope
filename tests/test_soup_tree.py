@@ -231,55 +231,13 @@ def a_note(monkeypatch, tmp_path, text=NOTE):
     return p
 
 
-def test_a_note_is_written_to_as_soup(monkeypatch, tmp_path):
-    p = a_note(monkeypatch, tmp_path)
+def test_a_note_is_read_as_soup_and_never_written(monkeypatch, tmp_path):
+    p = a_note(monkeypatch, tmp_path, NOTE.replace("\n", "\r\n"))
     note = f.soup("n.md")
     assert note.md == NOTE and note.find("p", string="Intro").md == "Intro words."
-    note.find("table").append("| B | b |")
-    note.find("table").append("| C | c |")                        # from the same reading, twice: both, in order
-    for li in note.find_all("li"):
-        if "two" not in li.text:
-            li.decompose()                                        # each finds its own line after the others have gone
-    note.find("h2", string="Sources").append("New at the end.")
-    note.find("h2", string="Sources").append("New at the end.")   # a cell that runs again adds nothing
-    note.find("code").replace_with(note.find("code").md.replace("1", "2"))
-    want = NOTE.replace("| A | a |", "| A | a |\n| B | b |\n| C | c |").replace("- one\n", "").replace("- three\n", "") \
-        .replace("x = 1", "x = 2").replace("<!-- /nb-output -->", "<!-- /nb-output -->\n\nNew at the end.")
-    assert p.read_text() == want
-    f.soup("n.md").append("The end.")
-    assert p.read_text() == want + "\n\nThe end.\n"
-
-
-def test_a_note_edit_never_lands_on_other_words(monkeypatch, tmp_path):
-    import pytest
-    p = a_note(monkeypatch, tmp_path)
-    note = f.soup("n.md")
-    p.write_text(NOTE.replace("Intro words.", "Typed meanwhile.\n\nMore.").replace("Last words.", "Last words, changed."))
-    note.find("li", string="two").replace_with("- TWO")           # moved down by the typing: still its own line
-    with pytest.raises(ValueError, match="changed here"):
-        note.find("p", string="Last").decompose()                 # changed under us: refused, nothing lost
-    got = p.read_text()
-    assert "- one\n- TWO\n- three" in got and "Typed meanwhile.\n\nMore." in got and "Last words, changed." in got
-
-
-def test_what_a_note_refuses(monkeypatch, tmp_path):
-    import pytest
-    text = NOTE.replace("```\n1\n```\n<!-- /", "- a result\n<!-- /")
-    p = a_note(monkeypatch, tmp_path, text)
-    note = f.soup("n.md")
-    for act in (lambda: note.find("li", string="result").decompose(), lambda: note.replace_with("x"), lambda: note.find("code").append("y")):
-        with pytest.raises(ValueError):
-            act()
-    monkeypatch.setattr(f, "_domvec_get", fake_get)
-    with pytest.raises(ValueError, match="only a note"):
-        f.Page("https://a.test/").append("x")
-    assert p.read_text() == text
-
-
-def test_a_windows_note_keeps_its_line_ends(monkeypatch, tmp_path):
-    p = a_note(monkeypatch, tmp_path, NOTE.replace("\n", "\r\n"))
-    f.soup("n.md").find("table").append("| B | b |")
-    assert p.read_bytes().decode() == NOTE.replace("| A | a |", "| A | a |\n| B | b |").replace("\n", "\r\n")
+    for gone in ("append", "replace_with", "decompose"):          # the user, 2026-12-26: "remove soup's editing calls"
+        assert not hasattr(note, gone) and not hasattr(note.find("table"), gone)
+    assert p.read_bytes().decode() == NOTE.replace("\n", "\r\n")
 
 
 def test_a_shown_note_section_does_not_end_the_output_block(monkeypatch, tmp_path):

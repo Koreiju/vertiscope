@@ -897,18 +897,18 @@ def _passage(h):
     return t
 
 
-def _note_file(url, writing=False):
+def _note_file(url):
     """The file behind a vault:// address in this notebook's vault, or None."""
     from domvec.vault import note_path_of
     at, vault = note_path_of(str(url)), getattr(__main__, "Vault", None)
     if not at or vault is None or at[0] != vault.root.name:
         return None
-    p = vault._at("/" + at[1], writing=writing)
+    p = vault._at("/" + at[1])
     return p if p.is_file() else None
 
 
 def _note_lines(p):
-    """A note's lines with their own line ends, so writing them back changes nothing else, and where each block sits."""
+    """A note's lines with their own line ends, and where each block sits."""
     from domvec.vault import tag_note
     with open(p, encoding="utf-8", newline="") as f:
         text = f.read()
@@ -984,8 +984,7 @@ def _named(want, name):
 class Tag:
     """One element of a captured page. Read it like BeautifulSoup (name, text, ["href"],
     find, find_all, parent, children); act on it with click() and fill(value). Where a call wants
-    an address, an element stands for the one its link leads to. In a note, write with append(md),
-    replace_with(md) and decompose()."""
+    an address, an element stands for the one its link leads to."""
 
     hit = False  # True for the element a search returned
 
@@ -1058,7 +1057,7 @@ class Tag:
     def md(self):
         """Its markdown."""
         at = self._extent()
-        if at:  # a note's own source, as written: change it and give it back to replace_with
+        if at:  # a note's own source, as written
             return "".join(self.page._src[at[0]:at[1] + 1]).replace(chr(13), "").rstrip()
         whole = lambda m: "[%s](%s)" % (_words(m), _href(self.page.url, m.group(2)))
         seen = lambda m: "![%s](%s)" % (m.group(1), _up.urljoin(self.page.url, m.group(2)))
@@ -1149,81 +1148,10 @@ class Tag:
         Type `value` into this field (or the first field inside it)."""
         return _domvec_live({"act": {"address": self._control(), "value": str(value)}}, browser=self.page.browser)
 
-    # -- 312 d: writing. A note is lines, and an element of one is some of them.
-
     def _extent(self):
         if not self.page._src or self._up:
             return None
         return (0, len(self.page._src) - 1) if self.page is self else _extent(self.page._src, self.page._at, self.xpath)
-
-    def _edit(self, md, inside):
-        page, p = self.page, _note_file(self.page.url, writing=True)
-        me = self.parent if inside and _gym_re.fullmatch("h[1-6]", self.name) else self  # under a heading is in its section
-        if p is None or page._part is not None:
-            raise ValueError("only a note can be written to, read whole: soup(%r)" % page.url)
-        at = me._extent()
-        if me is not page and at is None or me is page and not inside:
-            raise ValueError("%r is not a block of its own; use the line, list item, table or section it is in" % self)
-        if inside and me.name in ("code", "output", "frontmatter"):
-            raise ValueError("add to a %s with replace_with(its new text)" % me.name)
-        from domvec.vault import _NB_OUTPUT, _NB_OUTPUT_CLOSE
-        if me is not page and next((bool(_NB_OUTPUT.match(l)) for l in reversed(page._src[:at[0]])
-                                    if _NB_OUTPUT.match(l) or _NB_OUTPUT_CLOSE.match(l)), False):
-            raise ValueError("that is a cell's result; the next run would undo the change")
-        lines, spans, _ = _note_lines(p)
-        nl = chr(13) + chr(10) if lines and lines[0].endswith(chr(13) + chr(10)) else chr(10)
-        md = md if isinstance(md, str) else chr(10).join(map(str, md if isinstance(md, (list, tuple)) else [md]))
-        new = [l + nl for l in md.strip(chr(10)).splitlines()]
-        if me is page:
-            a, b = 0, len(lines) - 1
-        else:  # the note may have moved since it was read: find these lines in it as it is now
-            import difflib
-            last = at[0] if inside else at[1]
-            by = next((m.b - m.a for m in difflib.SequenceMatcher(None, *([l.splitlines()[0] for l in ls] for ls in (page._src, lines)), autojunk=False).get_matching_blocks()
-                       if m.a <= at[0] and last < m.a + m.size), None)
-            if by is None:
-                raise ValueError("the note changed here since it was read; read it again: soup(%r)" % page.url)
-            a, b = at[0] + by, at[1] + by
-            if inside:
-                name = _gym_re.compile("/h[1-6]" if me.name == "section" else "/" + me.name)
-                x = next(x for x, s in spans.items() if s[0] == a and name.match(x[x.rfind("/"):]))
-                a, b = _extent(lines, spans, x.rsplit("/", 1)[0] if me.name == "section" else x)
-        bare = lambda ls: [l.rstrip() for l in ls]
-        if inside:
-            if not new or any(bare(lines[i:i + len(new)]) == bare(new) for i in range(a, b + 2 - len(new))):
-                return page.url  # already there: a cell that runs again adds nothing
-            while b >= a and not lines[b].strip():
-                b -= 1
-            if b >= 0 and not lines[b].endswith(chr(10)):
-                lines[b] += nl
-            if me is page or me.name == "section":
-                new = [nl] * (b >= 0) + new + [nl] * (b + 1 < len(lines) and bool(lines[b + 1].strip()))
-            lines[b + 1:b + 1] = new
-        else:
-            lines[a:b + 1] = new
-            if not new and a < len(lines) and not lines[a].strip() and (a == 0 or not lines[a - 1].strip()):
-                del lines[a]
-        p.write_bytes("".join(lines).encode("utf-8"))
-        return page.url
-
-    def append(self, md):
-        """Add markdown inside it (notes).
-
-        Write markdown at its end: under a heading, a new row of a table, a new list item, or the end of the
-        note. What is already there is not added twice. Returns the note's address; read it again with soup."""
-        return self._edit(md, True)
-
-    def replace_with(self, md):
-        """Write markdown in its place (notes).
-
-        Write markdown in place of this paragraph, cell, table, list item or section of a note."""
-        return self._edit(md, False)
-
-    def decompose(self):
-        """Take it out of the note.
-
-        Remove this paragraph, cell, table, list item or section from its note."""
-        return self._edit("", False)
 
     def __repr__(self):
         t = self.text.replace("\n", " ")
@@ -1379,7 +1307,7 @@ def soup(url):
     """A page as a tag tree.
 
     A web page or a note (its path) as a BeautifulSoup-style tree; a new web page is opened and full-scanned
-    first. A note can be written to: soup(path).find("h2", string="Sources").append(markdown)."""
+    first."""
     url = _url(url)
     if not _note_file(url) and url not in pages():
         Browser.go(url)
