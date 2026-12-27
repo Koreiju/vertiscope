@@ -390,7 +390,7 @@ THIRD = len(TASKS)
 KINDLE = "https://www.amazon.com/Hegel-Phenomenology-Decoded-Maryana-Rights-ebook/dp/B0F1ZDB5XG/ref=sr_1_11?dib_tag=se&keywords=The+Phenomenology+of+Spirit+by+G.W.F.+Hegel&qid=1797572412&s=books&sr=1-11"
 WILL = "https://www.amazon.com/s?k=The+World+as+Will+and+Representation+by+Arthur+Schopenhauer&i=stripbooks"
 HUNDRED, EXAMPLES = "https://www.shortform.com/best-books/genre/best-philosophy-books-of-all-time", IANA + "help/example-domains"
-ABS, ECCV, PNAS = "https://arxiv.org/abs/", W + "European_Conference_on_Computer_Vision", W + "Proceedings_of_the_National_Academy_of_Sciences"
+ABS, IEEE, PNAS = "https://arxiv.org/abs/", W + "IEEE_Transactions_on_Pattern_Analysis_and_Machine_Intelligence", W + "Proceedings_of_the_National_Academy_of_Sciences"
 NEURIPS = W + "Conference_on_Neural_Information_Processing_Systems"
 OPENINGS.update({
     "pnas": ("page", PNAS), "ncomms": ("page", W + "Nature_Communications"), "nmat": ("page", W + "Nature_Materials"), "neurips": ("page", NEURIPS),
@@ -398,8 +398,9 @@ OPENINGS.update({
     "law": ("page", W + "List_of_law_journals"), "humanities": ("page", W + "List_of_humanities_journals"), "economics": ("page", W + "List_of_economics_journals"),
     "biology": ("page", W + "List_of_biology_journals"), "cachenet": ("page", ABS + "2007.01793"), "specter": ("page", ABS + "2612.23488"),
     "will": ("page", WILL), "kindle": ("page", KINDLE),
-    "eccv": ("table", ECCV, 1), "genranks": ("table", W + "Nature_Genetics", 1), "nmatbox": ("table", W + "Nature_Materials", 0), "energybox": ("table", W + "Energy_(journal)", 0),
-    "s_pnas": ("site", PNAS), "s_neurips": ("site", NEURIPS), "s_eccv": ("site", ECCV), "s_examples": ("site", EXAMPLES), "s_specter": ("site", ABS + "2612.23488"),
+    "hydrogenbox": ("table", W + "International_Journal_of_Hydrogen_Energy", 0), "ieeebox": ("table", IEEE, 0), "bioresource": ("table", W + "Bioresource_Technology", 0),
+    "jacsbox": ("table", W + "Journal_of_the_American_Chemical_Society", 0), "genranks": ("table", W + "Nature_Genetics", 1), "nmatbox": ("table", W + "Nature_Materials", 0), "energybox": ("table", W + "Energy_(journal)", 0),
+    "s_pnas": ("site", PNAS), "s_neurips": ("site", NEURIPS), "s_examples": ("site", EXAMPLES), "s_specter": ("site", ABS + "2612.23488"),
     "s_steering": ("site", ABS + "2604.19018"), "s_will": ("site", WILL), "s_hundred": ("site", HUNDRED),
 })
 TASKS += [
@@ -426,13 +427,13 @@ TASKS += [
     ("read", "specter", "where does the TeX Source link go?", 'page.find("a", string="TeX Source")["href"]'),
     ("read", "will", "the headings with Volume in them", '[h.text for h in page.find_all("h2", string="Volume")]'),
     ("read", "kindle", "the paragraph about the Master-Slave dialectic", 'page.find("p", string="Master-Slave").text'),
-    ("table", "eccv", "where was it in 2008?", ROWS + '    if cells[1].text == "2008":\n        print(cells[2].text)'),
-    ("table", "eccv", "the years it was in Germany", ROWS + '    if "Germany" in cells[2].text:\n        print(cells[1].text)'),
-    ("table", "eccv", "every location, in order", '[row.find_all("td")[2].text for row in table.find_all("tr")[1:]]'),
-    ("table", "eccv", "how many conferences are listed?", 'len(table.find_all("tr")) - 1'),
-    ("table", "eccv", "the location in the first row", 'table.find_all("tr")[1].find_all("td")[2].text'),
-    ("table", "eccv", "the locations of the conferences after 2015", '[row.find_all("td")[2].text for row in table.find_all("tr")[1:] if int(row.find_all("td")[1].text) > 2015]'),
-    ("table", "eccv", "the year it was in Dublin", ROWS + '    if "Dublin" in cells[2].text:\n        print(cells[1].text)'),
+    ("table", "genranks", "all the categories", '[row.find_all("td")[1].text for row in table.find_all("tr")[1:]]'),
+    ("table", "genranks", "the rank for Scopus", 'table.find("tr", string="Scopus").find_all("td")[2].text'),
+    ("table", "genranks", "how many rows say Q1?", 'len([row for row in table.find_all("tr")[1:] if row.find_all("td")[4].text == "Q1"])'),
+    ("table", "hydrogenbox", "who is its editor-in-chief?", 'table.find("tr", string="Edited by").find_all(["th", "td"])[-1].text'),
+    ("table", "ieeebox", "since when has it come out?", 'table.find("tr", string="History").find_all(["th", "td"])[-1].text'),
+    ("table", "bioresource", "its former names", 'table.find("tr", string="Former names").find_all(["th", "td"])[-1].text'),
+    ("table", "jacsbox", "its impact factor", 'table.find("tr", string="Impact factor").find_all(["th", "td"])[-1].text'),
     ("table", "genranks", "the percentile for Scopus", 'table.find("tr", string="Scopus").find_all("td")[3].text'),
     ("table", "genranks", "the ranks for Genetics & Heredity", '[row.find_all("td")[2].text for row in table.find_all("tr") if "GENETICS & HEREDITY" in row.text]'),
     ("table", "genranks", "all the sources", '[row.find_all("td")[0].text for row in table.find_all("tr")[1:]]'),
@@ -455,7 +456,7 @@ TASKS += [
     ("act", "s_pnas", "type tides in the search box", 'site.fill("Search Wikipedia", "tides")'),
     ("act", "s_neurips", "go to the page about Terrence Sejnowski", 'site.click("Terrence Sejnowski")'),
     ("act", "s_neurips", "hide the main menu", 'site.click("Hide Main menu")'),
-    ("act", "s_eccv", "open the article International Conference on Computer Vision, then show its title", 'site.click("International Conference on Computer Vision")\nsite.page.title'),
+    ("act", "s_neurips", "visit the International Conference on Machine Learning article, then give its title", 'site.click("International Conference on Machine Learning")\nsite.page.title'),
     ("act", "s_examples", "open the page of the Time Zone Database", 'site.click("Time Zone Database")'),
     ("act", "s_examples", "go to Number Resources and show its title", 'site.click("Number Resources")\nsite.page.title'),
     ("act", "s_specter", "open the menu", 'site.click("Open menu")'),
@@ -466,7 +467,7 @@ TASKS += [
     ("act", "s_will", "search Amazon for Kant", 'site.fill("Search Amazon", "Kant")\nsite.click("Go")'),
     ("act", "s_will", "go back to the top", 'site.click("Back to top")'),
     ("act", "s_hundred", "toggle the navigation menu", 'site.click("Toggle navigation menu")'),
-    ("save", "eccv", "save the locations in research/eccv.md", 'places = [row.find_all("td")[2].text for row in table.find_all("tr")[1:]]\nego.note("research/eccv.md", "ECCV", places=places)'),
+    ("save", "genranks", "save the categories in research/categories.md", 'names = [row.find_all("td")[1].text for row in table.find_all("tr")[1:]]\nego.note("research/categories.md", "Categories", names=names)'),
     ("save", "humanities", "save the h2 headings in research/humanities.md", 'ego.note("research/humanities.md", "Humanities", headings=[h.text for h in page.find_all("h2")])'),
     ("save", "genranks", "keep the sources in research/ranks.md", 'sources = [row.find_all("td")[0].text for row in table.find_all("tr")[1:]]\nego.note("research/ranks.md", "Ranks", sources=sources)'),
 ]

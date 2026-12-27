@@ -1,4 +1,6 @@
 """317: the control test of plain soup. Its own rules, and, where the frozen pages are, that every right answer scores."""
+import re
+
 import pytest
 
 from domvec.analytics import soup_control as c
@@ -9,6 +11,14 @@ def test_at_least_a_hundred_different_tasks_and_no_hint_of_the_calls():
     for family, opening, comment, gold in c.TASKS:
         assert opening in c.OPENINGS and not c.unsafe(gold)
         assert not any(call in comment for call in ("find", "soup(", "[\"href\"]", ".text", "find_all", ".click", ".fill")) or comment.startswith("find tiramisu")
+
+
+def test_the_last_test_opens_only_pages_nothing_before_it_opened():
+    """320, 11. Planted: the page of the note above every task would be caught."""
+    pages = lambda tasks: {c.OPENINGS[t[1]][1] for t in tasks}
+    before = pages(c.TASKS[:c.THIRD]) | set(re.findall(r"https?://[^\s\"]+", " ".join(x for cells in c.EARLIER.values() for x in cells)))
+    assert len(c.TASKS) - c.THIRD >= 60 and not pages(c.TASKS[c.THIRD:]) & before
+    assert c.ECCV in before and c.OPENINGS["trie"][1] in before
 
 
 def test_what_counts_as_the_same_answer():
