@@ -9268,7 +9268,7 @@ export function makeChecks(env) {
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
           const plant = (name, on) => fetch(SIDE + "/plant", { method: "POST", headers: H, body: JSON.stringify({ name, on }) });
-          const Q = ["okapi", "radix tree", "books", "patricia trie"];
+          const Q = ["journals", "radix tree", "books", "patricia trie"];   // subjects this store holds; "okapi" left it
           const run = async () => {
             const out = {};
             for (const q of Q) {
@@ -9497,7 +9497,7 @@ export function makeChecks(env) {
           const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
           const H = { "content-type": "application/json", "X-Domvec-Client": "obsidian-plugin" };
           const plant = (name, on) => fetch(SIDE + "/plant", { method: "POST", headers: H, body: JSON.stringify({ name, on }) });
-          const Q = ["okapi", "radix tree", "books", "patricia trie"];
+          const Q = ["journals", "radix tree", "books", "patricia trie"];   // subjects this store holds; "okapi" left it
           const run = async () => {
             const out = {};
             for (const q of Q) {
@@ -23761,6 +23761,9 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { planted: ${planted}, error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();   // the harness starts a check on pages
+          for (let i = 0; i < 80 && !(v.level === "chunk" && v.graph?.graphData().nodes.length > 200); i++) await sleep(250);
           const node = v.graph.graphData().nodes.find((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id)));
           if (!node) return { planted: ${planted}, error: "no stored chunk node" };
           const cid = String(node.id);
@@ -23791,13 +23794,86 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PREVIEW-BY-NODE",
+      asks: "a hovered chunk's note opens beside its node and stays there (PLUGIN_GOAL 314: 'interrupts, and poorly placed chunk previews in navigating the 3D graph, hovering on page chunks in the browser, and hovering on nodes to fly'): hovering a 3D node, the note is within 60 px of the node's disc, inside the pane, through the flight, and a 10 px pointer move after it neither closes it nor starts another flight; hovering a chunk in the browser, the note is beside the chunk's node, not where the pointer last left the graph; two hovers at once leave one note, the second's; the recorder that watches the reader's own hovers notes nothing here and names the planted fault; planted __domvecPlantPreviewAtPointer + __domvecPlantFlightInterrupts: placed once at the pointer, a 10 px move is a new hover",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+          if (!v || !v.graph) return { error: "no graph" };
+          // the harness starts a check on pages; hovering needs the chunks, and their node objects settled (same for 2 s)
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const cam = v.graph.camera(), ctl = v.graph.controls(), el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
+          const saved = { p: cam.position.clone(), t: ctl.target.clone(), up: cam.up.clone(), mode: v.agent.mode, panels: v.panelsOn, thr: v.agent.throttle, ev: v.lastPointerEvent };
+          const clear = () => { v.hover3dLeave(); clearTimeout(v.previewLeaveTimer); try { v.hoverPopover?.hide?.(); } catch {} document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = ""; v.agent.target = null; v.agent.vel = { x: 0, y: 0, z: 0 }; v.focusNode = null; };
+          const move = (x, y) => el.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true, pointerId: 1, pointerType: "mouse", buttons: 0 }));
+          const noted = (n) => !!app.vault.getAbstractFileByPath("domvec/chunks/" + n.id + ".md");
+          const spot = (n) => { const q = cam.position.clone().set(n.x, n.y, n.z || 0).project(cam); return { x: r.left + (q.x + 1) / 2 * r.width, y: r.top + (1 - q.y) / 2 * r.height, z: q.z }; };
+          // the gap between the open note and its node, and whether the note is inside the pane
+          const gap = (n) => { const h = v.hoverPopover?.hoverEl; if (!h || !h.isConnected) return null; const b = h.getBoundingClientRect(), s = spot(n), q = v.discOnScreen(r)(n);
+            return { px: Math.round(Math.hypot(Math.max(b.left - s.x, 0, s.x - b.right), Math.max(b.top - s.y, 0, s.y - b.bottom)) - (q ? Math.min(120, q.rad) : 0)), inside: b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 }; };
+          window.__domvecPlantPreviewAtPointer = ${planted}; window.__domvecPlantFlightInterrupts = ${planted};
+          let raf = 0, last = 0; const gaps = []; const beat = (t) => { if (last) gaps.push(t - last); last = t; raf = requestAnimationFrame(beat); };
+          try {
+            v.setPanelsOn("flyto"); v.agent.setThrottle(0.6); clear();
+            const look = () => v.graph.graphData().nodes.filter((n) => Number.isFinite(n.x) && /^[0-9a-f]{16}$/.test(String(n.id)) && n.url && noted(n))
+              .map((n) => ({ n, s: spot(n) })).filter((o) => o.s.z < 1 && o.s.x > r.left + r.width * 0.12 && o.s.x < r.left + r.width * 0.88 && o.s.y > r.top + r.height * 0.15 && o.s.y < r.top + r.height * 0.85)
+              .sort((a, b) => Math.hypot(b.s.x - r.left - r.width / 2, b.s.y - r.top - r.height / 2) - Math.hypot(a.s.x - r.left - r.width / 2, a.s.y - r.top - r.height / 2));
+            // the ones the pointer truly lands on, well off the middle, so a flight moves them
+            let picks = [], seen = [];
+            for (let i = 0; i < 40 && picks.length < 3; i++) { if (i) await sleep(500); seen = look(); picks = []; for (const o of seen.slice(0, 200)) { const hit = v.nodeAtScreen(o.s.x, o.s.y); if (hit && hit.url && /^[0-9a-f]{16}$/.test(String(hit.id)) && noted(hit) && !picks.some((p) => p.n === hit || Math.hypot(p.s.x - o.s.x, p.s.y - o.s.y) < 60)) picks.push({ n: hit, s: o.s }); if (picks.length === 3) break; } }
+            saved.p.copy(cam.position); saved.t.copy(ctl.target); saved.up.copy(cam.up);   // the view's own fit has landed
+            if (picks.length < 3) return { error: "fewer than three chunk nodes to hover on screen", on_screen: seen.length, nodes: v.graph.graphData().nodes.length };
+            raf = requestAnimationFrame(beat);
+            const seq0 = window.__domvecLag.snapshot(1).seq;
+            // 1. a node hovered in the graph
+            const a = picks[0]; move(a.s.x, a.s.y);
+            for (let i = 0; i < 60 && !v.hoverPopover?.hoverEl?.isConnected; i++) await sleep(50);
+            const open = []; for (let i = 0; i < 12; i++) { await sleep(100); const q = gap(a.n); if (q) open.push(q); }
+            const flown = v.focusStats.flown, moved = spot(a.n);
+            move(a.s.x + 7, a.s.y + 7); await sleep(900);
+            const node = { samples: open.length, worst_px: Math.max(...open.map((q) => q.px)), inside: open.every((q) => q.inside), node_moved_px: Math.round(Math.hypot(moved.x - a.s.x, moved.y - a.s.y)),
+                           kept_open: v.previewCid === String(a.n.id) && !!v.hoverPopover?.hoverEl?.isConnected, new_flights: v.focusStats.flown - flown };
+            clear(); cam.position.copy(saved.p); ctl.target.copy(saved.t); cam.up.copy(saved.up); ctl.update?.(); await sleep(300);
+            // 2. a chunk hovered in the browser: the pointer last left the graph at its top left corner
+            const b = picks[1]; v.lastPointerEvent = new PointerEvent("pointermove", { pointerType: "mouse", clientX: r.left + 3, clientY: r.top + 60 });
+            v.highlightChunk(String(b.n.id), String(b.n.url), String(b.n.id));
+            for (let i = 0; i < 60 && !v.hoverPopover?.hoverEl?.isConnected; i++) await sleep(50);
+            await sleep(900); const fromBrowser = gap(b.n);
+            v.highlightChunk("", "", ""); clear(); cam.position.copy(saved.p); ctl.target.copy(saved.t); cam.up.copy(saved.up); ctl.update?.(); await sleep(300);
+            // 3. a second hover while the first note is still being made
+            const p1 = v.previewNode(picks[1].n), p2 = v.previewNode(picks[2].n); await Promise.all([p1, p2]); await sleep(300);
+            const shown = [...document.querySelectorAll(".hover-popover")].filter((p) => p.offsetWidth > 0);
+            cancelAnimationFrame(raf); gaps.sort((x, y) => x - y);
+            return { planted: ${planted}, noticed: window.__domvecLag.windowSince(seq0).episodes.filter((e) => e.kind === "preview").map((e) => e.summary), node, browser: fromBrowser, both: { notes: shown.length, second: v.previewCid === String(picks[2].n.id) },
+                     frames: { p50: Math.round(gaps[gaps.length >> 1] * 10) / 10, p99: Math.round(gaps[Math.floor(gaps.length * 0.99)] * 10) / 10, max: Math.round(gaps[gaps.length - 1]) } };
+          } finally {
+            cancelAnimationFrame(raf); window.__domvecPlantPreviewAtPointer = false; window.__domvecPlantFlightInterrupts = false;
+            clear(); v.lastPointerEvent = saved.ev; cam.position.copy(saved.p); ctl.target.copy(saved.t); cam.up.copy(saved.up); ctl.update?.();
+            v.agent.setThrottle(saved.thr); v.agent.setMode(saved.mode); v.setPanelsOn(saved.panels);
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        const placed = (a) => a.node.samples > 5 && a.node.worst_px <= 60 && a.node.inside && !!a.browser && a.browser.px <= 60 && a.browser.inside;
+        const ok = !!clean && !clean.error && placed(clean) && clean.node.kept_open && clean.node.new_flights === 0 && clean.both.notes === 1 && clean.both.second && !clean.noticed.length;
+        const caught = !!planted && !planted.error && !placed(planted) && planted.noticed.some((s) => / px from its node/.test(s));
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "HOVER-REPLACE",
-      asks: "the hover preview follows the pointer node to node (2026-12-11: 'hovering over nodes doesn't continuously update the note previews, and the x and _ buttons are missing'): previewing two nodes in turn leaves ONE visible popover, on the second node's note, opened beside the pointer and carrying the tools row (similar, ego, minimise, close); hover-off closes it within 1 s; planted plantPreviewSticks: the first popover is kept",
+      asks: "the hover preview follows the pointer node to node (2026-12-11: 'hovering over nodes doesn't continuously update the note previews, and the x and _ buttons are missing'): previewing two nodes in turn leaves ONE visible popover, on the second node's note, opened beside its node (314; at the pointer until then) and carrying the tools row (similar, ego, minimise, close); hover-off closes it within 1 s; planted plantPreviewSticks: the first popover is kept",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!v || !v.graph) return { planted: ${planted}, error: "no graph" };
+          // the harness starts a check on pages; hovering needs the chunks, and their node objects settled (same for 2 s)
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const ns = v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id))).slice(0, 2);
           if (ns.length < 2) return { planted: ${planted}, error: "fewer than two stored chunk nodes" };
           document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
@@ -23813,7 +23889,7 @@ export function makeChecks(env) {
             await sleep(300);
             const shown = [...document.querySelectorAll(".hover-popover")].filter((p) => p.offsetWidth > 0);
             const cur = v.hoverPopover && v.hoverPopover.hoverEl;
-            const b = cur ? cur.getBoundingClientRect() : null;
+            const b = cur ? cur.getBoundingClientRect() : null, at = v.discOnScreen((v.canvasEl || v.contentEl).getBoundingClientRect())(v.fastLookupNode(String(ns[1].id)) || ns[1]) || { x: r.left + r.width / 2, y: r.top + r.height / 2, rad: 6 };
             const tools = cur ? (cur.querySelector(".domvec-pop-tools")?.textContent || "") : "";
             const bar = cur ? cur.querySelector(".domvec-pop-tools")?.getBoundingClientRect() : null;
             const path = cur ? (cur.querySelector("[data-path]")?.getAttribute("data-path") || cur.querySelector(".inline-title")?.textContent || "") : "";
@@ -23822,7 +23898,7 @@ export function makeChecks(env) {
             for (let k = 0; k < 10; k++) { await sleep(100); if (![...document.querySelectorAll(".hover-popover")].some((p) => p.offsetWidth > 0)) { closed = true; break; } }
             return { planted: ${planted}, visible: shown.length, first_gone: !!first && !first.isConnected,
                      on_second: path.includes(String(ns[1].id)), tools,
-                     near_pointer: !!b && Math.abs(b.left - px) < 60 && Math.abs(b.top - py) < 60,
+                     by_node: !!b && (Math.hypot(Math.max(b.left - at.x, 0, at.x - b.right), Math.max(b.top - at.y, 0, at.y - b.bottom)) < Math.min(120, at.rad) + 60 || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom),
                      bar_is_row: !!bar && bar.height < 40 && bar.width > 100, closed_on_leave: closed };
           } finally {
             v.plantPreviewSticks = false;
@@ -23832,7 +23908,7 @@ export function makeChecks(env) {
         })()`, { timeout: 40000 });
         const clean = await arm(false), planted = await arm(true);
         const ok = !clean.error && clean.visible === 1 && clean.first_gone && clean.on_second
-          && /similar/.test(clean.tools) && /ego/.test(clean.tools) && clean.near_pointer && clean.bar_is_row && clean.closed_on_leave;
+          && /similar/.test(clean.tools) && /ego/.test(clean.tools) && clean.by_node && clean.bar_is_row && clean.closed_on_leave;
         const caught = !planted.error && !planted.on_second;
         return { pass: ok && caught, evidence: { clean, planted } };
       },

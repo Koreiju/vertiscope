@@ -1874,6 +1874,7 @@ body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer
 .popover.hover-popover .domvec-pop-tool { cursor: pointer; padding: 1px 6px; border-radius: 4px; color: var(--text-muted); }
 .popover.hover-popover .domvec-pop-tool:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .popover.hover-popover .domvec-pop-spacer { flex: 1; }
+.popover.hover-popover.domvec-by-node { left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important; will-change: transform; }
 .popover.hover-popover.is-minimised > :not(.domvec-pop-tools) { display: none; }
 
 .domvec-nb-popped { padding: 6px 10px; color: var(--text-muted); cursor: pointer; font-size: var(--font-ui-small); }

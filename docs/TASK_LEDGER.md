@@ -37,8 +37,10 @@
 | 31 | 312 e: printing or ending a cell in soup shows its markdown; rows of soup show as a table | built, tested, seen live; `append`/`replace_with`/`decompose` left in, the user may want them gone |
 | 32 | 312 e: named browsers (`doaj = web.browser(url)`), found from any cell, with suggestions | built, seen live in a tab, on a 2D card and out of sight; waits for the user to look |
 | 33 | 312 e: the journal index in `research/Journals and Publications.md` | done: 31 venues named by both Google Scholar's 100 most cited and Wikipedia's lists; waits for the user to look |
-| 34 | 312 e: `world.search` ranking | cause found and measured (PLUGIN_GOAL 312 e); the fix waits for a test on menu-heavy pages |
+| 34 | 312 e, 313: `world.search` ranking | built, tested on menu-heavy and other sites, live check G-294 passes (PLUGIN_GOAL 313) |
 | 35 | The store crashed after a forced sidecar restart (2026-12-26) | rebuilt from a verified copy, no crash since; the user is to say whether `graph.kuzu.orig-20261226` (1.1 GB) can go |
+| 36 | 314: lag, interruptions and misplaced previews in the 3D graph and from the browser | six causes fixed, live check PREVIEW-BY-NODE passes; the half-second stalls are not explained yet; waits for the user to use it |
+| 37 | 314: observe while the user uses the plugin, as a hook | built: the plugin notes the faults, the hook and a watch hand them over; waits for real use |
 
 ## Rows
 

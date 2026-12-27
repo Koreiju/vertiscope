@@ -953,11 +953,19 @@ export class GraphView extends ItemView {
       // Immediate: the orbit controls listen on this same canvas and would dolly too.
       if (took) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, { passive: false, capture: true });
-    canvas.addEventListener("pointermove", (e) => { if (e.buttons) moved(); else this.egoHover(e.clientX, e.clientY); }, { passive: true, capture: true });
+    // At most every 50 ms, and where the pointer comes to rest (314): it walks every node, 1 ms of each 4 ms frame.
+    let egoAt = 0, egoRest = 0;
+    canvas.addEventListener("pointermove", (e) => {
+      if (e.buttons) { moved(); return; }
+      window.clearTimeout(egoRest);
+      const x = e.clientX, y = e.clientY, look = () => { egoAt = performance.now(); if (!this.closed) this.egoHover(x, y); };
+      const wait = 50 - (performance.now() - egoAt);
+      if (wait <= 0) look(); else egoRest = window.setTimeout(look, wait);
+    }, { passive: true, capture: true });
     // The ego hover preview goes when the pointer leaves the canvas (2026-11-29:
     // a "notebook 6" preview stayed on screen, stuck and not interactive).
     // Planted `plantStickyEgoBoard`.
-    canvas.addEventListener("pointerleave", () => { if (!this.plantStickyEgoBoard) this.clearEgoBoard(); }, { passive: true });
+    canvas.addEventListener("pointerleave", () => { window.clearTimeout(egoRest); if (!this.plantStickyEgoBoard) this.clearEgoBoard(); }, { passive: true });
     // Batch 65 (227): a click on an orb includes its note on the plane, as a
     // click on the note's world node does (G-400). Planted `__domvecPlantOrbsInert`.
     canvas.addEventListener("click", (e) => {
@@ -8448,6 +8456,11 @@ export class GraphView extends ItemView {
     // only while the camera is flying (G-445's case): at rest a 2 px move between close atlas nodes must re-pick.
     // Planted `__domvecPlantHoverGuardAlways`: the guard holds at rest too (hover kept a stale node, 12/20).
     const flying = !!(this.focusPending || this.focusFrame || this.agent?.target);
+    // The camera flew to this node, so it left the pointer: a small move there is not a hover
+    // of whatever slid underneath -- it closed the note mid-flight and flew off to a stranger
+    // (314: "interrupts"). Planted `__domvecPlantFlightInterrupts`: 3 px, and only in flight.
+    const flewTo = !!this.focusNode && String(this.focusNode.id) === this.hover3dId && !(window as any).__domvecPlantFlightInterrupts;
+    if (this.hover3dId && flewTo && movedPx < 24) return;
     if (this.hover3dId && movedPx < 3 && (flying || (window as any).__domvecPlantHoverGuardAlways)) return;
     this.hover3dX = e.clientX;
     this.hover3dY = e.clientY;
@@ -8507,21 +8520,26 @@ export class GraphView extends ItemView {
    * if the pointer is on its drawn disc; else the brightest glowing node
    * whose drawn disc (at least 6 px) holds the pointer.
    */
-  nodeAtScreen(x: number, y: number): any {
-    const g = this.graph;
-    if (!g) return null;
-    const cam = g.camera(), el = g.renderer().domElement, r = el.getBoundingClientRect();
-    const rs = g.nodeRelSize(), media = this.drawnMedia;
+  /** Where a node is drawn on screen, and how large; null behind the camera. */
+  private discOnScreen(r: DOMRect): (n: any) => { x: number; y: number; rad: number } | null {
+    const g: any = this.graph, cam = g.camera(), rs = g.nodeRelSize(), media = this.drawnMedia;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
-    const disc = (n: any) => {
+    return (n) => {
       const c = new THREE.Vector3(n.x, n.y, n.z || 0);
       const a = c.clone().project(cam);
       if (a.z >= 1) return null;
       const half = this.lookOf(n, rs, media).half * this.zoomScale;
       const b = c.clone().addScaledVector(right, half).project(cam);
-      const px = r.left + (a.x + 1) / 2 * r.width, py = r.top + (1 - a.y) / 2 * r.height;
-      return { d: Math.hypot(px - x, py - y), rad: Math.max(6, Math.hypot((b.x - a.x) * r.width / 2, (b.y - a.y) * r.height / 2)) };
+      return { x: r.left + (a.x + 1) / 2 * r.width, y: r.top + (1 - a.y) / 2 * r.height,
+               rad: Math.max(6, Math.hypot((b.x - a.x) * r.width / 2, (b.y - a.y) * r.height / 2)) };
     };
+  }
+  nodeAtScreen(x: number, y: number): any {
+    const g = this.graph;
+    if (!g) return null;
+    const cam = g.camera(), el = g.renderer().domElement, r = el.getBoundingClientRect();
+    const at = this.discOnScreen(r);
+    const disc = (n: any) => { const q = at(n); return q && { d: Math.hypot(q.x - x, q.y - y), rad: q.rad }; };
     const P = this.presented;
     if (P && Number.isFinite(P.x)) { const q = disc(P); if (q && q.d <= q.rad) { this.clickFallbackStats.presented++; return P; } }
     let best: any = null, bestGlow = -1, bestD = Infinity;
@@ -9284,8 +9302,11 @@ export class GraphView extends ItemView {
     // Planted: the reported defect -- a second hover while a preview is open changes nothing.
     if (this.plantPreviewSticks && this.hoverPopover?.hoverEl?.isConnected) return;
     if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
+    const seq = ++this.previewSeq;
     const path = target.notePath || await this.chunkNotePath(cid, String(target.text || ""));
-    const ev = this.lastPointerEvent;
+    if (seq !== this.previewSeq) return;   // the pointer moved on while the note was being made
+    // A chunk hovered in the browser may come before any pointer over the graph.
+    const ev = this.lastPointerEvent || new PointerEvent("pointermove", { pointerType: "mouse", clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
     // Obsidian places the popover beside `targetEl`: the whole canvas put it at the
     // canvas edge, clipped (2026-12-12). A 1 px anchor at the pointer puts it by the node.
     if (!this.previewAnchor) { this.previewAnchor = document.body.createDiv({ cls: "domvec-preview-anchor" }); this.register(() => this.previewAnchor?.remove()); }
@@ -9293,20 +9314,26 @@ export class GraphView extends ItemView {
     el.style.left = `${ev?.clientX ?? 0}px`; el.style.top = `${ev?.clientY ?? 0}px`;
     this.previewCid = cid;
     // 289: Obsidian hides a popover ~0.8 s after the pointer is on neither its target nor it, and
-    // the 1 px anchor can never be under the pointer -- every preview closed itself. The target is
-    // the canvas the pointer IS on; the popover is then placed by the pointer ourselves.
+    // the 1 px anchor can never be under the pointer -- every preview closed itself.
     // Planted `__domvecPlantAnchorTarget`: the 1 px anchor as target, the reported defect.
+    // The target is the whole window (314): with the canvas, crossing a caption or panel over it closed
+    // the note, and a chunk hovered in the BROWSER opened none, the pointer not being on the canvas.
+    // When it closes is ours to say (`leavePreview`); where it stands too (`keepPreviewBy`).
+    // Planted `__domvecPlantPreviewAtPointer`: the canvas.
     const canvasEl: HTMLElement | undefined = (this.graph as any)?.renderer?.()?.domElement;
-    const tgt = canvasEl && !(window as any).__domvecPlantAnchorTarget ? canvasEl : el;
+    const tgt = (window as any).__domvecPlantAnchorTarget ? el : (window as any).__domvecPlantPreviewAtPointer && canvasEl ? canvasEl : document.body;
     this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: tgt, linktext: path, sourcePath: "" });
     this.hoverPreviewStats.shown++;
     // Obsidian opens the popover after its own delay and sets `hoverPopover` on us.
-    for (let i = 0; i < 60 && !this.hoverPopover?.hoverEl?.isConnected; i++) await new Promise((r) => window.setTimeout(r, 75));
+    // Looked for every frame, so it is placed before it is first painted.
+    for (const until = performance.now() + 4500; seq === this.previewSeq && performance.now() < until && !this.hoverPopover?.hoverEl?.isConnected;) {
+      await new Promise((r) => { window.requestAnimationFrame(r); window.setTimeout(r, 75); });
+    }
+    if (seq !== this.previewSeq) return;
     const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
-    if (hel && tgt !== el && ev) {
-      const b = hel.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
-      const x = ev.clientX + 24 + b.width > W ? ev.clientX - 24 - b.width : ev.clientX + 24;
-      hel.style.left = `${Math.max(4, x)}px`; hel.style.top = `${Math.max(4, Math.min(H - b.height - 4, ev.clientY - b.height / 2))}px`;
+    if (hel && tgt !== el) {
+      this.keepPreviewBy(hel, target.notePath ? null : target, ev);
+      hel.addEventListener("mouseleave", () => { if (!hel.dataset.held) this.leavePreview(); });
     }
     if (!hel || hel.querySelector(".domvec-pop-tools") || this.previewCid !== cid) return;
     const bar = createDiv({ cls: "domvec-pop-tools" });
@@ -9338,6 +9365,9 @@ export class GraphView extends ItemView {
       if (Array.from(t.childNodes).some((n) => n.nodeType === 3 && (n.textContent || "").trim())) return;
       e.preventDefault();
       const r = hel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      hel.dataset.held = "1";   // put here by the reader: it follows its node no more
+      hel.removeClass("domvec-by-node");
+      Object.assign(hel.style, { transform: "none", left: `${r.left}px`, top: `${r.top}px`, bottom: "auto", right: "auto" });
       const move = (m: PointerEvent) => { hel.style.left = `${m.clientX - dx}px`; hel.style.top = `${m.clientY - dy}px`; };
       const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
@@ -9354,12 +9384,68 @@ export class GraphView extends ItemView {
     btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
     this.hoverPreviewStats.tools = (this.hoverPreviewStats.tools || 0) + 1;
   }
-  /** Hover-off: the preview closes after a short grace unless the pointer is on it. */
+  /** The newest preview asked for: an older one still being made is dropped. */
+  private previewSeq = 0;
+  previewPlace = { moves: 0, by: "" };
+  /**
+   * The note stands beside its NODE, in the graph's pane, for as long as it is open (314:
+   * "poorly placed chunk previews"). It was put once, at the pointer's last place over the
+   * graph: a chunk hovered in the browser opened it wherever the pointer had left the graph,
+   * and a flight carried the node away from it. While the camera flies it goes along; at rest
+   * a node must move 3 px to move it, so the forces' wobble does not. Held still under the
+   * pointer or once dragged. An ego orb or atlas cell has no graph node: by the pointer.
+   * Planted `__domvecPlantPreviewAtPointer`: once, at the pointer.
+   */
+  private keepPreviewBy(hel: HTMLElement, target: any, ev: PointerEvent | null): void {
+    const pane = this.canvasEl || this.contentEl;
+    let w = 0, h = 0, px = NaN, py = NaN;
+    const old = !!(window as any).__domvecPlantPreviewAtPointer;
+    const size = new ResizeObserver(() => { w = hel.offsetWidth; h = hel.offsetHeight; px = NaN; });
+    size.observe(hel);
+    // The class pins it to the corner whatever Obsidian writes: it places the note again when its text
+    // arrives, and pins the foot too, which stretched it.
+    if (!old) hel.addClass("domvec-by-node");
+    w = hel.offsetWidth; h = hel.offsetHeight;
+    const id = target ? String(target.id).split("|")[0] : "";
+    const step = () => {
+      if (this.closed || !hel.isConnected || this.hoverPopover?.hoverEl !== hel || hel.dataset.held) { size.disconnect(); return; }
+      if (!old) window.requestAnimationFrame(step);
+      if (!Number.isNaN(px) && hel.matches(":hover")) return;
+      const r = pane.getBoundingClientRect();
+      const live = id && !old ? this.fastLookupNode(id) || target.base || target : null;
+      const n = live && Number.isFinite(live.x) ? live : null;
+      const inPane = !!ev && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      // Behind the camera, the flight will bring it to the middle.
+      const at = n ? this.discOnScreen(r)(n) : null;
+      const q = at || (n || (!inPane && !old) || !ev ? { x: r.left + r.width / 2, y: r.top + r.height / 2, rad: 6 } : { x: ev.clientX, y: ev.clientY, rad: 6 });
+      const still = Math.hypot(q.x - px, q.y - py) < (this.agent?.target ? 0.5 : 3);
+      if (still) return;
+      px = q.x; py = q.y;
+      const fits = r.width >= w + 8 && !old, L = fits ? r.left : 0, R = fits ? r.right : window.innerWidth;
+      const T = fits ? Math.max(0, r.top) : 0, B = fits ? Math.min(r.bottom, window.innerHeight) : window.innerHeight;
+      const gap = Math.min(q.rad, 120) + 18;
+      const x = q.x + gap + w > R - 4 && q.x - gap - w >= L + 4 ? q.x - gap - w : q.x + gap;
+      const X = Math.round(Math.max(L + 4, Math.min(R - w - 4, x))), Y = Math.round(Math.max(T + 4, Math.min(B - h - 4, q.y - h / 2)));
+      // By transform: moved by left/top, the note was laid out and painted again every frame of a flight.
+      if (old) Object.assign(hel.style, { left: `${X}px`, top: `${Y}px` });
+      else hel.style.transform = `translate(${X}px, ${Y}px)`;
+      this.previewPlace.moves++; this.previewPlace.by = at ? "node" : n ? "middle" : "pointer";
+    };
+    step();
+  }
+  /** Hover-off: the preview closes after a short grace unless the pointer is on it, or on its way to it. */
   private leavePreview(): void {
     window.clearTimeout(this.previewLeaveTimer);
+    const away = () => {
+      const b = this.hoverPopover?.hoverEl?.getBoundingClientRect?.(), e = this.lastPointerEvent;
+      return b && e ? Math.hypot(Math.max(b.left - e.clientX, 0, e.clientX - b.right), Math.max(b.top - e.clientY, 0, e.clientY - b.bottom)) : 0;
+    };
+    const from = away();
     this.previewLeaveTimer = window.setTimeout(() => {
+      this.previewSeq++;   // one still being made is not wanted either
       const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
       if (!pop || !hel || hel.matches(":hover") || hel.hasClass("is-minimised")) return;
+      if (away() < from - 24) { this.leavePreview(); return; }
       pop.hide?.(); this.hoverPopover = null; this.previewCid = "";
       this.hoverPreviewStats.left = (this.hoverPreviewStats.left || 0) + 1;
     }, 400);
@@ -9632,7 +9718,9 @@ export class GraphView extends ItemView {
       void this.tileAtlas.load(ATLAS_RADIUS).then(async () => { await this.tileAtlas?.loadFeatures(); this.setAtlasOn(this.atlasOn); this.tileAtlas?.stream(ATLAS_RADIUS); });  // 289 c: diffs, not reloads
       { const sc: any = graph.scene(), prev = sc.onBeforeRender;   // three calls it every render
         sc.onBeforeRender = (...a: any[]) => { prev?.apply(sc, a); if (this.atlasOn) { this.hideUnderAtlas(); this.placeChunksInAtlas(); this.atlasLayer?.updateLod(graph.camera()); this.tileAtlas?.updateLod(graph.camera(), ATLAS_RADIUS); this.tileAtlas?.cullFeatures(graph.camera(), el); this.tileAtlas?.renderWords(graph.camera(), el); this.holdAtlas(); } else this.tileAtlas?.clearLabels(); }; }
-      void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
+      // Only when it is the view shown (314): the graph starts on umap, and this held the sidecar 2 to 4 s at
+      // every start and view switch. `setAtlasOn` loads it when it is first shown.
+      if (this.atlasOn || (window as any).__domvecPlantAtlasAlways) void this.loadAtlas().then(() => this.setAtlasOn(this.atlasOn));
       // 291 c: selecting the hovered cell (a click with no drag) opens its chunk links around the preview.
       let downAt: [number, number] | null = null;
       host.addEventListener("pointerdown", (e: PointerEvent) => { downAt = [e.clientX, e.clientY]; });

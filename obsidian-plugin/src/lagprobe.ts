@@ -78,14 +78,14 @@ export interface LongTaskRec {
 export interface LagEpisode {
   seq: number;
   at: number;
-  kind: "inp" | "frame_hitch" | "sidecar_slow" | "sidecar_timeout" | "sidecar_error";
+  kind: "inp" | "frame_hitch" | "sidecar_slow" | "sidecar_timeout" | "sidecar_error" | "preview";
   severity_ms: number;
   summary: string;
   interaction?: { id: number; type: string; target: string; trusted: boolean; to_paint_ms: number | null; input_delay_ms: number; handler_ms: number };
   call?: { id: number; method: string; route: string; ms: number; status: number | string; timed_out: boolean; error?: string };
   hitch_ms?: number;
   in_flight_n: number;
-  context: { nodes: number; links: number; panels: number; cards: number; browsing: string };
+  context: { nodes: number; links: number; panels: number; cards: number; browsing: string; reader_idle_ms: number };
 }
 
 function pct(sorted: number[], p: number): number | null {
@@ -198,6 +198,7 @@ export class LagProbe {
     this.installDomListeners();
     this.installPerfObservers();
     this.installFrameLoop();
+    this.watchHover();
     this.flushTimer = window.setInterval(() => { void this.flushToSidecar(); }, 1500);
   }
 
@@ -221,7 +222,7 @@ export class LagProbe {
       const bv: any = (this.app.workspace.getLeavesOfType("domvec-browser-view")[0] as any)?.view;
       browsing = String(bv?.shownUrl?.() || bv?.webview?.getURL?.() || "").slice(0, 120);
     } catch { /* ignore */ }
-    return { nodes, links, panels, cards, browsing };
+    return { nodes, links, panels, cards, browsing, reader_idle_ms: Date.now() - ((window as any).__domvecReaderAt || 0) };
   }
 
   private pushRing<T>(arr: T[], item: T, cap: number) {
@@ -405,6 +406,44 @@ export class LagProbe {
     } catch { /* long-animation-frame unsupported */ }
   }
 
+  /**
+   * What a hover did wrong, noted as it happens (314: "observe the various behaviors I'm reporting
+   * while using the plugin"). Four faults a person sees, measured from the screen and not from the
+   * code that places the note: the note away from its node or out of the window; closed within half a
+   * second of opening; not there 2.5 s after its node was hovered; the flight sent to 3 other nodes
+   * in 3 s. Reads only, four times a second, and nothing at all while no node is hovered.
+   */
+  private watchHover() {
+    let note: HTMLElement | null = null, cid = "", openAt = 0, away = 0, told = false;
+    let askedId = "", askedAt = 0, bends = 0, bendsAt = 0;
+    const tell = (summary: string, ms: number) => this.recordEpisode({ at: Date.now(), kind: "preview", severity_ms: Math.round(ms), summary });
+    const look = () => {
+      const v: any = this.app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+      if (!v?.graph || this.plantedOff()) return;
+      const now = performance.now(), h: HTMLElement | null = v.hoverPopover?.hoverEl?.isConnected ? v.hoverPopover.hoverEl : null;
+      if (h !== note) {
+        // Replaced by the next node's note is not a fault; gone while its own node is still the one asked for is.
+        if (note && !h && now - openAt < 500 && v.hover3dId === cid) tell(`a preview closed ${Math.round(now - openAt)} ms after it opened`, now - openAt);
+        note = h; cid = h ? String(v.previewCid || "") : ""; openAt = now; away = 0; told = false;
+      } else if (h && !told && now - openAt > 600 && !h.dataset.held && !h.matches(":hover")) {
+        const n = v.fastLookupNode(cid), r = (v.canvasEl || v.contentEl).getBoundingClientRect(), b = h.getBoundingClientRect();
+        const q = n && v.discOnScreen(r)(n), shown = q && q.x > r.left && q.x < r.right && q.y > r.top && q.y < r.bottom;
+        const gap = shown ? Math.hypot(Math.max(b.left - q.x, 0, q.x - b.right), Math.max(b.top - q.y, 0, q.y - b.bottom)) - Math.min(120, q.rad) : 0;
+        const out = b.left < -1 || b.top < -1 || b.right > window.innerWidth + 1 || b.bottom > window.innerHeight + 1;
+        away = gap > 60 || out ? away + 1 : 0;
+        if (away === 3) { told = true; tell(out ? "a preview stood partly outside the window" : `a preview stood ${Math.round(gap)} px from its node`, gap); }
+      }
+      const id = v.panelsOn === "flyto" ? String(v.hover3dNode?.id && v.hover3dId && v.hover3dNode.level === "chunk" ? v.hover3dId : "") : "";
+      if (id !== askedId) { askedId = id; askedAt = now; }
+      else if (id && askedAt && now - askedAt > 2500) { askedAt = 0; if (!h) tell("a hovered node showed no preview for 2.5 s", 2500); }
+      const b1 = v.agent?.stats?.bends || 0;
+      if (now - bendsAt > 3000) { bends = b1; bendsAt = now; }
+      else if (b1 - bends >= 3) { tell(`a flight was sent to ${b1 - bends} other nodes in ${Math.round((now - bendsAt) / 100) / 10} s`, now - bendsAt); bends = b1; bendsAt = now; }
+    };
+    const t = window.setInterval(() => { try { look(); } catch { /* the view is being rebuilt */ } }, 250);
+    this.disposers.push(() => window.clearInterval(t));
+  }
+
   private installFrameLoop() {
     let last = performance.now();
     let lastHidden = isWindowThrottled();
@@ -437,7 +476,7 @@ export class LagProbe {
               at: nowWall,
               kind: "frame_hitch",
               severity_ms: gap,
-              summary: `rAF frame hitch ${gap} ms${ix ? ` during ${ix.type} on ${ix.target}` : ""}`,
+              summary: `rAF frame hitch ${gap} ms${ix ? ` during ${ix.type} on ${ix.target}` : ""}${inflightRoutes.length ? `; waiting on ${inflightRoutes.join(", ")}` : ""}`,
               hitch_ms: gap,
               ...(ix ? {
                 interaction: {
