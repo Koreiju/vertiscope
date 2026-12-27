@@ -37,6 +37,15 @@ def test_what_was_done_counts_not_what_was_said():
 
 
 @pytest.mark.skipif(not c.PAGES.exists(), reason="the frozen pages are not on this machine")
+def test_a_browser_counts_by_where_it_is_not_by_its_name():
+    i = next(i for i, t in enumerate(c.TASKS) if t[2] == "go to the article Academic journal")
+    there, elsewhere = '"https://en.wikipedia.org/wiki/Academic_journal"', '"https://en.wikipedia.org/wiki/Radix_tree"'
+    cells = ["site = web.browser(%s)" % there, "wiki = web.browser(%s)" % there,
+             "wiki = web.browser(%s)" % elsewhere, "wiki = web.browser(%s)\nsite.click('Search')" % there]  # planted: another page; and there, then back to work elsewhere
+    assert [r["right"] for r in c.score_apart([(i, x) for x in cells])] == [True, True, False, False]
+
+
+@pytest.mark.skipif(not c.PAGES.exists(), reason="the frozen pages are not on this machine")
 def test_every_right_answer_scores_and_no_planted_one():
     assert c.check()
 

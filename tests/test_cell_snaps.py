@@ -31,6 +31,8 @@ SLIPS = [  # snap, opening, the slip, mended
     ("named", "scholar", 'table.colums', 'table.columns'),
     ("named", "trie", 'page.query_selector("h2")', 'page.find("h2")'),
     ("named", "venues", '[row["Nation"] for row in table.rows]', '[row["Country"] for row in table.rows]'),
+    ("invented", "trie", '[h.text for h in page.find_all("h2", class_="headline")]', '[h.text for h in page.find_all("h2")]'),
+    ("invented", "trie", 'page.find_all("h2", {"class": "headline"})', 'page.find_all("h2")'),
     ("many", "trie", 'page.find("h2")[-1]', 'page.find_all("h2")[-1]'),
     ("many", "trie", 'len(page.find("a"))', 'len(page.find_all("a"))'),
     ("many", "trie", 'page.find_all("h2").text', '[x.text for x in page.find_all("h2")]'),
@@ -60,6 +62,19 @@ def test_each_slip_is_mended_by_its_own_snap(world, which, opening, slip, mended
 def test_no_one_clear_mend_leaves_it_alone(world):
     for opening, cell in [("scholar", 'table["Frequency"]'), ("trie", 'page.section("Weather").text'), ("s_drill", 'site.click("Press")\nsite.click("Nonsense")'), ("trie", "zzz.rows")]:
         assert s.snap(cell, world.opened(opening)[2], mean) == (cell, []), cell
+
+
+def test_a_class_is_dropped_only_where_it_is_made_up_and_the_tag_says_enough(world, monkeypatch):
+    names = world.opened("trie")[2]
+    for cell in ('page.find_all("div", class_="headline")', 'page.find_all("a", class_="headline")',  # every box, every link
+                 'page.find("h2", class_="headline")',               # one of many: which one, nobody can say
+                 'page.find_all("h2", string="Weather", class_="headline")'):
+        assert s.snap(cell, names, mean, (s.invented,)) == (cell, []), cell
+    cell = 'page.find_all("h2", class_="headline")'
+    assert not any({"class", "id"} & set(t.attrs) for t in names["page"].descendants)  # the day pages keep them, read this snap again
+    assert s.snap(cell, names, mean, (s.invented,))[0] == 'page.find_all("h2")'
+    monkeypatch.setattr(s._f.Tag, "attrs", property(lambda t: {"class": "headline"} if t.name == "p" else {}))  # planted: something does have it
+    assert s.snap(cell, names, mean, (s.invented,)) == (cell, [])
 
 
 def test_a_name_no_cell_has_made_yet_is_not_turned_into_a_function(world):

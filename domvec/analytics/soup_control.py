@@ -790,7 +790,8 @@ class World:
         _, _, ns = self.opened(name)
         self.f._missed.clear()
         value, printed = _run(code, ns)
-        return {"views": _views(value, printed), "did": [d if d[0] != "save" else ("save", d[1], _norm(d[2])) for d in self.did], "at": self.at.get("site", "")}
+        return {"views": _views(value, printed), "did": [d if d[0] != "save" else ("save", d[1], _norm(d[2])) for d in self.did],
+                "at": self.at.get(getattr(self.f.web._now, "name", ""), "")}  # where the browser used last is, whatever the cell calls it
 
 
 def _run(code, ns):

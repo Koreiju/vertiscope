@@ -201,6 +201,26 @@ def filters(cell, names, mean) -> Optional[Edit]:
     return None
 
 
+def invented(cell, names, mean) -> Optional[Edit]:
+    """A class or an id, which our pages do not keep (only href, src and alt), so that nothing can match; and the tag alone says
+    what is meant: every heading, or the one table. A real class is dropped too: the answer may be wider than was asked."""
+    for n in ast.walk(_tree(cell)):
+        tag = _tag_said(n) if _is(n, "find", "find_all") else ""
+        if not tag or tag in (_HOLDS - {"table"}) | {"a", "li", "span"}:  # every link, or every box, is not what was meant
+            continue
+        some = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], ast.Dict) else None
+        asked = [(k.arg, k.value) for k in n.keywords] + [(getattr(k, "value", None), v) for k, v in (zip(some.keys, some.values) if some else ())]
+        if len(asked) != 1 or asked[0][0] not in ("class", "class_", "id") or not isinstance(getattr(asked[0][1], "value", None), str) or len(n.args) > 1 and not some:
+            continue
+        on, (key, said) = _value(cell, n.func.value, names), asked[0]
+        if not isinstance(on, _f.Tag) or any(_f._hit(said.value, t.attrs.get(key.rstrip("_"))) for t in on.page.descendants):
+            continue
+        left = on.find_all(tag)
+        if left and (n.func.attr == "find_all" or len(left) == 1):
+            return (*_span(cell, n), "%s(%s)" % (_code(cell, n.func), _code(cell, n.args[0])), "the page as kept has no %s %r; every %s is given" % (key.rstrip("_"), said.value, tag))
+    return None
+
+
 def many(cell, names, mean) -> Optional[Edit]:
     """One where several are meant, and the other way round."""
     tree = _tree(cell)
@@ -320,7 +340,7 @@ def show(cell, names, mean) -> Optional[Edit]:
     return None
 
 
-SNAPS = (form, imports, spelling, address, filters, named, many, brackets, case, number, saving, show)
+SNAPS = (form, imports, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
 
 _EMBED: List[Any] = [None]
 
