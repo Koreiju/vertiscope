@@ -11,6 +11,7 @@ the choices. A cell reads the same either way: nothing in it depends on another.
     python -m domvec.analytics.fused_cells [--outline] [--ways none closest random model jev] [--every 12]
     DOMVEC_CELL_STYLE=parts python -m domvec.analytics.fused_cells --style parts    # without and with the helpers
     python -m domvec.analytics.fused_cells --discover [--outline]    # help(x) and a bare name, answered as a notebook does
+    DOMVEC_CELL_STYLE=parts python -m domvec.analytics.fused_cells --style parts --way jev --fused --every 4   # then --final, once
     python -m domvec.analytics.fused_cells --timing       # what a choice written in costs, against reading it all again
 """
 from __future__ import annotations
@@ -227,6 +228,46 @@ def styled(style, among, way):
     return 0
 
 
+def final(style, way, among, name="final"):
+    """320, 11: everything together, soup with no helper, and each part left out in turn. Each arm is written once.
+
+    `snapping off` is the same cells before the snaps; `choices off` takes the closest word at a hook; `hooks off` never stops."""
+    from . import snapped_cells
+    file = sc.OUT.parent / "fused_cells" / ("%s.json" % name)
+    if name == "final" and file.exists():
+        raise SystemExit("the last test was already run: %s" % file)
+    arms, off = {}, "closest" if way != "closest" else "random"
+
+    def add(arm, got, snap=True):
+        rows = [dict(r) for r in got["rows"]]
+        if snap:
+            for r, (cell, changes) in zip(rows, snapped_cells.snapped([(r["task"], (sc._cells(r["reply"]) or [""])[0]) for r in rows])):
+                r.update(typed=r["reply"], reply=cell, changes=changes)
+        arms[arm] = {"rows": rows, "seconds": got["seconds"]}
+    if sc.DRESS != style:
+        raise SystemExit("set DOMVEC_CELL_STYLE=%s: the scoring processes need it too" % style)
+    lit = run(["none", off, way], among, outline=True, style=style)["arms"]
+    add("all of it", lit["outline, " + way])
+    add("outline off", run([way], among, style=style)["arms"][way])
+    add("hooks off", lit["outline, none"])
+    add("choices off", lit["outline, " + off])
+    add("snapping off", lit["outline, " + way], snap=False)
+    add("best syntax off", run([way], among, outline=True, style="soup")["arms"]["outline, " + way])
+    add("soup, no helper", run(["none"], among, style="soup")["arms"]["none"], snap=False)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"model": sc.MODELS["chat"], "style": style, "way": way, "arms": arms}, indent=1, ensure_ascii=False), encoding="utf-8")
+    sc.grade(file)
+    tell_final(json.loads(file.read_text(encoding="utf-8"))["arms"])
+
+
+def tell_final(arms):
+    base = {r["task"]: r["right"] for r in arms["soup, no helper"]["rows"]}
+    for arm, x in arms.items():
+        rows = x["rows"]
+        print("%-16s right %3d of %d; against soup with no helper: %2d mended, %2d broken" % (
+            arm, sum(r["right"] for r in rows), len(rows), sum(r["right"] and not base[r["task"]] for r in rows), sum(base[r["task"]] and not r["right"] for r in rows)))
+
+
 def timing(layers=-1):
     """A choice written in, then the next piece: with the words before it kept, and with all of it read again."""
     world, llm = sc.World(), sc._load(sc.MODELS["chat"], layers, 3072)
@@ -245,6 +286,59 @@ def timing(layers=-1):
     print("a choice written in: %.0f ms with the cache kept, %.0f ms with all of it read again (medians of 12; %d tokens before it)" % (1000 * sorted(kept)[6], 1000 * sorted(again)[6], size))
 
 
+def staging(ways=(0, 6, 10)):
+    """One model right after the other, both kept loaded: how long a choice takes when JEV has already read the notebook and
+    reads only what is new, with 0, 6 or 10 of its layers on the GPU beside the whole of Mistral; and what a swap costs."""
+    world = sc.World()
+    above = sc.earlier(world, "four")
+    asks = []
+    for i in (24, 27, 38, 60, 132, 161):  # tasks of one note after another: their words are new, the note above them is not
+        _, name, comment, _ = sc.TASKS[i]
+        code, shows, _ = world.opened(name)
+        asks.append(above + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows.rstrip()[:600], comment))
+    options = {'find("p", "%s")' % w: "a paragraph" for w in ("Kant", "stollen", "Science", "light", "IPv6", "Contributions")}
+    mid = lambda x: sorted(x)[len(x) // 2]
+
+    def spent(do):
+        t0 = time.time()
+        got = do()
+        return time.time() - t0, got
+    for layers in ways:
+        both, llm = [], None
+        try:
+            llm = sc._load(sc.MODELS["chat"], -1, 3072)
+            took, jev = spent(lambda: sc._load(models_file(), layers, 4096))
+            both.append(jev)
+            llm.create_completion(asks[0], max_tokens=1, temperature=0.0)
+            first, _ = spent(lambda: sc._ask(jev, asks[0], "Which of these does its comment mean?", options))
+            pick, write = [], []
+            for text in asks[1:]:
+                pick.append(spent(lambda: sc._ask(jev, text, "Which of these does its comment mean?", options))[0])
+                write.append(spent(lambda: llm.create_completion(text, max_tokens=12, temperature=0.0))[0])
+            print("both loaded, JEV with %2d layers on the GPU: loads in %.1f s, first choice %.1f s, then %.2f s a choice; Mistral's next 12 tokens %.2f s" % (layers, took, first, mid(pick), mid(write)), flush=True)
+        except (ValueError, RuntimeError) as e:
+            print("both loaded, JEV with %2d layers on the GPU: does not fit (%s)" % (layers, str(e)[:80]), flush=True)
+        finally:
+            for x in both + [llm]:
+                if x is not None:
+                    x.close()
+    swap = []
+    for _ in range(3):
+        a, jev = spent(lambda: sc._load(models_file(), 20, 4096))
+        b, _ = spent(lambda: sc._ask(jev, asks[0], "Which of these does its comment mean?", options))
+        jev.close()
+        c, llm = spent(lambda: sc._load(sc.MODELS["chat"], -1, 3072))
+        d, _ = spent(lambda: llm.create_completion(asks[0], max_tokens=1, temperature=0.0))
+        llm.close()
+        swap.append((a + b + c + d, a, b, c, d))
+    print("swapped in and out: %.1f s a choice (JEV loads %.1f, reads and chooses %.1f; Mistral loads %.1f, reads again %.1f)" % mid(swap))
+
+
+def models_file():
+    from .. import models
+    return models.ROLES["jev"]["file"]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--ways", nargs="+", default=["none", "closest", "random", "model", "jev", "jev-none"])
@@ -252,9 +346,15 @@ def main(argv=None):
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
     ap.add_argument("--timing", action="store_true")
+    ap.add_argument("--staging", action="store_true", help="Mistral and JEV both loaded, or swapped: seconds a choice")
     ap.add_argument("--discover", action="store_true", help="help(x) and a bare name are answered while the model writes")
     ap.add_argument("--every", type=int, default=1, help="only each nth task")
+    ap.add_argument("--fused", action="store_true", help="with --style: all parts together, then each left out, on the old tasks")
+    ap.add_argument("--final", action="store_true", help="the same on the last test's own tasks; once")
     a = ap.parse_args(argv)
+    if a.final or a.fused:
+        among = range(sc.THIRD, len(sc.TASKS)) if a.final else range(0, sc.THIRD, a.every)
+        return final(a.style, a.way, among, "final" if a.final else "fused.%s" % a.style)
     if a.style:
         return styled(a.style, range(0, sc.THIRD, a.every), a.way)
     if a.discover:
@@ -264,6 +364,9 @@ def main(argv=None):
         sc.grade(file)
         for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
             print("%-34s right %3d of %d; %d cells ask" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"]), sum(bool(r["asks"]) for r in x["rows"])))
+        return 0
+    if a.staging:
+        staging()
         return 0
     if a.timing:
         timing()

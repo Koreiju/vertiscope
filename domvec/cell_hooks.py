@@ -231,12 +231,12 @@ def _slot(cell: str, start: int, names) -> Optional[Slot]:
         return None
     slot = Slot("first argument", on, method, start=m.start() - len(method))
     if args:
-        tag, column = re.fullmatch(r"""["'](\w+)["'],\s*(?:string\s*=\s*)?""", args), re.search(r"(?:^|,\s*)(\w+)\s*=$", args)
+        tag, column = re.fullmatch(r"""["'](\w+)["'],\s*(?:string\s*=\s*)?""", args), re.search(r"""(?:^|,\s*)(\w+)\s*=$|^["']([^"']+)["'],$""", args)
         slot.kind = "second argument"
         if method in ("find", "find_all") and tag:
             slot.tag = tag.group(1).lower()
         elif method == "where" and column:
-            slot.column = column.group(1)
+            slot.column = column.group(1) or column.group(2)
         elif method not in ("fill", "write"):
             return None
     elif method in ("click", "fill", "write") and not isinstance(on, _f._NamedBrowser):  # on an element, the words are what to type

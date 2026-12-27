@@ -188,3 +188,30 @@ def test_each_open_cell_keeps_its_own_browser(world):
     assert first(fc.its(world, jobs[0])) is None
     fc.its(world, jobs[1])
     assert first(jobs[0]["names"]) is not None
+
+
+def test_the_last_test_is_run_once(tmp_path, monkeypatch):
+    from domvec.analytics import fused_cells as fc
+    monkeypatch.setattr(sc, "OUT", tmp_path / "soup_control")
+    monkeypatch.setattr(sc, "DRESS", "parts")
+    ran = []
+    monkeypatch.setattr(fc, "run", lambda *a, **k: ran.append(a) or (_ for _ in ()).throw(RuntimeError("ran")))
+    with pytest.raises(RuntimeError):  # planted: with no result there it runs
+        fc.final("parts", "jev", range(sc.THIRD, len(sc.TASKS)))
+    (tmp_path / "fused_cells").mkdir()
+    (tmp_path / "fused_cells" / "final.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        fc.final("parts", "jev", range(sc.THIRD, len(sc.TASKS)))
+    assert len(ran) == 1
+
+
+def test_where_offers_the_column_s_values_however_it_is_named(world):
+    ns = names(world, "medical")
+    column = ns["table"].columns[0]
+    for cell in ('table.where("%s", "' % column, "table.where(%s='" % column if column.isidentifier() else 'table.where("%s", "' % column):
+        got = h.offers(cell, ns)
+        assert got["trigger"] == "second argument" and got["hint"] == "the value to look for" and list(got["options"])[0] in ns["table"][column][0].text, cell
+    first = ns["table"][column][0].text
+    assert h.hook('table.where("%s", "%s")' % (column, first), ns) is None  # planted: a value that is not there does fire
+    miss = h.hook('table.where("%s", "%s")' % (column, first + " zzz"), ns)
+    assert miss is not None and h.write_in('table.where("%s", "%s")' % (column, first + " zzz"), miss, next(iter(h.few(miss, first)[0]))) == 'table.where("%s", "%s")' % (column, first)
