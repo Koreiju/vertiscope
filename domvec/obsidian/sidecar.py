@@ -2118,9 +2118,10 @@ def page_labels(workspace, url: str) -> List[Dict[str, str]]:
             continue
         label = " ".join(_ControlHandle(cid, {"text": text}).text.split())[:40].strip()
         # shortcut: two controls that say the same are offered once, the first; name them apart when a page needs it
-        if label and label not in seen and any(c.isalnum() for c in label):
-            seen.add(label)
-            out.append({"label": label, "address": control.key(), "kind": control.render_class})
+        field = "[ ]" in text  # as drawn: an <input type=button> is a button
+        if label and (label, field) not in seen and any(c.isalnum() for c in label):  # a Search box and its Search button are two
+            seen.add((label, field))
+            out.append({"label": label, "address": control.key(), "kind": control.render_class, "field": field})
     with _CONTROLS_LOCK:
         _LABELS[url] = out
         while len(_LABELS) > 64:

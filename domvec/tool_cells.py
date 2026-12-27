@@ -263,11 +263,13 @@ def _controls_of_chunk(workspace: Any, cid: str) -> List[Dict[str, Any]]:
         return []
 
 
-def control_named(workspace: Any, url: str, name: str) -> str:
-    """The address of the page's control that says `name`: exactly, else the first that contains it, else ""."""
+def control_named(workspace: Any, url: str, name: str, typed: bool = False) -> str:
+    """The address of the page's control that says `name`: exactly, else the first that contains it, else "". What is
+    typed goes into a field; a press takes a button or link before a field of the same words."""
     from .obsidian.sidecar import page_labels
     low = " ".join(name.split())[:40].strip().lower()
-    rows = [(r["label"].lower(), r["address"]) for r in page_labels(workspace, url)] if workspace is not None and low else []
+    rows = [(r["label"].lower(), r["address"], r["field"]) for r in page_labels(workspace, url)] if workspace is not None and low else []
+    rows = [(l, a) for l, a, field in sorted(rows, key=lambda r: r[2]) if field or not typed]
     return next((a for l, a in rows if l == low), "") or next((a for l, a in rows if low in l), "")
 
 
@@ -396,7 +398,7 @@ def execute(
         cur_chunk = chunks[c_idx] if chunks else None
 
         if click_target:
-            addr = click_target if "|" in click_target else control_named(workspace, b_url, click_target)
+            addr = click_target if "|" in click_target else control_named(workspace, b_url, click_target, args.get("value") is not None)
             if addr:
                 asks.append({"act": {"address": addr, "value": args.get("value")}})
             else:

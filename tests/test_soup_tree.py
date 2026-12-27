@@ -388,3 +388,74 @@ def test_beautifulsoups_own_ways_of_asking_are_understood(monkeypatch):
     assert p.find("li").find_next_sibling("li") is flour and flour.find_next_siblings() == []
     assert link.find_parent("ul") is p.find("ul") and link.find_parent("table") is None
     assert not hasattr(p, "h7") and not hasattr(p, "headings")
+
+
+TABLE = [("/html/body/table/tr[%d]/%s" % (i + 1, "td" if i else "th"), t) for i, t in enumerate([
+    "| Rank | Publication | h5-index | Site |", "| 1. | Computer Science | 1,450 | [home](/cs) |", "| 2. | Science | 415 | [home](/science) |"])]
+
+
+def test_a_table_is_read_by_the_names_on_it(monkeypatch):
+    """317: small models count cells wrongly; a column and a row have names."""
+    store(monkeypatch, U, {"c": TABLE + [("/html/body/table[2]/tr[1]/th", "| Trie | |"), ("/html/body/table[2]/tr[2]/th", "| Invented | 1960 |")]})
+    t, box = f.Page(U).find_all("table")
+    assert t.columns == ["Rank", "Publication", "h5-index", "Site"] and len(t.rows) == 2 and list(t) == t.rows
+    assert [c.text for c in t["Publication"]] == ["Computer Science", "Science"] and t["publication"] == t["Publication"]
+    assert [r["Publication"].text for r in t if r["h5-index"] > 700] == ["Computer Science"]
+    assert t["Science"]["h5-index"] == 415 and t["Science"]["Site"]["href"] == "https://x.test/science"
+    assert sum(t["h5-index"]) == 1865 and max(t["h5-index"]).text == "1,450" and int(t[1]["h5-index"]) == 415
+    assert t[0]["Publication"] == "Computer Science" and t[0]["Publication"] != "Science" and "computer" in t[0]["Publication"].lower()
+    assert box["Invented"].text == "1960"
+    for bad in (lambda: t["Median"], lambda: t[0]["Median"]):                       # never a silent nothing
+        with pytest.raises(KeyError, match="h5-index"):
+            bad()
+
+
+def test_a_link_opens_its_page_and_the_exact_words_win(monkeypatch):
+    store(monkeypatch, U, {"c": [("/html/body/p/a", "[Hash trie](/hash)"), ("/html/body/p[2]/a", "[Trie](/trie)"), ("/html/body/p[3]", "C++ (draft)")]})
+    monkeypatch.setattr(f, "pages", lambda: ["https://x.test/trie", "https://x.test/hash"])
+    p = f.Page(U)
+    assert p.find("a", "trie").text == "Trie" and [a.text for a in p.find_all("a", "trie")] == ["Hash trie", "Trie"]
+    assert p.find("a", "Trie").open().url == p.open("Trie").url == "https://x.test/trie" and p.open("hash").url.endswith("/hash")
+    assert p.find("C++ (draft)").name == "p" and p.find("video") is None             # words, but never for an element's name
+    for bad in (lambda: p.open("Heap"), lambda: p.find("p", "draft").open()):
+        with pytest.raises(LookupError):
+            bad()
+
+
+def test_a_section_is_what_stands_under_its_heading(monkeypatch):
+    b = "/html/body/"
+    rows = [(b + "div/h2", "## History"), (b + "div/span", "  ["), (b + "div/span/a", "[Edit section: History](/e)]"), (b + "p", "a [x](/x)"), (b + "div[2]/h3", "### Early"), (b + "div[3]/ul/li", "b"),
+            (b + "div[4]/p", "c"), (b + "div[4]/h2", "## Next"), (b + "div[4]/p[2]", "d"), (b + "h2", "## Last"), (b + "p[2]", "e")]
+    store(monkeypatch, U, {"c": rows})
+    p = f.Page(U)
+    s = p.section("history")
+    assert s.text.split("\n") == ["a x", "Early", "b", "c"] and s.find("p").text == "a x" and s.find("a")["href"] == "https://x.test/x"
+    assert p.section("Early").text.split("\n") == ["b", "c"] and p.section("Next").text == "d" and p.section("Last").text == "e"
+    with pytest.raises(LookupError, match="History"):
+        p.section("Uses")
+
+
+def test_a_browser_is_read_and_worked_as_its_page(monkeypatch):
+    """317: site.find("Search").fill("tides"). site.search went to the web though the page had a box of its own."""
+    b = "/html/body/"
+    page = [(b + "h1", "# Tides"), (b + "form/input", "[ ] Search tides"), (b + "form/button", "( Search )"), (b + "p/a", "[Moon](/moon)")]
+    monkeypatch.setattr(f, "_domvec_get", lambda path, missing=None: {"chunks": {"c": []}} if path.startswith("/page_map") else {
+        "lines": [{"text": t, "key": "%s|%s|x" % (U, x), "control": x[-1] != "1"} for x, t in page]})
+    did = []
+    said = {"search": {True: "input", False: "button"}, "moon": {False: "a"}, "search tides": {True: "input"}}
+    monkeypatch.setattr(f, "_TOOLS", type("T", (), {"call": staticmethod(lambda spec, url="": {"asks": [{"act": {
+        "address": said[spec["browser"]["click"].lower()][spec["browser"].get("value") is not None], "value": spec["browser"].get("value")}}]
+        if spec["browser"]["click"].lower() in said else []})}), raising=False)
+    monkeypatch.setattr(f._NamedBrowser, "_live", lambda self, ask, timeout=20: did.append(ask) or {"ok": True})
+    site = f._NamedBrowser("", "site")
+    site._at = U
+    steps = lambda: [(d["act"]["address"], d["act"]["value"]) if "act" in d else d["go"] for d in did if "look" not in d]
+    assert site.h1.text == site.find("h1").text == "Tides"
+    site.find("Search").fill("neap")          # its first match is the button, which nothing can be typed into
+    site.search("ebb"); site.go("Moon"); site.open("Moon")
+    assert steps() == [("input", "neap"), ("input", "ebb"), ("button", None), ("a", None), ("a", None)]
+    did.clear(); said.pop("search")
+    site.search("ebb"); site.go("https://y.test/a")
+    assert steps() == ["https://html.duckduckgo.com/html/?q=ebb", "https://y.test/a"]
+    with pytest.raises(AttributeError):
+        site.teleport

@@ -79,11 +79,11 @@ def test_tool_cells_slim_dict_stack_navigation_and_planted():
     assert "```tool" not in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT  # ec7a3e5 retired tool fences from the prompt
     assert "```python" in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
 
-    # G-421 compatibility: bare `Database` renders `app_tool` mode.
-    app_res = tool_cells.execute({"source": "Database", "session": "t-app"})
+    # G-421 compatibility: bare `world` (one of the five shown names, 316) renders `app_tool` mode.
+    app_res = tool_cells.execute({"source": "world", "session": "t-app"})
     assert app_res["ok"] is True
     assert app_res["mode"] == "app_tool"
-    assert "Database.search" in app_res["panel_text"]
+    assert "world.search" in app_res["panel_text"]
 
     # Interactive slim dict steps + back/forward stack!
     r1 = tool_cells.execute({

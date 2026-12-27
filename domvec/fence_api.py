@@ -1018,6 +1018,29 @@ def _named(want, name):
 _TAG = _gym_re.compile(r"h[1-6]|p|a|table|thead|tbody|tr|td|th|ul|ol|li|img|button|input|form|nav|main|article|section|div|span|header|footer")
 
 
+#: Every HTML element's name but <search>: anything else asked for by name is the words an element says.
+_HTML = set("""a abbr address article aside audio b blockquote body br button canvas caption cite code col colgroup data datalist
+dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html
+i iframe img input ins kbd label legend li link main map mark menu meta meter nav noscript object ol optgroup option output p
+picture pre progress q s samp script section select small source span strong style sub summary sup svg table tbody td template
+textarea tfoot th thead time title tr track u ul var video wbr""".split())
+
+
+def _bare(text):
+    return " ".join(str(text).split()).lower()
+
+
+def _number(x):
+    """The first number in some words: "1,960 [2]" is 1960."""
+    if isinstance(x, (int, float)):
+        return x
+    m = _gym_re.search(r"-?\d[\d,]*(?:\.\d+)?|-?\.\d+", x.text if isinstance(x, Tag) else str(x))
+    if not m:
+        raise ValueError("no number in %r" % (x.text if isinstance(x, Tag) else x)[:60])
+    n = float(m.group().replace(",", ""))
+    return int(n) if n == int(n) else n
+
+
 class Tag:
     """One element of a captured page. Read it like BeautifulSoup (name, text, ["href"],
     find, find_all, parent, children); act on it with click() and fill(value). Where a call wants
@@ -1056,10 +1079,75 @@ class Tag:
         return a
 
     def __getitem__(self, k):
+        """An attribute; of a table, a column or a row by its name, or its nth row; of a row, its cell in that column."""
+        if self.name == "table":
+            return self.rows[k] if isinstance(k, (int, slice)) else self._named_part(k)
         got = self.get(k)
+        if got is None and self.name == "tr" and isinstance(k, str):
+            table = self.find_parent("table")
+            at = table._column(k) if table else None
+            cells = self._cells()
+            if at is None or at >= len(cells):
+                raise KeyError("no column %r; there are: %s" % (k, ", ".join(filter(None, table.columns)) if table else "none"))
+            return cells[at]
         if got is None:
             raise KeyError(k)
         return got
+
+    # -- a table, by the names on it (317). shortcut: a table inside a cell is read as part of the outer one.
+
+    def _cells(self):
+        return self.find_all(["td", "th"])
+
+    def _head(self):
+        """(its rows, which of them holds the column names or None). Read once: a page does not change under its tags."""
+        if "_table" not in self.__dict__:
+            trs = [r for r in self.find_all("tr") if r._cells()]
+            few = 1 if self.find("td") else 2  # a box of names and values, all <th>, has no column names
+            at = next((i for i, r in enumerate(trs[:3]) if all(c.name == "th" for c in r._cells()) and sum(bool(c.text) for c in r._cells()) > few), None)
+            self._table = trs, at
+        return self._table
+
+    @property
+    def rows(self):
+        """A table's rows under its names."""
+        trs, at = self._head()
+        return trs if at is None else trs[at + 1:]
+
+    @property
+    def columns(self):
+        """A table's column names."""
+        trs, at = self._head()
+        return [] if at is None else [" ".join(c.text.split()) for c in trs[at]._cells()]
+
+    def _column(self, name):
+        have, want = [_bare(c) for c in self.columns], _bare(name)
+        return have.index(want) if want in have else next((i for i, c in enumerate(have) if want and want in c), None)
+
+    def _named_part(self, name):
+        at = self._column(name)
+        if at is not None:
+            return [cells[at] for cells in (r._cells() for r in self.rows) if at < len(cells)]
+        for r in self._head()[0]:  # a row by a cell that says just that; of two cells, the other one
+            cells = r._cells()
+            i = next((i for i, c in enumerate(cells) if _bare(c.text) == _bare(name)), None)
+            if i is not None:
+                return cells[1] if len(cells) == 2 and i == 0 else r
+        raise KeyError("no column or row %r; columns: %s" % (name, ", ".join(filter(None, self.columns)) or "none"))
+
+    def __iter__(self):
+        return iter(self.rows if self.name == "table" else self.children)
+
+    def __contains__(self, x):
+        return x.lower() in self.text.lower() if isinstance(x, str) else any(t is x for t in self.descendants)
+
+    __int__ = lambda self: int(_number(self))
+    __float__ = lambda self: float(_number(self))
+    __lt__ = lambda self, x: _number(self) < _number(x)
+    __gt__ = lambda self, x: _number(self) > _number(x)
+    __le__ = lambda self, x: _number(self) <= _number(x)
+    __ge__ = lambda self, x: _number(self) >= _number(x)
+    __add__ = __radd__ = lambda self, x: _number(self) + _number(x)
 
     def get(self, k, default=None):
         """One attribute.
@@ -1085,7 +1173,9 @@ class Tag:
 
     def __eq__(self, other):
         if isinstance(other, str):
-            return self.get("href") == other
+            return self.get("href") == other or _bare(self.text) == _bare(other)
+        if isinstance(other, (int, float)) and not isinstance(other, bool):
+            return bool(_gym_re.search(r"\d", self.text)) and _number(self) == other
         return isinstance(other, Tag) and (self.address, self.name, self.lines) == (other.address, other.name, other.lines)
 
     def __hash__(self):
@@ -1155,8 +1245,9 @@ class Tag:
         may stand anywhere in it, a bold word or a link included; without one, in an element's own words."""
         return self._pick(self.descendants, name, string, limit, attrs)
 
-    @staticmethod
-    def _pick(tags, name, string, limit, attrs):
+    def _pick(self, tags, name, string, limit, attrs):
+        if isinstance(name, str) and string is None and name.lower() not in _HTML and all(t.name != name for t in self.page._tags.values()):
+            name, string = None, _gym_re.escape(name)  # find("Search"): the words, not a <Search> tag
         if isinstance(string, dict):  # bs4's second place is a dict of attributes
             string, attrs = None, {**string, **attrs}
         attrs = {**(attrs.pop("attrs", None) or {}), **attrs}
@@ -1179,31 +1270,54 @@ class Tag:
         got = self._pick(self._later(self.page.descendants), name, string, 1, attrs)
         return got[0] if got else None
 
-    def find_next_siblings(self, name=None, string=None, limit=None, **attrs):
-        """Later matches beside it."""
+    # The rarer BeautifulSoup calls: they work, and a panel does not list them.
+    def _beside(self, name=None, string=None, limit=None, **attrs):
         return self._pick(self._later(self.parent.children if self.parent else []), name, string, limit, attrs)
 
-    def find_next_sibling(self, name=None, string=None, **attrs):
-        """First later match beside it."""
-        got = self.find_next_siblings(name, string, 1, **attrs)
-        return got[0] if got else None
-
-    def find_parent(self, name=None):
-        """Nearest such element around it."""
+    def _around(self, name=None):
         up = self.parent
         while up is not None and not _named(name, up.name):
             up = up.parent
         return up
 
+    find_next_siblings, find_parent = _beside, _around
+    find_next_sibling = lambda self, name=None, string=None, **attrs: next(iter(self._beside(name, string, 1, **attrs)), None)
+
     def __getattr__(self, name):  # bs4: page.h1 is the first h1
         if _TAG.fullmatch(name):
             return self.find(name)
+        if name in ("lower", "upper", "strip", "split", "startswith", "endswith"):  # a cell is used as the words it says
+            return getattr(self.text, name)
         raise AttributeError("%r object has no attribute %r" % (type(self).__name__, name))
 
     def find(self, name=None, string=None, **attrs):
-        """First element that matches."""
-        got = self.find_all(name, string, 1, **attrs)
-        return got[0] if got else None
+        """First element that matches.
+
+        First element that matches; one that says just the words asked for comes before one that only holds them."""
+        said = string if isinstance(string, str) else attrs.get("text")
+        said = said if isinstance(said, str) else name if isinstance(name, str) and string is None and name.lower() not in _HTML else None
+        got = self.find_all(name, string, None if said else 1, **attrs)
+        return next((t for t in got if said and _bare(t.text) == _bare(said)), got[0] if got else None)
+
+    def open(self, words=""):
+        """The page it links to.
+
+        The page its link leads to, as soup; `page.open("Trie")` follows the link that says so."""
+        want = _bare(words)
+        links = self.find_all("a", lambda t: want in _bare(t)) if want else [self] if self.hit or self.get("href") else []
+        if not links:
+            raise LookupError("no link here says %r" % words if want else "no link in %r" % self)
+        return soup(next((a for a in links if _bare(a.text) == want), links[0]))
+
+    def section(self, heading):
+        """What stands under a heading.
+
+        Everything under the heading that says so, down to the next one of its size: `page.section("History").find("p")`."""
+        heads, want = self.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]), _bare(heading)
+        head = next((h for h in heads if _bare(h.text) == want), None) or next((h for h in heads if want in _bare(h.text)), None)
+        if head is None:
+            raise LookupError("no heading says %r; there are: %s" % (heading, "; ".join(" ".join(h.text.split())[:40] for h in heads[:20])))
+        return _Section(head)
 
     def _control(self):
         for t in [self, *self.descendants]:
@@ -1223,7 +1337,10 @@ class Tag:
     def fill(self, value):
         """Type into this field.
 
-        Type `value` into this field (or the first field inside it)."""
+        Type `value` into this field (or the first field inside it); in a named browser, words that are no field
+        (a Search button, a label) stand for the field that says them."""
+        if self.page.browser and not any("[ ]" in str(l.get("text")) for t in [self, *self.descendants] for l in t.lines if l.get("control")):
+            return self.page.browser.fill(" ".join(self.text.split()), value)
         return _domvec_live({"act": {"address": self._control(), "value": str(value)}}, browser=self.page.browser)
 
     def _extent(self):
@@ -1234,6 +1351,33 @@ class Tag:
     def __repr__(self):
         t = self.text.replace("\n", " ")
         return "<%s %r>" % (self.name, t[:60] + ("..." if len(t) > 60 else ""))
+
+
+class _Section(Tag):
+    """What stands under a heading: read it like any element."""
+
+    def __init__(self, head):
+        from domvec.markdown import _FURNITURE
+        Tag.__init__(self, head.page, head.xpath, "section", [])
+        size, seen, self._parts = int(head.name[1]), set(), []
+        ends = lambda t: _gym_re.fullmatch("h[1-6]", t.name) and int(t.name[1]) <= size
+        for t in head._later(head.page.descendants):
+            if ends(t):
+                break
+            if id(t) in seen or t.parent is head:
+                continue
+            below = list(t.descendants)
+            if any(map(ends, below)):
+                continue  # it goes on past the section: its parts come next, one by one
+            seen.update(map(id, below))
+            if not self._parts and _bare(head.text) in _bare(t.text) and all(_FURNITURE.match(str(l["text"])) for x in [t, *below] for l in x.lines):
+                continue  # hung on the heading, not under it: "[Edit section: History]" (137, 3)
+            self._parts.append(t)
+
+    children = property(lambda self: self._parts)
+
+    def _extent(self):
+        return None
 
 
 def _order(xpath):
@@ -1656,13 +1800,43 @@ class _NamedBrowser(_GymBrowser):
         _page.browser = self
         return _page
 
+    def __getattr__(self, name):  # 317: the browser reads as the page it shows: site.find("Search").fill("tides")
+        if name.startswith("_") or not (hasattr(Page, name) or _TAG.fullmatch(name)):
+            raise AttributeError("a browser has no %r" % name)
+        return getattr(self.page, name)
+
     def go(self, url):
-        """Open an address."""
+        """Open an address or a link.
+
+        Open an address, or the link on this page that says `url`: site.go("Trie")."""
+        if isinstance(url, str) and not _gym_re.search(r"[/.:|]", url):
+            return self.click(url)
         return self._live({"go": _url(url)}, 55)
 
+    def open(self, urls, at_most=1):
+        """Open pages, or a link.
+
+        Pages into the world, `at_most` a run (see browser.open); or the link on this page that says `urls`."""
+        if isinstance(urls, str) and not _gym_re.search(r"[/.:|]", urls):
+            return self.click(urls)
+        return super().open(urls, at_most)
+
     def search(self, query, chunks=True):
-        """Search the web."""
-        return self.go("https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query)))
+        """Search this site, else the web.
+
+        Type into the page's own search box and press its button; with no such box, search the web."""
+        try:
+            if not self.url:
+                raise LookupError
+            self.fill("Search", query)
+        except LookupError:
+            return self.go("https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query)))
+        for words in ("Search", "Submit", "Go"):
+            try:
+                return self.click(words)
+            except LookupError:
+                pass
+        raise LookupError("typed %r, but no button here says Search" % str(query))
 
     def fill(self, target, value):
         """Type into a field."""

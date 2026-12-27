@@ -9107,3 +9107,34 @@ The first grading gave Mistral 20 and 10. Three faults were the instrument's: a 
 123 chat replies); `soup` found nothing, silently, for BeautifulSoup's own `text=`, `href=True`, functions, patterns and
 `{...}`, and lacked `find_next`, `find_next_sibling(s)`, `find_parent` and `page.h1`; a right answer printed inside a
 sentence or as a link was marked wrong. Regraded with the same replies; the 123 right answers still score, 738 wrong ones do not.
+
+> yes, build those four and run the same 123 tasks
+
+The four, each answering a failure of the control, all on top of soup (every plain-soup cell still works):
+
+1. **The browser is its page:** `site.find("Search").fill("tides")`; `site.search(...)` uses the page's own box, and the web only where there is none; `site.open("Trie")` and `site.go("Trie")` follow the link that says so.
+2. **A link gives the next page:** `page.open("Trie")`, `page.find("a", "Trie").open()`. The link that says just that comes before one that only holds it.
+3. **A table by the names on it:** `table["Publication"]`, `table["Science"]["h5-index"]`, `row["h5-median"] > 700`, `table.rows`, `table.columns`.
+4. **A part by its heading:** `page.section("History").find("p")`.
+
+> show me the new scores for all three models
+
+Right the first time, of 123 (2026-12-27). "Note in X": four earlier cells above the task, the same four jobs written in X.
+
+| Model | how | all | read 37 | table 31 | part 11 | chain 15 | act 26 | save 3 |
+|---|---|---|---|---|---|---|---|---|
+| Mistral | types on, note in soup | 34 | 16 | 4 | 5 | 1 | 8 | 0 |
+| Mistral | types on, note in the four | 34 | 10 | 8 | 4 | 1 | 11 | 0 |
+| Mistral | told, note in soup | 38 | 21 | 8 | 6 | 0 | 3 | 0 |
+| Mistral | told, note in the four | 38 | 17 | 9 | 4 | 3 | 5 | 0 |
+| LFM | types on, either note | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| LFM | told, note in soup | 9 | 4 | 2 | 1 | 0 | 2 | 0 |
+| LFM | told, note in the four | 5 | 1 | 2 | 0 | 0 | 2 | 0 |
+| JEV | right cell of 6, in soup | 121 | 37 | 31 | 11 | 15 | 24 | 3 |
+| JEV | right cell of 6, in the four | 117 | 37 | 29 | 11 | 14 | 23 | 3 |
+
+The control's own replies, unchanged, on the new library: Mistral 29 to 34 and 36 to 37, LFM 2 to 2 and 4 to 5. (Mistral's guesses shaped the four, so its gain here is partly fitted to these tasks.)
+
+**No overall gain.** Mistral ties both times (17 tasks won and 17 lost typing on; 13 and 13 told). It gains at acting and tables and loses at reading:
+it copies `page.section("...").find("p")` from the note where the task wants words found anywhere. A confound of mine: the soup note
+shows a find by words (`string=`) twice, and the other note never does, though it is what most reading tasks need.

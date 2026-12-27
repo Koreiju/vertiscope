@@ -211,6 +211,95 @@ TASKS = [
     ("save", "regions", "keep this table's rows in research/regions.md", 'rows = [[cell.text for cell in row.find_all("td")] for row in table.find_all("tr")[1:]]\nego.note("research/regions.md", "Regions", rows=rows)'),
 ]
 
+#: The same answers in the four designs built on the control (317): columns and rows by name, `section`, `open`, the
+#: browser read as its page. By comment; a task not here is answered the same way in both.
+FOUR = {
+    "all the names in the Publication column": 'table["Publication"]',
+    "the h5-index of Science": 'table["Science"]["h5-index"]',
+    "publications with an h5-median over 700": '[row["Publication"] for row in table.rows if row["h5-median"] > 700]',
+    "the names of the top 5": 'table["Publication"][:5]',
+    "which publication is number 10?": 'table.rows[9]["Publication"]',
+    "the publication with the highest h5-median": 'max(table.rows, key=lambda row: row["h5-median"])["Publication"]',
+    "the names that have Conference in them": '[name for name in table["Publication"] if "Conference" in name]',
+    "add up the h5-index of the first ten": 'sum(table["h5-index"][:10])',
+    "how many journals are in the table?": 'len(table.rows)',
+    "website addresses of the first five journals": '[cell["href"] for cell in table["Website"][:5]]',
+    "what is The Lancet?": 'table["The Lancet"]["What it is"]',
+    "journals described as weekly": '[row["Journal"] for row in table.rows if "weekly" in row["What it is"]]',
+    "the website address of Cell": 'table["Cell"]["Website"]["href"]',
+    "names of the journals whose specialty is Oncology": '[row["Name"] for row in table.rows if row["Specialty"] == "Oncology"]',
+    "how many journals are in this list?": 'len(table.rows)',
+    "who publishes Acimed?": 'table["Acimed"]["Publisher"]',
+    "journals that are not in English": '[row["Name"] for row in table.rows if "English" not in row["Language"]]',
+    "how many Cardiology journals?": 'len([cell for cell in table["Specialty"] if cell == "Cardiology"])',
+    "the first ten names": 'table["Name"][:10]',
+    "links of the first three journals": '[cell["href"] for cell in table["Journal"][:3]]',
+    "how often does Aliso come out?": 'table["Aliso"]["Publication Frequency"]',
+    "journals from a publisher with University in its name": '[row["Journal"] for row in table.rows if "University" in row["Publisher"]]',
+    "which area does ARIN cover?": 'table["ARIN"]',
+    "the names of all registries": 'table["Registry"]',
+    "the registry for Africa": '[row["Registry"] for row in table.rows if "Africa" in row["Area Covered"]]',
+    "the rank in Scopus": 'table["Scopus"]["Rank"]',
+    "the column names": 'table.columns',
+    "the year it was invented": 'table["Invented"]',
+    "the average cost of Search": 'table["Search"]["Average"]',
+    "the paragraph right after the heading Overview": 'page.section("Overview").find("p")',
+    "the paragraph that follows the heading Variants": 'page.section("Variants").find("p")',
+    "the first paragraph under the heading Applications": 'page.section("Applications").find("p")',
+    "the first paragraph under History": 'page.section("History").find("p")',
+    "the heading that comes after Latest version": 'page.find("h2", "Latest version").find_next("h2")',
+    "the first heading after Quick Glance at the Recipe": 'page.find("h2", "Quick Glance at the Recipe").find_next("h2")',
+    "open the link Trie and list its section headings": 'page.open("Trie").find_all("h2")',
+    "go to the Trie article and show its first paragraph about Fredkin": 'page.open("Trie").find("p", "Fredkin")',
+    "from the Trie page: the year in the row Invented of its first table": 'page.open("Trie").find("table")["Invented"]',
+    "follow the Radix tree link, then its h3 headings": 'page.open("Radix tree").find_all("h3")',
+    "open the George Washington museum result and list its h2 headings": '[r for r in found if "George Washing" in r][0].open().find_all("h2")',
+    "open the first journal's saved text and read it": 'table.rows[0]["Saved text"].open().text',
+    "open the saved text of the third journal": 'table.rows[2]["Saved text"].open().text',
+    "how long is the saved text of each of the first three journals?": '[len(cell.open().text) for cell in table["Saved text"][:3]]',
+    "open the article on Nature and get its Official website address": 'page.open("Nature").find("a", "Official website")["href"]',
+    "official websites of Nature, Science and The Lancet, from their own pages": '[page.open(name).find("a", "Official website")["href"] for name in ["Nature", "Science", "The Lancet"]]',
+    "follow Root Zone Registry and list the h2 headings there": 'page.open("Root Zone Registry").find_all("h2")',
+    "the Time Zone Database page: its h3 headings": 'page.open("Time Zone Database").find_all("h3")',
+    "open the page of the Conference on Neural Information Processing Systems and show its title": 'page.open("Conference on Neural Information Processing Systems").title',
+    "search Wikipedia for suffix array": 'site.search("suffix array")',
+    "go to the article called Trie": 'site.open("Trie")',
+    "search the publications for graph neural networks": 'site.search("graph neural networks")',
+    "open the page Storing Textiles": 'site.open("Storing Textiles")',
+    "type tiramisu into the recipe search box": 'site.find("Search for a recipe").fill("tiramisu")',
+    "find tiramisu: fill in the recipe search and press Submit": 'site.find("Search for a recipe").fill("tiramisu")\nsite.click("Submit")',
+    "press every button once": 'for button in site.find_all("button"):\n    button.click()',
+    "search for harbour tides": 'site.search("harbour tides")',
+    "type Kant into Search books": 'site.find("Search books").fill("Kant")',
+    "search this guide for open access": 'site.search("open access")',
+    "open Ethical Issues": 'site.open("Ethical Issues")',
+    "go to the Root Zone Registry": 'site.open("Root Zone Registry")',
+    "open the Release History": 'site.open("Release History")',
+    "go to the Root Zone Registry and show the h2 headings of that page": 'site.open("Root Zone Registry")\nsite.find_all("h2")',
+    "type DNS in the box Search protocol registries": 'site.find("Search protocol registries").fill("DNS")',
+    "go to the article Trie, then search from there for hash table": 'site.open("Trie")\nsite.search("hash table")',
+    "save the names of the top 5 as a note, research/top five.md": 'ego.note("research/top five.md", "Top five", names=[name.text for name in table["Publication"][:5]])',
+    "keep this table's rows in research/regions.md": 'ego.note("research/regions.md", "Regions", rows=[[cell.text for cell in row] for row in table.rows])',
+}
+
+#: A note already in use: the same four earlier cells in each design, on a page no task opens.
+ECCV = W + "European_Conference_on_Computer_Vision"
+EARLIER = {
+    "soup": ['eccv = soup("%s")\neccv.find("h2", string="Location").find_next("p").text' % ECCV,
+             'soup(eccv.find("a", string="International Conference on Computer Vision")).title',
+             'meetings = eccv.find_all("table")[1]\n[row.find_all("td")[2].text for row in meetings.find_all("tr")[1:4]]',
+             'wiki = web.browser("%s")\nwiki.fill("Search Wikipedia", "stereo vision")\nwiki.click("Search")' % ECCV],
+    "four": ['eccv = soup("%s")\neccv.section("Location").find("p").text' % ECCV,
+             'eccv.open("International Conference on Computer Vision").title',
+             'meetings = eccv.find_all("table")[1]\n[row["Location"].text for row in meetings.rows[:3]]',
+             'wiki = web.browser("%s")\nwiki.find("Search Wikipedia").fill("stereo vision")\nwiki.click("Search")' % ECCV],
+}
+
+
+def answer(i, style="soup"):
+    """A right answer to task i, written in a design."""
+    return FOUR.get(TASKS[i][2], TASKS[i][3]) if style == "four" else TASKS[i][3]
+
 
 # -- the frozen pages and the stand-in browser ---------------------------------------------------------------------------
 
@@ -326,9 +415,11 @@ class World:
             links = self.f._LINK.findall(text) if value is None else []
             rows += [(_norm(words), {"go": self.f._href(url, to)}) for words, to in links if not to.startswith(("javascript:", "#"))]
             if (l.get("control") and not links) if value is None else tag in ("input", "textarea", "select") and "[ ]" in text:
-                rows.append((_norm(self.f._plain(text)), {"act": {"address": l["key"], "value": value}}))
+                rows.append((_norm(self.f._plain(text)), {"act": {"address": l["key"], "value": value}}, "[ ]" in text))
+        if value is None:  # as the app does (tool_cells.control_named): a button or link before a field of the same words
+            rows.sort(key=lambda r: len(r) > 2 and r[2])
         for fits in (str.__eq__, str.startswith, str.__contains__):
-            hit = next((ask for label, ask in rows if said and fits(label, said)), None)
+            hit = next((r[1] for r in rows if said and fits(r[0], said)), None)
             if hit:
                 return {"asks": [hit]}
         return {"asks": [], "summary": "no control on this page says %r" % spec["browser"].get("click")}
@@ -508,12 +599,13 @@ def score_apart(rows, patience=25, workers=3):
     return [got[i] for i in range(len(got))]
 
 
-def check(show=False):
+def check(show=False, style="soup"):
     """The right answers all score; planted wrong ones, and the next task's right answer, do not."""
     n = len(TASKS)
+    assert set(FOUR) <= {t[2] for t in TASKS}
     assert n >= 100 and len({t[2] for t in TASKS}) >= 0.95 * n, n
     wrong = ["1 / 0", "page.text", "'Nature'", "x = 7", "site.click('Search')"]
-    rows = [(i, t[3]) for i, t in enumerate(TASKS)] + [(i, TASKS[(i + 1) % n][3]) for i in range(n)] + [(i, w) for w in wrong for i in range(n)]
+    rows = [(i, answer(i, style)) for i in range(n)] + [(i, answer((i + 1) % n, style)) for i in range(n)] + [(i, w) for w in wrong for i in range(n)]
     got = score_apart(rows)
     gold, swapped, bad = got[:n], got[n:2 * n], got[2 * n:]
     if show:
@@ -534,9 +626,21 @@ def check(show=False):
 
 # -- the models ----------------------------------------------------------------------------------------------------------
 
-def notebook(world, name, comment):
+def notebook(world, name, comment, earlier=""):
     code, shows, _ = world.opened(name)
-    return "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows, comment)
+    return earlier + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows, comment)
+
+
+def earlier(world, style):
+    """The note above the opening cell: a design's four earlier cells, run, each with what it showed."""
+    ns, out = dict(world.names), ""
+    world.did, world.at = [], {}
+    for code in EARLIER[style]:
+        value, _ = _run(code, ns)
+        shows = {"ok": True} if isinstance(value, dict) else value
+        out += "```python\n%s\n```\n%s\n\n" % (code, shows)
+    assert [d[0] for d in world.did] == ["type", "press"], world.did
+    return out
 
 
 def _load(file, layers, ctx=2048):
@@ -548,13 +652,15 @@ def _load(file, layers, ctx=2048):
     return Llama(model_path=str(path), n_ctx=ctx, n_gpu_layers=layers, n_threads=4, verbose=False, seed=0)
 
 
-def write(role, layers):
+def write(role, layers, styles=("",)):
+    """A model's cells: under the opening cell alone, or (a design's name) in a note that already uses that design."""
     world, llm = World(), _load(MODELS[role], layers)
+    above = {s: earlier(world, s) if s else "" for s in styles}
     out = {"model": MODELS[role], "pages": hashlib.sha256(PAGES.read_bytes()).hexdigest()[:12], "arms": {}}
-    for arm in ("cell", "ask"):
+    for style, arm in ((s, a) for s in styles for a in ("cell", "ask")):
         rows, t0 = [], time.time()
         for i, (_, name, comment, _) in enumerate(TASKS):
-            text = notebook(world, name, comment)
+            text = notebook(world, name, comment, above[style])
             if arm == "cell":
                 got = llm.create_completion(text, max_tokens=200, temperature=0.0, stop=["```", "\n\n\n"])
                 reply = got["choices"][0]["text"]
@@ -562,29 +668,30 @@ def write(role, layers):
                 got = llm.create_chat_completion([{"role": "user", "content": text + "```\n\nFinish the last cell."}], max_tokens=260, temperature=0.0)
                 reply = got["choices"][0]["message"]["content"] or ""
             rows.append({"task": i, "reply": reply, "tokens": got["usage"]["completion_tokens"]})
+        arm = " ".join(filter(None, [style and "note in " + style, arm]))
         out["arms"][arm] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
         print("%s %s: %d replies in %.0f s" % (role, arm, len(rows), time.time() - t0), flush=True)
     llm.close()
     return out
 
 
-def grade(file):
+def grade(file, into=None):
     out = json.loads(file.read_text(encoding="utf-8"))
     rows = [r for arm in out["arms"].values() for r in arm["rows"]]
     for r, s in zip(rows, score_apart([(r["task"], r["reply"]) for r in rows]), strict=True):
         r.update(right=s["right"], why=s["why"], shows=s["shows"])
-    file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    (into or file).write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
-def _others(i, k=5):
+def _others(i, k=5, style="soup"):
     """Five other tasks' right answers, from the same opening first, then the same family: near misses, not nonsense."""
     family, name, _, gold = TASKS[i]
     kind = OPENINGS[name][0]
-    order = sorted((j for j in range(len(TASKS)) if TASKS[j][3] != gold), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
+    order = sorted((j for j in range(len(TASKS)) if TASKS[j][3] != gold and answer(j, style) != answer(i, style)), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
     out = []
     for j in order:
-        if TASKS[j][3] not in out:
-            out.append(TASKS[j][3])
+        if answer(j, style) not in out:
+            out.append(answer(j, style))
     return out[:k]
 
 
@@ -600,7 +707,7 @@ def controls(world, url):
     return seen
 
 
-def jev(layers):
+def jev(layers, style="soup"):
     from .. import models
     world, llm = World(), _load(models.ROLES["jev"]["file"], layers, 4096)
     out, t0 = {"model": models.ROLES["jev"]["file"], "arms": {"which cell": {"rows": []}, "which control": {"rows": []}}}, time.time()
@@ -608,13 +715,14 @@ def jev(layers):
     def ask(state, question, options):
         return models.run_jev(state, {"q": {"type": "choice", "instructions": question, "criteria": dict.fromkeys(options, "")}}, llm=llm).value["answers"]["q"]
     for i, (family, name, comment, gold) in enumerate(TASKS):
-        options = _others(i) + [gold]
+        gold = answer(i, style)
+        options = _others(i, style=style) + [gold]
         options.insert((i * 5) % 6, options.pop())  # the right one is not always last
         got = ask(notebook(world, name, comment), "Which cell does what the comment asks?", options)
         out["arms"]["which cell"]["rows"].append({"task": i, "right": got["choice"] == gold, "reply": got["choice"], "confidence": got["confidence"], "of": 6})
-        if family != "act":
-            continue
-        said = re.search(r'(?:click|fill)\("([^"%]+)"', gold)
+        if family != "act" or style != "soup":
+            continue  # the page's controls are the same in every design
+        said = re.search(r'(?:click|fill)\("([^"%]+)"', TASKS[i][3])
         have = controls(world, OPENINGS[name][1])
         want = next((k for fits in (str.__eq__, str.startswith, str.__contains__) for k in have if said and fits(k, _norm(said.group(1)))), None)
         if want is None:
@@ -650,8 +758,10 @@ def report():
 def main(argv=None):
     ap = argparse.ArgumentParser()
     for flag in ("freeze", "check", "show", "jev", "grade", "report"):
-        ap.add_argument("--" + flag, action="store_true")
+        ap.add_argument("--" + flag, action="store_true")  # --grade: the control's own replies, run with the library as it is now
     ap.add_argument("--model", choices=MODELS)
+    ap.add_argument("--style", choices=EARLIER, help="with --check or --jev: that design's answers")
+    ap.add_argument("--earlier", action="store_true", help="with --model: in a note already using each design")
     ap.add_argument("--layers", type=int, default=-1, help="layers on the GPU; all by default")
     ap.add_argument("--score", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -662,17 +772,17 @@ def main(argv=None):
         freeze()
         return 0
     if a.check:
-        return 0 if check(a.show) else 1
+        return 0 if check(a.show, a.style or "soup") else 1
     if a.model:
-        file = OUT / (a.model + ".json")
-        file.write_text(json.dumps(write(a.model, a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
+        file = OUT / (a.model + (".earlier" if a.earlier else "") + ".json")
+        file.write_text(json.dumps(write(a.model, a.layers, tuple(EARLIER) if a.earlier else ("",)), indent=1, ensure_ascii=False), encoding="utf-8")
         grade(file)
     if a.jev:
-        (OUT / "jev.json").write_text(json.dumps(jev(a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
+        (OUT / ("jev.json" if a.style in (None, "soup") else "jev.%s.json" % a.style)).write_text(json.dumps(jev(a.layers, a.style or "soup"), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.grade:
         for role in MODELS:
             if (OUT / (role + ".json")).exists():
-                grade(OUT / (role + ".json"))
+                grade(OUT / (role + ".json"), OUT / (role + ".same.json"))
     report()
     return 0
 

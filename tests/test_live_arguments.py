@@ -94,3 +94,11 @@ def test_a_chunk_that_only_lost_a_line_is_rewritten_and_planted_it_is_not():
         assert not lost()
     finally:
         stream.PLANT_LOSS_NOT_DIRTY[0] = False
+
+
+def test_what_is_typed_goes_into_the_field_not_the_button_of_the_same_words(tmp_path):
+    """317: fill("Search", q) on Wikipedia chose the Search button: it said exactly that, and came first."""
+    rows = [("( Search )", "/html/body/button", BUTTON), ("( Search )", "/html/body/input[2]", FIELD), ("[ ] Search", "/html/body/input", FIELD)]
+    ws = _ws(tmp_path, rows)
+    assert "/input|" in tc.control_named(ws, URL, "Search", typed=True) and "/button|" in tc.control_named(ws, URL, "Search")
+    assert tc.control_named(_ws(tmp_path / "b", rows[:2]), URL, "Search", typed=True) == ""
