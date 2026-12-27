@@ -265,7 +265,7 @@ class World:
         f.Database = type("Database", (), {"cypher": staticmethod(lambda q: []), "search": staticmethod(self._search)})
         f.Browser = f.browser = f._NamedBrowser("", "browser")
         self.names.pop("print", None)
-        self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault)
+        self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault, _page=self._soup)
 
     def _soup(self, x):
         url = self.f._url(x)
@@ -394,6 +394,8 @@ def _views(value, printed):
 
 
 def _same(got, want):
+    if not any("http" in str(w) for w in want):  # a printed link is its words
+        got = [re.sub(r"https?://[^\s)]+", "", str(g)) for g in got]
     got, want = [_norm(x) for x in got if _norm(x)], [_norm(x) for x in want if _norm(x)]
     if not got or not want:
         return got == want
@@ -403,9 +405,9 @@ def _same(got, want):
             return False
         if len(want[0]) > 80:  # long words: their opening, wherever the cell cut them, and not a whole page around them
             return want[0][:60] in joined and len(joined) < len(want[0]) * 1.5 + 200
-        return bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(want[0]), joined)) and len(joined) < len(want[0]) + 40
-    if len(got) == 1:
-        return all(w in got[0] for w in want) and len(got[0]) < sum(map(len, want)) * 1.3 + 40
+        return bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(want[0]), joined)) and len(joined) < len(want[0]) + 60
+    if all(w in joined for w in want) and len(joined) < sum(map(len, want)) * 1.3 + 40:  # however its lines are cut
+        return True
     return all(any(w in g for g in got) for w in set(want)) and len(got) <= len(want) * 1.1 + 1 and len(joined) < sum(map(len, want)) * 1.6 + 80
 
 
@@ -437,24 +439,36 @@ def _score():
     world, wants = World(), {}
     print(json.dumps("ready"), flush=True)
     for i, (t, reply) in rows:
-        code = code_of(_fenced(reply))
-        why, seen = unsafe(code) or ("" if code else "nothing written"), ""
-        if not why:
-            try:
-                if t not in wants:
-                    wants[t] = _wanted(world, TASKS[t])
-                got = world.run(TASKS[t][1], code)
-                seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
-                why = "" if right(TASKS[t][0], got, wants[t]) else "wrong answer" if seen.strip() else "shows nothing"
-            except Exception as e:  # noqa: BLE001 -- a reply may fail in any way
-                why = "%s: %s" % (type(e).__name__, str(e)[:140])
+        for code in _cells(reply):  # right if any reading of the reply is; else the last reading says why
+            why, seen = unsafe(code) or ("" if code else "nothing written"), ""
+            if not why:
+                try:
+                    if t not in wants:
+                        wants[t] = _wanted(world, TASKS[t])
+                    got = world.run(TASKS[t][1], code)
+                    seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
+                    why = "" if right(TASKS[t][0], got, wants[t]) else "wrong answer" if seen.strip() else "shows nothing"
+                except Exception as e:  # noqa: BLE001 -- a reply may fail in any way
+                    why = "%s: %s" % (type(e).__name__, str(e)[:140])
+            if not why:
+                break
         print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen}), flush=True)
 
 
-def _fenced(reply):
-    """A chat reply's first code block; plain typing as it is."""
-    m = re.search(r"```(?:python|py)?[ \t]*\n(.*?)(?:```|$)", reply, re.S)
-    return m.group(1) if m else reply
+def _cells(reply):
+    """The ways to read a reply as a cell. A chat reply: each code block, and all of them as one. Plain typing: up to
+    the second comment, where a model may begin its own next wish, and the whole. BeautifulSoup and requests stand
+    for our soup, which is what the model means by them."""
+    blocks = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)(?:```|$)", reply, re.S)
+    out = blocks + ["\n".join(blocks)] if blocks else [code_of(reply), reply.split("```")[0]]
+    return list(dict.fromkeys(_ours(c).strip() for c in out))
+
+
+def _ours(code):
+    code = re.sub(r"(?m)^[ \t]*(?:from|import)[ \t]+(?:bs4|requests)\b.*$", "", code)
+    code = re.sub(r"requests\.get\(([^()]*)\)(?:\.(?:text|content))?", r"\1", code)
+    code = re.sub(r"\b(\w+)\.(?:text|content)(?=,\s*[\"'](?:html|lxml))", r"\1", code)
+    return re.sub(r"BeautifulSoup\(([^()]*?)(?:,\s*(?:features=)?[\"'](?:html|html\.parser|lxml|html5lib)[\"'])?\)", r"_page(\1)", code)
 
 
 def score_apart(rows, patience=25, workers=3):

@@ -9087,3 +9087,23 @@ So: soup alone, at least 100 tasks, on the named models, is the control and is f
 > mistral DPO 7B i think. we have it installed. no need to install anything new.
 
 The models, all on this machine: Nous-Hermes-2-Mistral-7B-DPO (Q4_0), LFM3-Omni-2B (Q8_0), OpenJev-Flash-9B (Q4_K_M).
+
+> show me the scores for LFM, Mistral and JEV
+
+**The control, plain soup, 123 tasks, right the first time (2026-12-26):**
+
+| Model | how | all | read 37 | table 31 | part 11 | chain 15 | act 26 | save 3 |
+|---|---|---|---|---|---|---|---|---|
+| Mistral 7B DPO | types on after the comment | 29 | 19 | 5 | 2 | 1 | 2 | 0 |
+| Mistral 7B DPO | told "Finish the last cell." | 36 | 21 | 9 | 4 | 1 | 1 | 0 |
+| LFM3 2B | types on | 2 | 0 | 1 | 1 | 0 | 0 | 0 |
+| LFM3 2B | told | 4 | 1 | 2 | 1 | 0 | 0 | 0 |
+| JEV | picks the right cell of 6 | 121 | 37 | 31 | 11 | 15 | 24 | 3 |
+| JEV | picks the right control of up to 48 | 23 of 24 | | | | | 23 | |
+
+Null arm for JEV: the option sharing most words with the comment is right 89 of 123 times for cells, 15 of 24 for controls.
+
+The first grading gave Mistral 20 and 10. Three faults were the instrument's: a reply was cut at its second comment (51 of
+123 chat replies); `soup` found nothing, silently, for BeautifulSoup's own `text=`, `href=True`, functions, patterns and
+`{...}`, and lacked `find_next`, `find_next_sibling(s)`, `find_parent` and `page.h1`; a right answer printed inside a
+sentence or as a link was marked wrong. Regraded with the same replies; the 123 right answers still score, 738 wrong ones do not.

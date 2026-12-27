@@ -993,9 +993,16 @@ def _plain(t):
 
 
 def _hit(want, got):
-    """bs4 matching: None matches all, a list any of, a str case-insensitive regex search."""
+    """bs4 matching: None matches all, True anything there, a function or a compiled pattern as given, a list any of,
+    a str case-insensitive regex search."""
     if want is None:
         return True
+    if want is True or want is False:
+        return bool(got) is want
+    if callable(want):
+        return got is not None and bool(want(got))
+    if hasattr(want, "search"):
+        return got is not None and want.search(str(got)) is not None
     if isinstance(want, (list, tuple, set)):
         return any(_hit(w, got) for w in want)
     return got is not None and _gym_re.search(str(want), str(got), _gym_re.I) is not None
@@ -1006,6 +1013,9 @@ def _named(want, name):
     if isinstance(want, (list, tuple, set)):
         return any(_named(w, name) for w in want)
     return want is None or (want.search(name) is not None if hasattr(want, "search") else str(want).lower() == name.lower())
+
+
+_TAG = _gym_re.compile(r"h[1-6]|p|a|table|thead|tbody|tr|td|th|ul|ol|li|img|button|input|form|nav|main|article|section|div|span|header|footer")
 
 
 class Tag:
@@ -1143,13 +1153,52 @@ class Tag:
 
         Descendants by tag name, text and attributes, e.g. find_all("a", href="recipes"). With a tag name, `string`
         may stand anywhere in it, a bold word or a link included; without one, in an element's own words."""
+        return self._pick(self.descendants, name, string, limit, attrs)
+
+    @staticmethod
+    def _pick(tags, name, string, limit, attrs):
+        if isinstance(string, dict):  # bs4's second place is a dict of attributes
+            string, attrs = None, {**string, **attrs}
+        attrs = {**(attrs.pop("attrs", None) or {}), **attrs}
+        old = attrs.pop("text", None)  # bs4's older word for string
+        string = old if string is None else string
         out = []
-        for t in self.descendants:
-            if _named(name, t.name) and _hit(string, "" if string is None else t.text if name else t.string) and all(_hit(v, t.attrs.get(k)) for k, v in attrs.items()):
+        for t in tags:
+            if _named(name, t.name) and _hit(string, "" if string is None else t.text if name else t.string) and all(_hit(v, t.attrs.get(k.rstrip("_"))) for k, v in attrs.items()):
                 out.append(t)
                 if limit and len(out) >= limit:
                     break
         return out
+
+    def _later(self, tags):
+        tags = list(tags)
+        return tags[next((i for i, t in enumerate(tags) if t is self), len(tags)) + 1:]
+
+    def find_next(self, name=None, string=None, **attrs):
+        """First match later on the page."""
+        got = self._pick(self._later(self.page.descendants), name, string, 1, attrs)
+        return got[0] if got else None
+
+    def find_next_siblings(self, name=None, string=None, limit=None, **attrs):
+        """Later matches beside it."""
+        return self._pick(self._later(self.parent.children if self.parent else []), name, string, limit, attrs)
+
+    def find_next_sibling(self, name=None, string=None, **attrs):
+        """First later match beside it."""
+        got = self.find_next_siblings(name, string, 1, **attrs)
+        return got[0] if got else None
+
+    def find_parent(self, name=None):
+        """Nearest such element around it."""
+        up = self.parent
+        while up is not None and not _named(name, up.name):
+            up = up.parent
+        return up
+
+    def __getattr__(self, name):  # bs4: page.h1 is the first h1
+        if _TAG.fullmatch(name):
+            return self.find(name)
+        raise AttributeError("%r object has no attribute %r" % (type(self).__name__, name))
 
     def find(self, name=None, string=None, **attrs):
         """First element that matches."""

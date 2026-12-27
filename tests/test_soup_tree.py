@@ -370,3 +370,21 @@ def test_a_link_reads_as_the_page_shows_it():
                              ("Bora Bora", "Bora_Bora", "Bora Bora"), ("Nature Communications", "Nature", "Nature Communications"),
                              ("Journals directory", "journals/", "Journals directory"), ("[ 1 ]", "Nature#cite-1", "[ 1 ]"), ("Site", "", "Site")]:
         assert f._plain("[%s](%s%s)" % (words, W, at)) == shown
+
+
+def test_beautifulsoups_own_ways_of_asking_are_understood(monkeypatch):
+    """317: each of these found nothing, and said nothing, though a small model writes them first."""
+    import re
+    monkeypatch.setattr(f, "_domvec_get", fake_get)
+    p = f.Page(U)
+    link, flour = p.find("a"), p.find_all("li")[1]
+    assert p.find("a", text="More") is link and p.find("li", text="flour") is flour
+    assert p.find_all("a", href=True) == [link] and p.find_all("li", href=True) == []
+    assert p.find("a", href=lambda h: h and "recipes" in h) is link and p.find("a", href=re.compile("more$")) is link
+    assert p.find("li", string=lambda t: "flour" in t) is flour and p.find("li", string=re.compile("FLOUR")) is None
+    assert p.find("a", {"href": "recipes"}) is link and p.find("a", attrs={"href": "nowhere"}) is None
+    assert p.h1.text == "Cookies" and p.table is None
+    assert p.h1.find_next("li").name == "li" and p.find("button").find_next("h1") is None
+    assert p.find("li").find_next_sibling("li") is flour and flour.find_next_siblings() == []
+    assert link.find_parent("ul") is p.find("ul") and link.find_parent("table") is None
+    assert not hasattr(p, "h7") and not hasattr(p, "headings")

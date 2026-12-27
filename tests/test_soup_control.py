@@ -29,3 +29,13 @@ def test_what_was_done_counts_not_what_was_said():
 @pytest.mark.skipif(not c.PAGES.exists(), reason="the frozen pages are not on this machine")
 def test_every_right_answer_scores_and_no_planted_one():
     assert c.check()
+
+
+def test_a_reply_is_read_whole_and_in_the_models_own_words():
+    """The first run cut 51 of Mistral's 123 chat replies at their second comment, so their answers never ran."""
+    steps = "rows = table.find_all('tr')\n\n# count them\nprint(len(rows))"
+    assert "print(len(rows))" in c._cells("Here it is:\n```python\n%s\n```\nDone." % steps)[0]
+    assert c._cells(steps) == ["rows = table.find_all('tr')", steps]       # typed on: the next comment may be a new wish
+    said = "```python\nfrom bs4 import BeautifulSoup\nimport requests\nr = requests.get('u')\nsoup = BeautifulSoup(r.content, 'html.parser')\n```"
+    assert c._cells(said) == ["r = 'u'\nsoup = _page(r)"]
+    assert c.unsafe("import os") and c.unsafe(c._cells("```python\nimport os\n```")[0])
