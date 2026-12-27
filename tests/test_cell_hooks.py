@@ -156,3 +156,21 @@ def test_a_bare_name_says_what_can_be_used_in_few_words(world):
     assert all(c in head for c in ("Publication", "h5-index", "h5-median"))
     assert page._repr_markdown_().startswith("*headings: ") and "*fields: Search Wikipedia" in page._repr_markdown_()
     assert not page.find("p")._repr_markdown_().startswith("*headings")  # a part of a page is shown as itself
+
+
+def test_looking_something_up_is_answered_and_an_answer_is_not(world):
+    """320, 5. Planted: a cell's own result by name, and a call that acts, are no questions."""
+    ns = names(world, "scholar")
+    assert h.asked("table\n", ns) == "table\n100 rows; columns: Publication, h5-index, h5-median"
+    told = h.asked("x = 1\nhelp(table)\n", ns)
+    assert "columns: Publication" in told and "where(a column's name, the value to look for)  A table's rows that say so" in told and len(told) < 1200
+    assert h.asked("help(table.where)", ns).startswith("where(a column's name, the value to look for)") and "Country=" in h.asked("help(table.where)", ns)
+    assert h.asked("top = table.rows[:5]\ntop\n", ns) is None and h.asked("table.rows\n", ns) is None and h.asked("help(zzz)", ns) is None
+
+
+def test_the_answer_goes_into_the_note_and_the_writing_goes_on(world, monkeypatch):
+    from domvec.analytics import fused_cells as fc
+    ns = names(world, "scholar")
+    cell, got = fc.advance(Typist("T", ["help(table)\ntable.columns"]), "T", "", ns, look=False, ask=True)
+    assert cell == "help(table)\n" and got.startswith("100 rows")
+    assert fc.advance(Typist("T", ["help(table)\ntable.columns"]), "T", "", ns, look=False) == ("help(table)\ntable.columns", None)  # planted: not answered

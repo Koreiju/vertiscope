@@ -34,6 +34,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -43,6 +44,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .cell_designs import _norm, code_of, unsafe
 
+DRESS = os.environ.get("DOMVEC_CELL_STYLE", "")  # read by the scoring processes too
 OUT = Path(__file__).resolve().parents[2] / "build_analytics" / "soup_control"
 PAGES, NOTES = OUT / "pages.json.gz", OUT / "vault"
 VAULT = Path.home() / "Downloads" / "test"
@@ -570,6 +572,9 @@ class World:
         f._TOOLS = type("Tools", (), {"call": staticmethod(self._call)})
         f.Database = type("Database", (), {"cypher": staticmethod(lambda q: []), "search": staticmethod(self._search)})
         f.Browser = f.browser = f._NamedBrowser("", "browser")
+        if DRESS:  # 320, 10: another style's names, for that style's runs alone
+            from . import cell_styles
+            cell_styles.dress(f)
         self.names.pop("print", None)
         self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault, _page=self._soup, open=self._open)
 
@@ -671,6 +676,9 @@ class World:
             shows = "\n".join(l[:220] for l in ns["table"].md.split("\n")[:4])
         else:
             shows = ns["page"].title if kind == "page" else "\n".join(l[:160] for l in ns["found"][0].md.split("\n")[:3])
+        if DRESS == "verbs":
+            from . import cell_styles
+            ns.update(cell_styles.verbs(self.f, ns, self._soup))
         return code, shows, ns
 
     def run(self, name, code):

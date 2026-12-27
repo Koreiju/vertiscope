@@ -435,6 +435,31 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
     return {"trigger": trigger, "start": at, "typed": typed, "hint": hint, "options": {c: opts[c][1] for c in (first + rest)[:most]}}
 
 
+def asked(cell: str, names: Dict[str, Any]) -> Optional[str]:
+    """What a line that only looks something up would show (320, 5): `help(x)`, or an opened page, browser or table by its
+    name alone. None for any other line; what a cell found itself is its answer, not a question."""
+    line = cell.rstrip("\n").rsplit("\n", 1)[-1].strip()
+    m = re.fullmatch(r"help\((.*)\)", line)
+    if m is None:
+        on = names.get(line)
+        return "%s\n%s" % (on if isinstance(on, _f._NamedBrowser) else line, outline(on)) if isinstance(on, (_f.Page, _f._NamedBrowser)) or getattr(on, "name", "") == "table" else None
+    said = m.group(1).strip()
+    owner, _, call = said.rpartition(".")
+    on = value(owner or said, cell, names)
+    if on is None or not _dotted(on):
+        return None
+    if owner and call:  # one call: what it does, and what goes in its brackets
+        got = getattr(type(on), call, None) or getattr(_f.Page, call, None)
+        doc = " ".join(str(getattr(got, "__doc__", "") or "").split())
+        return "%s(%s)  %s" % (call, ", ".join(ARGS.get(call, ())), doc[:400]) if doc else None
+    calls = ["%s  %s" % (c.rstrip("(") + ("(%s)" % ", ".join(ARGS.get(c[:-1], ())) if c.endswith("(") else ""), d) for c, (_, d) in _members(on, False).items() if c.rstrip("(") in USED]
+    return "\n".join([outline(on), *calls]).strip()
+
+
+#: The calls help() lists first: enough to read, follow and act; help(x.call) tells the rest.
+USED = ("find", "find_all", "section", "open", "where", "rows", "columns", "text", "links", "click", "fill", "search")
+
+
 def few(choice: Choice, task: str, k: int = FEW) -> Tuple[Dict[str, str], float]:
     """The k options nearest to what was written, then to the task's words; and how near the first is (0 to 1)."""
     said, words = _f._bare(choice.said.replace("_", " ")), set(re.findall(r"\w{3,}", task.lower() + " " + choice.said.lower().replace("_", " ")))

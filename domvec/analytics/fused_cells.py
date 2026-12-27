@@ -9,6 +9,8 @@ The two models do not fit on the GPU together, so the cells are written in round
 the choices. A cell reads the same either way: nothing in it depends on another.
 
     python -m domvec.analytics.fused_cells [--outline] [--ways none closest random model jev] [--every 12]
+    DOMVEC_CELL_STYLE=parts python -m domvec.analytics.fused_cells --style parts    # without and with the helpers
+    python -m domvec.analytics.fused_cells --discover [--outline]    # help(x) and a bare name, answered as a notebook does
     python -m domvec.analytics.fused_cells --timing       # what a choice written in costs, against reading it all again
 """
 from __future__ import annotations
@@ -39,18 +41,26 @@ def _open_at(cell):
     return len(cell) - len(line) + m.start() if m else len(cell)
 
 
-def advance(llm, text, cell, names, look=True):
-    """Type on until a hook fires or the cell ends."""
+#: The one plain line of the control arm (320, 5): what a reader of any notebook knows.
+LINE = "help(x) says what x can do, and a name alone on a line shows what it holds.\n\n"
+
+
+def advance(llm, text, cell, names, look=True, ask=False):
+    """Type on until a hook fires, a line only looks something up (`ask`), or the cell ends."""
     after, left = len(cell), LIMIT - len(llm.tokenize(cell.encode(), add_bos=False))
     if left <= 0:
         return cell, None
     for piece in llm.create_completion(text + cell, max_tokens=left, temperature=0.0, seed=0, stop=["```", "\n\n\n"], stream=True):
         cell += piece["choices"][0]["text"]
+        if ask and "\n" in piece["choices"][0]["text"] and hooks.asked(cell, names):
+            return cell, hooks.asked(cell, names)
         if look and re.search(r"\W", piece["choices"][0]["text"]):
             got = hooks.hook(cell, names, after)
             if got:
                 return cell, got if got.start < len(sc.code_of(cell)) + 2 else None
             after = max(after, _open_at(cell))
+    if ask and hooks.asked(cell, names) and len(llm.tokenize(cell.encode(), add_bos=False)) < LIMIT:
+        return cell, hooks.asked(cell, names)
     got = hooks.hook(cell + "\n", names, after) if look else None  # a name that ended the cell
     return cell, got if got and got.start < len(sc.code_of(cell)) + 2 else None
 
@@ -92,10 +102,27 @@ def choose(way, llm, job, options, near):
     return got["choice"]
 
 
-def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: None):
+def note(world, style):
+    """The five earlier cells of a style, run, each with what it showed."""
+    if style == "four":
+        return sc.earlier(world, style)
+    from . import cell_styles
+    names, out = dict(world.names), ""
+    world.did, world.at = [], {}
+    world.f.web.browsers.clear()
+    if style == "verbs":
+        names.update(cell_styles.verbs(world.f, names, world._soup))
+    for code in cell_styles.NOTES[style]:
+        got, _ = sc._run(code, names)
+        out += "```python\n%s\n```\n%s\n\n" % (code, {"ok": True} if isinstance(got, dict) else "" if got is None else [c.text for c in got] if isinstance(got, list) and got and isinstance(got[0], world.f.Tag) else got)
+    assert [d[0] for d in world.did] == ["type", "press"], (style, world.did)
+    return out
+
+
+def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: None, style="four"):
     from .. import models
     world, jobs = sc.World(), []
-    above = sc.earlier(world, "four")
+    above = note(world, style)
     load = lambda jev: sc._load(models.ROLES["jev"]["file"], jev_layers, 4096) if jev else sc._load(sc.MODELS["chat"], layers, 3072)
     llm, holds, out, said = load(False), False, {"model": sc.MODELS["chat"], "arms": {}}, "outline, " if outline else ""
 
@@ -138,6 +165,60 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
     return out
 
 
+def discover(among, outline=False, layers=-1):
+    """A line that looks something up is answered as a notebook answers it, under its cell, and the model goes on in the next
+    one. Three arms: nothing; the answers; the answers and one plain line that says help() is there."""
+    world = sc.World()
+    above, llm = sc.earlier(world, "four"), sc._load(sc.MODELS["chat"], layers, 3072)
+    out = {"model": sc.MODELS["chat"], "arms": {}}
+    for arm, ask, line in (("nothing", False, ""), ("answered", True, ""), ("answered, and the line", True, LINE), ("the line alone", False, LINE)):
+        rows, t0 = [], time.time()
+        for i in among:
+            _, name, comment, _ = sc.TASKS[i]
+            code, shows, names = world.opened(name)
+            if outline:
+                shows += "\n" + hooks.outline(next((names[k] for k in ("page", "site", "table") if k in names), None))
+            text = line + above + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows.rstrip(), comment)
+            cells, asks = [], []
+            while True:
+                cell, got = advance(llm, text, "", names, look=False, ask=ask and len(asks) < 2)
+                if got is None:
+                    cells.append(cell)
+                    break
+                asks.append(cell.strip().rsplit("\n", 1)[-1])
+                kept = cell.rstrip().rsplit("\n", 1)  # the looking up is no part of the answer; what stood before it is
+                cells += [kept[0]] if len(kept) > 1 else []
+                text += "%s\n```\n%s\n\n```python\n" % (cell.rstrip(), got)
+            rows.append({"task": i, "reply": "\n".join(cells), "asks": asks})
+        name = ("outline, " if outline else "") + arm
+        out["arms"][name] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+        print("%s: %d cells ask, %.0f s; e.g. %s" % (name, sum(bool(r["asks"]) for r in rows), time.time() - t0, [r["asks"][0] for r in rows if r["asks"]][:5]), flush=True)
+    llm.close()
+    return out
+
+
+def styled(style, among, way):
+    """A style without helpers, and with them all: the outline, the hook and the snaps."""
+    from . import snapped_cells
+    if sc.DRESS != style:
+        raise SystemExit("set DOMVEC_CELL_STYLE=%s: the scoring processes need it too" % style)
+    arms = {"without": run(["none"], among, style=style)["arms"]["none"]}
+    arms["with"] = run([way], among, outline=True, style=style)["arms"]["outline, " + way]
+    for r, (cell, changes) in zip(arms["with"]["rows"], snapped_cells.snapped([(r["task"], (sc._cells(r["reply"]) or [""])[0]) for r in arms["with"]["rows"]])):
+        r.update(typed=r["reply"], reply=cell, changes=changes)
+    file = sc.OUT.parent / "fused_cells" / ("style.%s.json" % style)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"model": sc.MODELS["chat"], "arms": arms}, indent=1, ensure_ascii=False), encoding="utf-8")
+    sc.grade(file)
+    from llama_cpp import Llama
+    from .. import models
+    words = Llama(str(models.find(sc.MODELS["chat"])), vocab_only=True, verbose=False)
+    for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
+        size = sorted(len(words.tokenize(sc.code_of(r["reply"]).encode(), add_bos=False)) for r in x["rows"])
+        print("%-10s %-8s right %3d of %d; %d tokens an answer (median)" % (style, arm, sum(r["right"] for r in x["rows"]), len(x["rows"]), size[len(size) // 2]), flush=True)
+    return 0
+
+
 def timing(layers=-1):
     """A choice written in, then the next piece: with the words before it kept, and with all of it read again."""
     world, llm = sc.World(), sc._load(sc.MODELS["chat"], layers, 3072)
@@ -160,9 +241,22 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--ways", nargs="+", default=["none", "closest", "random", "model", "jev"])
     ap.add_argument("--outline", action="store_true")
+    ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
+    ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
     ap.add_argument("--timing", action="store_true")
+    ap.add_argument("--discover", action="store_true", help="help(x) and a bare name are answered while the model writes")
     ap.add_argument("--every", type=int, default=1, help="only each nth task")
     a = ap.parse_args(argv)
+    if a.style:
+        return styled(a.style, range(0, len(sc.TASKS), a.every), a.way)
+    if a.discover:
+        file = sc.OUT.parent / "fused_cells" / ("discover.outline.json" if a.outline else "discover.json")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(discover(range(0, len(sc.TASKS), a.every), a.outline), indent=1, ensure_ascii=False), encoding="utf-8")
+        sc.grade(file)
+        for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
+            print("%-34s right %3d of %d; %d cells ask" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"]), sum(bool(r["asks"]) for r in x["rows"])))
+        return 0
     if a.timing:
         timing()
         return 0
