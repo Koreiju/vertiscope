@@ -2876,6 +2876,16 @@ class GraphStore:
             out["chunks"] += 1
         return out
 
+    def line_xpaths(self, cids: Sequence[str]) -> Dict[str, Dict[int, str]]:
+        """Where each line of these chunks stands on its page: {cid: {line: xpath}}, one read."""
+        out: Dict[str, Dict[int, str]] = {}
+        for cid, ordinal, xpath in self._rows(
+                "MATCH (c:Chunk)-[r:Anchors]->(a:Address) WHERE list_contains($cids, c.cid) "
+                "RETURN c.cid, r.ord, a.xpath ORDER BY c.cid, r.ord, a.akey", {"cids": list(cids)}):
+            if xpath:
+                out.setdefault(cid, {}).setdefault(int(ordinal), xpath)
+        return out
+
     def anchors_by_line(self, cid: str) -> Dict[int, Tuple[ContentAddress, str]]:
         """The addresses a chunk anchors, BY LINE INDEX (`ord`).
 

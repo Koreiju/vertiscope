@@ -158,7 +158,13 @@ _HEADING = _re.compile(r"^#{1,6}\s")
 _SENTENCE = _re.compile(r"[.!?;:,]\s*$")
 
 
-def content_share(md: str) -> float:
+_TARGET = _re.compile(r"\]\([^)]*\)")
+_WORD = _re.compile(r"[^\W_]+")
+#: Planted (PLUGIN_GOAL 313): a link inside a sentence is a menu's, as before.
+PLANT_LINK_IS_MENU = [False]
+
+
+def content_share(md: str, at: Optional[Dict[int, str]] = None) -> float:
     """How much of a chunk is what the page SAYS (PLUGIN_GOAL 59, 2026-11-01:
     "exclude boilerplate things, where the original search query at the input
     fields or buttons are often the top results").
@@ -173,18 +179,40 @@ def content_share(md: str) -> float:
     Wikipedia's language list and namespace bar 0.00, DuckDuckGo's search box
     holding the query 0.07, its related searches 0.09; an article paragraph
     1.00, a docstring 0.85.
+
+    `at` is each line's xpath in the trie. A captured sentence with links in it
+    is a line per piece, so "Science is the / [peer-reviewed] / [Academic
+    journal] / of the ..." read as nine parts menu (0.09). A link or a short
+    piece is text where its BLOCK (`markdown._flow_owner`) says a sentence:
+    a line that is prose by the rule above, and words enough beside the
+    links' (PLUGIN_GOAL 313). A menu's links have a block of their own. A link
+    weighs its words; its address is nothing the page says.
     """
-    prose = boiler = 0
-    for raw in (md or "").split("\n"):
+    from .markdown import _flow_owner
+    at = {} if PLANT_LINK_IS_MENU[0] else at or {}
+    lines, says, words, linked = [], set(), {}, {}
+    for i, raw in enumerate((md or "").split("\n")):
         line = raw.strip()
         if not line or _MEDIA.match(line) or _HEADING.match(line):
             continue
-        if _CONTROL.match(line) or _LINK_ONLY.match(line):
-            boiler += len(line)
-        elif len(line.lstrip("-*+ ").split()) <= 3 and not _SENTENCE.search(line):
-            boiler += len(line)
+        control = bool(_CONTROL.match(line))
+        link = bool(_LINK_ONLY.match(line))
+        prose_line = not (control or link or (len(line.lstrip("-*+ ").split()) <= 3 and not _SENTENCE.search(line)))
+        line = line if PLANT_LINK_IS_MENU[0] else _TARGET.sub("]", line)
+        xpath = at.get(i) or ""
+        block = _flow_owner(xpath) if xpath.startswith("/html/body") and not control and "://" not in line else ""
+        if block:
+            count = linked if link else words
+            count[block] = count.get(block, 0) + len(_WORD.findall(line))
+            if prose_line:
+                says.add(block)
+        lines.append((len(line), prose_line, block))
+    prose = boiler = 0
+    for size, prose_line, block in lines:
+        if prose_line or (block in says and words[block] >= max(4, 0.5 * linked.get(block, 0))):
+            prose += size
         else:
-            prose += len(line)
+            boiler += size
     return 1.0 if prose + boiler == 0 else prose / (prose + boiler)
 
 
@@ -294,6 +322,7 @@ class ThreeFormIndex:
                 self._meta[row] = (chunk.cid, chunk.url, chunk.xpath)
                 self._digests[row] = self._row_digest(row, getattr(chunk, "md", "") or "")
                 self._content[row] = content_share(getattr(chunk, "md", "") or "")
+        self._share_by_block(self._content, {self._meta[r][0]: r for r in self._meta if self._content[r] < 1.0})
 
         # Rows that describe nothing. A retired row (see FreqMatrix.remove)
         # keeps its slot so the other rows are not renumbered, and it scores
@@ -335,7 +364,7 @@ class ThreeFormIndex:
         base = _P(base)
         npz, meta = base.with_suffix(".npz"), base.with_suffix(".json")
         tnpz, tmeta = base.with_suffix(".tmp.npz"), base.with_suffix(".json.tmp")
-        np.savez(tnpz, ranks=snap["ranks"], live=snap["live"], content=snap["content"])
+        np.savez(tnpz, ranks=snap["ranks"], live=snap["live"], share=snap["content"])
         tmeta.write_text(_json.dumps({"n": snap["n"], "meta": snap["meta"], "digests": snap["digests"],
                                       "cids": snap.get("cids")}), encoding="utf-8")
         _os.replace(tnpz, npz)
@@ -358,7 +387,7 @@ class ThreeFormIndex:
         try:
             info = _json.loads(meta.read_text(encoding="utf-8"))
             arr = np.load(npz, allow_pickle=False)
-            ranks, live, content = arr["ranks"].copy(), arr["live"].copy(), arr["content"].copy()
+            ranks, live, content = arr["ranks"].copy(), arr["live"].copy(), arr["share"].copy()   # "content" before PLUGIN_GOAL 313: another rule's
         except (OSError, ValueError, KeyError):
             return None, None
         n_saved = int(info.get("n") or 0)
@@ -448,8 +477,23 @@ class ThreeFormIndex:
                 self._ranks[row] = fill
             cid_row[cid] = row
             added += 1
+        self._share_by_block(self._content, {c: cid_row[c] for c in cids if c in cid_row and self._content[cid_row[c]] < 1.0}, got)
         self._emb_rows = None                       # a reused row may map elsewhere now
         return {"rows": added, "retired": retired}
+
+    def _share_by_block(self, content, row_of, chunks=None) -> None:
+        """The shares below 1 again, now with where each line stands on its page. Read a thousand chunks at a time: a
+        store-wide read holds the store's read lock until it is drained."""
+        xpaths = getattr(self.store, "line_xpaths", None)
+        web = [c for c, r in row_of.items() if str((self._meta.get(r) or ("", ""))[1]).startswith("http")]
+        for i in range(0, len(web) if xpaths else 0, 1000):
+            part = web[i:i + 1000]
+            at = xpaths(part)
+            many = getattr(self.store, "chunks_many", None)
+            got = chunks or (many(part) if many else {c: self.store.chunk(c) for c in part})
+            for cid in part:
+                if at.get(cid) and got.get(cid) is not None:
+                    content[row_of[cid]] = content_share(getattr(got[cid], "md", "") or "", at[cid])
 
     def _row_digest(self, row: int, md: str) -> str:
         """The duplicate key of a row: its token multiset, as `content_hash`
@@ -718,15 +762,19 @@ class ThreeFormIndex:
                 score = score * np.power(semantic + floor, ws)
         score = np.asarray(score, dtype=np.float64)
         # What the page SAYS before what it offers to click (PLUGIN_GOAL 59): a
-        # fourth factor, the chunk's content share (squared), floored so
+        # fourth factor, the chunk's content share, floored so
         # boilerplate is weighed down -- up to tenfold -- and never vetoed.
         if ((fuse != "additive" or not PLANT_ADDITIVE_CONTENT_TERM[0])
                 and self._content is not None and not PLANT_NO_CONTENT_FACTOR[0]):
             share = _fit(self._content, rows).astype(np.float64)
-            # Squared: a search form around the query (share 0.25) kept a third
-            # of its score linearly and still ranked first for "okapi"; squared
-            # it keeps 16%, while content (0.8 and up) keeps 68% or more.
-            score = score * (CONTENT_FLOOR + (1.0 - CONTENT_FLOOR) * share * share)
+            # Not squared since PLUGIN_GOAL 313. It was, so that a search form
+            # around the query did not rank first for "okapi"; with links weighed
+            # by their words, 84 one- and two-word queries put a menu in the first
+            # five 9.9% of the time (10.2% squared), and a chunk that is half text
+            # -- a product, a video with its links -- is found: 104 of 190
+            # questions on menu-heavy sites have their passage in the first five
+            # (74 squared, 60 before 313).
+            score = score * (CONTENT_FLOOR + (1.0 - CONTENT_FLOOR) * share)
         # Retired rows describe nothing and must never be returned, whatever
         # the floor makes their factors look like.
         score = score * _fit(self._live if self._live is not None

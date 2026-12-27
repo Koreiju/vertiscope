@@ -1074,6 +1074,7 @@ _PLANTABLE = {
     "no-trees": ("domvec.obsidian.sidecar", "PLANT_NO_TREES"),                 # item 62
     "no-slate-check": ("domvec.obsidian.sidecar", "PLANT_NO_SLATE_CHECK"),     # item 62
     "no-content-factor": ("domvec.search", "PLANT_NO_CONTENT_FACTOR"),         # item 59
+    "link-is-menu": ("domvec.search", "PLANT_LINK_IS_MENU"),                  # item 313, from the next index build
     "product-fuse": ("domvec.search", "PLANT_PRODUCT_FUSE"),                   # item 85
     "no-where": ("domvec.obsidian.sidecar", "PLANT_NO_WHERE"),                # item 78
     "no-maps": ("domvec.obsidian.sidecar", "PLANT_NO_MAPS"),                  # item 79

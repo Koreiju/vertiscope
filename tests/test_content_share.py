@@ -215,3 +215,69 @@ def test_a_snippet_quoting_the_query_on_the_same_page_is_not_an_echo():
           "smallest rectangle containing two DOMRects; it is used to outline every element a selection "
           "covers, and the result is recomputed whenever the layout changes or an element scrolls.")
     assert not _echoes(SimpleNamespace(url=LIVE_ECHO_URL, md=md), "unionRect xpa")
+
+
+#: Wikipedia's "Science", as the browser cell stores it: a line for each piece of the sentence.
+_P = "/html/body/main/section/p"
+SENTENCE = [("Science is the", _P + "/text()[1]"), ("[peer-reviewed](https://w.test/Peer_review)", _P + "/a"),
+            ("[Academic journal](https://w.test/Academic_journal)", _P + "/a[2]"), ("of the", _P + "/text()[2]"),
+            ("[American Association](https://w.test/AAAS)", _P + "/a[3]"), ("and one of the top journals.", _P + "/text()[3]")]
+#: A menu, a search form, and a footer whose links share their block with a few loose words.
+MENU = [("[Home](/)", "/html/body/nav/ul/li/a"), ("[Science journals](/s)", "/html/body/nav/ul/li[2]/a"), ("Science", "/html/body/nav/ul/li[3]/text()[1]"),
+        ("( button Search )", "/html/body/form/button"), ("[ ] Science", "/html/body/form/input")]
+FOOTER = [("[About our many recipes](/a)", "/html/body/footer/div/a"), ("[Privacy and cookie policy](/p)", "/html/body/footer/div/a[2]"),
+          ("[Terms and conditions of use](/t)", "/html/body/footer/div/a[3]"), ("All rights reserved here", "/html/body/footer/div/text()[1]")]
+
+
+def _share(rows):
+    return content_share("\n".join(t for t, _x in rows), {i: x for i, (_t, x) in enumerate(rows)})
+
+
+def test_a_link_inside_a_sentence_is_text_and_a_menu_link_is_not(monkeypatch):
+    # PLUGIN_GOAL 313: 31 journals asked for by their own first sentence; 9 came first, their paragraphs read as menus.
+    assert _share(SENTENCE) == 1.0
+    assert _share(MENU) == 0.0
+    assert _share(FOOTER) < 0.4                       # four loose words do not make a sentence of fourteen in links
+    assert content_share("\n".join(t for t, _x in SENTENCE)) < 0.5      # no addresses (a note's text): as it was
+    monkeypatch.setattr(S, "PLANT_LINK_IS_MENU", [True])                 # planted: the old rule
+    assert _share(SENTENCE) < 0.3 and _share(MENU) == 0.0
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_the_index_reads_where_a_line_stands(tmp_path, monkeypatch, planted):
+    """End to end: a paragraph whose links carry tooltips, which is what leaves it in pieces, against a menu of the same
+    words; by a full build, by a delta, and from the saved index."""
+    monkeypatch.setattr(S, "PLANT_LINK_IS_MENU", [planted])
+    asked = []
+    page = ("<html><body><main><section><p>Science is the <a href='/p'>peer-reviewed</a> <a href='/j'>Academic journal</a> of the "
+            "<a href='/a'>American Association</a> and one of the top journals.</p></section></main></body></html>")
+    with Workspace(tmp_path / "ws", embedder=_WordsEmbedder()) as w:
+        w.index_html(page, "https://w.test/Science")
+        w.flush_vectors()
+        cid = w.store.chunks()[0].cid
+        pieces = "\n".join(t for t, _x in SENTENCE)
+        real = w.store.chunks
+        def broken(*a):
+            got = real(*a)
+            for c in got:
+                c.md = pieces
+            return got
+        w.store.chunks, w.store.chunks_many = broken, lambda cids: {c.cid: c for c in broken() if c.cid in set(cids)}
+        monkeypatch.setattr(w.store, "line_xpaths", lambda cids: asked.append(list(cids)) or {cid: {i: x for i, (_t, x) in enumerate(SENTENCE)}})
+        index = S.ThreeFormIndex(w.store, w.freq).build()
+        built = float(index._content[w.freq._row_of[cid]])
+        index._content[:] = 0.5
+        index.apply_delta([cid])
+        assert float(index._content[w.freq._row_of[cid]]) == built and asked == [[cid], [cid]]
+        S.ThreeFormIndex.write_snapshot(tmp_path / "saved", index.snapshot())
+        again, _redo = S.ThreeFormIndex.load_saved(tmp_path / "saved", w.store, w.freq)
+        assert float(again._content[w.freq._row_of[cid]]) == built
+    assert built < 0.3 if planted else built == 1.0
+
+
+def test_the_store_says_where_each_line_stands(tmp_path):
+    with Workspace(tmp_path / "ws", embedder=_WordsEmbedder()) as w:
+        w.index_html(ARTICLE, "https://notes.test/pipeline")
+        c = w.store.chunks()[0]
+        at = w.store.line_xpaths([c.cid])[c.cid]
+    assert at[0].startswith("/html/body/main/p"), at
