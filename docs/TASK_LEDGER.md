@@ -50,7 +50,8 @@
 | 45 | found 2026-12-26: on ICLR's Wikipedia page our soup mixes the sidebar's cells into the conference table's rows; on the museum page (caring-textiles) headings and paragraphs come out of page order | open |
 | 42 | 316 (5): the JEV install notebook (rows 21 to 24) | after 41 |
 | 46 | 318: single pass, no retries, no JEV for code; context, library designs and "snapping" as the harness | answered in chat 2026-12-27; takes over the "next" of row 43; the design goes on in 47 |
-| 47 | 319: define the full space of code snaps and IDE helpers; and, apart from it, the well-known shapes of a web code tool, few tokens; grid both on the small models | proposing in chat; nothing built |
+| 47 | 319: the full space of code snaps and IDE helpers; the shapes of a web code tool | listed in chat 2026-12-27 (26 helpers, 16 styles), ruled on in 320 |
+| 48 | 320: one fused harness: the model writes, a hook fires where suggestions exist, JEV chooses, snaps fix, the changed text goes back into the model's cache; styles 11 to 13 out, 5 to 10, 14 to 16 in | open |
 
 ## Rows
 
