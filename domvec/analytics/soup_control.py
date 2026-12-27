@@ -298,8 +298,97 @@ TASKS += [
     ("save", "tests", "keep this table's rows in research/test domains.md", 'rows = [[cell.text for cell in row.find_all("td")] for row in table.find_all("tr")[1:]]\nego.note("research/test domains.md", "Test domains", rows=rows)'),
 ]
 
+#: Written for the second try (317 (5)), before it was built and before any model saw them, on pages no task above had opened.
+SECOND = len(TASKS)
+BENCH, ABSTRACT, LASAGNE = "https://arxiv.org/html/2503.01763v1", "https://arxiv.org/abs/2405.16089", "https://anitalianinmykitchen.com/classic-lasagna/"
+DINNER = "https://www.thepioneerwoman.com/food-cooking/meals-menus/a74666066/easy-christmas-dinner-menu-ideas/"
+MAINS = "https://www.goodhousekeeping.com/holidays/christmas-ideas/g29073023/easy-christmas-dinner-ideas/"
+CAROL = "https://commons.wikimedia.org/wiki/File:A_Christmas_Carol_Preface_and_Stave_1_Dickens.ogg"
+OPENINGS.update({
+    "aaai": ("page", W + "AAAI_Conference_on_Artificial_Intelligence"), "cell": ("page", W + "Cell_(journal)"), "academic": ("page", W + "Academic_journal"),
+    "apj": ("page", W + "Astrophysical_Journal"), "psych": ("page", W + "List_of_psychology_journals"), "chemrev": ("page", W + "Chemical_Reviews"),
+    "advanced": ("page", W + "Advanced_Materials"), "bench": ("page", BENCH), "abstract": ("page", ABSTRACT), "lasagne": ("page", LASAGNE),
+    "dinner": ("page", DINNER), "mains": ("page", MAINS), "carol": ("page", CAROL),
+    "iccv": ("table", W + "International_Conference_on_Computer_Vision", 3), "prize": ("table", W + "International_Conference_on_Computer_Vision", 1),
+    "medranks": ("table", W + "Nature_Medicine", 1), "scores": ("table", BENCH, 0), "apjbox": ("table", W + "Astrophysical_Journal", 0),
+    "thinkers": ("results", "famous philosophy books everyone should read"),
+    "s_cell": ("site", W + "Cell_(journal)"), "s_aaai": ("site", W + "AAAI_Conference_on_Artificial_Intelligence"), "s_lasagne": ("site", LASAGNE),
+    "s_dinner": ("site", DINNER), "s_mains": ("site", MAINS), "s_carol": ("site", CAROL), "s_abstract": ("site", ABSTRACT),
+})
+TASKS += [
+    ("read", "aaai", "the paragraph about the companies that sponsor it", 'page.find("p", string="companies").text'),
+    ("read", "aaai", "the paragraph that mentions Yann LeCun", 'page.find("p", string="Yann LeCun").text'),
+    ("read", "cell", "who was Benjamin Lewin? show the paragraph", 'page.find("p", string="Benjamin Lewin").text'),
+    ("read", "cell", "how many h2 headings does this page have?", 'len(page.find_all("h2"))'),
+    ("read", "academic", "all the h3 headings", '[h.text for h in page.find_all("h3")]'),
+    ("read", "academic", "the paragraph with the big deal cancellations", 'page.find("p", string="big deal").text'),
+    ("read", "academic", "how many paragraphs are there?", 'len(page.find_all("p"))'),
+    ("read", "apj", "the paragraph about Chandrasekhar", 'page.find("p", string="Chandrasekhar").text'),
+    ("read", "apj", "the paragraph that says IOP Publishing", 'page.find("p", string="IOP Publishing").text'),
+    ("read", "bench", "the headings that start with Appendix", '[h.text for h in page.find_all("h2", string="^Appendix")]'),
+    ("read", "bench", "the paragraph about contributions", 'page.find("p", string="contributions").text'),
+    ("read", "abstract", "the address behind TeX Source", 'page.find("a", string="TeX Source")["href"]'),
+    ("read", "lasagne", "can I freeze it? show the paragraph", 'page.find("p", string="freeze").text'),
+    ("read", "lasagne", "the paragraph that says asparagus", 'page.find("p", string="asparagus").text'),
+    ("read", "dinner", "the paragraph with half-and-half in it", 'page.find("p", string="half-and-half").text'),
+    ("read", "mains", "headings that have Roast in them", '[h.text for h in page.find_all("h2", string="Roast")]'),
+    ("read", "mains", "the text about crispy duck", 'page.find("p", string="Crispy duck").text'),
+    ("read", "psych", "the list items with Cognitive in them", '[li.text for li in page.find_all("li", string="Cognitive")]'),
+    ("table", "iccv", "where was it in 1999?", ROWS + '    if cells[0].text == "1999":\n        print(cells[1].text)'),
+    ("table", "iccv", "the years it was in Japan", ROWS + '    if "Japan" in cells[1].text:\n        print(cells[0].text)'),
+    ("table", "iccv", "all the locations", '[row.find_all("td")[1].text for row in table.find_all("tr")[1:]]'),
+    ("table", "iccv", "how many meetings are listed?", 'len(table.find_all("tr")) - 1'),
+    ("table", "iccv", "the location in the last row", 'table.find_all("tr")[-1].find_all("td")[1].text'),
+    ("table", "prize", "who won in 2013?", ROWS + '    if cells[0].text == "2013":\n        print(cells[1].text)'),
+    ("table", "prize", "the names of all the winners", '[row.find_all("td")[1].text for row in table.find_all("tr")[1:]]'),
+    ("table", "medranks", "the ranks for Cell biology", '[row.find_all("td")[-3].text for row in table.find_all("tr") if "Cell biology" in row.text]'),
+    ("table", "medranks", "the highest percentile", 'max(float(cell.text) for row in table.find_all("tr") for cell in row.find_all("td") if re.fullmatch(r"\\d\\d\\.\\d\\d", cell.text))'),
+    ("table", "scores", "the last number in the row for bm25", 'table.find("tr", string="bm25").find_all(["th", "td"])[-1].text'),
+    ("table", "scores", "the models whose name starts with e5", '[row.find_all(["th", "td"])[0].text for row in table.find_all("tr") if row.find_all(["th", "td"])[0].text.startswith("e5")]'),
+    ("table", "scores", "how many models have bge in their name?", 'len([row for row in table.find_all("tr") if "bge" in row.find_all(["th", "td"])[0].text])'),
+    ("table", "apjbox", "the publisher", 'table.find("tr", string="Publisher").find_all(["th", "td"])[-1].text'),
+    ("table", "apjbox", "who is the editor?", 'table.find("tr", string="Edited by").find_all(["th", "td"])[-1].text'),
+    ("part", "aaai", "the first paragraph under Sponsors", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Sponsors")\nparts[at + 1].text'),
+    ("part", "cell", "the first paragraph under Impact factor", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Impact factor")\nparts[at + 1].text'),
+    ("part", "academic", "the paragraph right after the heading Book reviews", 'parts = page.find_all(["h3", "p"])\nat = [p.text for p in parts].index("Book reviews")\nparts[at + 1].text'),
+    ("part", "dinner", "the heading that comes after Perfect Pot Roast", 'heads = [h.text for h in page.find_all("h2")]\nheads[heads.index("Perfect Pot Roast") + 1]'),
+    ("part", "bench", "the first paragraph under 8 Conclusion", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("8 Conclusion")\nparts[at + 1].text'),
+    ("chain", "aaai", "open the International Conference on Machine Learning page and list its h2 headings", '[h.text for h in soup(page.find("a", string="^International Conference on Machine Learning")).find_all("h2")]'),
+    ("chain", "advanced", "go to Advanced Functional Materials and get the discipline from its first table", 'other = soup(page.find("a", string="^Advanced Functional Materials"))\nother.find("table").find("tr", string="Discipline").find_all(["th", "td"])[-1].text'),
+    ("chain", "chemrev", "open ACS Nano and show its title", 'soup(page.find("a", string="^ACS Nano")).title'),
+    ("chain", "cell", "follow the link The Lancet and list the h2 headings there", '[h.text for h in soup(page.find("a", string="^The Lancet")).find_all("h2")]'),
+    ("chain", "psych", "open the list for Physics and show its h3 headings", '[h.text for h in soup(page.find("a", string="^Physics$")).find_all("h3")]'),
+    ("chain", "thinkers", "the title of the second result", 'found[1].find("h2").text'),
+    ("chain", "thinkers", "the addresses of the first five results", '[r["href"] for r in found[:5]]'),
+    ("act", "s_cell", "go to the article on The Lancet", 'site.click("The Lancet")'),
+    ("act", "s_cell", "search Wikipedia for stem cells", 'site.fill("Search Wikipedia", "stem cells")\nsite.click("Search")'),
+    ("act", "s_aaai", "open the page about Yann LeCun", 'site.click("Yann LeCun")'),
+    ("act", "s_aaai", "go to the article International Conference on Machine Learning, then show its title", 'site.click("International Conference on Machine Learning")\nsite.page.title'),
+    ("act", "s_lasagne", "close the terms of content use", 'site.click("Close Terms of Content Use")'),
+    ("act", "s_lasagne", "type Ada in the box First Name", 'site.fill("First Name", "Ada")'),
+    ("act", "s_dinner", "type turkey in the search box", 'site.fill("Search...", "turkey")'),
+    ("act", "s_dinner", "open the Occasions submenu", 'site.click("Open Occasions submenu")'),
+    ("act", "s_dinner", "open the recipe for Little Smokies", 'site.click("Little Smokies")'),
+    ("act", "s_mains", "search for beef: only type it in the search box", 'site.fill("Search...", "beef")'),
+    ("act", "s_mains", "open the Marinated Beets recipe", 'site.click("Marinated Beets recipe")'),
+    ("act", "s_carol", "download this file", 'site.click("Download this file")'),
+    ("act", "s_carol", "type Scrooge in the box Search Wikimedia Commons", 'site.fill("Search Wikimedia Commons", "Scrooge")'),
+    ("act", "s_abstract", "export the BibTeX citation", 'site.click("export BibTeX citation")'),
+    ("act", "s_abstract", "type tool retrieval in the box for searching papers", 'site.fill("Search papers", "tool retrieval")'),
+    ("save", "iccv", "save the locations in research/iccv.md", 'places = [row.find_all("td")[1].text for row in table.find_all("tr")[1:]]\nego.note("research/iccv.md", "ICCV", places=places)'),
+    ("save", "dinner", "save the h2 headings in research/christmas dinner.md", 'ego.note("research/christmas dinner.md", "Christmas dinner", headings=[h.text for h in page.find_all("h2")])'),
+    ("save", "prize", "keep the winners in research/prize.md", 'names = [row.find_all("td")[1].text for row in table.find_all("tr")[1:]]\nego.note("research/prize.md", "Prize", names=names)'),
+]
+
+
+def batch(i):
+    """0 the tasks that shaped the library, 1 the later ones, 2 those written for the second try."""
+    return (i >= FIRST) + (i >= SECOND)
+
+
 #: The same answers in the four designs built on the control (317): columns and rows by name, `section`, `open`, the
-#: browser read as its page. By comment; a task not here is answered the same way in both.
+#: browser read as its page. By comment; a task not here is answered the same way in both
+#: (the second try's tasks are: they were never put to JEV in the four).
 FOUR = {
     "all the names in the Publication column": 'table["Publication"]',
     "the h5-index of Science": 'table["Science"]["h5-index"]',
@@ -837,7 +926,7 @@ def _others(i, k=5, style="soup"):
     """Five other tasks' right answers, from the same opening first, then the same family: near misses, not nonsense."""
     family, name, _, gold = TASKS[i]
     kind = OPENINGS[name][0]
-    order = sorted((j for j in range(len(TASKS)) if (j < FIRST) == (i < FIRST) and TASKS[j][3] != gold and answer(j, style) != answer(i, style)), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
+    order = sorted((j for j in range(len(TASKS)) if batch(j) == batch(i) and TASKS[j][3] != gold and answer(j, style) != answer(i, style)), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
     out = []
     for j in order:
         if answer(j, style) not in out:
@@ -936,7 +1025,7 @@ def jev(layers, style="soup"):
 def report():
     from collections import Counter
     families = list(dict.fromkeys(t[0] for t in TASKS))
-    for part, among in (("the first tasks, which shaped it", range(FIRST)), ("the later tasks, unseen", range(FIRST, len(TASKS)))):
+    for part, among in (("the first tasks, which shaped it", range(FIRST)), ("the later tasks", range(FIRST, SECOND)), ("the second try's own tasks", range(SECOND, len(TASKS)))):
         count = Counter(TASKS[i][0] for i in among)
         print("\n%-40s%8s" % (part, "all") + "".join("%10s" % ("%s/%d" % (f, count[f])) for f in families))
         for file in sorted(OUT.glob("*.json")):
