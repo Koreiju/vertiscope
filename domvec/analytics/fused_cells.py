@@ -3,7 +3,8 @@ library does not have, someone chooses among the few that exist, the choice is w
 cell is never run, begun again, or compared with another.
 
 Who chooses: `closest` word, `random` (the control: same lists, blind), the `model` itself (its own next tokens, limited
-to the list), `jev`, `jev-none` (JEV, which may also say none of these). `none` is the same model with no hook. With `--outline` the opening cell shows what the page holds.
+to the list), `jev`, `jev-none` (JEV, which may also say none of these),
+`jev-small` (a JEV of 1 GB that stays loaded beside the writer). `none` is the same model with no hook. With `--outline` the opening cell shows what the page holds.
 
 The two models do not fit on the GPU together, so the cells are written in rounds: all up to their next hook, then all
 the choices. A cell reads the same either way: nothing in it depends on another.
@@ -27,6 +28,7 @@ from . import soup_control as sc
 
 LIMIT = 200
 MOST = 6  # choices in one cell
+SMALL_LAYERS = -1  # of the 1 GB JEV, on the graphics card
 
 
 def _open_at(cell):
@@ -135,8 +137,15 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
     load = lambda jev: sc._load(models.ROLES["jev"]["file"], jev_layers, 4096) if jev else sc._load(sc.MODELS["chat"], layers, 3072)
     llm, holds, out, said = load(False), False, {"model": sc.MODELS["chat"], "arms": {}}, "outline, " if outline else ""
 
+    small = []
+
     def need(jev):
         nonlocal llm, holds
+        if jev == "jev-small":  # beside the writer: nothing is swapped
+            need(False)
+            if not small:
+                small.append(sc._load(models.ROLES["jev"]["small"], SMALL_LAYERS, 4096))
+            return small[0]
         if holds != jev:
             llm.close()
             llm, holds = load(jev), jev
@@ -161,7 +170,7 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
             for j in (j for j in doing if j["at"]):
                 options, near = hooks.few(j["at"], sc.TASKS[j["task"]][2])
                 t1 = time.time()
-                pick = choose(way, need(way != "model") if way in ("jev", "jev-none", "model") else None, j, options, near)
+                pick = choose(way, need(way if way == "jev-small" else way != "model") if way in ("jev", "jev-none", "jev-small", "model") else None, j, options, near)
                 j["seconds"] += time.time() - t1
                 j["chose"].append({"said": j["at"].said, "what": j["at"].what, "of": list(options), "pick": pick})
                 j["go"] = hooks.write_in(j["cell"], j["at"], pick) if pick else j["cell"]
@@ -170,7 +179,8 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
         out["arms"][said + way] = {"rows": [{"task": j["task"], "reply": j["cell"], "chose": j["chose"], "seconds": round(j["seconds"], 2)} for j in doing], "seconds": round(time.time() - t0, 1)}
         print("%s%s: %d choices, %.0f s" % (said, way, sum(len(j["chose"]) for j in doing), time.time() - t0), flush=True)
         save(out)  # a later way that stops takes nothing with it
-    llm.close()
+    for x in [llm, *small]:
+        x.close()
     return out
 
 
@@ -286,9 +296,10 @@ def timing(layers=-1):
     print("a choice written in: %.0f ms with the cache kept, %.0f ms with all of it read again (medians of 12; %d tokens before it)" % (1000 * sorted(kept)[6], 1000 * sorted(again)[6], size))
 
 
-def staging(ways=(0, 6, 10)):
+def staging(ways=(0,)):
     """One model right after the other, both kept loaded: how long a choice takes when JEV has already read the notebook and
-    reads only what is new, with 0, 6 or 10 of its layers on the GPU beside the whole of Mistral; and what a swap costs."""
+    reads only what is new, for the small JEV and the big one, beside the whole of Mistral; and what a swap costs."""
+    from .. import models
     world = sc.World()
     above = sc.earlier(world, "four")
     asks = []
@@ -303,11 +314,11 @@ def staging(ways=(0, 6, 10)):
         t0 = time.time()
         got = do()
         return time.time() - t0, got
-    for layers in ways:
+    for file, layers in [(models.ROLES["jev"]["small"], n) for n in (0, -1)] + [(models.ROLES["jev"]["file"], n) for n in ways]:
         both, llm = [], None
         try:
             llm = sc._load(sc.MODELS["chat"], -1, 3072)
-            took, jev = spent(lambda: sc._load(models_file(), layers, 4096))
+            took, jev = spent(lambda: sc._load(file, layers, 4096))
             both.append(jev)
             llm.create_completion(asks[0], max_tokens=1, temperature=0.0)
             first, _ = spent(lambda: sc._ask(jev, asks[0], "Which of these does its comment mean?", options))
@@ -315,16 +326,16 @@ def staging(ways=(0, 6, 10)):
             for text in asks[1:]:
                 pick.append(spent(lambda: sc._ask(jev, text, "Which of these does its comment mean?", options))[0])
                 write.append(spent(lambda: llm.create_completion(text, max_tokens=12, temperature=0.0))[0])
-            print("both loaded, JEV with %2d layers on the GPU: loads in %.1f s, first choice %.1f s, then %.2f s a choice; Mistral's next 12 tokens %.2f s" % (layers, took, first, mid(pick), mid(write)), flush=True)
+            print("both loaded, %s, %s: loads in %.1f s, first choice %.1f s, then %.2f s a choice; Mistral's next 12 tokens %.2f s" % (file[:14], "on the GPU" if layers else "in memory", took, first, mid(pick), mid(write)), flush=True)
         except (ValueError, RuntimeError) as e:
-            print("both loaded, JEV with %2d layers on the GPU: does not fit (%s)" % (layers, str(e)[:80]), flush=True)
+            print("both loaded, %s, %s: does not fit (%s)" % (file[:14], "on the GPU" if layers else "in memory", str(e)[:80]), flush=True)
         finally:
             for x in both + [llm]:
                 if x is not None:
                     x.close()
     swap = []
     for _ in range(3):
-        a, jev = spent(lambda: sc._load(models_file(), 20, 4096))
+        a, jev = spent(lambda: sc._load(models.ROLES["jev"]["file"], 20, 4096))
         b, _ = spent(lambda: sc._ask(jev, asks[0], "Which of these does its comment mean?", options))
         jev.close()
         c, llm = spent(lambda: sc._load(sc.MODELS["chat"], -1, 3072))
@@ -332,11 +343,6 @@ def staging(ways=(0, 6, 10)):
         llm.close()
         swap.append((a + b + c + d, a, b, c, d))
     print("swapped in and out: %.1f s a choice (JEV loads %.1f, reads and chooses %.1f; Mistral loads %.1f, reads again %.1f)" % mid(swap))
-
-
-def models_file():
-    from .. import models
-    return models.ROLES["jev"]["file"]
 
 
 def main(argv=None):

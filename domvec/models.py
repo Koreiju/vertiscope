@@ -73,6 +73,7 @@ ROLES: Dict[str, Dict[str, Any]] = {
              "template": "<|start_header_id|>user<|end_header_id|>\n\n{msg}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n",
              "inputs": {"prompt": "str"}, "outputs": {"prose": "str", "code": "list[{lang, text, kg?}]"}},
     "jev": {"file": "OpenJev-Flash-9B-Q4_K_M.gguf", "alt": "OpenJev-Q4_K_M.gguf",
+            "small": "Qwen2.5-1.5B-openjev-Q4_K_M.gguf",  # 986 MB: fits beside a 7B (PLUGIN_GOAL 320)
             "inputs": {"state": "str", "questions": "dict[str, {type: choice|score|noul, instructions, criteria}]"},
             "outputs": {"answers": "dict[str, {option: probability}]"},
             # Runs through llama-cpp-python, NOT gpt4all: the answer is the
@@ -266,6 +267,8 @@ JEV_T = 0.85
 JEV_NOUL_T = 1.829074
 JEV_NOUL_BIAS = 0.0
 JEV_TEMPLATE = "<|im_start|>user\n{msg}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+#: The small one's own (its GGUF's chat template): a system line, and the letter straight after the turn's opening mark.
+JEV_SMALL_TEMPLATE = "<|im_start|>system\nYou are a decision model. Answer with a single letter.<|im_end|><|im_start|>user\n{msg}<|im_end|>\n<|im_start|>"
 #: Planted (G-237): option i is scored by letter i+1's logit -- the readout
 #: is shifted one place, so an obvious question's answer moves.
 PLANT_JEV_LETTER_SHIFT = [False]
@@ -298,11 +301,11 @@ def jev_options(q: Dict[str, Any]):
     return kind, instr, opts
 
 
-def jev_prompt(state: Any, instr: str, opts) -> str:
+def jev_prompt(state: Any, instr: str, opts, template: str = JEV_TEMPLATE) -> str:
     st = state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)
     lines = "\n".join("[%s] %s: %s" % (JEV_LETTERS[i], k, d) for i, (k, d) in enumerate(opts))
     msg = "State:\n%s\n\nQuestion: %s\nOptions:\n%s\n\nAnswer with the letter of the best option only." % (st, instr, lines)
-    return JEV_TEMPLATE.format(msg=msg)
+    return template.replace("{msg}", msg)
 
 
 def jev_readout(kind: str, opts, logprobs: List[float]) -> Dict[str, Any]:
@@ -354,8 +357,20 @@ def _jev_llm():
 def _first_logprobs(llm, prompt: str, letter_ids: List[int]) -> List[float]:
     import numpy as np
     toks = llm.tokenize(prompt.encode("utf-8"), add_bos=False, special=True)
-    llm.reset()
-    llm.eval(toks)
+    # What it has read already stays read: a choice in the same notebook reads only the new words. A model whose memory
+    # cannot be cut back (the 9B's is partly recurrent) says no, and reads it all again.
+    keep = 0
+    for a, b in zip(llm.input_ids[:llm.n_tokens], toks[:-1]):
+        if a != b:
+            break
+        keep += 1
+    if keep and llm._ctx.kv_cache_seq_rm(-1, keep, -1):
+        llm.n_tokens = keep
+    else:
+        llm.reset()
+        llm._ctx.kv_cache_clear()
+        keep = 0
+    llm.eval(toks[keep:])
     # The LAST position's logits, from the context's own buffer. NOT
     # `llm.scores`: without `logits_all` llama-cpp-python 0.3 never writes
     # them there, and the row read as all zeros -- every option 1/3, which
@@ -385,6 +400,7 @@ def run_jev(state: Any, questions: Dict[str, Dict[str, Any]], llm=None) -> Typed
         except ValueError as exc:
             return TypedResult("jev", error="%s: %s" % (name, exc))
     llm = llm or _jev_llm()
+    template = JEV_SMALL_TEMPLATE if (getattr(llm, "metadata", None) or {}).get("general.architecture") == "qwen2" else JEV_TEMPLATE
     ids = [llm.tokenize(L.encode("utf-8"), add_bos=False, special=False)[0] for L in JEV_LETTERS]
     notes = ["calibration: SERVE.md's vLLM constants (T %.2f, yes/no slope %.3f), assumed to carry to this GGUF"
              % (JEV_T, JEV_NOUL_T)]
@@ -392,7 +408,7 @@ def run_jev(state: Any, questions: Dict[str, Dict[str, Any]], llm=None) -> Typed
     for name, (kind, instr, opts) in parsed.items():
         n = len(opts)
         use = ids[1:n + 1] if PLANT_JEV_LETTER_SHIFT[0] else ids[:n]
-        answers[name] = jev_readout(kind, opts, _first_logprobs(llm, jev_prompt(state, instr, opts), use))
+        answers[name] = jev_readout(kind, opts, _first_logprobs(llm, jev_prompt(state, instr, opts, template), use))
     return TypedResult("jev", value={"answers": answers}, notes=notes)
 
 
