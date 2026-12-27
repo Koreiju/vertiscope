@@ -1035,6 +1035,38 @@ def _bare(text):
     return " ".join(str(text).split()).lower()
 
 
+#: The last find that found nothing: (where, name, string, attrs).
+_missed = []
+
+
+def _why(error=None):
+    """What an error about None, or a cell that shows nothing, does not say: the find that found nothing, and what is
+    there instead (317 (5))."""
+    from collections import Counter
+    if not _missed or not (error is None or "'NoneType'" in str(error) or isinstance(error, IndexError)):
+        return ""
+    el, name, string, attrs = _missed[0]
+    if not any(True for _ in el.page.descendants):
+        return "Nothing is saved at %s." % el.page.url
+    said = string if isinstance(string, str) else getattr(string, "pattern", None)
+    where = "this page" if el is el.page else "this " + el.name
+    asked = [repr(name)] * (name is not None) + ([] if string is None else ["string=%s" % (repr(said) if said else "...")]) + ["%s=%r" % kv for kv in attrs.items()]
+    reads = [(t.name, t.text) for t in el.descendants if t.name in (*_HEADS, "p", "li", "td", "th", "a", "button")]  # what one asks for by its words
+    holds = lambda words: Counter(tag for tag, text in reads if _hit(words, text))
+    names = lambda count: ", ".join(n for n, _ in count.most_common(5))
+    out = ["find(%s) found nothing." % ", ".join(asked)]
+    if said and holds(string):
+        out.append("On %s those words are in: %s." % (where, names(holds(string))))
+    elif said:
+        some = [w for w in dict.fromkeys(_gym_re.findall(r"\w{4,}", said)) if holds(w)]
+        out.append("Of those words, %s has only: %s, in: %s." % (where, ", ".join(some), names(holds(some))) if some else "%s has none of those words." % where.capitalize())
+    if any(k.rstrip("_") not in ("href", "src", "alt") for k in attrs):
+        out.append("Classes and ids are not kept: find by tag or by words.")
+    if not said and (attrs or name is not None):
+        out.append("%s has: %s." % (where.capitalize(), ", ".join("%s %d" % x for x in Counter(t.name for t in el.descendants).most_common(8)) or "nothing in it"))
+    return " ".join(out)
+
+
 def _number(x):
     """The first number in some words: "1,960 [2]" is 1960."""
     if isinstance(x, (int, float)):
@@ -1267,6 +1299,8 @@ class Tag:
                 out.append(t)
                 if limit and len(out) >= limit:
                     break
+        if not out:
+            _missed[:] = [(self, name, string, attrs)]
         return out
 
     def _later(self, tags):
@@ -1831,7 +1865,7 @@ class _NamedBrowser(_GymBrowser):
 
     def __getattr__(self, name):  # 317: the browser reads as the page it shows: site.find("Search").fill("tides")
         if name.startswith("_") or not (hasattr(Page, name) or name in _KINDS or _TAG.fullmatch(name)):
-            raise AttributeError("a browser has no %r" % name)
+            raise AttributeError("a browser has no %r; it has: find, find_all, click, fill, search, open, title, page" % name)
         return getattr(self.page, name)
 
     def go(self, url):
@@ -1886,10 +1920,17 @@ class _NamedBrowser(_GymBrowser):
     def _step(self, spec):
         got = _TOOLS.call({"browser": dict({"back": False, "forward": False, "chunks": False}, **spec)}, url=self.url)
         if spec.get("click") and not got.get("asks"):
-            raise LookupError(got.get("summary") or "no control on this page says %r" % spec["click"])
+            raise LookupError((got.get("summary") or "no control on this page says %r" % spec["click"]) + self._near(spec))
         for ask in got.pop("asks", None) or []:
             got = dict(got, **self._live(ask))
         return got
+
+    def _near(self, spec):
+        """The controls it could have been: the page's fields, or those that share a word."""
+        words, typed = set(_gym_re.findall(r"\w{4,}", _bare(spec["click"]))), spec.get("value") is not None
+        have = [(" ".join(_plain(l["text"]).split())[:40], "[ ]" in str(l["text"])) for ls in self.page._own.values() for l in ls if l.get("control") or _LINK.search(str(l.get("text")))]
+        near = list(dict.fromkeys(said for said, field in have if said and (field if typed else words & set(_gym_re.findall(r"\w{4,}", _bare(said))))))
+        return "; there are: " + "; ".join(near[:8]) if near else ""
 
     def __repr__(self):
         return "<browser %s: %s>" % (self.name, self._at or "no page yet")

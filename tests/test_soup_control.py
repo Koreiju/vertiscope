@@ -49,3 +49,14 @@ def test_a_chooser_sees_what_the_cells_do_and_never_which_is_right():
     assert [(g["cell"], g["by"]) for g in got] == [("415", ["a", "b"]), ("9", ["b"])]
     assert c._sees({"views": [[]], "did": [("press", "/a", "search")], "at": "u#x"}, "u") == "{presses search}"
     assert c._sees({"views": [["x"]], "did": [], "at": "v"}, "u") == "x {opens v}"
+
+
+@pytest.mark.skipif(not c.PAGES.exists(), reason="the frozen pages are not on this machine")
+def test_a_second_try_is_told_what_stopped_the_first_and_never_a_grade():
+    lost = c.TASKS.index(next(t for t in c.TASKS if t[2] == "the paragraph about Samuel Goudsmit"))
+    cells = ['page.find("h2", string="Goudsmit").text', '"not the answer"', "import os", 'page.find("p", string="Goudsmit").text', 'page.find_all("h2", string="Goudsmit")']
+    find, wrong, refused, good, empty = c.score_apart([(lost, [x]) for x in cells])
+    assert "NoneType" in find["error"] and 'find(\'h2\', string=\'Goudsmit\') found nothing. On this page those words are in: ' in find["hint"] and " p" in find["hint"].split("in:")[1]
+    assert not wrong["right"] and wrong["sees"] and wrong["error"] == wrong["hint"] == "" and good["error"] == ""  # a wrong answer is not said to be one
+    assert refused["error"] and not refused["sees"] and empty["error"] == "" and "found nothing" in empty["hint"]
+    assert c.AFTER["blind"](find) == "" and find["hint"] not in c.AFTER["error"](find) and find["hint"] in c.AFTER["error and why"](find)

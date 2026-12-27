@@ -9189,3 +9189,31 @@ or shows nothing is dropped, and those that do the same count as one. JEV sees e
 - **How sure JEV is says little:** right on 31 of 48 choices under 0.5, on 6 of 8 over 0.9. It cannot yet say "none of these".
 - **Cost a task:** about 6.6 s for the four replies, 0.3 s for the pick.
 - **Pressing and saving:** 17 to 20 of 48. Here they were run on a stand-in; in the app a try that presses or saves needs a dry run before it can be shown to JEV.
+
+> yes, build the second try and test it on new tasks
+
+A reply that stops or shows nothing is put in the note with what it said, the same comment stands under it again, and Mistral writes once more (`soup_control --second`); if it
+writes the same cell, it is asked again with some chance in it. Three ways: told nothing (the control), Python's error, and the error with what the library knows: which find
+found nothing, where those words do stand, which controls are close. 62 new tasks on pages no task had opened, committed (`d034dc5`) before the second try was built, run
+once; 251 of 251 right answers score, 0 of 1,506 planted wrong ones. (2026-12-27)
+
+| Second tries that come right | told nothing | the error | the error and why |
+|---|---|---|---|
+| a third of the old tasks, first version | 0 of 105 | 8 | 12 |
+| another third, final version | 5 of 107 | 3 | 3 |
+| **the new tasks, final version** | 1 of 110 | 3 | 5 |
+
+| New tasks, of 62 | first tries only | with second tries (error, or error and why) |
+|---|---|---|
+| best single way (types on, note in the four; the old tasks' best, told, gets 15) | 29 | |
+| the first reply that runs | 30 | 31 |
+| what most replies do | 33 | 34 |
+| JEV, from the cells and what they show (other option order) | 30 (33) | 31 (34) |
+| at least one reply is right | 40 | 41 |
+
+- **The second try does not pay:** one task more, for about 3 s a reply. Mistral writes the same cell again in 36 to 38 of 110 even when told the error, or keeps its wrong idea of the page.
+- **JEV's lead did not repeat:** 30 against 30 for the first reply that runs (4 won, 4 lost). Where a right reply stood among several it found 16 of 26; blind, 14. On all 251 tasks: JEV 132, what most do 121,
+  the first that runs 117. On the 128 tasks written after the first 123: 62, 64, 60.
+- **What JEV gets wrong:** it takes the reply that shows one item where all were asked for, or presses where only typing was asked. Two of its ten misses are arguable tasks (the Lewin and asparagus ones).
+- **What holds up on every set:** run several tries and drop those that stop. No single way is best on both sets, and any simple rule over four tries is as good as the best of them, or better.
+- **The limit is Mistral's cells:** on 22 of 62 none of its replies is right; tables are worst (6 of 14).

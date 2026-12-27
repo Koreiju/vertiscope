@@ -23,7 +23,9 @@ nothing is opened, pressed or written anywhere.
     python -m domvec.analytics.soup_control --check       # every right answer scores, every planted wrong one does not
     python -m domvec.analytics.soup_control --model lfm   # write (GPU), then score; also: chat
     python -m domvec.analytics.soup_control --jev
-    python -m domvec.analytics.soup_control --pick        # JEV chooses among Mistral's four replies to each task
+    python -m domvec.analytics.soup_control --model chat --earlier --more    # only the tasks not asked yet
+    python -m domvec.analytics.soup_control --second old | new               # a reply that stopped, tried once more
+    python -m domvec.analytics.soup_control --pick        # JEV chooses among Mistral's replies to each task
     python -m domvec.analytics.soup_control --report
 """
 from __future__ import annotations
@@ -674,6 +676,7 @@ class World:
     def run(self, name, code):
         """What a cell gives, does and ends at."""
         _, _, ns = self.opened(name)
+        self.f._missed.clear()
         value, printed = _run(code, ns)
         return {"views": _views(value, printed), "did": [d if d[0] != "save" else ("save", d[1], _norm(d[2])) for d in self.did], "at": self.at.get("site", "")}
 
@@ -761,8 +764,9 @@ def _score():
     print(json.dumps("ready"), flush=True)
     for i, (t, reply) in rows:
         for code in reply if isinstance(reply, list) else _cells(reply):  # right if any reading of the reply is; else the last reading says why
-            sees = key = ""  # what a reader would see of it: a chooser is shown this, never `right` or `why`
+            sees = key = hint = ""  # what a reader would see of it: a chooser is shown this, never `right` or `why`
             why, seen = unsafe(re.sub(r"(?<![\w.])open\(", "_open(", code)) or ("" if code else "nothing written"), ""
+            error = why  # what the note would say under it; from here on `why` may be a grade
             if not why:
                 try:
                     if t not in wants:
@@ -770,12 +774,14 @@ def _score():
                     got = world.run(TASKS[t][1], code)
                     seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
                     sees, key = _sees(got, OPENINGS[TASKS[t][1]][1]), hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
+                    hint = "" if sees else world.f._why()
                     why = "" if right(TASKS[t][0], got, wants[t]) else "wrong answer" if seen.strip() else "shows nothing"
                 except Exception as e:  # noqa: BLE001 -- a reply may fail in any way
                     why = "%s: %s" % (type(e).__name__, str(e)[:140])
+                    error, hint = "%s: %s" % (type(e).__name__, str(e)[:400]), world.f._why(e)
             if not why:
                 break
-        print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen, "sees": sees, "key": key}), flush=True)
+        print(json.dumps({"i": i, "right": not why, "why": why, "shows": seen, "sees": sees, "key": key, "error": error, "hint": hint}), flush=True)
 
 
 def _sees(got, opening):
@@ -798,7 +804,7 @@ def _ours(code):
     code = re.sub(r"(?m)^[ \t]*(?:from|import)[ \t]+(?:bs4|requests)\b.*$", "", code)
     code = re.sub(r"requests\.get\(([^()]*)\)(?:\.(?:text|content))?", r"\1", code)
     code = re.sub(r"\b(\w+)\.(?:text|content)(?=,\s*[\"'](?:html|lxml))", r"\1", code)
-    return re.sub(r"BeautifulSoup\(([^()]*?)(?:,\s*(?:features=)?[\"'](?:html|html\.parser|lxml|html5lib)[\"'])?\)", r"_page(\1)", code)
+    return re.sub(r"(?:\bbs4\.)?BeautifulSoup\(([^()]*?)(?:,\s*(?:features=)?[\"'](?:html|html\.parser|lxml|html5lib)[\"'])?\)", r"_page(\1)", code)
 
 
 def score_apart(rows, patience=25, workers=3):
@@ -827,7 +833,7 @@ def score_apart(rows, patience=25, workers=3):
             if not ready:
                 raise RuntimeError("the frozen pages did not load:\n" + p.stderr.read()[-800:])
             if n < len(left):
-                out[left[n][0]] = {"i": left[n][0], "right": False, "why": "did not finish", "shows": "", "sees": "", "key": ""}; n += 1
+                out[left[n][0]] = {"i": left[n][0], "right": False, "why": "did not finish", "shows": "", "sees": "", "key": "", "error": "did not finish", "hint": ""}; n += 1
             left = left[n:]
         return out
     rows = list(enumerate(rows))
@@ -891,25 +897,65 @@ def _load(file, layers, ctx=2048):
     return Llama(model_path=str(path), n_ctx=ctx, n_gpu_layers=layers, n_threads=4, verbose=False, seed=0)
 
 
-def write(role, layers, styles=("",)):
+def write(role, layers, styles=("",), among=None):
     """A model's cells: under the opening cell alone, or (a design's name) in a note that already uses that design."""
     world, llm = World(), _load(MODELS[role], layers)
     above = {s: earlier(world, s) if s else "" for s in styles}
     out = {"model": MODELS[role], "pages": hashlib.sha256(PAGES.read_bytes()).hexdigest()[:12], "arms": {}}
     for style, arm in ((s, a) for s in styles for a in ("cell", "ask")):
         rows, t0 = [], time.time()
-        for i, (_, name, comment, _) in enumerate(TASKS):
-            text = notebook(world, name, comment, above[style])
-            if arm == "cell":
-                got = llm.create_completion(text, max_tokens=200, temperature=0.0, stop=["```", "\n\n\n"])
-                reply = got["choices"][0]["text"]
-            else:
-                got = llm.create_chat_completion([{"role": "user", "content": text + "```\n\nFinish the last cell."}], max_tokens=260, temperature=0.0)
-                reply = got["choices"][0]["message"]["content"] or ""
-            rows.append({"task": i, "reply": reply, "tokens": got["usage"]["completion_tokens"]})
+        for i in range(len(TASKS)) if among is None else among:
+            rows.append({"task": i, **_reply(llm, arm, notebook(world, TASKS[i][1], TASKS[i][2], above[style]))})
         arm = " ".join(filter(None, [style and "note in " + style, arm]))
         out["arms"][arm] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
         print("%s %s: %d replies in %.0f s" % (role, arm, len(rows), time.time() - t0), flush=True)
+    llm.close()
+    return out
+
+
+def _reply(llm, arm, text, temperature=0.0):
+    if arm == "cell":
+        got = llm.create_completion(text, max_tokens=200, temperature=temperature, seed=0, stop=["```", "\n\n\n"])
+        reply = got["choices"][0]["text"]
+    else:
+        got = llm.create_chat_completion([{"role": "user", "content": text + "```\n\nFinish the last cell."}], max_tokens=260, temperature=temperature, seed=0)
+        reply = got["choices"][0]["message"]["content"] or ""
+    return {"reply": reply, "tokens": got["usage"]["completion_tokens"]}
+
+
+#: What a second try sees under the cell that stopped, as a note shows it. "blind" is the control: that it was tried, no more.
+AFTER = {"blind": lambda got: "", "error": lambda got: got["error"], "error and why": lambda got: " ".join(filter(None, [got["error"], got["hint"]]))}
+
+
+def second(role, layers, among, ways=tuple(AFTER)):
+    """Each reply that stopped or showed nothing, tried once more. The note holds the cell, what it said, and the same
+    comment again; the model is told nothing else, and nothing about right or wrong."""
+    first = json.loads((OUT / (role + ".earlier.json")).read_text(encoding="utf-8"))["arms"]
+    said = [(a, r["task"], [c for c in _cells(r["reply"]) if c] or [""]) for a in first for r in first[a]["rows"] if r["task"] in among]
+    flat = [(n, c) for n, (_, _, cells) in enumerate(said) for c in cells]
+    got = list(zip(flat, score_apart([(said[n][1], [c]) for n, c in flat])))
+    ran = {n for (n, _), g in got if g["sees"]}
+    stopped = {n: (c, dict(g, cell=c)) for (n, c), g in reversed(got) if n not in ran}  # its first reading
+    world, llm = World(), _load(MODELS[role], layers, 4096)
+    above = {s: earlier(world, s) for s in EARLIER}
+    out = {"model": MODELS[role], "arms": {}}
+    for way in ways:
+        for arm in first:
+            rows, t0, (_, _, style, how) = [], time.time(), arm.split()
+            for n in sorted(stopped):
+                if said[n][0] != arm:
+                    continue
+                (cell, g), i = stopped[n], said[n][1]
+                text = notebook(world, TASKS[i][1], TASKS[i][2], above[style])
+                cell = cell.replace("_page(", "soup(")  # the name the reader knows
+                text += "%s\n```\n%s\n\n```python\n# %s\n" % (cell, AFTER[way](g).replace("_page(", "soup("), TASKS[i][2])
+                got = _reply(llm, how, text)
+                again = cell and g["cell"] in _cells(got["reply"])
+                if again:  # the same cell once more is no second try: let it vary, in every way alike
+                    got = _reply(llm, how, text, 0.8)
+                rows.append({"task": i, "after": cell, "said": AFTER[way](g), "again": bool(again), **got})
+            out["arms"]["%s, %s" % (arm, way)] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+            print("second try, %s, %s: %d in %.0f s" % (arm, way, len(rows), time.time() - t0), flush=True)
     llm.close()
     return out
 
@@ -963,14 +1009,19 @@ def tries(replies):
     return list(out.values())
 
 
-def pick(layers, role="chat"):
-    """JEV chooses among a model's four replies to each task. Beside it: the first cell that runs (the best way of asking
+def pick(layers, role="chat", among=None, more=None):
+    """JEV chooses among a model's four replies to each task, and, with `more`, that file's second tries of one way. Beside it: the first cell that runs (the best way of asking
     first), what most replies do, and a blind choice. A pick is one cell, graded alone."""
     import random
     from .. import models
     arms = json.loads((OUT / (role + ".earlier.json")).read_text(encoding="utf-8"))["arms"]
-    order = sorted(arms, key=lambda a: -sum(r["right"] for r in arms[a]["rows"]))
-    said = {i: [(a, c) for a in order for c in _cells(arms[a]["rows"][i]["reply"]) if c] for i in range(len(TASKS))}
+    order = sorted(arms, key=lambda a: -sum(r["right"] for r in arms[a]["rows"] if r["task"] < SECOND))
+    among = range(len(TASKS)) if among is None else among
+    replies = [(a, r) for a in order for r in arms[a]["rows"]]
+    if more:
+        again = json.loads(more[0].read_text(encoding="utf-8"))["arms"]
+        replies += [(a, r) for a in order for r in again["%s, %s" % (a, more[1])]["rows"]]
+    said = {i: [(a, c) for a, r in replies if r["task"] == i for c in _cells(r["reply"]) if c] for i in among}
     each = sorted({(i, c) for i in said for _, c in said[i]})
     score = dict(zip(each, score_apart([(i, [c]) for i, c in each])))
     world, llm = World(), _load(models.ROLES["jev"]["file"], layers, 4096)
@@ -980,7 +1031,8 @@ def pick(layers, role="chat"):
         got = score.get((i, cell)) or {"right": False, "why": "nothing to pick"}
         out["arms"].setdefault(arm, {"rows": []})["rows"].append({"task": i, "reply": cell, "right": got["right"], "why": got["why"], **more})
 
-    for i, (_, name, comment, _) in enumerate(TASKS):
+    for i in among:
+        _, name, comment, _ = TASKS[i]
         have = tries([(a, c, score[i, c]) for a, c in said[i]])
         put("the first that runs", i, have[0]["cell"] if have else "", of=len(have))
         put("what most do", i, max(have, key=lambda h: len(h["by"]))["cell"] if have else "", of=len(have))
@@ -1043,9 +1095,10 @@ def report():
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    for flag in ("freeze", "check", "show", "jev", "pick", "grade", "report"):
+    for flag in ("freeze", "check", "show", "jev", "pick", "grade", "report", "more"):
         ap.add_argument("--" + flag, action="store_true")  # --grade: the control's own replies, run with the library as it is now
     ap.add_argument("--model", choices=MODELS)
+    ap.add_argument("--second", choices=("old", "new"), help="try stopped replies again: on every third task of the old ones, or on this step's own")
     ap.add_argument("--style", choices=EARLIER, help="with --check or --jev: that design's answers")
     ap.add_argument("--earlier", action="store_true", help="with --model: in a note already using each design")
     ap.add_argument("--layers", type=int, default=-1, help="layers on the GPU; all by default")
@@ -1061,12 +1114,25 @@ def main(argv=None):
         return 0 if check(a.show, a.style or "soup") else 1
     if a.model:
         file = OUT / (a.model + (".earlier" if a.earlier else "") + ".json")
-        file.write_text(json.dumps(write(a.model, a.layers, tuple(EARLIER) if a.earlier else ("",)), indent=1, ensure_ascii=False), encoding="utf-8")
+        old = json.loads(file.read_text(encoding="utf-8")) if a.more else {"arms": {}}
+        done = {r["task"] for x in old["arms"].values() for r in x["rows"]}
+        got = write(a.model, a.layers, tuple(EARLIER) if a.earlier else ("",), [i for i in range(len(TASKS)) if i not in done])
+        for arm, x in old["arms"].items():
+            got["arms"][arm] = {"rows": x["rows"] + got["arms"][arm]["rows"], "seconds": x["seconds"] + got["arms"][arm]["seconds"]}
+        file.write_text(json.dumps(got, indent=1, ensure_ascii=False), encoding="utf-8")
+        grade(file)
+    if a.second:
+        file = OUT / ("chat.second.%s.json" % a.second)
+        file.write_text(json.dumps(second("chat", a.layers, range(1, SECOND, 3) if a.second == "old" else range(SECOND, len(TASKS))), indent=1, ensure_ascii=False), encoding="utf-8")
         grade(file)
     if a.jev:
         (OUT / ("jev.json" if a.style in (None, "soup") else "jev.%s.json" % a.style)).write_text(json.dumps(jev(a.layers, a.style or "soup"), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.pick:
-        (OUT / "pick.json").write_text(json.dumps(pick(a.layers), indent=1, ensure_ascii=False), encoding="utf-8")
+        file, out = OUT / "chat.second.new.json", {}
+        for way in (None, *AFTER):  # this step's own tasks: the first tries alone, then with each kind of second try
+            got = pick(a.layers, among=range(SECOND, len(TASKS)), more=way and (file, way))
+            out.update({"%s; %s" % (way or "first tries", arm): x for arm, x in got["arms"].items()})
+        (OUT / "pick.new.json").write_text(json.dumps(dict(got, arms=out), indent=1, ensure_ascii=False), encoding="utf-8")
     if a.grade:
         for role in MODELS:
             if (OUT / (role + ".json")).exists():
