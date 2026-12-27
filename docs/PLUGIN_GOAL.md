@@ -9317,6 +9317,10 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 
 > also, when the time is right, please commit and push all our current work, and then we can return to our plan for deep research tasks to balance between ACP and deepseek, and our core topics we want to explore and get feedback for, including the way we can effectively test, measure (very special), and evaluate the unit tests and integration tests of the harness design, as well as improvements primarily informed by my own requirements, and geared towards the simplicity, minimalism, seamlessness along a singular markdown notebook and fences, and so on. [...] please outline in our readme some details on our web-specific tools from our plugin that we could make use of as a scraping and serving backend to the frontend app.
 
+> let's assess our research questions and plans first
+
+> please take a much larger perspective on our plans for our own harness coding and tasks for our research agents.
+
 ### 322 (2026-12-27): a model for each job, chained with the code tools and the helpers
 
 > We can also consider expanding our model-set and harnessing to accompany specialized models to each task as well, so the harness is sort of this chained workflow that integrates with the code-tools, as well as our snapping/IDE and various helpers themselves:
