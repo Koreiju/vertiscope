@@ -215,3 +215,15 @@ def test_where_offers_the_column_s_values_however_it_is_named(world):
     assert h.hook('table.where("%s", "%s")' % (column, first), ns) is None  # planted: a value that is not there does fire
     miss = h.hook('table.where("%s", "%s")' % (column, first + " zzz"), ns)
     assert miss is not None and h.write_in('table.where("%s", "%s")' % (column, first + " zzz"), miss, next(iter(h.few(miss, first)[0]))) == 'table.where("%s", "%s")' % (column, first)
+
+
+def test_a_comments_own_words_are_shown_where_they_stand(world):
+    """321: read from the page alone, and never a count or an answer; planted: words the page does not have say nothing."""
+    page, table, site = names(world, "zones")["page"], names(world, "medical")["table"], names(world, "s_radix")["site"]
+    assert h.said_line("open the Release History", page) == '# "Release History": in a'
+    assert h.said_line("open the Release History", page, as_code=True) == '# page.open("Release History")'
+    assert h.said_line("the heading Release History", page) == '# "Release History": in h3'  # the kind it asks for comes first
+    assert h.said("journals whose specialty is Oncology", table)["specialty"] == [("column", "Specialty")]
+    assert h.said_line("search wikipedia for tries", site, "site", True).startswith('# site.fill("Search Wikipedia", ...)')
+    for comment in ("the second paragraph", "the text about zzyzx", "how many links are there?"):
+        assert h.said_line(comment, page) == ""

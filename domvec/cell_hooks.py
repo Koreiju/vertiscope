@@ -140,6 +140,89 @@ def _content_links(page, title, own):
     return sorted(out, key=lambda w: not out[w])
 
 
+#: Words of a comment that name a kind of thing, an order or an act, and so point at no one place on a page (321).
+_PLAIN = set("""a an the and or of on in at to into for from with by as is are was were be been it its this that these those they their them there here what which who whose whom
+when where how many much does do did has have had not no all any each every some one ones two three four five six seven eight nine ten first second third last next previous other than then
+over under above below after before between about page pages site website web heading headings section sections paragraph paragraphs link links address addresses table tables row rows column
+columns cell cells list lists item items text texts word words name names named title titles picture pictures image images button buttons field fields box boxes result results number numbers
+show shows print get give find count read open go follow press click type search put write save keep note say says said mention mentions mentioned call calls called tell tells
+h1 h2 h3 h4 h5 h6 out up only own small large article articles right left after word contains""".split())
+_KINDS = ("p", "li", "a", "td", "th")
+#: What a comment calls a thing, and the elements that are one: those come first.
+_CALLED = [(r"paragraphs?|text about", ("p",)), (r"list items?", ("li",)), (r"links?|address(es)?|go to|open|follow", ("a", "button")), (r"headings?|h[1-6]", ("h1", "h2", "h3", "h4", "h5", "h6")),
+           (r"under|section", ("h1", "h2", "h3", "h4", "h5", "h6")), (r"buttons?|press|click|show|hide", ("button", "a")), (r"type|box|field", ("field",))]
+
+
+def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
+    """The comment's own words that stand on the page, longest first, and where: [(kind, its label)] with the kinds column,
+    field, button, value (label: its column), or a tag (label: "" or the whole heading). Read from the page alone."""
+    page = _page(x) if isinstance(x, (_f.Page, _f._NamedBrowser)) else None
+    table = x if getattr(x, "name", "") == "table" else None
+    if page is None and table is None:
+        return {}
+    words = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[^\s,;:?!()\"]+", comment)]
+    called = [(m.start(), k) for says, k in _CALLED for m in re.finditer(r"\b(%s)\b" % says, comment, re.I)]
+    spots = []  # (kind, label, words as they are compared)
+    if table is not None:
+        spots += [("column", c, _f._bare(c)) for c in table.columns if c]
+        heads = table.columns
+        for row in table.rows:
+            cells = [c for c in row.children if getattr(c, "name", "") in ("td", "th")]
+            spots += [("value", heads[i] if len(heads) == len(cells) else "", _f._bare(c.text)) for i, c in enumerate(cells)]
+    else:
+        site = isinstance(x, _f._NamedBrowser)
+        spots += [(d.split()[-1], w, _f._bare(w)) for field in ((True, False) if site else ()) for w, d in _labels(page, field).items() if d != "a link"]
+        for e in page.descendants:
+            if re.fullmatch(_HEAD, e.name) or e.name in _KINDS:
+                spots.append((e.name, " ".join(e.text.split())[:60] if e.name not in ("p", "li") else "", _f._bare(e.text)))
+    out: Dict[str, list] = {}
+    used: set = set()
+    for n in range(min(8, len(words)), 0, -1):
+        for i in range(len(words) - n + 1):
+            part = words[i:i + n]
+            bare = [w.lower().strip(".'") for w, _, _ in part]
+            if used & set(range(i, i + n)) or bare[0] in _PLAIN and n > 1 and bare[0] in ("a", "an", "the", "of", "in", "on", "to", "and", "or", "by", "for", "from", "with"):
+                continue
+            telling = [w for w in bare if w not in _PLAIN and (len(w) > 2 or w.isdigit() and n > 1)]
+            phrase = comment[part[0][1]:part[-1][2]].strip(".'")
+            find = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(_f._bare(phrase)))
+            whole = [s for s in spots if s[2] == _f._bare(phrase) and s[0] in ("column", "field", "button", "value")]
+            if not telling and not (n > 1 and whole):
+                continue
+            hit = whole or [s for s in spots if find.search(s[2])]
+            if not hit or n == 1 and not whole and phrase.islower() and len(hit) > max(2, min(12, (len(table.rows) if table is not None else len(spots)) / 8)):  # an everyday word, all over the page
+                continue
+            used |= set(range(i, i + n))
+            first = min(called, key=lambda c: abs(c[0] - part[0][1]), default=(0, ()))[1]  # the kind of thing named nearest to it
+            if table is not None:  # a column the comment names is where its value is looked for
+                first = tuple(p[0][1] for p in out.values() if p[0][0] == "column")
+            kinds: Dict[str, list] = {}
+            for kind, label, bare_text in sorted(hit, key=lambda s: ((s[1] if s[0] == "value" else s[0]) not in first, len(s[2]))):
+                kinds.setdefault(kind if kind != "value" else "value " + label, [kind, label])
+            most_kinds = 1 if whole or first and hit and any(k[0] in first for k in kinds.values()) else 2
+            out[phrase] = [tuple(v) for v in kinds.values()][:most_kinds]
+            if len(out) == most:
+                return out
+    return out
+
+
+def said_line(comment: str, x: Any, name: str = "page", as_code: bool = False) -> str:
+    """`said` in one comment line for each phrase: in words, or as the call that reaches it. Empty when nothing stands there."""
+    calls = {"column": lambda w, l: '%s[%s]' % (name, _quote(l)), "field": lambda w, l: "%s.fill(%s, ...)" % (name, _quote(l)), "button": lambda w, l: "%s.click(%s)" % (name, _quote(l)),
+             "value": lambda w, l: "%s.where(%s, %s)" % (name, _quote(l), _quote(w)) if l else "%s.find(\"tr\", %s)" % (name, _quote(w))}
+    told = {"column": lambda w, l: "column " + _quote(l), "field": lambda w, l: "field " + _quote(l), "button": lambda w, l: "button " + _quote(l), "value": lambda w, l: "in column " + _quote(l) if l else "in a row"}
+    goes = re.search(r"\b(open|go to|follow|click|press)\b", comment, re.I)
+    if goes:
+        calls["a"] = lambda w, l: "%s.%s(%s)" % (name, "click" if isinstance(x, _f._NamedBrowser) else "open", _quote(w))
+    out = []
+    for words, places in said(comment, x).items():
+        if as_code:
+            out.append("# " + "   ".join((calls.get(k) or (lambda w, l, k=k: '%s.find("%s", %s)' % (name, k, _quote(w))))(words, l) for k, l in places[:2]))
+        else:
+            out.append("# %s: %s" % (_quote(words), ", ".join((told.get(k) or (lambda w, l, k=k: "in " + k))(words, l) for k, l in places)))
+    return "\n".join(out)
+
+
 # -- the places where a choice exists --------------------------------------------------------------------------------------
 
 #: Every trigger: where the cursor stands, what it offers, and when it says nothing (320, 2). `offers` and `hook` follow it.

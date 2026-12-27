@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -139,6 +140,9 @@ def compact(events: list) -> list:
 
 
 def serve(cwd: str, names: list, port: int) -> None:
+    with socket.socket() as s:  # Windows lets two servers share a port, and the other one may get the calls
+        if s.connect_ex(("127.0.0.1", port)) == 0:
+            raise SystemExit("port %d is taken" % port)
     decisions: list = []
     agents = {n: Agent(n, cwd, decisions, model) for n, _, model in (x.partition("=") for x in names)}
 

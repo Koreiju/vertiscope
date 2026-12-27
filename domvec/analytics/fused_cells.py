@@ -130,12 +130,26 @@ def note(world, style):
     return out
 
 
-def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: None, style="four"):
+def line(i, comment, names, how):
+    """The line under a comment that says where its words stand (321): in words, as code, or (the control) another comment's words."""
+    name = next((k for k in ("page", "site", "table") if isinstance(names.get(k), (hooks._f.Tag, hooks._f._NamedBrowser))), None)
+    if not how or name is None or how == "wrong" and not hooks.said(comment, names[name]):
+        return ""
+    if how == "wrong":  # as long and as true of this page, but about something nobody asked
+        for j in range(i + 97, i + 97 + sc.THIRD):
+            other = sc.TASKS[j % sc.THIRD][2]
+            if not any(w.lower() in comment.lower() for w in hooks.said(other, names[name])) and (got := hooks.said_line(other, names[name], name)):
+                return got + "\n"
+        return ""
+    return "".join(l + "\n" for l in [hooks.said_line(comment, names[name], name, how == "code")] if l)
+
+
+def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: None, style="four", told=""):
     from .. import models
     world, jobs = sc.World(), []
     above = note(world, style)
     load = lambda jev: sc._load(models.ROLES["jev"]["file"], jev_layers, 4096) if jev else sc._load(sc.MODELS["chat"], layers, 3072)
-    llm, holds, out, said = load(False), False, {"model": sc.MODELS["chat"], "arms": {}}, "outline, " if outline else ""
+    llm, holds, out, said = load(False), False, {"model": sc.MODELS["chat"], "arms": {}}, ("outline, " if outline else "") + (told and told + ", ")
 
     small = []
 
@@ -156,7 +170,7 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
         if outline:
             opened = next((names[k] for k in ("page", "site", "table") if k in names and isinstance(names[k], (hooks._f.Tag, hooks._f._NamedBrowser))), None)
             shows += "\n" + hooks.outline(opened)
-        jobs.append({"task": i, "text": above + "```python\n%s\n```\n%s\n\n```python\n# %s\n" % (code, shows.rstrip(), comment), "names": names, "browser": (world.at, world.f.web._now)})
+        jobs.append({"task": i, "text": above + "```python\n%s\n```\n%s\n\n```python\n# %s\n%s" % (code, shows.rstrip(), comment, line(i, comment, names, told)), "names": names, "browser": (world.at, world.f.web._now)})
     t0 = time.time()
     first = [advance(llm, j["text"], "", its(world, j)) for j in jobs]  # the same for every way of choosing
     print("%sto the first hook: %d of %d cells stop, %.0f s" % (said, sum(c is not None for _, c in first), len(jobs), time.time() - t0), flush=True)
@@ -223,10 +237,11 @@ def styled(style, among, way):
         raise SystemExit("set DOMVEC_CELL_STYLE=%s: the scoring processes need it too" % style)
     arms = {"without": run(["none"], among, style=style)["arms"]["none"]}
     arms["with"] = run([way], among, outline=True, style=style)["arms"]["outline, " + way]
-    for r, (cell, changes) in zip(arms["with"]["rows"], snapped_cells.snapped([(r["task"], (sc._cells(r["reply"]) or [""])[0]) for r in arms["with"]["rows"]])):
-        r.update(typed=r["reply"], reply=cell, changes=changes)
     file = sc.OUT.parent / "fused_cells" / ("style.%s.json" % style)
     file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"model": sc.MODELS["chat"], "arms": arms}, indent=1, ensure_ascii=False), encoding="utf-8")  # kept before the snaps, which may fail
+    for r, (cell, changes) in zip(arms["with"]["rows"], snapped_cells.snapped([(r["task"], (sc._cells(r["reply"]) or [""])[0]) for r in arms["with"]["rows"]])):
+        r.update(typed=r["reply"], reply=cell, changes=changes)
     file.write_text(json.dumps({"model": sc.MODELS["chat"], "arms": arms}, indent=1, ensure_ascii=False), encoding="utf-8")
     sc.grade(file)
     from llama_cpp import Llama
@@ -351,6 +366,7 @@ def main(argv=None):
     ap.add_argument("--outline", action="store_true")
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
+    ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control)")
     ap.add_argument("--timing", action="store_true")
     ap.add_argument("--staging", action="store_true", help="Mistral and JEV both loaded, or swapped: seconds a choice")
     ap.add_argument("--discover", action="store_true", help="help(x) and a bare name are answered while the model writes")
@@ -377,9 +393,17 @@ def main(argv=None):
     if a.timing:
         timing()
         return 0
-    file = sc.OUT.parent / "fused_cells" / ("outline.json" if a.outline else "plain.json")
+    file = sc.OUT.parent / "fused_cells" / ("told.json" if a.told else "outline.json" if a.outline else "plain.json")
     file.parent.mkdir(parents=True, exist_ok=True)
-    run(a.ways, range(0, sc.THIRD, a.every), a.outline, save=lambda out: file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8"))
+    if a.told:
+        out = {"arms": {}}
+        for told in ["", *a.told]:
+            got = run(a.ways, range(0, sc.THIRD, a.every), True, told=told)
+            out = {**got, "arms": {**out["arms"], **got["arms"]}}
+            file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+        a.outline = True
+    else:
+        run(a.ways, range(0, sc.THIRD, a.every), a.outline, save=lambda out: file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8"))
     sc.grade(file)
     got = json.loads(file.read_text(encoding="utf-8"))["arms"]
     base = {r["task"]: r["right"] for r in got.get(("outline, " if a.outline else "") + "none", {"rows": []})["rows"]}
