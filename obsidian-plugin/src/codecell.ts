@@ -330,8 +330,13 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     u.changes.iterChanges((_fA, _tA, _fB, _tB, inserted) => {
       if (inserted.toString() === ".") typedDot = true;
     });
-    if (typedDot && fenceAt(u.state, u.state.selection.main.head)) {
-      window.setTimeout(() => { try { ac.startCompletion?.(u.view); } catch { /* ignore */ } }, 0);
+    const fc = typedDot ? fenceAt(u.state, u.state.selection.main.head) : null;
+    if (fc) {
+      window.setTimeout(async () => {
+        const got = (window as any).__domvecPlantNoGhost ? null : await offers(u.view, fc); // started from here it counts as asked for: grey text or the pop-up, never both
+        if (got || u.view.state.doc !== u.state.doc) return;
+        try { ac.startCompletion?.(u.view); } catch { /* ignore */ }
+      }, 0);
     }
   }));
 

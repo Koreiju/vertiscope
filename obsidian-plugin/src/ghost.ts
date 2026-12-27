@@ -1,6 +1,7 @@
 /**
  * Grey text ahead of the cursor in a notebook cell (PLUGIN_GOAL 320, 12): the rest of the likeliest name, and its
- * siblings at the end of the line. Tab takes it, Escape puts it away, typing on narrows it.
+ * siblings under it, as the reader drew them (`country.peru`, below it `.romania`, `.botswana`). Tab takes it, Escape
+ * puts it away, typing on narrows it.
  *
  * In trie terms: the names are the open page's own (its columns, headings, fields, links), read by the note's kernel
  * from the same list the model's hooks choose from (`cell_hooks.offers`, by way of `/code_intel` op `offers`).
@@ -11,8 +12,8 @@ import { StateEffect, StateField, type Range, type EditorState, type Extension }
 import type { FenceCursorContext } from "./fencecode";
 
 interface Offer { trigger: string; start: number; typed: string; hint: string; options: Record<string, string> }
-/** `from`: where the name being typed begins; `at`: the cursor; `end`: of its line. No names: the hint alone is shown. */
-export interface Ghost { from: number; at: number; end: number; typed: string; names: string[]; hint: string; dot: boolean }
+/** `from`: where the name being typed begins; `at`: the cursor. No names: the hint alone is shown. */
+export interface Ghost { from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean }
 
 const setGhost = StateEffect.define<Ghost | null>();
 const PAUSE = 90; // ms after a key: shorter asks for every letter of a word typed at speed
@@ -27,7 +28,7 @@ class Grey extends WidgetType {
     const el = document.createElement("span");
     el.className = this.cls;
     el.setAttribute("aria-hidden", "true");
-    // The siblings hang from a point without width, so that they never push, wrap or move a line.
+    // The siblings hang from a point without width, over the lines below, so that they never push, wrap or move a line.
     (this.cls === "domvec-ghost-more" ? el.createSpan() : el).textContent = this.text;
     return el;
   }
@@ -47,16 +48,16 @@ const field = StateField.define<Ghost | null>({
     let on = head > g.at;
     tr.changes.iterChanges((fA) => { if (fA !== g.at) on = false; });
     const typed = tr.state.sliceDoc(g.from, head), names = on ? narrowed(g.names, typed) : [];
-    return names.length ? { ...g, at: head, end: tr.state.doc.lineAt(head).to, typed, names } : null;
+    return names.length ? { ...g, at: head, typed, names } : null;
   },
   provide: (f) => EditorView.decorations.from(f, (g): DecorationSet => {
     if (!g) return Decoration.none;
     const rest = (g.names[0] || "").slice(g.typed.length), out: Range<Decoration>[] = [];
     if (rest) out.push(Decoration.widget({ widget: new Grey(clip(rest, 48), "domvec-ghost"), side: 1 }).range(g.at));
     const more = g.names.slice(1, 5).map((n) => (g.dot ? "." : "") + clip(n, 28));
-    const said = [more.length ? "/ " + more.join(" / ") : "", g.hint].filter(Boolean).join("   ");
-    if (said) out.push(Decoration.widget({ widget: new Grey(said, "domvec-ghost-more"), side: 2 }).range(g.end));
-    return Decoration.set(out);
+    if (g.hint) more.push("(" + g.hint + ")");
+    if (more.length) out.push(Decoration.widget({ widget: new Grey(more.join("\n"), "domvec-ghost-more"), side: -1 }).range(g.from - (g.dot ? 1 : 0)));
+    return Decoration.set(out, true);
   }),
 });
 
@@ -107,7 +108,7 @@ export function ghostExtension(ask: (view: EditorView, fc: FenceCursorContext) =
       const names = narrowed(Object.keys(got.options), got.typed);
       if (!names.length && (got.typed || !got.hint)) return;
       ghostStats.shown++;
-      view.dispatch({ effects: setGhost.of({ from: head - got.typed.length, at: head, end: state.doc.lineAt(head).to, typed: got.typed, names, hint: got.hint, dot: got.trigger === "after a dot" }) });
+      view.dispatch({ effects: setGhost.of({ from: head - got.typed.length, at: head, typed: got.typed, names, hint: got.hint, dot: got.trigger === "after a dot" }) });
     }, PAUSE));
   })];
 }

@@ -478,12 +478,15 @@ button.domvec-fence-more-toggle:hover {
   position: relative;
   display: inline-block;
   width: 0;
-  height: 1em;
 }
 .domvec-ghost-more > span {
   position: absolute;
-  left: 1.5ch;
-  white-space: nowrap;
+  top: 0.35em;
+  left: 0;
+  z-index: 5;
+  padding-right: 1ch;
+  white-space: pre;
+  background: var(--code-background);
 }
 .domvec-code-diag-err {
   text-decoration: wavy underline var(--text-error);

@@ -17800,6 +17800,7 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const P = app.plugins.plugins["domvec-bridge"];
           window.__domvecPlantPlainCodeCell = ${planted};
+          window.__domvecPlantNoAutosave = true; // it types into a real source file: on 2026-12-27 that was saved, and no kernel could start
           for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
           try {
             const view = await P.openCode("code://repo/trie.py");
@@ -17847,6 +17848,7 @@ export function makeChecks(env) {
           } finally {
             window.__domvecPlantPlainCodeCell = false;
             for (const l of app.workspace.getLeavesOfType("domvec-code-view")) l.detach();
+            window.__domvecPlantNoAutosave = false;
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
@@ -24190,7 +24192,7 @@ export function makeChecks(env) {
         const host = document.body.createDiv(); host.style.cssText = "position:fixed;left:-3000px;top:0;width:400px;height:300px";
         const note = app.vault.getMarkdownFiles()[0];
         const opens = async () => {
-          ws.updateOptions();
+          try { ws.updateOptions(); } catch {} // with a note open in a tab, the planted conflict throws here already
           const leaf = new Leaf(app); host.appendChild(leaf.containerEl);
           try { await leaf.setViewState({ type: "markdown", state: { file: note.path, mode: "source" } }); } catch {}
           await sleep(120);
@@ -24567,7 +24569,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-518",
-      asks: "grey text ahead of the cursor in a notebook cell (320, 12), on the 2D card AND a tab: after `rows = page.table.country.` the first value stands in grey with its siblings behind it, from the note's own kernel; typing on narrows it in place, Tab takes it, Escape puts it away, no line moves when it comes, no pop-up beside it, no numbers in the gutter; planted __domvecPlantNoGhost: no grey text, and Tab indents",
+      asks: "grey text ahead of the cursor in a notebook cell (320, 12), on the 2D card AND a tab: after `rows = page.table.country.` the first value stands in grey with its siblings under it, from the note's own kernel; typing on narrows it in place, Tab takes it, Escape puts it away, no line moves when it comes, no pop-up beside it, no numbers in the gutter; planted __domvecPlantNoGhost: no grey text, and the pop-up is back",
       async run() {
         const arm = (planted, surface) => env.evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -24581,11 +24583,14 @@ export function makeChecks(env) {
             const ran = await pl.sidecar.runCell(path, "page = soup('" + path + "')");
             out.ran = ran && (ran.error || true);
             let root = null;
-            if ("${surface}" === "plane") { await desk.open(f); await sleep(900); root = desk.panelOf(path)?.card; }
-            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(900); root = leaf.view.containerEl; }
+            if ("${surface}" === "plane") { const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]; app.workspace.setActiveLeaf(g, { focus: true }); await sleep(600);
+              await desk.open(f); await sleep(900); root = desk.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); app.workspace.setActiveLeaf(leaf, { focus: true }); await sleep(900); root = leaf.view.containerEl; }
             const view = "${surface}" === "plane" ? desk.viewOf(path) : leaf.view, cm = view.editor.cm, G = window.__domvecGhost;
             const line = view.editor.getValue().split(NL).findIndex((l) => l === "x = 1");
-            const type = async (s) => { for (const ch of s) { document.execCommand("insertText", false, ch); await sleep(25); } };
+            const type = async (s) => { for (const ch of s) {
+              if (!cm.contentDOM.contains(document.activeElement)) throw new Error("the cursor is not in this check's note"); // 2026-12-27: it typed into the reader's open note
+              document.execCommand("insertText", false, ch); await sleep(25); } };
             const key = (k) => cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
             const now = () => ({ grey: root.querySelector(".domvec-ghost")?.textContent || "", more: root.querySelector(".domvec-ghost-more")?.textContent || "" });
             const text = () => view.editor.getLine(line);
@@ -24612,9 +24617,9 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         const ev = {};
         for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
-        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !c.error && c.after_dot.grey === "peru" && /[.]romania [/] [.]botswana/.test(c.after_dot.more) && !c.moved && !c.popup && !c.gutter_numbers
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !c.error && c.after_dot.grey === "peru" && c.after_dot.more.split(String.fromCharCode(10)).join(" ") === ".romania .botswana" && !c.moved && !c.popup && !c.gutter_numbers
           && c.narrowed.grey === "mania" && c.taken === "rows = page.table.country.romania" && !c.after_tab.grey && c.second.grey && !c.after_escape.grey && c.after_escape.text === "rows = page.table." && c.still_open
-          && !p.error && !p.after_dot.grey && !/romania/.test(p.taken); };
+          && !p.error && !p.after_dot.grey && !p.second.grey && p.popup > 0; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
       },
     },

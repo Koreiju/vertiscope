@@ -515,11 +515,11 @@ class KernelPool:
 
     # -- execution --------------------------------------------------------
     def peek(self, note: str, code: str, timeout: float = 1.5) -> Optional[dict]:
-        """Ask a note's kernel something while the reader types (320, 12): never starts one, never waits behind a running
-        cell, leaves the cell count alone, and one that takes too long is given up without losing the note's state."""
+        """Ask a note's kernel something while the reader types (320, 12): never starts one, waits 0.3 s at most (behind
+        a short question of the app's own, not behind a cell), leaves the cell count alone, and one that takes too long is given up without losing the note's state."""
         with self._guard:
             kernel = self._kernels.get(note)
-        if kernel is None or not kernel.alive or not hasattr(kernel, "kc") or not kernel.lock.acquire(blocking=False):
+        if kernel is None or not kernel.alive or not hasattr(kernel, "kc") or not kernel.lock.acquire(timeout=0.3):
             return None
         used = kernel.last_used, kernel.executions
         try:
