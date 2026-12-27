@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import json
 import pathlib
 import re
 import threading
@@ -431,6 +432,24 @@ def live_arguments(before: str, labels: Any) -> Optional[List[Dict[str, Any]]]:
     return sorted(out, key=lambda r: not r["label"].lower().startswith(typed.lower()))
 
 
+def offers(cells: List[str], cell_index: int, line: int, col: int, kernel_pool: Any, note: str) -> Optional[Dict[str, Any]]:
+    """320, 12: what may stand at the cursor, from the note's own objects as they are now: the list the model's hooks choose
+    from (`cell_hooks.offers`). None when nothing is offered, the note has no kernel, or a cell is running in it."""
+    if PLANT_NO_CODE_INTEL[0] or kernel_pool is None or not note or not 0 <= cell_index < len(cells):
+        return None
+    rows = cells[cell_index].replace("\r\n", "\n").split("\n")
+    if not 0 < line <= len(rows):
+        return None
+    before = "\n".join(rows[:line - 1] + [rows[line - 1][:col]])
+    if not re.search(r"\.\w*$|[\"'][^\"']*$", before):  # neither after a dot nor in a string: not worth asking
+        return None
+    got = kernel_pool.peek(note, "import json as _dj, domvec.cell_hooks as _dh\nprint('__DOMVEC_OFFERS__' + _dj.dumps(_dh.offers(%r, globals())))" % before)
+    for ln in ((got or {}).get("stdout") or "").splitlines():
+        if ln.startswith("__DOMVEC_OFFERS__"):
+            return json.loads(ln[len("__DOMVEC_OFFERS__"):])
+    return None
+
+
 def signature(cells: List[str], cell_index: int = 0, line: int = 1, col: int = 0) -> List[Dict[str, Any]]:
     if PLANT_NO_CODE_INTEL[0] or not cells:
         return []
@@ -628,6 +647,8 @@ def handle(
                 external_defs=ext_defs,
             )
         }
+    if op == "offers":
+        return {"offers": offers(cells, cell_index, line, col, kernel_pool, note)}
     if op == "signature":
         return {"signatures": signature(cells, cell_index, line, col)}
     if op == "hover":

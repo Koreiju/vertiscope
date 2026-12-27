@@ -376,7 +376,7 @@ class _JupyterKernel:
         except Exception:                       # noqa: BLE001
             self.kill()
 
-    def run(self, code: str, timeout: float) -> dict:
+    def run(self, code: str, timeout: float, history: bool = True) -> dict:
         if not self.alive:
             raise KernelError("kernel exited")
         import queue
@@ -386,7 +386,7 @@ class _JupyterKernel:
                 self._iq.get_nowait()
             except queue.Empty:
                 break
-        msg_id = self.kc.execute(code, store_history=True, allow_stdin=False)
+        msg_id = self.kc.execute(code, store_history=history, allow_stdin=False)
         out, err, value, error = [], [], None, None
         shown = []                              # (is it markdown, words), in the order they came
         try:
@@ -514,6 +514,26 @@ class KernelPool:
         return True
 
     # -- execution --------------------------------------------------------
+    def peek(self, note: str, code: str, timeout: float = 1.5) -> Optional[dict]:
+        """Ask a note's kernel something while the reader types (320, 12): never starts one, never waits behind a running
+        cell, leaves the cell count alone, and one that takes too long is given up without losing the note's state."""
+        with self._guard:
+            kernel = self._kernels.get(note)
+        if kernel is None or not kernel.alive or not hasattr(kernel, "kc") or not kernel.lock.acquire(blocking=False):
+            return None
+        used = kernel.last_used, kernel.executions
+        try:
+            return kernel.run(code, timeout, history=False)
+        except (TimeoutError, KernelError):
+            try:
+                kernel.run("0", 5, history=False)  # takes up the interrupt, so that the reader's next cell does not
+            except (TimeoutError, KernelError):
+                pass
+            return None
+        finally:
+            kernel.last_used, kernel.executions = used
+            kernel.lock.release()
+
     def run(self, note: str, code: str) -> dict:
         """Run `code` in `note`'s kernel, starting or replacing it as needed."""
         evicted = None

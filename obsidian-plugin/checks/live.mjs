@@ -24566,6 +24566,59 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "G-518",
+      asks: "grey text ahead of the cursor in a notebook cell (320, 12), on the 2D card AND a tab: after `rows = page.table.country.` the first value stands in grey with its siblings behind it, from the note's own kernel; typing on narrows it in place, Tab takes it, Escape puts it away, no line moves when it comes, no pop-up beside it, no numbers in the gutter; planted __domvecPlantNoGhost: no grey text, and Tab indents",
+      async run() {
+        const arm = (planted, surface) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), desk = window.__domvecPlane, pl = app.plugins.getPlugin("domvec-bridge");
+          window.__domvecPlantNoGhost = ${planted};
+          const path = "domvec-checks/g518 ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const table = ["| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |", "| Botswana | 69 |"].join(NL);
+          const f = await app.vault.create(path, "# seats" + NL + NL + table + NL + NL + F + "python" + NL + "page = soup('" + path + "')" + NL + F + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
+          let leaf = null; const out = { surface: "${surface}" };
+          try {
+            const ran = await pl.sidecar.runCell(path, "page = soup('" + path + "')");
+            out.ran = ran && (ran.error || true);
+            let root = null;
+            if ("${surface}" === "plane") { await desk.open(f); await sleep(900); root = desk.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); await sleep(900); root = leaf.view.containerEl; }
+            const view = "${surface}" === "plane" ? desk.viewOf(path) : leaf.view, cm = view.editor.cm, G = window.__domvecGhost;
+            const line = view.editor.getValue().split(NL).findIndex((l) => l === "x = 1");
+            const type = async (s) => { for (const ch of s) { document.execCommand("insertText", false, ch); await sleep(25); } };
+            const key = (k) => cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
+            const now = () => ({ grey: root.querySelector(".domvec-ghost")?.textContent || "", more: root.querySelector(".domvec-ghost-more")?.textContent || "" });
+            const text = () => view.editor.getLine(line);
+            const until = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await sleep(50); };
+            view.editor.focus(); view.editor.setSelection({ line, ch: 0 }, { line, ch: 5 }); await sleep(100);
+            await type("rows = page.table.country.");
+            const tops = () => Array.from(root.querySelectorAll(".cm-line")).map((l) => Math.round(l.getBoundingClientRect().top * 10) / 10);
+            const before = tops(); await until(() => now().grey); await sleep(100);
+            out.after_dot = now(); out.moved = JSON.stringify(before) !== JSON.stringify(tops());
+            out.ms = G.last_ms; out.popup = document.querySelectorAll(".cm-tooltip-autocomplete").length;
+            out.gutter_numbers = root.querySelectorAll(".cm-lineNumbers .cm-gutterElement").length;
+            window.__domvecShot = ${planted} ? null : "${surface}"; await sleep(${planted} ? 0 : 1200);
+            await type("ro"); await sleep(60); out.narrowed = now();
+            key("Tab"); await sleep(120); out.taken = text(); out.after_tab = now();
+            view.editor.setSelection({ line, ch: 0 }, { line, ch: text().length }); await type("rows = page.table."); await until(() => now().grey); out.second = now();
+            key("Escape"); await sleep(400); out.after_escape = { ...now(), text: text() };
+            out.still_open = "${surface}" === "plane" ? !!desk.panelOf(path) : !!leaf.view.file;
+          } catch (e) { out.error = String(e && e.stack || e).slice(0, 300); } finally {
+            window.__domvecPlantNoGhost = false; window.__domvecShot = null;
+            try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
+            await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+          return out;
+        })()`, { timeout: 60000 });
+        const ev = {};
+        for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !c.error && c.after_dot.grey === "peru" && /[.]romania [/] [.]botswana/.test(c.after_dot.more) && !c.moved && !c.popup && !c.gutter_numbers
+          && c.narrowed.grey === "mania" && c.taken === "rows = page.table.country.romania" && !c.after_tab.grey && c.second.grey && !c.after_escape.grey && c.after_escape.text === "rows = page.table." && c.still_open
+          && !p.error && !p.after_dot.grey && !/romania/.test(p.taken); };
+        return { pass: ok("plane") && ok("tab"), evidence: ev };
+      },
+    },
+    {
       id: "B-235a",
       asks: "a page that reloads itself when its viewport resizes (richardmille.com under our desktop-width zoom) settles: after the guard trips, no self-reloads in the next 4 s (235 a: 'reloading is still happening'); planted no-reload-guard it keeps reloading",
       async run() {

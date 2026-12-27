@@ -32,7 +32,7 @@ export class Sidecar {
   async codeIntel(body: {
     /** The page of the browser a call names (`doaj.click("`). */
     page?: string;
-    op: "complete" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
+    op: "complete" | "offers" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
     cells?: string[];
     code?: string;
     cell_index?: number;

@@ -12,6 +12,7 @@
  * native.
  */
 import { notebookBrowsers } from "./nbbrowser";
+import { dropGhost, ghostAt, ghostExtension, takeGhost } from "./ghost";
 import {
   Decoration, EditorView, ViewPlugin, keymap, lineNumbers,
   highlightActiveLine, highlightActiveLineGutter,
@@ -34,7 +35,7 @@ export interface CodeCellHost {
   codeIntel?: (body: {
     /** The page of the browser a call names (`doaj.click("`). */
     page?: string;
-    op: "complete" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
+    op: "complete" | "offers" | "signature" | "hover" | "goto" | "diagnostics" | "references" | "rename" | "graph_rag" | "notebook_tools" | "toolspace";
     cells?: string[];
     code?: string;
     cell_index?: number;
@@ -263,7 +264,19 @@ async function buildCompletions(
 export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
   const R: any = require;
   const ac = R("@codemirror/autocomplete");
-  const out: Extension[] = [fenceDiagField];
+  // 320, 12: grey text from the note's own objects. One ask serves it and the pop-up, which stays shut where grey text stands.
+  let asked = { key: "", got: Promise.resolve(null as any) };
+  const offers = (view: EditorView | undefined, fc: FenceCursorContext): Promise<any> => {
+    const note = view && host.noteOfView ? host.noteOfView(view) : "";
+    if (!note || !host.codeIntel || !fc.isPython) return Promise.resolve(null);
+    const key = `${note}\n${fc.pyCellIndex}\n${fc.cellLine}\n${fc.col}\n${fc.fence.body}`;
+    if (asked.key !== key) {
+      asked = { key, got: host.codeIntel({ op: "offers", cells: fc.pyCells, cell_index: fc.pyCellIndex, line: fc.cellLine, col: fc.col, note }).then((r) => r?.offers ?? null, () => null) };
+      void asked.got.then(() => window.setTimeout(() => { if (asked.key === key) asked.key = ""; }, 500)); // a cell run since may have changed the answer
+    }
+    return asked.got;
+  };
+  const out: Extension[] = [fenceDiagField, ghostExtension(offers, fenceAt)];
 
   // 1. Fence-scoped auto-suggest (Jedi + kernel stubs + CPG + cell symbols).
   const fenceCompletionSource = async (ctx: any) => {
@@ -271,6 +284,10 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     if (!fc) return null;
     const lineObj = ctx.state.doc.lineAt(ctx.pos);
     const beforeLine = lineObj.text.slice(0, ctx.pos - lineObj.from);
+    if (!ctx.explicit && /\.\w*$|["'][^"']*$/.test(beforeLine) && !(window as any).__domvecPlantNoGhost) {
+      const got = await offers(ctx.view, fc);
+      if (got && (Object.keys(got.options).length || got.hint)) return null; // Ctrl-Space still opens the whole list
+    }
     // G-512: inside `browser.click("` the options are the open page's own labels, asked afresh each time.
     // A browser by name (`doaj.click("`, 312 e) offers its own page's.
     const act = fc.isPython && host.codeIntel ? beforeLine.match(/\b([A-Za-z_]\w*)\.(?:click|fill)\(\s*(["'])((?:(?!\2).)*)$/) : null;
@@ -524,6 +541,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
       key: "Tab",
       run: (view: EditorView) => {
         if (ac.completionStatus?.(view.state) === "active" && ac.acceptCompletion?.(view)) return true;
+        if (takeGhost(view)) return true;
         const sel = view.state.selection.main;
         const fc = fenceAt(view.state, sel.head);
         if (!fc) return false;
@@ -545,6 +563,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
         return true;
       },
     },
+    { key: "Escape", run: (view: EditorView) => !!ghostAt(view.state) && dropGhost(view) },
     {
       key: "Shift-Tab",
       run: (view: EditorView) => {
