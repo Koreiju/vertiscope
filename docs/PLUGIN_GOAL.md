@@ -9294,3 +9294,9 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 > 16. cool idea, also similar to what I was thinking
 >
 > We can test these independently, but we should still build a fused and unified harness (autoregression, hooks/choices+jev, snapping, and syntax/tool design). we can do independent unit and integration tests with each idea as well.
+
+> is the plan to build in small increments progressively at each step until the feedback is fully covered? If so, I'll get you to generate a 4000-character '/goal' prompt that will see you attend to each and every point in my feedback and the general design restructuring.
+
+(2026-12-27; the 13-item /goal that came of it was accepted the same day.)
+
+> I'm sure there are smaller JEV quantized models that fit with mistral 2B. Otherwise, we would pay more careful attention to staging on model's parameters immediately after another's so that switching back and forth can still happen in real-time
