@@ -211,6 +211,92 @@ TASKS = [
     ("save", "regions", "keep this table's rows in research/regions.md", 'rows = [[cell.text for cell in row.find_all("td")] for row in table.find_all("tr")[1:]]\nego.note("research/regions.md", "Regions", rows=rows)'),
 ]
 
+#: The first tasks shaped the library: what models wrote for them was looked at, and their guesses accepted. These came
+#: after, on pages no task had opened, written before the library was changed and before any model saw them.
+FIRST = len(TASKS)
+ARXIV, IONS = "https://arxiv.org/abs/2406.17465", "https://noetic.org/blog/google-deepmind-visits-ions/"
+OA, BAKING = "https://guides.douglascollege.ca/openaccess/journals", "https://www.olivemagazine.com/recipes/collection/best-ever-christmas-baking-recipes/"
+OPENINGS.update({
+    "prl": ("page", W + "Physical_Review_Letters"), "science": ("page", W + "Science_(journal)"), "reports": ("page", W + "Scientific_Reports"),
+    "icml": ("page", W + "International_Conference_on_Machine_Learning"), "stats": ("page", W + "List_of_statistics_journals"),
+    "tools": ("page", ARXIV), "oa": ("page", OA), "iana": ("page", IANA + "about"), "baking": ("page", BAKING), "ions": ("page", IONS),
+    "tenbooks": ("page", "https://bestwriting.com/best-philosophy-books"), "proto": ("page", "https://biosector01.com/wiki/Protodermis"),
+    "tests": ("table", IANA + "domains/reserved", 0), "arpa": ("table", IANA + "domains/arpa", 0),
+    "venues": ("table", W + "International_Conference_on_Machine_Learning", 4), "prlranks": ("table", W + "Physical_Review_Letters", 1),
+    "scibox": ("table", W + "Science_(journal)", 0), "codes": ("results", "sparse autoencoders interpretability"),
+    "s_prl": ("site", W + "Physical_Review_Letters"), "s_science": ("site", W + "Science_(journal)"), "s_ions": ("site", IONS), "s_oa": ("site", OA),
+    "s_baking": ("site", BAKING), "s_proto": ("site", "https://biosector01.com/wiki/Protodermis"), "s_iana": ("site", IANA + "about"),
+    "s_hf": ("site", "https://huggingface.co/papers/2310.07554"), "s_tools": ("site", ARXIV), "s_living": ("site", "https://www.canadianliving.com/"),
+})
+TASKS += [
+    ("read", "prl", "list the h2 headings", '[h.text for h in page.find_all("h2")]'),
+    ("read", "prl", "the paragraph about Samuel Goudsmit", 'page.find("p", string="Goudsmit").text'),
+    ("read", "prl", "every link with Review in its text", 'page.find_all("a", string="Review")'),
+    ("read", "science", "the first paragraph that mentions Koshland", 'page.find("p", string="Koshland").text'),
+    ("read", "science", "how many paragraphs mention Cattell?", 'len(page.find_all("p", string="Cattell"))'),
+    ("read", "reports", "the paragraph about a homeopathic treatment", 'page.find("p", string="homeopathic").text'),
+    ("read", "reports", "what does it say about Donald Trump?", 'page.find("p", string="Donald Trump").text'),
+    ("read", "tools", "the address of the View PDF link", 'page.find("a", string="View PDF")["href"]'),
+    ("read", "tools", "the heading that starts with Title", 'page.find("h1", string="Title").text'),
+    ("read", "oa", "the paragraph about predatory publishers", 'page.find("p", string="Predatory").text'),
+    ("read", "oa", "how many links are there?", 'len(page.find_all("a"))'),
+    ("read", "iana", "the paragraph that has the word decentralized", 'page.find("p", string="decentralized").text'),
+    ("read", "baking", "all the recipe names, they are h3", '[h.text for h in page.find_all("h3")]'),
+    ("read", "baking", "the h3 headings with ginger in them", '[h.text for h in page.find_all("h3", string="ginger")]'),
+    ("read", "tenbooks", "the heading about Kant", 'page.find("h3", string="Kant").text'),
+    ("read", "tenbooks", "the paragraph that quotes Wittgenstein", 'page.find("p", string="Wittgenstein").text'),
+    ("read", "ions", "the email address on this page", 'page.find("a", string="@").text'),
+    ("read", "stats", "list items that say Bayesian", '[li.text for li in page.find_all("li", string="Bayesian")]'),
+    ("read", "proto", "the first paragraph about Metru Nui", 'page.find("p", string="Metru Nui").text'),
+    ("table", "tests", "the languages in this table", '[row.find_all("td")[2].text for row in table.find_all("tr")[1:]]'),
+    ("table", "tests", "the A-label of the Korean domain", ROWS + '    if cells[2].text == "Korean":\n        print(cells[1].text)'),
+    ("table", "tests", "domains whose script is Arabic", ROWS + '    if cells[3].text == "Arabic":\n        print(cells[0].text)'),
+    ("table", "tests", "how many domains are listed?", 'len(table.find_all("tr")) - 1'),
+    ("table", "arpa", "which RFC is home.arpa from?", ROWS + '    if cells[0].text == "home.arpa":\n        print(cells[1].text)'),
+    ("table", "arpa", "all the domains that refer to RFC 5855", ROWS + '    if "RFC 5855" in cells[1].text:\n        print(cells[0].text)'),
+    ("table", "arpa", "the first five domains", '[row.find_all("td")[0].text for row in table.find_all("tr")[1:6]]'),
+    ("table", "arpa", "the last domain in the table", 'table.find_all("tr")[-1].find_all("td")[0].text'),
+    ("table", "venues", "where was it held in 2015?", ROWS + '    if cells[0].text == "2015":\n        print(cells[1].text)'),
+    ("table", "venues", "the years it was in Canada", ROWS + '    if "Canada" in cells[2].text:\n        print(cells[0].text)'),
+    ("table", "venues", "the first five locations", '[row.find_all("td")[1].text for row in table.find_all("tr")[1:6]]'),
+    ("table", "venues", "the acceptance rate in 2024", ROWS + '    if cells[0].text == "2024":\n        print(cells[5].text)'),
+    ("table", "prlranks", "the source with the highest percentile", 'max(table.find_all("tr")[1:], key=lambda row: float(row.find_all("td")[3].text)).find_all("td")[0].text'),
+    ("table", "scibox", "the impact factor", 'table.find("tr", string="Impact factor").find_all(["th", "td"])[-1].text'),
+    ("table", "scibox", "who edits it?", 'table.find("tr", string="Edited by").find_all(["th", "td"])[-1].text'),
+    ("part", "prl", "the first paragraph under Scope", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Scope")\nparts[at + 1].text'),
+    ("part", "reports", "the paragraph right after the heading Reviewing policy", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Reviewing policy")\nparts[at + 1].text'),
+    ("part", "science", "the first paragraph under the heading Availability", 'parts = page.find_all(["h2", "p"])\nat = [p.text for p in parts].index("Availability")\nparts[at + 1].text'),
+    ("part", "iana", "the second paragraph", 'page.find_all("p")[1].text'),
+    ("part", "baking", "the heading that comes after Classic stollen", 'heads = [h.text for h in page.find_all("h3")]\nheads[heads.index("Classic stollen") + 1]'),
+    ("part", "tenbooks", "the last h3 heading", 'page.find_all("h3")[-1].text'),
+    ("chain", "prl", "open the link Science and list its h2 headings", '[h.text for h in soup(page.find("a", string="^Science$")).find_all("h2")]'),
+    ("chain", "reports", "go to the Nature Communications article and show its title", 'soup(page.find("a", string="^Nature Communications$")).title'),
+    ("chain", "science", "open Science Advances and get the publisher from its first table", 'other = soup(page.find("a", string="^Science Advances"))\nother.find("table").find("tr", string="Publisher").find_all(["th", "td"])[-1].text'),
+    ("chain", "iana", "follow .ARPA Registry and count the rows of its first table", 'len(soup(page.find("a", string="ARPA Registry")).find("table").find_all("tr")) - 1'),
+    ("chain", "codes", "titles of the first three results", '[r.find("h2").text for r in found[:3]]'),
+    ("chain", "codes", "the addresses of the results that are on arxiv.org", '[r["href"] for r in found if "arxiv.org" in r["href"]]'),
+    ("chain", "icml", "open the page of the International Conference on Learning Representations and show its title", 'soup(page.find("a", string="^International Conference on Learning Representations")).title'),
+    ("act", "s_prl", "search Wikipedia for quantum entanglement", 'site.fill("Search Wikipedia", "quantum entanglement")\nsite.click("Search")'),
+    ("act", "s_prl", "hide the tools", 'site.click("Hide Tools")'),
+    ("act", "s_science", "go to the article Academic journal", 'site.click("Academic journal")'),
+    ("act", "s_ions", "type Ada in the first name box", 'site.fill("First name", "Ada")'),
+    ("act", "s_ions", "deny the cookies", 'site.click("Deny")'),
+    ("act", "s_ions", "type meditation in the site search", 'site.fill("Start typing to search the site", "meditation")'),
+    ("act", "s_oa", "search this guide for repositories", 'site.fill("Search this Guide", "repositories")\nsite.click("Search")'),
+    ("act", "s_oa", "go to the OA Books page", 'site.click("OA Books")'),
+    ("act", "s_baking", "close the ad banner", 'site.click("Dismiss ad banner")'),
+    ("act", "s_baking", "type stollen in the box Recipes, restaurants and more", 'site.fill("Recipes, restaurants and more", "stollen")'),
+    ("act", "s_proto", "type Toa in the search box", 'site.fill("Search BIONICLEsector01", "Toa")'),
+    ("act", "s_iana", "open the Time Zone Database", 'site.click("Time Zone Database")'),
+    ("act", "s_hf", "open the copy menu", 'site.click("Open copy menu")'),
+    ("act", "s_tools", "dismiss the announcement", 'site.click("Dismiss announcement")'),
+    ("act", "s_living", "show the Recipes submenu", 'site.click("Show the Recipes submenu")'),
+    ("act", "s_iana", "go to Number Resources and show the h2 headings of that page", 'site.click("Number Resources")\n[h.text for h in site.page.find_all("h2")]'),
+    ("save", "arpa", "save the domain names in research/arpa.md", 'names = [row.find_all("td")[0].text for row in table.find_all("tr")[1:]]\nego.note("research/arpa.md", "Domains", names=names)'),
+    ("save", "stats", "save the h2 headings in research/statistics.md", 'ego.note("research/statistics.md", "Statistics", headings=[h.text for h in page.find_all("h2")])'),
+    ("save", "tests", "keep this table's rows in research/test domains.md", 'rows = [[cell.text for cell in row.find_all("td")] for row in table.find_all("tr")[1:]]\nego.note("research/test domains.md", "Test domains", rows=rows)'),
+]
+
 #: The same answers in the four designs built on the control (317): columns and rows by name, `section`, `open`, the
 #: browser read as its page. By comment; a task not here is answered the same way in both.
 FOUR = {
@@ -280,16 +366,55 @@ FOUR = {
     "go to the article Trie, then search from there for hash table": 'site.open("Trie")\nsite.search("hash table")',
     "save the names of the top 5 as a note, research/top five.md": 'ego.note("research/top five.md", "Top five", names=[name.text for name in table["Publication"][:5]])',
     "keep this table's rows in research/regions.md": 'ego.note("research/regions.md", "Regions", rows=[[cell.text for cell in row] for row in table.rows])',
+    # the later tasks
+    "the languages in this table": 'table["Language"]',
+    "the A-label of the Korean domain": 'table["Korean"]["Domain (A-label)"]',
+    "domains whose script is Arabic": '[row["Domain"] for row in table.rows if row["Script"] == "Arabic"]',
+    "how many domains are listed?": 'len(table.rows)',
+    "which RFC is home.arpa from?": 'table["home.arpa"]',
+    "all the domains that refer to RFC 5855": '[row["Domain"] for row in table.rows if "RFC 5855" in row["Usage / Reference"]]',
+    "the first five domains": 'table["Domain"][:5]',
+    "the last domain in the table": 'table["Domain"][-1]',
+    "where was it held in 2015?": 'table["2015"]["Location"]',
+    "the years it was in Canada": '[row["Year"] for row in table.rows if "Canada" in row["Country"]]',
+    "the first five locations": 'table["Location"][:5]',
+    "the acceptance rate in 2024": 'table["2024"]["Acceptance rate"]',
+    "the source with the highest percentile": 'max(table.rows, key=lambda row: row["Percentile"])["Source"]',
+    "the impact factor": 'table["Impact factor"]',
+    "who edits it?": 'table["Edited by"]',
+    "the first paragraph under Scope": 'page.section("Scope").find("p")',
+    "the paragraph right after the heading Reviewing policy": 'page.section("Reviewing policy").find("p")',
+    "the first paragraph under the heading Availability": 'page.section("Availability").find("p")',
+    "the heading that comes after Classic stollen": 'page.find("h3", "Classic stollen").find_next("h3")',
+    "open the link Science and list its h2 headings": 'page.open("Science").find_all("h2")',
+    "go to the Nature Communications article and show its title": 'page.open("Nature Communications").title',
+    "open Science Advances and get the publisher from its first table": 'page.open("Science Advances").find("table")["Publisher"]',
+    "follow .ARPA Registry and count the rows of its first table": 'len(page.open(".ARPA Registry").find("table").rows)',
+    "open the page of the International Conference on Learning Representations and show its title": 'page.open("International Conference on Learning Representations").title',
+    "search Wikipedia for quantum entanglement": 'site.search("quantum entanglement")',
+    "go to the article Academic journal": 'site.open("Academic journal")',
+    "type Ada in the first name box": 'site.find("First name").fill("Ada")',
+    "search this guide for repositories": 'site.search("repositories")',
+    "go to the OA Books page": 'site.open("OA Books")',
+    "type stollen in the box Recipes, restaurants and more": 'site.find("Recipes, restaurants and more").fill("stollen")',
+    "type Toa in the search box": 'site.find("Search BIONICLEsector01").fill("Toa")',
+    "open the Time Zone Database": 'site.open("Time Zone Database")',
+    "go to Number Resources and show the h2 headings of that page": 'site.open("Number Resources")\nsite.find_all("h2")',
+    "save the domain names in research/arpa.md": 'ego.note("research/arpa.md", "Domains", names=[name.text for name in table["Domain"]])',
+    "keep this table's rows in research/test domains.md": 'ego.note("research/test domains.md", "Test domains", rows=[[cell.text for cell in row] for row in table.rows])',
 }
 
-#: A note already in use: the same four earlier cells in each design, on a page no task opens.
+#: A note already in use: the same five earlier cells in each design, on a page no task opens. The find by words is the same
+#: line in both: the first pair of notes had one in soup only, and reading was scored on it.
 ECCV = W + "European_Conference_on_Computer_Vision"
 EARLIER = {
     "soup": ['eccv = soup("%s")\neccv.find("h2", string="Location").find_next("p").text' % ECCV,
+             'eccv.find("p", string="biennial").text',
              'soup(eccv.find("a", string="International Conference on Computer Vision")).title',
              'meetings = eccv.find_all("table")[1]\n[row.find_all("td")[2].text for row in meetings.find_all("tr")[1:4]]',
              'wiki = web.browser("%s")\nwiki.fill("Search Wikipedia", "stereo vision")\nwiki.click("Search")' % ECCV],
     "four": ['eccv = soup("%s")\neccv.section("Location").find("p").text' % ECCV,
+             'eccv.find("p", string="biennial").text',
              'eccv.open("International Conference on Computer Vision").title',
              'meetings = eccv.find_all("table")[1]\n[row["Location"].text for row in meetings.rows[:3]]',
              'wiki = web.browser("%s")\nwiki.find("Search Wikipedia").fill("stereo vision")\nwiki.click("Search")' % ECCV],
@@ -354,7 +479,7 @@ class World:
         f.Database = type("Database", (), {"cypher": staticmethod(lambda q: []), "search": staticmethod(self._search)})
         f.Browser = f.browser = f._NamedBrowser("", "browser")
         self.names.pop("print", None)
-        self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault, _page=self._soup)
+        self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault, _page=self._soup, open=self._open)
 
     def _soup(self, x):
         url = self.f._url(x)
@@ -365,6 +490,21 @@ class World:
     def _write(self, path, text):
         self.did.append(("save", str(path).lstrip("/"), str(text)))
         return path
+
+    def _open(self, path, mode="r", *_, **__):
+        """A cell runs in its note's folder, so a plain open() writes a note there."""
+        # shortcut: the note stands at the top of the vault, so its folder is the vault's
+        if not set("wax") & set(mode):
+            return open(self.vault._at(path), encoding="utf-8")
+        import io
+        did, path = self.did, re.sub(r"^[./]+", "", str(path))
+
+        class Saved(io.StringIO):
+            def close(self):
+                if not self.closed:
+                    did.append(("save", path, self.getvalue()))
+                super().close()
+        return Saved()
 
     def _get(self, path, missing=None):
         q = {k: v[0] for k, v in parse_qs(urlparse(path).query).items()}
@@ -432,10 +572,8 @@ class World:
         self.did, self.at = [], {}
         self.f.web.browsers.clear()
         ns = dict(self.names)
-        exec(code.rsplit("\n", 1)[0], ns)
+        _run(code.rsplit("\n", 1)[0], ns)
         if kind == "site":
-            ns["site"].name = "site"
-            self.at = {"site": address}
             shows = "<browser site: %s>" % address
         elif kind == "table":
             shows = "\n".join(l[:220] for l in ns["table"].md.split("\n")[:4])
@@ -454,6 +592,8 @@ def _run(code, ns):
     import ast
     import contextlib
     import io
+    import linecache
+    linecache.cache["cell"] = (len(code), None, code.splitlines(keepends=True), "cell")  # `site = web.browser(...)` reads its own line
     tree, out = ast.parse(code), io.StringIO()
     if tree.body and isinstance(tree.body[-1], ast.Assign) and isinstance(tree.body[-1].targets[0], ast.Name):
         tree.body.append(ast.parse(tree.body[-1].targets[0].id).body[0])
@@ -505,7 +645,7 @@ def _same(got, want):
 def right(family, got, want):
     if family == "save":
         a, b = ([d for d in x["did"] if d[0] == "save"] for x in (got, want))
-        words = set(re.findall(r"\w{4,}", b[0][2]))
+        words = set(re.findall(r"\w{4,}", b[0][2])) - set(re.findall(r"\w{4,}", want["gold"] + " python"))  # what the page said, not what the answer typed
         return len(a) == 1 and a[0][1] == b[0][1] and len(words & set(a[0][2].split())) > 0.8 * len(words)
     if family == "act":
         first = "first" in want.get("comment", "")  # two buttons may say the same: which one matters when the comment says so
@@ -522,7 +662,7 @@ def right(family, got, want):
 def _wanted(world, task):
     family, name, _, gold = task
     want = world.run(name, gold)
-    return dict(want, comment=task[2], quiet="h2" not in gold)  # what a press gives back is no answer; what it did is
+    return dict(want, comment=task[2], gold=_norm(gold), quiet="h2" not in gold)  # what a press gives back is no answer; what it did is
 
 
 def _score():
@@ -531,7 +671,7 @@ def _score():
     print(json.dumps("ready"), flush=True)
     for i, (t, reply) in rows:
         for code in _cells(reply):  # right if any reading of the reply is; else the last reading says why
-            why, seen = unsafe(code) or ("" if code else "nothing written"), ""
+            why, seen = unsafe(re.sub(r"(?<![\w.])open\(", "_open(", code)) or ("" if code else "nothing written"), ""
             if not why:
                 try:
                     if t not in wants:
@@ -604,7 +744,7 @@ def check(show=False, style="soup"):
     n = len(TASKS)
     assert set(FOUR) <= {t[2] for t in TASKS}
     assert n >= 100 and len({t[2] for t in TASKS}) >= 0.95 * n, n
-    wrong = ["1 / 0", "page.text", "'Nature'", "x = 7", "site.click('Search')"]
+    wrong = ["1 / 0", "page.text", "'Nature'", "x = 7", "site.click('Search')", "open('research/lancet.md', 'w').write('nothing the page says')"]
     rows = [(i, answer(i, style)) for i in range(n)] + [(i, answer((i + 1) % n, style)) for i in range(n)] + [(i, w) for w in wrong for i in range(n)]
     got = score_apart(rows)
     gold, swapped, bad = got[:n], got[n:2 * n], got[2 * n:]
@@ -687,7 +827,7 @@ def _others(i, k=5, style="soup"):
     """Five other tasks' right answers, from the same opening first, then the same family: near misses, not nonsense."""
     family, name, _, gold = TASKS[i]
     kind = OPENINGS[name][0]
-    order = sorted((j for j in range(len(TASKS)) if TASKS[j][3] != gold and answer(j, style) != answer(i, style)), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
+    order = sorted((j for j in range(len(TASKS)) if (j < FIRST) == (i < FIRST) and TASKS[j][3] != gold and answer(j, style) != answer(i, style)), key=lambda j: (TASKS[j][1] != name, OPENINGS[TASKS[j][1]][0] != kind, TASKS[j][0] != family, (j * 7919 + i) % 1009))
     out = []
     for j in order:
         if answer(j, style) not in out:
@@ -741,13 +881,15 @@ def jev(layers, style="soup"):
 def report():
     from collections import Counter
     families = list(dict.fromkeys(t[0] for t in TASKS))
-    count = Counter(t[0] for t in TASKS)
-    print("%-34s%8s" % ("right the first time", "all") + "".join("%10s" % ("%s/%d" % (f, count[f])) for f in families))
-    for file in sorted(OUT.glob("*.json")):
-        got = json.loads(file.read_text(encoding="utf-8"))
-        for arm, rows in ((a, x["rows"]) for a, x in got["arms"].items()):
-            n = Counter(TASKS[r["task"]][0] for r in rows if r["right"])
-            print("%-34s%8s" % ("%s, %s" % (got["model"][:18], arm), "%d/%d" % (sum(n.values()), len(rows))) + "".join("%10d" % n[f] for f in families))
+    for part, among in (("the first tasks, which shaped it", range(FIRST)), ("the later tasks, unseen", range(FIRST, len(TASKS)))):
+        count = Counter(TASKS[i][0] for i in among)
+        print("\n%-40s%8s" % (part, "all") + "".join("%10s" % ("%s/%d" % (f, count[f])) for f in families))
+        for file in sorted(OUT.glob("*.json")):
+            got = json.loads(file.read_text(encoding="utf-8"))
+            for arm, rows in ((a, [r for r in x["rows"] if r["task"] in among]) for a, x in got["arms"].items()):
+                n = Counter(TASKS[r["task"]][0] for r in rows if r["right"])
+                if rows:
+                    print("%-40s%8s" % ("%s, %s" % (got["model"][:18], arm), "%d/%d" % (sum(n.values()), len(rows))) + "".join("%10d" % n[f] for f in families))
     for file in sorted(OUT.glob("*.json")):
         got = json.loads(file.read_text(encoding="utf-8"))
         why = Counter(re.sub(r"['\"].*?['\"]", "_", r["why"])[:60] for x in got["arms"].values() for r in x["rows"] if r.get("why"))

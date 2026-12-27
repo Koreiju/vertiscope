@@ -1026,6 +1026,11 @@ picture pre progress q s samp script section select small source span strong sty
 textarea tfoot th thead time title tr track u ul var video wbr""".split())
 
 
+_HEADS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+#: The parts of an element by their plural: page.links, site.buttons, page.headings.
+_KINDS = {"links": "a", "tables": "table", "headings": _HEADS, "sections": _HEADS, "paragraphs": "p", "images": "img", "buttons": "button"}
+
+
 def _bare(text):
     return " ".join(str(text).split()).lower()
 
@@ -1079,9 +1084,12 @@ class Tag:
         return a
 
     def __getitem__(self, k):
-        """An attribute; of a table, a column or a row by its name, or its nth row; of a row, its cell in that column."""
+        """An attribute; of a table, a column or a row by its name, or its nth row; of a row, its cell in that column, or
+        its nth cell."""
         if self.name == "table":
             return self.rows[k] if isinstance(k, (int, slice)) else self._named_part(k)
+        if self.name == "tr" and isinstance(k, (int, slice)):
+            return self._cells()[k]
         got = self.get(k)
         if got is None and self.name == "tr" and isinstance(k, str):
             table = self.find_parent("table")
@@ -1263,6 +1271,8 @@ class Tag:
 
     def _later(self, tags):
         tags = list(tags)
+        if self is self.page:
+            return tags  # after the page's own start comes all of it
         return tags[next((i for i, t in enumerate(tags) if t is self), len(tags)) + 1:]
 
     def find_next(self, name=None, string=None, **attrs):
@@ -1282,10 +1292,26 @@ class Tag:
 
     find_next_siblings, find_parent = _beside, _around
     find_next_sibling = lambda self, name=None, string=None, **attrs: next(iter(self._beside(name, string, 1, **attrs)), None)
+    attr = get
 
     def __getattr__(self, name):  # bs4: page.h1 is the first h1
         if _TAG.fullmatch(name):
             return self.find(name)
+        # 317 (3): what a small model writes for a thing it has not been shown: link.href, result.title, row.cells, h2.next
+        if name in _KINDS:
+            return self.find_all(_KINDS[name])
+        if name == "cells" and self.name == "tr":
+            return self._cells()
+        if name in ("next", "next_element", "next_sibling"):
+            return self.find_next_sibling() if name == "next_sibling" else self.find_next()
+        if name == "url":
+            return _url(self)
+        if name in ("href", "src", "alt", "title"):
+            said = self.find(_HEADS) or self.find("a") if name == "title" else None
+            got = said.text if said else self.get(name)
+            if got is None:
+                raise AttributeError("no %s in %r" % (name, self))
+            return got
         if name in ("lower", "upper", "strip", "split", "startswith", "endswith"):  # a cell is used as the words it says
             return getattr(self.text, name)
         raise AttributeError("%r object has no attribute %r" % (type(self).__name__, name))
@@ -1297,6 +1323,8 @@ class Tag:
         said = string if isinstance(string, str) else attrs.get("text")
         said = said if isinstance(said, str) else name if isinstance(name, str) and string is None and name.lower() not in _HTML else None
         got = self.find_all(name, string, None if said else 1, **attrs)
+        if not got and self.page.browser and said is name and "search" in _bare(said or ""):  # "Recipe Search", "Search YouTube": the page's search box
+            got = [t for t in self.descendants for l in t.lines if l.get("control") and "[ ]" in str(l.get("text")) and "search" in _bare(l["text"])][:1]
         return next((t for t in got if said and _bare(t.text) == _bare(said)), got[0] if got else None)
 
     def open(self, words=""):
@@ -1359,7 +1387,7 @@ class _Section(Tag):
     def __init__(self, head):
         from domvec.markdown import _FURNITURE
         Tag.__init__(self, head.page, head.xpath, "section", [])
-        size, seen, self._parts = int(head.name[1]), set(), []
+        size, seen, self._parts, self._under = int(head.name[1]), set(), [], head
         ends = lambda t: _gym_re.fullmatch("h[1-6]", t.name) and int(t.name[1]) <= size
         for t in head._later(head.page.descendants):
             if ends(t):
@@ -1375,6 +1403,7 @@ class _Section(Tag):
             self._parts.append(t)
 
     children = property(lambda self: self._parts)
+    _later = lambda self, tags: self._under._later(tags)  # what comes next in a section is its first element
 
     def _extent(self):
         return None
@@ -1801,7 +1830,7 @@ class _NamedBrowser(_GymBrowser):
         return _page
 
     def __getattr__(self, name):  # 317: the browser reads as the page it shows: site.find("Search").fill("tides")
-        if name.startswith("_") or not (hasattr(Page, name) or _TAG.fullmatch(name)):
+        if name.startswith("_") or not (hasattr(Page, name) or name in _KINDS or _TAG.fullmatch(name)):
             raise AttributeError("a browser has no %r" % name)
         return getattr(self.page, name)
 
@@ -1838,9 +1867,21 @@ class _NamedBrowser(_GymBrowser):
                 pass
         raise LookupError("typed %r, but no button here says Search" % str(query))
 
-    def fill(self, target, value):
-        """Type into a field."""
-        return self._step({"click": str(target), "value": str(value)})
+    def fill(self, target, value=None):
+        """Type into a field.
+
+        Into the field that says `target`; site.fill("tides"), or a target that calls itself a search box in other
+        words, types into the page's search box."""
+        if value is None:
+            target, value = "Search", target
+        try:
+            return self._step({"click": str(target), "value": str(value)})
+        except LookupError:
+            if "search" not in _bare(target) or _bare(target) == "search":
+                raise
+            return self._step({"click": "Search", "value": str(value)})
+
+    press, type = _GymBrowser.click, fill
 
     def _step(self, spec):
         got = _TOOLS.call({"browser": dict({"back": False, "forward": False, "chunks": False}, **spec)}, url=self.url)
@@ -2066,7 +2107,7 @@ def connect(base):
     from domvec.fence_model import _Library
     model = _Library(run_role)  # 255: `model` replaces Chat; classes from the GGUF header
     # Every name, private helpers and import aliases too: the vault boot's `Chat` uses `_ur`/`_json`.
-    return dict({n: v for n, v in globals().items() if not n.startswith("__") and n not in _OWN}, print=_print)
+    return dict({n: v for n, v in globals().items() if not n.startswith("__") and n not in _OWN}, print=_print, re=_gym_re)
 
 
 def gym():

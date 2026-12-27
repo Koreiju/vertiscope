@@ -9138,3 +9138,31 @@ The control's own replies, unchanged, on the new library: Mistral 29 to 34 and 3
 **No overall gain.** Mistral ties both times (17 tasks won and 17 lost typing on; 13 and 13 told). It gains at acting and tables and loses at reading:
 it copies `page.section("...").find("p")` from the note where the task wants words found anywhere. A confound of mine: the soup note
 shows a find by words (`string=`) twice, and the other note never does, though it is what most reading tasks need.
+
+> yes, fix the notes and accept Mistral's natural guesses
+
+**The notes:** both now hold the same find by words, `eccv.find("p", string="biennial").text`, as one of five earlier cells.
+
+**The guesses soup now understands:** `row[1]`, `row[-1]`, `row.cells`; `link.href`, `result.url`, `result.title`, `link.attr("href")`; `h2.next`, `h2.next_sibling`, `page.find_next(...)`;
+`page.links`, `.headings`, `.sections`, `.tables`, `.paragraphs`, `.images`, `.buttons`; `site.fill("tides")`, `site.type(...)`, `site.press(...)`; a search box called by other words ("Recipe Search", "Search YouTube"); `re` without an import.
+
+**66 later tasks** on pages no task had opened, written before the library was changed. Two scoring faults fixed for every arm: `site = web.browser(...)` is the browser named
+site, as in a kernel, and a note written with plain `open(path, "w")` is a saved note. 189 right answers of 189 score, 0 of 1,134 planted wrong ones.
+
+The same replies, on the library before and after the guesses (2026-12-27):
+
+| Model | how | shaping tasks, of 123 | later tasks, of 66 | all 189 |
+|---|---|---|---|---|
+| Mistral | types on, note in soup | 36 to 40 | 17 to 20 | 53 to 60 |
+| Mistral | types on, note in the four | 35 to 40 | 16 to 18 | 51 to 58 |
+| Mistral | told, note in soup | 33 to 35 | 19 to 20 | 52 to 55 |
+| Mistral | told, note in the four | 38 to 39 | 24 to 25 | 62 to 64 |
+| LFM | types on, note in soup / the four | 2 to 2 / 1 to 1 | 1 to 1 / 1 to 1 | 3 to 3 / 2 to 2 |
+| LFM | told, note in soup / the four | 8 to 9 / 7 to 7 | 2 to 2 / 4 to 4 | 10 to 11 / 11 to 11 |
+| JEV | right cell of 6, in soup / the four | 121 / 117 | 66 / 64 | 187 / 181 |
+
+- **Accepting guesses helps a little and never hurt:** 19 cells won over Mistral's four arms, none lost; 7 of them on the later tasks. Read against the first replies, the ones the guesses came from, the gain looked larger (36 to 46).
+- **The two notes tie:** typing on 60 and 58, told 55 and 64 (26 won, 17 lost, p = 0.22). Reading, all 56 tasks: 24 and 21 typing on, 29 and 29 told, so much of the earlier reading loss was the unfair note.
+- **JEV reads plain soup slightly better:** six cells lost and none won in the four.
+- **The wording is no longer what stops Mistral.** Most misses ask for something the page does not have (a class, a heading, a link it made up) or answer another question.
+- **At least one of Mistral's four replies is right on 112 of 189** (36 of the 66 later ones); the best single way is right on 64. 291 of its 519 wrong cells stop with an error, which a second try could read.

@@ -387,7 +387,26 @@ def test_beautifulsoups_own_ways_of_asking_are_understood(monkeypatch):
     assert p.h1.find_next("li").name == "li" and p.find("button").find_next("h1") is None
     assert p.find("li").find_next_sibling("li") is flour and flour.find_next_siblings() == []
     assert link.find_parent("ul") is p.find("ul") and link.find_parent("table") is None
-    assert not hasattr(p, "h7") and not hasattr(p, "headings")
+    assert not hasattr(p, "h7") and not hasattr(p, "sentences")
+
+
+def test_what_a_small_model_guesses_is_understood(monkeypatch):
+    """317 (3): link.href, result.title, row.cells, rows[0][1], h2.next, page.links. Each stopped the cell."""
+    b = "/html/body/"
+    store(monkeypatch, U, {"c": TABLE + [(b + "h2", "## Uses"), (b + "p", "One [Moon](/moon) here"), (b + "h2[2]", "## Ends"), (b + "p[2]", "Two")]})
+    p = f.Page(U)
+    row, link = p.find("table").rows[0], p.find("a", "Moon")
+    assert row[1] == row.cells[1] == "Computer Science" and [c.text for c in row[:2]] == ["1.", "Computer Science"] and row[-1].href == "https://x.test/cs"
+    assert link.href == link.url == link.attr("href") == "https://x.test/moon" and p.find("p").title == "Moon"
+    assert p.h2.next.text == p.h2.next_sibling.text == p.section("Uses").next.text == "One Moon here"
+    assert [h.text for h in p.headings] == ["Uses", "Ends"] == [h.text for h in p.sections] and len(p.links) == 3 and len(p.tables) == 1
+    assert p.find_next("h2", text="Ends").find_next("p").text == "Two"
+    for bad in (lambda: p.find("p", "Two").href, lambda: p.find("p", "Two").title, lambda: p.h2.cells):   # never a silent nothing
+        with pytest.raises(AttributeError):
+            bad()
+    with pytest.raises(IndexError):
+        row[9]
+    assert f.connect("http://127.0.0.1:0")["re"].sub("a", "b", "a") == "b"
 
 
 TABLE = [("/html/body/table/tr[%d]/%s" % (i + 1, "td" if i else "th"), t) for i, t in enumerate([
@@ -454,6 +473,12 @@ def test_a_browser_is_read_and_worked_as_its_page(monkeypatch):
     site.find("Search").fill("neap")          # its first match is the button, which nothing can be typed into
     site.search("ebb"); site.go("Moon"); site.open("Moon")
     assert steps() == [("input", "neap"), ("input", "ebb"), ("button", None), ("a", None), ("a", None)]
+    did.clear()
+    site.fill("spring"); site.fill("Search Tides Now", "king"); site.find("Tide Search").fill("low"); site.type("high"); site.press("Search")
+    assert steps() == [("input", "spring"), ("input", "king"), (U + "|/html/body/form/input|x", "low"), ("input", "high"), ("button", None)]
+    assert site.find("Tide table") is None and site.page.links[0].text == "Moon" and site.links[0].text == "Moon"
+    with pytest.raises(LookupError):
+        site.fill("First name", "Ada")        # only a search box may go by other words
     did.clear(); said.pop("search")
     site.search("ebb"); site.go("https://y.test/a")
     assert steps() == ["https://html.duckduckgo.com/html/?q=ebb", "https://y.test/a"]
