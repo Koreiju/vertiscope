@@ -9312,3 +9312,7 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 > hydrogen ACP agents get max effort too please and thank you. they should primarily be used, harnessed, and enhanced for their own deep research tasks per our own various verbatim from my prompt and our discussions on our current harness engineering task and unit + integration tests.
 
 > I'm looking for neon agents
+
+(2026-12-27; the repository is public, so what the user asked to keep out of the README is left out here too, marked [...].)
+
+> also, when the time is right, please commit and push all our current work, and then we can return to our plan for deep research tasks to balance between ACP and deepseek, and our core topics we want to explore and get feedback for, including the way we can effectively test, measure (very special), and evaluate the unit tests and integration tests of the harness design, as well as improvements primarily informed by my own requirements, and geared towards the simplicity, minimalism, seamlessness along a singular markdown notebook and fences, and so on. [...] please outline in our readme some details on our web-specific tools from our plugin that we could make use of as a scraping and serving backend to the frontend app.

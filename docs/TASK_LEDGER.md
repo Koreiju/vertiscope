@@ -52,7 +52,8 @@
 | 46 | 318: single pass, no retries, no JEV for code; context, library designs and "snapping" as the harness | answered in chat 2026-12-27; takes over the "next" of row 43; the design goes on in 47 |
 | 47 | 319: the full space of code snaps and IDE helpers; the shapes of a web code tool | listed in chat 2026-12-27 (26 helpers, 16 styles), ruled on in 320 |
 | 48 | 320: one fused harness: the model writes, a hook fires where suggestions exist, JEV chooses, snaps fix, the changed text goes back into the model's cache; styles 11 to 13 out, 5 to 10, 14 to 16 in | open |
-| 49 | 321: ask strong agy models (ACP) and DeepSeek about the web code tool for people and machines; then five-line tasks and workflows of chained notebooks, with memory, JEV at one-off hooks, workflows that change themselves | asking (web first) |
+| 49 | 321: strong agy models (ACP) and DeepSeek asked about the web code tool, then five-line tasks and chained notebooks, then unit and integration tests; Hydrogen and Neon agents do deep research on each | 6 reviews of the web tool and 4 of notebooks read; 6 deep reports running; the one step all agree on (a comment's words shown where they stand) is built, its score is queued |
+| 50 | 321: commit and push; the README tells how the web tools serve as a backend | README section and its test done; push next |
 
 ## Rows
 

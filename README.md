@@ -147,6 +147,112 @@ Its planted arm puts back `pip install -e .`, and must fail.
 - `docs/OPEN_WORK.md` -- what is done, measured, and still open.
 - `docs/AFFINE_MAP_GOAL.md` -- the sensor's goal: the affine map from the shadow DOM to the REPL.
 
+## The web tools as a backend
+
+The same tools can stand behind an app of your own: they read pages in your
+own browser, keep them as structured, searchable data, and answer over HTTP.
+The plugin is one front end; a web or phone app can be another.
+
+```
+pages you open or walk  ->  sidecar + store (your computer)  ->  your server  ->  your app
+```
+
+**1. Collect.**
+
+| Way | What it is for |
+|---|---|
+| Browser cell | You browse, signed in or not. The sensor reads the page while it changes, so what an endless page loads as you scroll is stored as it arrives. Copies are kept once. |
+| `domvec scan <url> --follow N --depth D` | A crawl of public pages on one host, without Obsidian, in a Firefox of its own; `-w` names the store. |
+| A notebook cell | A walk you write yourself, in the browser cell, a page a run. |
+
+A walk in a notebook cell. Run it again until it returns an empty list:
+
+```python
+site = web.browser("https://example.org/articles")
+site.open(world.links("https://example.org/articles", like="/article/"), at_most=1)
+```
+
+`site.fill("Search", "...")` and `site.click("Go")` type and press by the
+words on the page. The tools do not sign in for you, and stop at a site's bot
+check instead of trying to pass it.
+
+**2. Read.** `connect` gives any Python program the names a notebook has:
+
+```python
+from domvec import fence_api as dv
+
+dv.connect("http://127.0.0.1:8787")
+page = dv.soup("https://example.org/articles/1")   # a stored page, not a new visit
+page.title
+page.find("p", "a word in it").text                # also a pattern, css= or xpath=
+page.find_all("img")[0]["src"]
+page.tables[0].where("Country", "Peru")["Title"]
+page.find("a", "Next").address                     # the element's own place in the page
+dv.world.search("a question in your words", 10)    # by meaning, words and links
+```
+
+Without Python, the sidecar answers the same as JSON (GET):
+
+| Route | Answer |
+|---|---|
+| `/pages` | the addresses of the stored pages |
+| `/page_map?url=` | a page's chunks, in page order |
+| `/chunk/<cid>` | one chunk: its lines, each with its address, and its media |
+| `/search?q=&k=` | the nearest chunks, each with its scores: `lexical`, `semantic`, `pagerank` |
+
+The scores come separately, so an app can order a feed by its own rule.
+
+**3. Serve.** The sidecar answers this computer only, and must stay so: it
+holds what you have read, and with `--kernel` it runs code. Put a small server
+of your own in front, which gives out only what your app needs and asks for a
+key:
+
+<!-- example: feed -->
+```python
+import hmac, json, os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from domvec import fence_api as dv
+
+
+def item(url):
+    page = dv.soup(url)
+    return {"url": url, "title": page.title, "text": [p.text for p in page.find_all("p")[:3]],
+            "images": [i["src"] for i in page.find_all("img")[:4]]}
+
+
+class Feed(BaseHTTPRequestHandler):
+    def do_GET(self):
+        at = urlsplit(self.path)
+        if not hmac.compare_digest(self.headers.get("X-Key", "").encode(), os.environ["FEED_KEY"].encode()):
+            return self.send_error(403)
+        if at.path != "/feed":
+            return self.send_error(404)
+        site = parse_qs(at.query).get("site", [""])[0]
+        body = json.dumps([item(u) for u in dv.world.pages(site)[:20]]).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    dv.connect("http://127.0.0.1:8787")
+    ThreadingHTTPServer(("127.0.0.1", 8900), Feed).serve_forever()
+```
+
+To reach it from a phone, use a private network between your devices (a VPN)
+or HTTPS in front of it; on an open network the key can be read. Picture
+addresses may be relative to their page and may run out, so an app that must
+keep pictures saves its own copies.
+
+**Limits.** Reading works with Obsidian closed. The browser cell, and
+everything that presses or types, needs the plugin open. The store has one
+writer at a time. A site's terms still apply to what you collect, and what you
+read while signed in may be about other people: keep it on your own devices.
+
 ---
 
 ## The distiller underneath
