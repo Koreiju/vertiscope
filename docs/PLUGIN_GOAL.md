@@ -9323,3 +9323,8 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 
 With it came two pasted answers from another assistant, listing "world models" (models that predict what a page, a terminal or a program does next): WebWorld-8B, AgentWorld-35B, Cosmos-Reason2, CWM 32B, SWE-World 32B, MKD2World-9B, and JEPA models. They are its claims, not the user's words.
 Checked on Hugging Face that day: WebWorld-8B is there (Apache 2.0; 5.03 GB at Q4_K_M, 3.05 GB at IQ2_M); AgentWorld is 11.6 GB at the least, CWM 15.9 GB and for non-commercial research only; SWE-World and MKD2World have no ready small file.
+
+Mystery buttons, counted the same day (`python -m domvec.analytics.mystery_buttons`; 136 raw pages, each button once a page by its words, links left out): 1,611 buttons.
+761 say what they do in the markup (about 605 open something, the rest send a form, pick a tab or are off), 492 by their own words, 358 by neither. Read by eye, most of the 358 are plain words the list lacks: other languages, language names, tab names.
+About 55 (3 to 4%) stay unknown: 36 have no words at all, the rest are like `Generate` or `Dock`. Weak side: 233 of those that open something do not name the part they open, and the pages are mostly for reading, few are shops or apps.
+In the cell tasks' right answers: 60 presses, 22 follow a link, 30 say what they do, 8 are named outright by the task (`press button 4`). None needs a guess at what comes next, so WebWorld-8B is not fetched.
