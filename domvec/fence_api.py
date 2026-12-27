@@ -1894,6 +1894,10 @@ class _GymBrowser:
         return f"Browser(url={self.url!r}, chunks, chain)"
 
 
+#: A button with these words is about the search box, or another way to search; it does not send what was typed.
+_NO_SUBMIT = _gym_re.compile(r"\b(clear|reset|toggle|open|close|hide|show|cancel|delete|remove|advanced|voice|filters?|report|icon|go to|send an?)\b", _gym_re.I)
+
+
 class _NamedBrowser(_GymBrowser):
     """A browser of its own, named after its variable. It has its own cell in the note, under the one that made it,
     and keeps its own page: `go`, `click` and `fill` act there, whichever cell calls them."""
@@ -1954,13 +1958,19 @@ class _NamedBrowser(_GymBrowser):
         return self.fill(into, words)
 
     def submit(self):
-        """Press the form's own button."""
-        have = [*self.page.buttons.names, *self.page.links.names]  # never a field that is called Search
-        for words in ("Search", "Submit", "Go", "Send"):
-            said = next((n for n in have if _gym_re.search(r"\b%s\b" % words, n, _gym_re.I) and len(n) < 30), None)
-            if said:
-                return self.click(said)
-        raise LookupError("no button here says Search, Submit, Go or Send")
+        """Press the form's own button.
+
+        One that says just Search, Submit, Go or Send, before one that only holds the word; never one that clears."""
+        return self._send("Search", "Submit", "Go", "Send")
+
+    def _send(self, *words):
+        buttons, links = self.page.buttons.names, self.page.links  # never a field that is called Search
+        links = [n for n, a in zip(links.names, list(links)) if str(a.get("href")).startswith(("#", "javascript:"))]  # one with an address leaves without the typed words
+        said = next((n for have in (buttons, links) for w in words for n in have if n.lower() == w.lower()), None) or next(
+            (n for w in words for n in [*buttons, *links] if _gym_re.search(r"\b%s\b" % w, n, _gym_re.I) and len(n) < 40 and not _NO_SUBMIT.search(n)), None)
+        if said:
+            return self.click(said)
+        raise LookupError("no button here says %s or %s" % (", ".join(words[:-1]), words[-1]))
 
     def go(self, url):
         """Open an address or a link.
@@ -1989,7 +1999,7 @@ class _NamedBrowser(_GymBrowser):
         except LookupError:
             return self.go("https://html.duckduckgo.com/html/?q=" + _up.quote_plus(str(query)))
         try:
-            return self.submit()
+            return self._send("Search", "Go", "Submit")  # Submit is often another form's
         except LookupError:
             raise LookupError("typed %r, but no button here says Search" % str(query)) from None
 

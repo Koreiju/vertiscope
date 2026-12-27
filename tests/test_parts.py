@@ -84,6 +84,29 @@ def test_fields_buttons_verbs_and_a_form_do_the_same(site):
     assert site.search("Peru")["ok"] is True  # and still what the step gave back
 
 
+def test_a_search_presses_the_button_that_sends_it():
+    """Pages as they are: YouTube's first button with the word clears the box, arXiv's is a link that leaves without the words."""
+    from domvec.analytics import soup_control as sc
+    if not sc.PAGES.exists():
+        pytest.skip("the frozen pages are not on this machine")
+    w = sc.World()
+
+    def pressed(url, how):
+        w.did, w.at = [], {}
+        w.f.web.browsers.clear()
+        b = w.f.web.browser(url, "b")
+        how(b)
+        return [d[2] for d in w.did if d[0] == "press"], w.at["b"] == url
+    submits = lambda b: (b.fill("Search", "tides"), b.submit())
+    pages = {k: next(u for u in w.maps if k in u) for k in ("youtube.com/", "goodreads.com/", "amazon.com/Hegel", "iana.org/protocols", "arxiv.org/abs/2405")}
+    for how in (submits, lambda b: b.search("tides")):
+        assert pressed(pages["youtube.com/"], how) == pressed(pages["goodreads.com/"], how) == (["search"], True)
+        for only_clears_or_leaves in ("iana.org/protocols", "arxiv.org/abs/2405"):
+            with pytest.raises(LookupError, match="no button here says Search"):
+                pressed(pages[only_clears_or_leaves], how)
+    assert pressed(pages["amazon.com/Hegel"], lambda b: b.search("tides")) == (["go"], True)  # its Submit is another form's
+
+
 def test_a_class_is_filled_from_the_columns_of_its_names(site):
     class Journal:
         name: str
