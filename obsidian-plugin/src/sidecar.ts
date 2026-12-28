@@ -172,8 +172,8 @@ export class Sidecar {
     return null;
   }
 
-  chunk(cid: string): Promise<ChunkPayload | null> {
-    return this.get<ChunkPayload>(`/chunk/${encodeURIComponent(cid)}`);
+  chunk(cid: string, look = false): Promise<ChunkPayload | null> {
+    return this.get<ChunkPayload>(`/chunk/${encodeURIComponent(cid)}${look ? "?look=1" : ""}`);
   }
 
   /** Similar chunks keyed by a reference cid (`G-454`). */

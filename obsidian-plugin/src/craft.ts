@@ -40,6 +40,8 @@ import { findFences } from "./fences";
 import { COCKPIT_PATH } from "./cockpit";
 import { PLANE_FOLDER } from "./planepanels";
 import { dominatedBy } from "./dominance";
+import { fitColour } from "./fitcolour";
+import type { SceneBatch } from "./scenebatch";
 import { parseInternalMdLinks, titleOfNote } from "./egolinks";
 import { callsNote, extractNotePyDefsRefs, toolNamesOf } from "./fencecode";
 /** Where the live checks write their scratch notes. */
@@ -91,11 +93,13 @@ export interface CraftHost {
    *  the editor before autosave writes it (G-331) -- or null when not open. */
   liveText?(path: string): string | null;
   /** The ego set to the store: the craft's notes (items 74, 78). */
-  postEgo?(urls: string[]): void;
+  postEgo?(urls: string[]): Promise<any>;
+  /** The world's own drawing of its orbs (325). */
+  orbs?(): SceneBatch | null;
   /** The web chunks the reader tagged into the ego (item 74b). */
   egoTags?(): Promise<string[]>;
   /** The ego's own projection (item 76): knowledge key -> place in the unit ball. */
-  egoProjection?(): Promise<{ method: string; places: Record<string, number[]> } | null>;
+  egoProjection?(): Promise<{ method: string; places: Record<string, number[]>; hsv?: Record<string, number[]> } | null>;
   /** The code graph's most central modules and the edges among them (G-318). */
   codeNet?(): Promise<{ nodes: { name: string; url: string; rank: number }[]; edges: { a: string; b: string; n: number }[] } | null>;
   openPanel(path: string, line: number, from?: CraftNode): void;
@@ -115,19 +119,6 @@ function fib(k: number, n: number): V3 {
   const r = Math.sqrt(Math.max(0, 1 - y * y));
   const t = k * Math.PI * (3 - Math.sqrt(5));
   return { x: Math.cos(t) * r, y, z: Math.sin(t) * r };
-}
-/** A soft white radial glow (227), tinted per orb by its material colour. */
-let GLOW_TEX: any = null;
-function glowTexture(): any {
-  if (GLOW_TEX) return GLOW_TEX;
-  const c = document.createElement("canvas"); c.width = c.height = 64;
-  const x = c.getContext("2d")!;
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.85)");
-  g.addColorStop(0.6, "rgba(255,255,255,0.25)"); g.addColorStop(1, "rgba(255,255,255,0)");
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  GLOW_TEX = new THREE.CanvasTexture(c);
-  return GLOW_TEX;
 }
 function norm(v: V3): V3 { const d = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / d, y: v.y / d, z: v.z / d }; }
 
@@ -363,6 +354,11 @@ export class Craft {
    *  laid it out in UMAP space. null = the UMAP places. Planted
    *  `__domvecPlantCraftUmapUnderAtlas`: UMAP places kept under the atlas. */
   private umapPlaces: Record<string, number[]> = {};
+  /** The ego's own fit past its place, as the world's nodes carry it: colour, material, spectrum (325). */
+  private looks: Record<string, number[]> = {};
+  /** The orb under the pointer glows as a hovered world node does. */
+  hovered = "";
+  private orbsFrom: any = null;
   atlasPlaces: Record<string, number[]> | null = null;
   setAtlasPlaces(p: Record<string, number[]> | null): void {
     this.atlasPlaces = p;
@@ -658,7 +654,7 @@ export class Craft {
       }
       this.stats.modules = nodes.filter((n) => n.id.startsWith("craft:mod:")).length;
       const vaultName = app.vault.getName();
-      this.host.postEgo?.(nodes.filter((n) => n.kind === "note" || n.kind === "ego").map((n) => "vault://" + vaultName + "/" + n.path).concat(modUrls));
+      const told = this.host.postEgo?.(nodes.filter((n) => n.kind === "note" || n.kind === "ego").map((n) => "vault://" + vaultName + "/" + n.path).concat(modUrls));
       // HARD LINKS between the ego's notes (159: chat cells "chained after one
       // another with hard links"; "references and actions that link to other
       // nodes"): a wikilink from one ego note to another is an edge of the
@@ -739,11 +735,11 @@ export class Craft {
       // the membership the post above sent it -- and the new graph published
       // only once it is placed and drawn (published before this await, a
       // reader saw nodes with no mesh, G-299).
-      const proj = this.host.egoProjection ? await this.within("projection", this.host.egoProjection().then((p) => (p ? (this.lastProj = p) : p)), this.lastProj) : null;
+      const proj = this.host.egoProjection ? await this.within("projection", Promise.resolve(told).then(() => this.host.egoProjection!()).then((p) => (p ? (this.lastProj = p) : p)), this.lastProj) : null;
       this.allNodes = nodes;
       this.allEdges = this.plantNoLinks ? [] : edges;
       this.applyFolds();              // G-389: the reader's folds survive the rebuild
-      this.umapPlaces = proj?.places || {};
+      this.umapPlaces = proj?.places || {}; this.looks = proj?.hsv || {};
       this.places = this.atlasPlaces && !(window as any).__domvecPlantCraftUmapUnderAtlas ? this.atlasPlaces : this.umapPlaces;
       this.stats.projection = proj?.method || "none";
       this.layout();
@@ -821,6 +817,12 @@ export class Craft {
       }
       return fib(i, n);
     };
+    // 325, as the world's nodes: the fit is HOME, its distances with it, in a ball of one size (the strict scale of item
+    // 107 drew the craft 95,000x: 127). Planted `plantSphereEgo`: on a sphere by bearing, the distances thrown away.
+    const fitted = (key: string): V3 | null => {
+      const p = this.places[key];
+      return !world && !this.plantSphereEgo && p && p.length === 3 && p.every(Number.isFinite) ? { x: p[0] * R * 1.4, y: p[1] * R * 1.4, z: p[2] * R * 1.4 } : null;
+    };
     for (const n of this.nodes) if (n.kind === "code" && !n.id.startsWith("craft:mod:")) n.local = { x: 0, y: -R * 0.5, z: 0 };
     // The code graph's modules (G-318): by the EGO's projection of their
     // `code://` address, on a shell just outside the notes.
@@ -859,7 +861,7 @@ export class Craft {
     }
     const outer = Math.max(R, ...[...mapAt.values()].map((v) => Math.hypot(v.x, v.y, v.z) + R * 0.4));
     webs.forEach((n, i) => {
-      const at = mapAt.get(n);
+      const at = mapAt.get(n) || fitted(keyOf(n));
       if (at) { n.local = at; return; }
       const cid = n.id.slice("craft:web:".length);
       const d = placeOf(cid, i, Math.max(2, webs.length), cid);
@@ -889,7 +891,7 @@ export class Craft {
       const at = mapAt.get(n);
       const d = at ? norm(at) : placeOf("vault://" + vault + "/" + n.path, i, notes.length, "page:vault://" + vault + "/" + n.path);
       const r = mapAt.size ? outer : R;
-      n.local = cardHome(n.path) || at || { x: d.x * r, y: d.y * r, z: d.z * r };
+      n.local = cardHome(n.path) || at || fitted(keyOf(n)) || { x: d.x * r, y: d.y * r, z: d.z * r };
       // A readout outward of its note, past its cells.
       const ro = this.nodes.find((k) => k.kind === "readout" && k.path === n.path);
       if (ro) ro.local = { x: n.local.x + d.x * R * 0.45, y: n.local.y + d.y * R * 0.45, z: n.local.z + d.z * R * 0.45 };
@@ -943,7 +945,7 @@ export class Craft {
     // Collision ellipse half-axes: a label is ~0.4R wide (x1.4 in the inset)
     // and ~0.14R tall; the node itself 0.05R.
     let AX = R * 0.34, AY = R * 0.16;
-    const AZ = R * 0.16, BOUND = R * 2.2;
+    const AZ = R * 0.24, BOUND = R * 2.2;
     // On the 2D plane a node's footprint is its LABEL's box -- 0.4R x 0.1R,
     // x1.4 as drawn there -- and two equal boxes clear each other only a full
     // width apart; a power-4 norm is near that box, corners included. The 3D
@@ -953,7 +955,7 @@ export class Craft {
     const P4 = (x: number, y: number) => Math.sqrt(Math.sqrt(x * x * x * x + y * y * y * y));
     const run = (key: "local" | "flat", flat: boolean) => {
       const box = flat && !this.plantFlatEllipse;
-      AX = box ? R * 0.6 : R * 0.34; AY = box ? R * 0.16 : R * 0.16;
+      AX = box ? R * 0.6 : flat ? R * 0.34 : R * 0.24; AY = flat ? R * 0.16 : R * 0.24;   // in 3D an orb's own round (0.22 R across): no label is drawn there
       const norm = (dx: number, dy: number, dz: number) => box ? P4(dx, dy) : Math.hypot(dx, dy, dz);
       const P = nodes.map((n) => ({ ...(n as any)[key] }));
       const home = P.map((p) => ({ ...p }));
@@ -996,7 +998,10 @@ export class Craft {
       const still = nodes.map((n, i) => pinned[i] || n.kind === "ego"), all = !!(window as any).__domvecPlantRelaxAllPairs;
       const I: number[] = [], J: number[] = [];
       let hitStill = 0;
+      // What is not drawn (cells, trees, readouts since G-405) pushes no orb off its place in the fit.
+      const orb = nodes.map((n) => n.kind === "note" || n.kind === "ego" || n.kind === "web");
       for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+        if (!flat && orb[i] !== orb[j]) continue;
         if (all || !still[i] || !still[j]) { I.push(i); J.push(j); } else if (norm((X[j] - X[i]) / AX, (Y[j] - Y[i]) / AY, flat ? 0 : (Z[j] - Z[i]) / AZ) < 1) hitStill++;
       }
       let it = 0;
@@ -1028,7 +1033,9 @@ export class Craft {
           const d = Math.hypot(dx, dy, dz), rest = R * 0.9;
           if (d <= rest) continue;
           const k = (d - rest) / d * 0.005;
-          FX[a] += dx * k; FY[a] += dy * k; FZ[a] += dz * k; FX[b] -= dx * k; FY[b] -= dy * k; FZ[b] -= dz * k;
+          // In 3D an orb stands where the fit says: a link moves only what hangs off it (every note is linked to the ego).
+          if (flat || !orb[a]) { FX[a] += dx * k; FY[a] += dy * k; FZ[a] += dz * k; }
+          if (flat || !orb[b]) { FX[b] -= dx * k; FY[b] -= dy * k; FZ[b] -= dz * k; }
         }
         for (let i = 0; i < N; i++) {
           if (nodes[i].kind === "ego") continue;   // the ego is the centre; others move about it
@@ -1212,6 +1219,8 @@ export class Craft {
     // Everything below is removed, so the next frame must place it again: a kept redraw key
     // skipped it for up to a second (247: the selection ring flickering on a click).
     if (!(window as any).__domvecPlantKeepKeyOnRebuild) { this.key = ""; this.exactKey = ""; }
+    this.orbsFrom = this.host.orbs?.() || null;
+    for (const s of this.body?.children || []) for (const o of s.children) (o as any).material?.dispose?.();
     for (const c of [...this.group.children]) { c.removeFromParent(); c.geometry?.dispose?.(); if (c.material?.map) c.material.map.dispose(); }
     const R = this.stats.radius || 10;
     // THE BODY (PLUGIN_GOAL 227, 2026-11-29: "Glowing world nodes"): each ego
@@ -1221,20 +1230,23 @@ export class Craft {
     // (G-405); nothing else of the craft shows. Planted `plantNoBody`.
     this.body = new THREE.Group();
     this.body.name = "domvec-craft-body";
-    this.bodyStats.orbs = 0;
+    this.bodyStats.orbs = this.bodyStats.glass = this.bodyStats.material = 0;
     for (const n of this.nodes) n.mesh = undefined;
     if (!this.plantNoBody) {
       const vault = this.host.app.vault.getName();
-      // 238: the craft's colours are ITS OWN 3D space -- the ego's UMAP place
-      // read as RGB over the box of all its places, not the world's colour.
+      // 238: the craft's colours are ITS OWN space, not the world's colour; since 325 the
+      // next axes of the ego's own fit, read by the function that colours the world.
       // Planted `__domvecPlantCraftWorldColour`: the world's colour, as before.
       const PL = Object.values(this.places || {}).filter((p: any) => p && p.length === 3 && p.every(Number.isFinite)) as number[][];
       const lo = [0, 1, 2].map((a) => Math.min(...PL.map((p) => p[a]))), hi = [0, 1, 2].map((a) => Math.max(...PL.map((p) => p[a])));
       this.colourStats = { own: 0, world: 0 };
+      const keyOf = (n: CraftNode) => (n.kind === "web" ? n.id.slice("craft:web:".length) : "vault://" + vault + "/" + n.path);
       const ownColour = (n: CraftNode): THREE.Color | null => {
-        if ((window as any).__domvecPlantCraftWorldColour || PL.length < 2) return null;
-        const pKey = n.kind === "web" ? n.id.slice("craft:web:".length) : "vault://" + vault + "/" + n.path;
-        const p = this.places[pKey];
+        if ((window as any).__domvecPlantCraftWorldColour) return null;
+        const look = this.looks[keyOf(n)];
+        if (look && !(window as any).__domvecPlantCraftDarkColour) return new THREE.Color(fitColour(look));
+        if (PL.length < 2) return null;
+        const p = this.places[keyOf(n)];
         if (!p || p.length !== 3 || !p.every(Number.isFinite)) return null;
         const f = (a: number) => (hi[a] > lo[a] ? (p[a] - lo[a]) / (hi[a] - lo[a]) : 0.5);
         // Bright enough to see (2026-11-30: a place near the RGB cube's dark
@@ -1255,24 +1267,19 @@ export class Craft {
         const w: any = webOrb ? this.host.worldNode?.(cid) : this.host.worldNode?.("page:vault://" + vault + "/" + n.path);
         const own = ownColour(n); if (own) this.colourStats.own++; else this.colourStats.world++;
         const tint = own || new THREE.Color(w?.color || (webOrb ? IO_COLOUR : CRAFT_COLOUR));
-        // Glass, not glow (2026-12-11): the colour lives in the body, clearcoat and
-        // iridescence give the reflection. Planted `__domvecPlantCraftGlow`: the old sprite.
-        const s: any = (window as any).__domvecPlantCraftGlow
-          ? new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
-          : new THREE.Mesh(ORB_GEO, new THREE.MeshPhysicalMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.28,
-              // The projector's material channels (hsv[3..5]: roughness, metalness,
-              // iridescence) drive the finish; a node without them gets clear glass.
-              roughness: 0.05 + 0.5 * (w?.hsv?.[3] ?? 0.15), metalness: 0.9 * (w?.hsv?.[4] ?? 0.15),
-              clearcoat: 1, clearcoatRoughness: 0.05,
-              iridescence: w?.hsv?.[5] ?? 0.7, iridescenceIOR: 1.4, sheen: 0.4, sheenColor: tint,
-              transparent: true, opacity: 0.88 }));
-        if (s.isMesh) { this.bodyStats.glass = (this.bodyStats.glass || 0) + 1; if (w?.hsv?.length > 3) this.bodyStats.material = (this.bodyStats.material || 0) + 1; }
+        // Drawn by the WORLD's own shaders (325: "identically advanced"): the sphere here is what is picked, and holds the
+        // glow and the glass. Planted `__domvecPlantEgoPlain`: the flat orb it was.
+        const look = this.looks[keyOf(n)] || w?.hsv, plain = !this.orbsFrom || (window as any).__domvecPlantEgoPlain;
+        const s: any = new THREE.Mesh(ORB_GEO, new THREE.MeshBasicMaterial({ color: tint, visible: plain }));
+        if (!plain) for (const o of this.orbsFrom.orb(tint, look)) s.add(o);
+        if (!plain) this.bodyStats.glass++;
+        if (!plain && look?.length > 5) this.bodyStats.material++;
         // 175 b in 3D (2026-12-07: the fold "landed in only the deprecated purple graph"): an orb
         // holding k folded nodes is drawn sqrt(1 + k) larger -- the fold seen without a label.
         // Planted `__domvecPlantFoldUnseen`: drawn at its own size.
         const folded = (window as any).__domvecPlantFoldUnseen ? 0 : Number((/\(\+(\d+)\)$/.exec(n.label || "") || [])[1] || 0);
         const base = R * (webOrb ? 0.19 : 0.22) * Math.sqrt(1 + folded);
-        s.scale.setScalar(s.isMesh ? base / 2 : base); (s as any).__base = base; (s as any).__folded = folded;
+        s.scale.setScalar(base / 2); (s as any).__base = base; (s as any).__folded = folded;
         (s as any).__craft = n.id;
         (s as any).__orbOf = n;
         // The orb IS the node's drawn body now that the circles are gone: zoom-into, the panel
@@ -1294,6 +1301,7 @@ export class Craft {
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         for (const m of ms) { m.depthTest = false; m.depthWrite = false; m.transparent = true; }
       });
+      for (const s of this.body.children) if (s.children[0]) s.children[0].renderOrder = 999;   // every glow under every orb, as in the world
     }
     this.key = "";
     try {
@@ -1322,7 +1330,8 @@ export class Craft {
       const px = base / (2 * d * tanH) * viewH;
       const k = px > maxPx ? maxPx / px : 1;
       if (k < 1) capped++;
-      s.scale.setScalar(base * k * ((s as any).isMesh ? 0.5 : 1));
+      s.scale.setScalar(base * k * 0.5);
+      if (s.children[1]) (s.children[1] as any).material.uniforms.iColor.value.w = this.hovered && (s as any).__craft === this.hovered ? 2.5 : 1;
     }
     this.bodyStats.capped = capped;
   }
@@ -1336,6 +1345,7 @@ export class Craft {
     // A run starting or ending changes who belongs (check notes, above).
     if (!this.building && !this.stale && this.builtDuringRun !== this.checksRunning()) this.dirty();
     if (!this.group) return;
+    if (this.host.orbs && this.host.orbs() !== this.orbsFrom && this.host.orbs()) this.rebuildScene();   // a redrawn world: its new lights
     // The graph view rebuilds its whole scene on a redraw (a refit, a level
     // toggle): the craft rejoins the CURRENT scene -- left in the old one it
     // was drawn nowhere and no ray could reach it (found 2026-11-02, G-320).
@@ -1565,10 +1575,8 @@ export class Craft {
     // Only the orb's visible core (about a third of the glow sprite): the transparent halo took
     // right-clicks meant for the links under it (PG-135: a link's toggle never ran).
     // Planted `__domvecPlantOrbHalo`: the whole sprite, as before.
-    const wp = new THREE.Vector3();
     const hits = rc.intersectObjects(orbs, false).filter((h: any) => (window as any).__domvecPlantOrbHalo
-      || h.object.isMesh   // a glass orb has no halo: its sphere IS the core (a hit lies on its surface)
-      || h.point.distanceTo(h.object.getWorldPosition(wp)) <= h.object.scale.x / 6);
+      || h.object.isMesh);   // what is picked is the sphere itself; its glow is never hit
     const id = hits.length ? (hits[0].object as any).__craft : null;
     return id ? this.nodes.find((n) => n.id === id) || null : null;
   }

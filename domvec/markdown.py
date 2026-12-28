@@ -1264,6 +1264,16 @@ PLANT_TARGET_JOINS_PROSE = False
 PLANT_CONTROL_HREF_OWN_LINE = False
 
 
+def _with_ancestors(xpaths: Iterable[str]) -> set:
+    """The paths given and every element above each of them."""
+    out: set = set()
+    for x in xpaths:
+        while x and x not in out:
+            out.add(x)
+            x = x.rpartition("/")[0]
+    return out
+
+
 def _accessor_head(address: ContentAddress) -> str:
     return (getattr(address, "accessor", "") or "").split("|")[0].split("[")[0]
 
@@ -1706,11 +1716,12 @@ def _render_sized(
         and (a.tag in _CONSUMING_CLASSES or a.tag in ("text", "heading"))
     }
 
+    # Every element with words at or below it, once: a scan of `spoken` per
+    # link made each capture of a long results page take seconds (2026-12-28).
+    speaking_paths = _with_ancestors(spoken)
+
     def spoken_below(xpath: str) -> bool:
-        if xpath in spoken:
-            return True
-        prefix = xpath + "/"
-        return any(o.startswith(prefix) for o in spoken)
+        return xpath in speaking_paths
 
     # A CONTROL's href too (`M-10`): an anchor with role="tab" is filed as a
     # button, and archive.org's "Web Sites" tab drew two lines -- `( https://
@@ -1758,9 +1769,9 @@ def _render_sized(
     for shown, paths in labelled.items():
         if len(paths) < 2:
             continue
+        above = _with_ancestors(p.rpartition("/")[0] for p in set(paths))
         for outer in paths:
-            if any(inner != outer and inner.startswith(outer + "/")
-                   for inner in paths):
+            if outer in above:
                 hidden |= {
                     a.key() for a, v, _lbl, _d in units
                     if a.tag in _CONSUMING_CLASSES
@@ -3372,6 +3383,9 @@ PLANT_HEADING_APART_FROM_RECORD = False
 #: 36 cut across, one sharing a chunk with the page header.
 PLANT_RECORD_SPLIT_AT_WINDOW = False
 
+#: Planted (2026-12-28): a record over the window is drawn whole to measure it.
+PLANT_RECORD_DRAWN_WHOLE = False
+
 #: Planted (`G-86`): a content boundary after a lone heading flushes it alone.
 PLANT_LONE_HEADING_FLUSH = False
 
@@ -4055,9 +4069,12 @@ def _descend(
             # bound it does split, but only inside itself, and it takes a
             # buffered lead only when that lead is headings: annas-archive's
             # first card shared a chunk with seven lines of page header.
-            whole, whole_chars = _render_sized(piece, url, url_depth, memo)  # type: ignore[arg-type]
+            # Asked of its children's sizes first: a list of 1,700 results was drawn whole
+            # at every 16 added, 10 s a capture, to learn that it is too long (2026-12-28).
+            whole, whole_chars = (_render_sized(piece, url, url_depth, memo) if PLANT_RECORD_DRAWN_WHOLE  # type: ignore[arg-type]
+                                  else _size_of(piece, url, url_depth, int(LENIENCY * window), memo))  # type: ignore[arg-type]
             heads_only = bool(buffer) and all(_only_heading(b) for b in buffer)
-            if whole.lines and whole_chars < LENIENCY * window:
+            if whole is not None and whole.lines and whole_chars < LENIENCY * window:
                 if heads_only and buffered_chars + len(buffer) + whole_chars < LENIENCY * window:
                     take(whole, whole_chars)
                 else:

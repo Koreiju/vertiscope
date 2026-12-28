@@ -120,7 +120,7 @@ const plugin = ViewPlugin.fromClass(class {
   }
 
   /** The closing line of the cell the browsers stand below, or -1. */
-  private get cellLine(): number { const at = this.view.state.field(place)?.at; return at === undefined ? -1 : this.view.state.doc.lineAt(at).number - 1; }
+  get cellLine(): number { const at = this.view.state.field(place)?.at; return at === undefined ? -1 : this.view.state.doc.lineAt(at).number - 1; }
 
   /** What the person did in that browser, one more line of code in its fence. */
   private did(name: string, a: Act): void {

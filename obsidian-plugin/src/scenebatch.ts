@@ -18,6 +18,7 @@
  * invisible proxy object that is raycast but never drawn.
  */
 import * as THREE from "three";
+import { pictureFit } from "./fitcolour";
 
 const ATLAS = 4096;
 const CELL = 128;
@@ -178,6 +179,7 @@ uniform int uLights;
 uniform float uFall;
 uniform float uHue;
 uniform float uBright;
+uniform float uFinish;
 varying vec2 vCorner;
 varying vec3 vCenterW;
 varying float vR;
@@ -212,6 +214,14 @@ void main() {
   col += vMat.w * vMat.z * fres * fres * 0.18 * (0.5 + 0.5 * cos(6.2832 * (fres * 1.5 + vec3(0.0, 0.33, 0.67))));
   float shin = mix(120.0, 6.0, vMat.x);
   vec3 specC = mix(vec3(1.0), tint, vMat.y);
+  // The finish without a search's lights (325: roughness and metalness drew nothing in the plain view): a key light and a
+  // soft sky, held to the viewer, mirrored sharply by a smooth orb and broadly by a rough one, in its own colour if metal.
+  vec3 Rv = reflect(-(viewMatrix * vec4(V, 0.0)).xyz, nV);
+  float key = pow(max(dot(Rv, vec3(-0.451, 0.702, 0.551)), 0.0), shin) * mix(1.1, 0.25, vMat.x);
+  float soft = 0.08 + 0.7 * vMat.x;
+  float sky = smoothstep(-soft, soft, Rv.y - 0.05);
+  col += uFinish * vMat.w * specC * (key + sky * (0.05 + 0.5 * vMat.y));
+  a += uFinish * vMat.w * (0.6 * key + 0.45 * vMat.y);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= uLights) break;
     vec3 L = uLightPos[i] - P;
@@ -292,6 +302,13 @@ export function matPack(n: any): [number, number] {
   const q = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 15);
   return [1 + Math.min(1, Math.max(0, h[3])), q(h[4]) + 16 * q(h[5])];
 }
+
+/** A shader of the batch's for ONE orb: its place is the mesh's, its size the mesh's scale. */
+const alone = (vert: string) => vert.replace("attribute vec3 iOffset;", "#define iOffset vec3(0.0)")
+  .replace("attribute float iSize;", "#define iSize length(modelMatrix[0].xyz)").replace(/attribute vec4 i(Color|Uv);/g, "uniform vec4 i$1;");
+const ORB_QUAD = new THREE.BufferGeometry();
+ORB_QUAD.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+ORB_QUAD.setIndex([0, 1, 2, 0, 2, 3]);
 
 interface Mesh {
   geo: THREE.InstancedBufferGeometry;
@@ -469,6 +486,8 @@ export class SceneBatch {
       // fringe turned opaque and nearly black over the pane's grey -- a dark
       // disc round every node (2026-10-17: "dark halo rings around the
       // nodes"). With alpha untouched the glow adds to whatever is behind.
+      // Glows ADD where they meet: the strongest alone was tried and dimmed the
+      // view (326: "light up the glow effect back to its original luminosity").
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -590,6 +609,19 @@ export class SceneBatch {
   }
   private haloOn = true;
 
+  /** One orb outside the batch, drawn as the batch draws its own (325: the ego's travel with the vehicle): the same two
+   *  shaders on the world's LIVE uniforms. [glow, glass], to stand in a mesh whose scale is the orb's radius. */
+  orb(color: THREE.Color, hsv?: ArrayLike<number> | null): THREE.Mesh[] {
+    const [my, mw] = matPack({ hsv }), own = { iColor: { value: new THREE.Vector4(color.r, color.g, color.b, 1) }, iUv: { value: new THREE.Vector4(0, my, -1, mw) }, uZoom: { value: 1 }, uNear: { value: 0 }, uHaloK: { value: 2.5 } };   // near the camera and close together: a narrower glow than the world's 6
+    return [this.halo, this.glass.mesh].map((from) => {
+      const of = from.material as THREE.ShaderMaterial, mat = of.clone();
+      mat.vertexShader = alone(of.vertexShader); mat.uniforms = { ...of.uniforms, ...own };
+      const m = new THREE.Mesh(ORB_QUAD, mat);
+      m.frustumCulled = false; m.raycast = () => {};
+      return m;
+    });
+  }
+
   private material(translucent: boolean, glass = false): THREE.ShaderMaterial {
     if (glass) {
       return new THREE.ShaderMaterial({
@@ -601,7 +633,7 @@ export class SceneBatch {
           uLights: { value: 0 },
           uFall: { value: 60 },
           uHue: { value: 0 },
-          uBright: { value: this.nodeBright },
+          uBright: { value: this.nodeBright }, uFinish: { value: 1 },
           uZoom: { value: this.zoom },
           uNear: { value: 0 }, uNearMin: { value: this.nearMin }, uNearPow: { value: this.nearPow },
         },
@@ -798,6 +830,8 @@ export class SceneBatch {
     this.pending.delete(src);
     try {
       if (!img) { this.failed.add(src); this.loadStats.failed++; return; }
+      const at = pictureFit((img as any).naturalWidth || img.width || CELL, (img as any).naturalHeight || img.height || CELL, CELL);
+      if (!at) { this.failed.add(src); return; }
       let cell: number | undefined;
       if (this.nextCell < PER_ROW * PER_ROW) cell = this.nextCell++;
       else if (!this.plantNoEvict) cell = this.evict();
@@ -809,10 +843,7 @@ export class SceneBatch {
       cv.width = CELL; cv.height = CELL;
       const g = cv.getContext("2d");
       if (!g) return;
-      const iw = (img as any).naturalWidth || img.width || CELL, ih = (img as any).naturalHeight || img.height || CELL;
-      const k = Math.min(CELL / iw, CELL / ih);
-      const w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
-      g.drawImage(img, (CELL - w) / 2, (CELL - h) / 2, w, h);
+      g.drawImage(img, at.x, at.y, at.w, at.h);
       const small = new THREE.CanvasTexture(cv);
       small.flipY = false;
       small.colorSpace = THREE.SRGBColorSpace;

@@ -725,6 +725,32 @@ if (process.argv[1] &&
                              { boxes: args.includes("--boxes") }));
     process.exit(0);
   }
+  if (args[0] === "--trace") {
+    // A slow frame with no script in it (`render_ms` 520, `scripts` []): what the browser itself was doing.
+    // node cdp.mjs --trace <seconds> [expression evaluated meanwhile]: this window's steps of 25 ms or more, by time.
+    const s = await session({ emulate: false }), ev = [];
+    try {
+      const pid = (await s.send("Runtime.evaluate", { expression: "process.pid" })).result.value, done = new Promise((r) => s.ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (d.method === "Tracing.tracingComplete") r();
+        if (d.method === "Tracing.dataCollected") for (const e of d.params.value) if (e.pid === pid && e.ph === "X" && e.dur >= 25000) ev.push(e); }));
+      await s.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["devtools.timeline", "blink", "cc", "gpu", "v8", "toplevel", "disabled-by-default-devtools.timeline"] } });
+      if (args[2]) await s.send("Runtime.evaluate", { expression: args[2], awaitPromise: true });
+      await new Promise((r) => setTimeout(r, 1000 * (Number(args[1]) || 5)));
+      await s.send("Tracing.end"); await done;
+      const t0 = Math.min(...ev.map((e) => e.ts));
+      for (const e of ev.sort((a, b) => a.ts - b.ts || b.dur - a.dur)) console.log(String(Math.round((e.ts - t0) / 1000)).padStart(7), String(Math.round(e.dur / 1000)).padStart(5) + " ms", `t${e.tid}`, e.name, JSON.stringify(e.args || {}).slice(0, 160));
+    } finally { s.close(); }
+    process.exit(0);
+  }
+  if (args[0] === "--gc") {
+    // Live memory against garbage nobody collected: the heap before and after a full collection.
+    const s = await session({ emulate: false }), mb = async () => Math.round((await s.send("Runtime.getHeapUsage")).usedSize / 1e6);
+    try {
+      const before = await mb(), t = Date.now();
+      await s.send("HeapProfiler.collectGarbage");
+      console.log(JSON.stringify({ before_mb: before, after_mb: await mb(), collect_ms: Date.now() - t }));
+    } finally { s.close(); }
+    process.exit(0);
+  }
   if (args[0] === "--alloc") {
     console.log(JSON.stringify(await alloc({ seconds: Number(args.slice(1).find((a) => /^\d+$/.test(a)) || 40), plant: args.includes("--plant") }), null, 1));
     process.exit(0);

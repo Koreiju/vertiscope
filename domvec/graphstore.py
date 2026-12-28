@@ -1383,6 +1383,25 @@ class GraphStore:
                 done = set(whole) - left
                 removed_wiped = len(done)
                 stale_anchors = [r for r in stale_anchors if r["cid"] not in done]
+        # Partly stale: one statement for them all too, each chunk with the names of what goes, still forward from the
+        # chunk and by filter. A second search of one query left 110 to 330 of these a capture, 18 ms each, 2 to 6 s
+        # of an 8 s capture (326, 2026-12-28). Checked after, as above: what is left falls to the per-row delete.
+        removed_part = 0
+        if len(stale_anchors or ()) > 1 and not PLANT_STALE_PER_ROW[0] and not PLANT_STALE_BY_PAIR[0]:
+            name = "a.aid + '|' + CAST(e.ord AS STRING)"
+            of: Dict[str, List[str]] = {}
+            for r in stale_anchors:
+                of.setdefault(r["cid"], []).append("%s|%d" % (r["aid"], int(r["ord"])))
+            self._batch(
+                "UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid})-[e:Anchors]->(a:Address) "
+                "WHERE list_contains(r.gone, " + name + ") DELETE e",
+                [{"cid": cid, "gone": gone} for cid, gone in of.items()])
+            held = {(r[0], r[1]) for r in self._rows(
+                "MATCH (c:Chunk)-[e:Anchors]->(a:Address) WHERE list_contains($cids, c.cid) "
+                "RETURN c.cid, " + name, {"cids": list(of)})}
+            still = [r for r in stale_anchors if (r["cid"], "%s|%d" % (r["aid"], int(r["ord"]))) in held]
+            removed_part = len(stale_anchors) - len(still)
+            stale_anchors = still
         if stale_anchors:
             # FORWARD from the chunk, the address matched by a filter the
             # planner cannot turn into a key lookup (`+ ''`), ONE STATEMENT A
@@ -1447,6 +1466,7 @@ class GraphStore:
             )
             report["addresses_removed"] = len(stale)
         report["anchors_wiped_chunks"] = removed_wiped
+        report["anchors_stale_batched"] = removed_part
         report["anchors_stale_by_row"] = len(stale_anchors or ())
         return report
 

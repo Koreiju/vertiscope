@@ -2195,8 +2195,9 @@ PLANT_BRANCH_AT_PAGE = [False]
 _PLANT_SKIP_BY_MD = [False]
 
 
-def chunk_payload(workspace, cid: str) -> Optional[Dict]:
-    """One chunk as the plugin's `ChunkPayload`.
+def chunk_payload(workspace, cid: str, controls: bool = True) -> Optional[Dict]:
+    """One chunk as the plugin's `ChunkPayload`. Without `controls` for a hover's look: which other addresses of the page
+    are its controls was 209 of 389 ms (326).
 
     The markdown's lines and `addresses_of` are aligned by the positional
     `anchors` contract -- one address per line, in line order -- so they are
@@ -2276,6 +2277,8 @@ def chunk_payload(workspace, cid: str) -> Optional[Dict]:
         if many is not None and elements:
             for element, found_at in many(elements, stored.url).items():
                 control_cache[element] = next((a for a, _v in found_at if a.is_control), None)
+    elif not controls:
+        control_cache = dict.fromkeys(elements)
     elif elements:
         page = _page_controls(workspace, stored.url)
         for element in elements:
@@ -2398,18 +2401,19 @@ def ego_load(workspace) -> None:
     if EGO["loaded"] == str(f):
         return
     EGO["loaded"] = str(f)
-    EGO["urls"] = set()  # the craft's notes belong to the workspace left behind
     try:
-        EGO["cids"] = set(json.loads(f.read_text(encoding="utf-8")).get("cids") or [])
+        kept = json.loads(f.read_text(encoding="utf-8"))
     except Exception:                               # noqa: BLE001 -- none yet
-        EGO["cids"] = set()
+        kept = {}
+    # Each workspace's own: the notes are kept too (325), or a restart left the ego one place for its 28 orbs
+    EGO["urls"], EGO["cids"] = set(kept.get("urls") or []), set(kept.get("cids") or [])
 
 
 def ego_save(workspace) -> None:
     # Atomic, and loud: a swallowed failure silently lost the reader's ego membership.
     f = _ego_file(workspace)
     try:
-        _write_atomic(f, json.dumps({"cids": sorted(EGO["cids"])}))
+        _write_atomic(f, json.dumps({"cids": sorted(EGO["cids"]), "urls": sorted(EGO["urls"])}))
         EGO.pop("save_error", None)
     except OSError as e:
         EGO["save_error"] = str(e)
@@ -2421,6 +2425,11 @@ def ego_save(workspace) -> None:
 PLANT_WORLD_PROJECTION = [False]
 
 
+_EGO_FIT: Dict = {}
+#: Planted (325): every fit of the ego starts from nothing, as before.
+PLANT_EGO_COLD = [False]
+
+
 def ego_projection(workspace) -> Dict:
     """The ego's OWN projection (PLUGIN_GOAL 76, binding; RESERVOIR_DESIGN
     10.4): each ego artifact's KNOWLEDGE KEY -- its trie address, a note's
@@ -2428,8 +2437,11 @@ def ego_projection(workspace) -> Dict:
     projected among the ego set only, never by the world's fit. A note's
     embedding is the mean of its chunks'. UMAP once the set holds 15 or more
     (it needs neighbours); below that, PCA of the same vectors. Places are
-    centred and scaled into the unit ball."""
+    centred and scaled into the unit ball. `hsv` is the world's own (325): the
+    next axes of the same fit as colour and material, then the spectrum."""
     import numpy as np
+    from . import layout as L
+    from .projector import _spec_slots
     ego_load(workspace)
     if PLANT_WORLD_PROJECTION[0]:
         return {"method": "world", "n": 0, "places": {}, "missing": []}
@@ -2460,24 +2472,44 @@ def ego_projection(workspace) -> Dict:
         return {"method": "none", "n": 0, "places": {}, "missing": missing}
     X = np.stack(vecs)
     X = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
-    if n >= 15:
-        import umap as _umap
-        Y = _umap.UMAP(n_components=3, metric="cosine", n_neighbors=min(15, n - 1), random_state=0).fit_transform(X)
-        method = "umap"
-    elif n >= 2:
-        Xc = X - X.mean(axis=0)
-        _, _, vt = np.linalg.svd(Xc, full_matrices=False)
-        Y = Xc @ vt[:3].T
-        if Y.shape[1] < 3:
-            Y = np.pad(Y, ((0, 0), (0, 3 - Y.shape[1])))
-        method = "pca"
+    key = (tuple(keys), hash(X.tobytes()), L.material_n())
+    if _EGO_FIT.get("key") == key:                  # the craft asks at every rebuild; the notes are mostly the same
+        return {**_EGO_FIT["got"], "missing": missing}
+    want = 6 + L.material_n()
+    # Fitted once, then PLACED, as the world is: an edited or new note stands among its nearest fitted ones and no other
+    # moves, until a third of them are not the notes that were fitted.
+    fit = _EGO_FIT.get("fit") if _EGO_FIT.get("loaded") == EGO["loaded"] else None
+    known = [bool(fit) and k in fit["at"] and float(x @ fit["at"][k][0]) > 0.98 for k, x in zip(keys, X)]
+    if not fit or n < 15 or fit["want"] != want or PLANT_EGO_COLD[0] or known.count(False) * 3 > n or n * 3 < len(fit["at"]) * 2:
+        if n >= 15:
+            import umap as _umap
+            Y = _umap.UMAP(n_components=want, metric="cosine", n_neighbors=min(15, n - 1), random_state=0).fit_transform(X)
+        elif n >= 2:
+            Xc = X - X.mean(axis=0)
+            _, _, vt = np.linalg.svd(Xc, full_matrices=False)
+            Y = Xc @ vt[:want].T
+            Y = np.pad(Y, ((0, 0), (0, want - Y.shape[1])))
+        else:
+            Y = np.zeros((1, want))
+        mid = Y[:, :3].mean(axis=0)
+        fit = {"want": want, "at": {k: (x, y) for k, x, y in zip(keys, X, Y)}, "mid": mid,
+               "scale": float(np.max(np.linalg.norm(Y[:, :3] - mid, axis=1))) or 1.0, "bands": list(zip(Y[:, 3:].min(axis=0), Y[:, 3:].max(axis=0)))}
+        _EGO_FIT.update(fit=fit, loaded=EGO["loaded"])
     else:
-        Y = np.zeros((1, 3)); method = "single"
-    Y = Y - Y.mean(axis=0)
-    scale = float(np.max(np.linalg.norm(Y, axis=1))) or 1.0
-    Y = Y / scale
-    return {"method": method, "n": n, "missing": missing,
-            "places": {k: [round(float(a), 4) for a in y] for k, y in zip(keys, Y)}}
+        F = np.stack([v for v, _ in fit["at"].values()]); G = np.stack([y for _, y in fit["at"].values()])
+        def among(x):
+            near = np.argsort(-(F @ x))[:5]
+            w = np.maximum(F[near] @ x, 1e-3) ** 4      # the nearest leads
+            return w @ G[near] / w.sum()
+        Y = np.stack([fit["at"][k][1] if ok else among(x) for k, ok, x in zip(keys, known, X)])
+    method = "umap" if n >= 15 else "pca" if n >= 2 else "single"
+    look = L._hsv_apply(Y[:, 3:], fit["bands"])
+    Y = (Y[:, :3] - fit["mid"]) / fit["scale"]
+    got = {"method": method, "n": n,
+           "places": {k: [round(float(a), 4) for a in y] for k, y in zip(keys, Y)},
+           "hsv": {k: [round(float(a), 4) for a in h] + _spec_slots(v) for k, h, v in zip(keys, look, vecs)}}
+    _EGO_FIT.update(key=key, got=got)
+    return {**got, "missing": missing}
 
 
 def key_vectors(workspace, keys) -> Dict:
@@ -3847,7 +3879,10 @@ class _Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b"{}")
                 ego_load(self.workspace)
                 if route == "ego":
-                    EGO["urls"] = set(str(u) for u in (body.get("urls") or []))
+                    urls = set(str(u) for u in (body.get("urls") or []))
+                    if urls != EGO["urls"]:
+                        EGO["urls"] = urls
+                        ego_save(self.workspace)
                 else:
                     cid = str(body.get("cid") or "")
                     if not cid:
@@ -6251,7 +6286,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if segments[0] == "chunk" and len(segments) == 2:
-            payload = chunk_payload(self.workspace, segments[1])
+            payload = chunk_payload(self.workspace, segments[1], controls="look" not in parse_qs(parts.query))
             if payload is None:
                 self._send(404, {"error": "no such chunk", "cid": segments[1]})
             else:

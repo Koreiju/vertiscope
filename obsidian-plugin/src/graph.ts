@@ -43,6 +43,7 @@ const ATLAS_PARKED = false;   // 282: Carter in 3D, sharp dataset-example tiles 
 const ATLAS_RADIUS = 300;
 const ATLAS_DWELL = 300;  // ms the pointer rests on an atlas cell before its note previews
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
+import { fitColour } from "./fitcolour";
 import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
 import { MotionRecorder } from "./motion";
@@ -139,9 +140,7 @@ interface Layout {
  */
 function colourOf(node: LayoutNode): string {
   if (node.hsv && node.hsv.length >= 3) {  // [3..] are material channels
-    const [h, s, v] = node.hsv;
-    return `hsl(${h.toFixed(1)}, ${(s * 100).toFixed(0)}%, ` +
-           `${(v * 100).toFixed(0)}%)`;
+    return fitColour(node.hsv);
   }
   return hue(node.url);
 }
@@ -496,6 +495,7 @@ export class GraphView extends ItemView {
     window.clearTimeout(this.egoLoseTimer); this.egoLoseTimer = 0;
     if (this.egoBoard) this.egoFlips++;
     this.egoHoverId = id;
+    if (this.craft) this.craft.hovered = id;
     window.clearTimeout(this.egoHoverTimer);
     this.egoBoard?.remove(); this.egoBoard = null;
     // One preview (2026-12-11): an ego orb opens the same Obsidian preview as a world
@@ -3881,7 +3881,7 @@ export class GraphView extends ItemView {
     window.clearTimeout(this.hoverBbTimer);
     this.hoverBbPending = target.id;
     // Fetched NOW, during the dwell, so the panel draws from the cache.
-    void this.chunkPayload(target.id);
+    void this.chunkLook(String(target.id));
     this.hoverBbTimer = window.setTimeout(async () => {
       this.hoverBbPending = "";
       // `base|element` -> `base|unit`: the element's tile within the chunk.
@@ -3927,7 +3927,7 @@ export class GraphView extends ItemView {
       if (had) { this.hoverBb = target.id; had.hoverAt = performance.now(); this.expireHoverPanels(); return; }
       // Nothing to show -- no stored lines and no page form: a hover opens
       // no panel ("(no lines stored for this chunk)", 2026-10-10).
-      const pay: any = await this.chunkPayload(target.id);
+      const pay: any = await this.chunkLook(String(target.id));
       if (!(pay && pay.lines && pay.lines.length) && !getSnapshot(target.id)) { this.hoverStats.empty_skipped++; return; }
       if (this.hoverBbPending) { this.hoverStats.moved_on = (this.hoverStats.moved_on || 0) + 1; return; }   // the pointer moved on meanwhile
       // Under the atlas the only sound is a cell's own recording (285): the UMAP pad stays silent. Planted `__domvecPlantPadUnderAtlas`.
@@ -4137,6 +4137,19 @@ export class GraphView extends ItemView {
     while (this.payloadCache.size > cap) this.payloadCache.delete(this.payloadCache.keys().next().value as string);
     return p;
   }
+
+  /** A chunk only to be looked at: the held one, else the store's lines without the page's controls (326). */
+  chunkLook(cid: string): Promise<any> {
+    if (/^f:|\|/.test(cid)) return this.chunkPayload(cid);
+    const now = performance.now(), held = this.payloadCache.get(cid), had = this.looks.get(cid);
+    if (held && now - held.at < 60000) return held.p;
+    if (had && now - had.at < 10000) return had.p;
+    const p = this.sidecar.chunk(cid, true).catch(() => null);
+    this.looks.set(cid, { at: now, p });
+    while (this.looks.size > 32) this.looks.delete(this.looks.keys().next().value as string);
+    return p;
+  }
+  private looks = new Map<string, { at: number; p: Promise<any> }>();
 
   /** Planted by the focus check: hover rings only, the camera stays. */
   plantNoFocus = false;
@@ -4852,7 +4865,7 @@ export class GraphView extends ItemView {
    * form through Obsidian's renderer. One drawing for both places. Returns
    * which form was drawn.
    */
-  async drawChunkForms(host: HTMLElement, cid: string, url: string): Promise<"page" | "markdown" | ""> {
+  async drawChunkForms(host: HTMLElement, cid: string, url: string, live = true): Promise<"page" | "markdown" | ""> {
     const entry: any = { node: { id: cid, url }, payload: null };
     const ask = this.snapshotFor || ((c: string, u: string, again?: boolean) => {
       const b: any = ((window as any).__domvecActiveBrowser?.() ?? this.app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view);
@@ -4864,7 +4877,8 @@ export class GraphView extends ItemView {
     const seq = String((Number((host as any).dataset.drawSeq) || 0) + 1);
     host.dataset.drawSeq = seq;
     const stale = () => host.dataset.drawSeq !== seq && !(window as any).__domvecPlantFenceDoubleDraw;
-    try { await this.pageFormFor(entry); } catch { try { await ask(cid, url, false); } catch { /* offline */ } }
+    if (!live) [entry.payload] = await Promise.all([this.chunkLook(cid), getSnapshot(cid) ? null : this.pageFormFor(entry, false)]);
+    else try { await this.pageFormFor(entry); } catch { try { await ask(cid, url, false); } catch { /* offline */ } }
     const snap = await this.completePageSnapshot(entry);
     if (stale()) return "";
     host.empty();
@@ -8103,7 +8117,6 @@ export class GraphView extends ItemView {
   egoTagTitles: Record<string, string> = {};
   egoTagsMissing = 0;
   plantDrawMissingTags = false;
-  private egoPosted = "";
   /** The `+ ego` tag on a billboard: the chunk joins the ego set, or leaves it. */
   /**
    * A STREAMING node's id is not a chunk's: tagged as it was, the ego held a
@@ -8209,11 +8222,10 @@ export class GraphView extends ItemView {
           // modules (G-318) are the world's pages too, and stay drawn there.
           const next = new Set(urls.filter((u) => u.startsWith("vault://")));
           if (next.size !== this.egoUrls.size || urls.some((u) => !this.egoUrls.has(u))) { this.egoUrls = next; this.batchDirty = true; }
-          const key = urls.slice().sort().join("|");
-          if (key === this.egoPosted) return;
-          this.egoPosted = key;
-          void this.sidecar.egoPost("ego", { urls });
+          // Sent at every rebuild: sent only when it changed, a restarted sidecar or another workspace never had it (325).
+          return this.sidecar.egoPost("ego", { urls });
         },
+        orbs: () => this.batch,
         egoProjection: async () => this.sidecar.egoProjection(),
         codeNet: async () => {
           const got: any = await (this.sidecar as any).get("/codegraph?top=12");
@@ -9295,8 +9307,13 @@ export class GraphView extends ItemView {
     // Planted: the reported defect -- a second hover while a preview is open changes nothing.
     if (this.plantPreviewSticks && this.hoverPopover?.hoverEl?.isConnected) return;
     if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
-    const seq = ++this.previewSeq;
-    const path = target.notePath || await this.chunkNotePath(cid, String(target.text || ""));
+    const seq = ++this.previewSeq, t0 = performance.now();
+    // A stored chunk is drawn here, from what is stored: no note written, no page preview of Obsidian's waited for, no
+    // browser asked for a picture (326: "showing just the web chunk without needing a browser ... much lower latency").
+    // Planted `__domvecPlantPreviewByNote`: through the chunk's note, as from 2026-12-11.
+    const drawn = target.notePath || (window as any).__domvecPlantPreviewByNote ? null : await this.drawPreview(cid, String(target.url || ""));
+    if (seq !== this.previewSeq) { drawn?.remove(); return; }
+    const path = drawn ? "" : target.notePath || await this.chunkNotePath(cid, String(target.text || ""));
     if (seq !== this.previewSeq) return;   // the pointer moved on while the note was being made
     // A chunk hovered in the browser may come before any pointer over the graph.
     const ev = this.lastPointerEvent || new PointerEvent("pointermove", { pointerType: "mouse", clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
@@ -9315,8 +9332,10 @@ export class GraphView extends ItemView {
     // Planted `__domvecPlantPreviewAtPointer`: the canvas.
     const canvasEl: HTMLElement | undefined = (this.graph as any)?.renderer?.()?.domElement;
     const tgt = (window as any).__domvecPlantAnchorTarget ? el : (window as any).__domvecPlantPreviewAtPointer && canvasEl ? canvasEl : document.body;
-    this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: tgt, linktext: path, sourcePath: "" });
+    if (drawn) { document.body.append(drawn); this.hoverPopover = { hoverEl: drawn, hide: () => drawn.remove() } as any; }
+    else this.app.workspace.trigger("hover-link", { event: ev, source: "domvec-graph", hoverParent: this, targetEl: tgt, linktext: path, sourcePath: "" });
     this.hoverPreviewStats.shown++;
+    if (drawn) this.hoverPreviewStats.drawn_ms = Math.round(performance.now() - t0);
     // Obsidian opens the popover after its own delay and sets `hoverPopover` on us.
     // Looked for every frame, so it is placed before it is first painted.
     for (const until = performance.now() + 4500; seq === this.previewSeq && performance.now() < until && !this.hoverPopover?.hoverEl?.isConnected;) {
@@ -9376,6 +9395,12 @@ export class GraphView extends ItemView {
     btn("–", "minimise", () => hel.toggleClass("is-minimised", !hel.hasClass("is-minimised")));
     btn("×", "close", () => { pop.hide?.(); if (this.hoverPopover === pop) { this.hoverPopover = null; this.previewCid = ""; } });
     this.hoverPreviewStats.tools = (this.hoverPreviewStats.tools || 0) + 1;
+  }
+  /** A chunk's preview window, drawn and not yet on the page; null when the store holds nothing of it. */
+  private async drawPreview(cid: string, url: string): Promise<HTMLElement | null> {
+    const el = createDiv({ cls: "popover hover-popover domvec-pop-chunk" }), body = el.createDiv({ cls: "domvec-pop-body" });
+    body.dataset.path = `domvec/chunks/${cid}.md`;
+    return await this.drawChunkForms(body, cid, url, false).catch(() => "") ? el : null;
   }
   /** The newest preview asked for: an older one still being made is dropped. */
   private previewSeq = 0;
@@ -11500,6 +11525,7 @@ export class GraphView extends ItemView {
   private driftAt = 0;
   /** Planted (G-156 reopened): each frame's step capped at 0.1 s, as before. */
   plantDriftCap = false;
+  plantDriftWorldAxis = false;
   private idleDrift(g: any, now: number): void {
     if (!this.batch) return;
     // REAL time between frames (G-156, reopened 2026-11-02 by "rotating xyzhsv
@@ -11541,9 +11567,11 @@ export class GraphView extends ItemView {
       const cam = g.camera(), ctl = g.controls();
       const tgt = ctl && ctl.target ? ctl.target : { x: 0, y: 0, z: 0 };
       const a = this.driftOrbitRate * dt;
-      const dx = cam.position.x - tgt.x, dz = cam.position.z - tgt.z;
-      cam.position.x = tgt.x + dx * Math.cos(a) - dz * Math.sin(a);
-      cam.position.z = tgt.z + dx * Math.sin(a) + dz * Math.cos(a);
+      // About the camera's OWN up (325, "drifting effects broke"): about the world's vertical, a view from above (the
+      // trackball turns freely) hardly moved. Level, the two are one. Planted `plantDriftWorldAxis`.
+      const off = cam.position.clone().sub(tgt), axis = this.plantDriftWorldAxis ? new THREE.Vector3(0, 1, 0)
+        : cam.up.clone().addScaledVector(off, -cam.up.dot(off) / Math.max(off.lengthSq(), 1e-9)).normalize();
+      cam.position.copy(off.applyAxisAngle(axis, -a)).add(tgt);
       cam.lookAt(tgt.x, tgt.y, tgt.z);
       this.driftStats.turned += a;
       this.batch.setHue((this.batch.hue + this.driftHueRate * dt) % (2 * Math.PI));

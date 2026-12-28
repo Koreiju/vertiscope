@@ -1,7 +1,7 @@
 // 277: a cell that opened pages produces an interactive ```browser fence in its readout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { browserFences, browsersOf, inOutput, browserUnder, withBrowser, withBrowserPage, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
+import { withBranch, browserFences, browsersOf, inOutput, browserUnder, withBrowser, withBrowserPage, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
 
 test("the last opened page is a live browser fence, earlier ones links; the block still parses", () => {
   const out = renderOutput({ ok: true, value: "[]", count: 3 }, "h", ["https://a.com/x", "https://b.com/y", "https://b.com/y"]);
@@ -84,4 +84,22 @@ test("324 f: which browsers a cell uses, and the page each had there", () => {
   assert.deepEqual(cells.map((c) => browsersOf(lines, c)), [[{ name: "", url: "https://a.test/" }], [{ name: "doaj", url: "https://d.test/" }], [{ name: "", url: "https://a.test/" }], []]);
   assert.equal(inOutput(lines, lines.indexOf("https://a.test/")), true);
   assert.equal(inOutput(lines, lines.indexOf("https://own.test/")), false);   // planted near-miss: a browser block of the reader's own stays a browser
+});
+
+test("326: a chunk fence with its first word changed to browser keeps its cid, and its page is not written over it", () => {
+  const full = ["```browser", "cid: https://a.com/x?q=1#abc123", "---", "words", "```"], bare = ["```browser", "cid: abc123", "```"];
+  assert.deepEqual(browserFences(full), [{ line: 0, url: "https://a.com/x?q=1", name: "", cid: "abc123" }]);
+  assert.deepEqual(browserFences(bare), [{ line: 0, url: "", name: "", cid: "abc123" }]);
+  assert.equal(browserFences(["```browser", "https://a.com/#cid", "```"])[0].cid, "");
+  assert.equal(withBrowserPage(full.join("\n"), "", "https://b.com/"), full.join("\n"));
+});
+
+test("326: a branch is one line in a cell of its own, after the cell and its output, under a name still free", () => {
+  const note = ["```python", 'site = web.browser("https://a.com/")', "```", ...renderOutput({ ok: true, value: "1", count: 1 }, "h"), "after"].join("\n");
+  const b = withBranch(note, 2, "site", 'https://a.com/?q="x"'), lines = note.split("\n");
+  assert.equal(lines[b.at], "after");
+  assert.equal(b.name, "site_2");
+  assert.ok(b.insert.includes('site_2 = web.browser("https://a.com/?q=\\"x\\"")'));
+  assert.equal(withBranch(note + "\nsite_2 = 1", 2, "site_2", "https://a.com/").name, "site_3");
+  assert.equal(withBranch("```browser\nhttps://a.com/\n```", 2, "", "https://a.com/").name, "browser_2");
 });

@@ -24,6 +24,26 @@ import type { Act } from "./trace";
 
 export const BROWSER_FENCE = "browser";
 
+/** 326: a browser's state on its way into the cell that branches it: where the page was scrolled and what was typed or chosen
+ *  in it, secrets left out. Taken by the next cell that opens on that page. (Chromium's own history record cannot be used:
+ *  Electron restores it only into a browser that has loaded nothing, and a view's first page is blank.) */
+let carried: { url: string; state: any; at: number } | null = null;
+const FIELDS = `[...document.querySelectorAll("input,textarea,select")].filter((e) => !/^(password|file|hidden|submit|button|image)$/.test(e.type) && !/passw|passcode|secret|token|card|cvc|cvv|iban|ssn|otp|one-time|cc-|^pin$/i.test([e.name, e.id, e.autocomplete].join(" ")))`;   // the sensor's PRIVATE, sensor.js
+const STATE = `({ x: scrollX, y: scrollY, fields: ${FIELDS}.map((e, i) => [i, e.name || e.id, /^(checkbox|radio)$/.test(e.type) ? e.checked : e.value, /^(checkbox|radio)$/.test(e.type) ? e.checked !== e.defaultChecked : e.tagName === "SELECT" || e.value !== e.defaultValue]).filter((f) => f[3]) })`;
+/** Put back while the page may still be building itself: until every field is found and the page is tall enough, 5 s at most. */
+const putBack = (s: any) => `(async () => { const s = ${JSON.stringify(s)}; let left = s.fields;
+  for (let i = 0; i < 50 && (i === 0 || left.length || Math.abs(scrollY - s.y) > 2); i++) { if (i) await new Promise((r) => setTimeout(r, 100));
+    const all = ${FIELDS};
+    left = left.filter(([k, name, v]) => { const e = [all[k], ...all].find((x) => x && (x.name || x.id) === name); if (!e) return true;
+      const p = typeof v === "boolean" ? "checked" : "value"; if (e[p] !== v) { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), p).set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); } return false; });
+    scrollTo({ left: s.x, top: s.y, behavior: "instant" }); } return left.length; })()`;
+export async function carry(view: any): Promise<string> {
+  const url = String(view.webview.getURL() || "");
+  // Planted `__domvecPlantBranchFresh`: the address alone.
+  carried = url && !(window as any).__domvecPlantBranchFresh ? { url, state: await view.webview.executeJavaScript(STATE), at: Date.now() } : null;
+  return url;
+}
+
 /** Every notebook browser cell rendered now, for the harness. */
 export const notebookBrowsers = new Set<NotebookBrowserCell>();
 
@@ -53,7 +73,7 @@ export function registerNotebookLeaves(app: App): () => void {
 export class NotebookBrowserCell extends MarkdownRenderChild {
   leaf: any = null;
   /** `name`: the variable a notebook holds this browser in (`doaj = web.browser(...)`), "" for the note's own. */
-  constructor(private app: App, containerEl: HTMLElement, readonly url: string, readonly sourcePath: string, readonly name = "") {
+  constructor(private app: App, containerEl: HTMLElement, readonly url: string, readonly sourcePath: string, readonly name = "", readonly cid = "") {
     super(containerEl);
   }
 
@@ -148,13 +168,27 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
     const v = this.view;
     if (v && this.onAct) v.onOwnAct = (a: Act) => this.did(a);
     if (this.name) v?.titleEl?.setText?.(this.name);
-    if (!v || !this.url || typeof v.go !== "function") return;
+    if (!v || !(this.url || this.cid) || typeof v.go !== "function") return;
     // A webview takes no `loadURL` until it is attached and dom-ready; before
     // then the call throws, and `getURL` with it -- which is the gate.
     for (let i = 0; i < 100 && this.leaf; i++) {
       try { v.webview?.getURL(); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
     }
-    if (this.leaf && this.view === v) { try { v.go(this.url); } catch { /* the cell went away */ } }
+    if (!this.leaf || this.view !== v) return;
+    try {
+      const c = carried;
+      if (c && c.url === this.url && Date.now() - c.at < 15000) {
+        carried = null;
+        const w = v.webview, put = () => { if (w.getURL() === "about:blank") return; w.removeEventListener("dom-ready", put); void w.executeJavaScript(putBack(c.state)).catch(() => 0); };
+        w.addEventListener("dom-ready", put);
+      }
+      if (!this.cid) { v.go(this.url); return; }
+      // 326: a chunk fence with its first word changed: the live page, at that chunk.
+      const pay = await (this.app as any).plugins.getPlugin("domvec-bridge").sidecar.chunk(this.cid, true);
+      const url = pay?.url || this.url, at = (pay?.lines || []).map((l: any) => String(l.key || "").split("|")[1]).find(Boolean) || pay?.xpath || "";
+      if (url) await v.reveal(url, at.replace(/\/text\(\).*$/, ""));
+      else this.containerEl.setText("(no chunk " + this.cid + " in the store)");
+    } catch { /* the cell went away */ }
   }
 
   /** Set by the note it stands in: what is done in it, and a line of its trace erased (`place.ts`). */
@@ -221,7 +255,8 @@ export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement,
     // card: back/forward, chunks, search, prev/next chunk), its live page
     // below. Planted `__domvecPlantBrowserFenceBare`: the page alone, as before.
     if (toolCell && !(window as any).__domvecPlantBrowserFenceBare) void toolCell(source, el.createDiv({ cls: "domvec-nb-browser-tool" }), ctx);
-    const name = browserFences(["```browser", ...source.split(/\r?\n/)])[0].name;
+    const { name, cid, url: on } = browserFences(["```browser", ...source.split(/\r?\n/)])[0];
+    if (cid) url = on;
     // 324 f: in a cell's output it is the page that cell had, one line; the live one stands below the active cell (`place.ts`).
     const block = new MarkdownRenderChild(el);
     block.onload = () => {
@@ -231,7 +266,7 @@ export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement,
         if (!plant && at && inOutput(at.text.split("\n"), at.lineStart)) { wasLine(el, url, name); return; }
         const frame = el.createDiv({ cls: "domvec-nb-browser" });
         frame.setAttr("data-url", url);
-        block.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath, name));
+        block.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath, name, cid));
       };
       draw(40);
     };

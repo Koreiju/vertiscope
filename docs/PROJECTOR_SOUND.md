@@ -18,6 +18,15 @@ projector, not the activation atlas, which is its own research and merits").
 - Tests: `obsidian-plugin/tests/projsound.test.mjs` (2 pass). Live: 74 of 91 nodes
   carry six channels. Not yet heard or hovered in the app.
 
+## State (2026-12-28, PLUGIN_GOAL 325)
+
+- The ego's notes carry the same channels from their own fit (`sidecar.ego_projection`) and are drawn by the same shaders
+  (`scenebatch.orb`).
+- Roughness and metalness drew NOTHING without a search's lights: the world's orbs are the batch's glass shader, not
+  `MeshPhysicalMaterial`, and it lit them by the results only. A key light and a soft sky held to the viewer show them always.
+- The colours were bland because the fit's value (HSV) was written as a lightness (HSL): `fitcolour.ts`.
+- Clusters burnt out to white because glows were added up: where glows meet, the strongest shows.
+
 ## Open
 
 - **Higher-dimensional spectra (269)**: six channels are all a node has. The

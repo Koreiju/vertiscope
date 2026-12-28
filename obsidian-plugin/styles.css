@@ -2003,6 +2003,9 @@ body:not(.domvec-plant-many-cursors) .cm-editor:not(.cm-focused) .cm-cursorLayer
 .cm-line.domvec-pull-removed { background: rgba(220, 60, 60, 0.18); text-decoration: line-through; text-decoration-color: rgba(220, 60, 60, 0.5); }
 .domvec-pull-ghost { position: fixed; z-index: 60; pointer-events: none; max-width: 360px; padding: 4px 8px; font-family: var(--font-monospace); font-size: 11px; background: rgba(40, 140, 70, 0.22); border-left: 2px solid rgba(60, 180, 90, 0.8); color: var(--text-normal); white-space: pre; overflow: hidden; }
 
+/* A chunk's preview drawn by the plugin itself (326). */
+.popover.hover-popover.domvec-pop-chunk { position: fixed; width: 450px; max-height: 400px; display: flex; animation: none; }
+.domvec-pop-chunk > .domvec-pop-body { flex: 1; min-width: 0; margin-top: 32px; padding: 0 12px 12px; overflow: auto; }
 /* The hover preview's own tools (2026-12-11): close, minimise, similar, ego. */
 .popover.hover-popover .domvec-pop-tools { position: absolute; top: 6px; left: 10px; right: 44px; z-index: 3; display: flex; gap: 6px; align-items: center; height: 22px; font-size: var(--font-ui-smaller); pointer-events: none; }
 .popover.hover-popover .domvec-pop-tools > * { pointer-events: auto; }

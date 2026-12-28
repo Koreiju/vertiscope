@@ -102,3 +102,34 @@ def test_the_batched_wipe_is_cheaper_than_a_statement_a_row(tmp_path):
     print(f"reconcile 400 stale anchors: batched {batched} ms, per row {per_row} ms")
     assert cb["anchors_wiped_chunks"] == 1 and cr["anchors_stale_by_row"] == 400
     assert batched < per_row
+
+
+def _partly(tmp_path, per_row, chunks=8, lines=20):
+    """`chunks` chunks whose every line but the first two moved, as a results page searched again."""
+    import time
+    store = GraphStore(tmp_path / ("pr" if per_row else "pb"))
+
+    def page(div):
+        return [MarkdownChunk(url=URL, xpath=f"/html/body/ol/li[{k}]", lines=[
+            MarkdownLine(depth=0, text=f"line {k} {i}", address=_addr(f"/html/body/ol/li[{k}]/div[{1 if i < 3 else div}]/p[{i}]/text()[1]"))
+            for i in range(1, lines + 1)]) for k in range(1, chunks + 1)]
+    write = lambda cs: store.ingest(URL, [(l.address, l.text, "") for c in cs for l in c.lines], cs, complete=False)
+    write(page(2))
+    graphstore.PLANT_STALE_PER_ROW[0] = per_row
+    try:
+        new = page(3)
+        counts = write(new)
+    finally:
+        graphstore.PLANT_STALE_PER_ROW[0] = False
+    got = [_anchors(store, c.cid) for c in new]
+    return counts, got, [sorted((l.address.aid, i) for i, l in enumerate(c.lines)) for c in new]
+
+
+def test_partly_stale_chunks_are_cleared_in_one_batch(tmp_path):
+    batched, got, want = _partly(tmp_path, False)
+    planted, got_planted, _ = _partly(tmp_path, True)
+    assert got == want == got_planted                    # the unchanged anchors stay, the moved ones are gone
+    assert batched["anchors_stale_batched"] == 8 * 18 and batched["anchors_stale_by_row"] == 0
+    assert planted["anchors_stale_batched"] == 0 and planted["anchors_stale_by_row"] == 8 * 18
+    print("reconcile, 144 partly stale: batched", batched["ms_reconcile"], "ms, per row", planted["ms_reconcile"], "ms")
+    assert batched["ms_reconcile"] < planted["ms_reconcile"]

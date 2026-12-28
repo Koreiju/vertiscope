@@ -417,8 +417,6 @@ export class BrowserView extends ItemView {
     this.overlay.hide();
     this.markdownWrap = this.split.createDiv({ cls: "domvec-browser-md" });
     this.markdownWrap.hide();
-    this.markdownWrap.createDiv({ cls: "domvec-browser-empty" }).setText(
-      "Double right-click a chunk in the browser to pin it here.");
 
     this.status = root.createDiv({ cls: "domvec-browser-status" });
     // The browser's chat is the ```chat fence of its slate note (chatcell.ts, G-422; 257).
@@ -455,6 +453,11 @@ export class BrowserView extends ItemView {
       const t = e.target as HTMLElement | null;
       if (t && t !== view && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) this.readerField = t;
     });
+    // A press anywhere else is the reader leaving the field (2026-12-28: "after clicking outside the search bar, the
+    // cursor returns repeatedly to the search bar").
+    this.registerDomEvent(document, "pointerdown", (e: PointerEvent) => {
+      if (!this.plantRemembersField && !this.readerField?.contains(e.target as Node)) this.readerField = null;
+    }, { capture: true });
     view.addEventListener("focus", () => this.giveBackFocus());
     // The pipeline, over the page being browsed: a box in the cell's corner
     // and the hovered chunk's outline. Both live in the CELL, never in the
@@ -693,19 +696,22 @@ export class BrowserView extends ItemView {
       const r = view.getBoundingClientRect();
       const x = (Number(p.x) || 0) / hz - r.left;
       const y = (Number(p.y) || 0) / hz - r.top;
-      // A DOUBLE right-click pins; a single one is the browser's own menu
+      // A DOUBLE right-click branches; a single one is the browser's own menu
       // (2026-09-26: "double-right-click with a certain debounce would
       // actually be better for pinning ... keeps regular right click
       // interactions for the electron browser"). The menu waits out the
-      // debounce, so a second click inside it pins instead of opening it.
+      // debounce, so a second click inside it branches instead of opening it.
       const now = performance.now();
       const prev = this.lastRight;
       if (now - prev.at < BrowserView.DOUBLE_RIGHT_MS
           && Math.hypot(x - prev.x, y - prev.y) < 16) {
         window.clearTimeout(this.menuTimer);
         this.lastRight = { at: 0, x: 0, y: 0 };
-        this.lastGesture = "pin";
-        void this.portMarkdown(x, y);
+        // 326: "replace the 'pin' option with ... opening a new cell that duplicates the current state of another
+        // browser". Planted `right-pins`: the chunk pinned, as from 2026-09-26.
+        const pins = this.plant.has("right-pins");
+        this.lastGesture = pins ? "pin" : "branch";
+        void (pins ? this.portMarkdown(x, y) : this.branch());
         return;
       }
       this.lastRight = { at: now, x, y };
@@ -912,7 +918,7 @@ export class BrowserView extends ItemView {
     if (wv?.canGoForward()) add("Forward", "arrow-right", () => wv.goForward());
     add("Reload", "rotate-cw", () => wv?.reload());
     menu.addSeparator();
-    add("Pin this chunk (double right-click)", "pin", () => void this.portMarkdown(x, y));
+    add("Branch (double right-click)", "git-branch", () => void this.branch());
     this.lastMenu = items;
     this.lastGesture = "menu";
     menu.showAtPosition({ x: Number(p.x) || 0, y: Number(p.y) || 0 });
@@ -921,7 +927,9 @@ export class BrowserView extends ItemView {
   /** A new browser cell on `url`: another browser panel on the plane (PLUGIN_GOAL
    *  87-89, many browsers), not a workspace tab -- a tab landed in the graph's
    *  own group and hid the plane behind it, every panel on it measuring 0px. */
-  private async openInNewTab(url: string): Promise<void> {
+  /** A second browser as this one stands now, in a cell of its own (326). */
+  branch(): Promise<string> { return (this.app as any).plugins.getPlugin("domvec-bridge").branchBrowser(this); }
+  async openInNewTab(url: string): Promise<void> {
     const plugin: any = (this.app as any).plugins?.getPlugin?.("domvec-bridge");
     if (plugin?.openBrowserFence && plugin.desk?.host?.plane?.()) { await plugin.openBrowserFence(url); return; }
     const leaf = this.app.workspace.getLeaf("tab");
@@ -1977,7 +1985,11 @@ export class BrowserView extends ItemView {
   focusStats = { restored: 0, stolen: 0 };
   /** Planted: the cell keeps the focus it took. */
   plantKeepFocus = false;
+  /** Planted: a field the reader has left is still given the keyboard. */
+  plantRemembersField = false;
   private selfAct(): void {
+    // Only a field that holds the keyboard NOW can lose it to what the cell does next.
+    if (!this.plantRemembersField && document.activeElement !== this.readerField) this.readerField = null;
     this.selfActedAt = performance.now();
     for (const ms of [30, 250, 800]) window.setTimeout(() => this.giveBackFocus(), ms);
   }
@@ -1990,7 +2002,9 @@ export class BrowserView extends ItemView {
     this.focusStats.stolen++;
     if (this.plantKeepFocus) return;
     f.focus({ preventScroll: true });
-    if (document.activeElement === f) this.focusStats.restored++;
+    if (document.activeElement !== f) return;
+    this.focusStats.restored++;
+    if (!this.plantRemembersField) this.selfActedAt = -1e9;      // once for each act: the next one is the reader's own click
   }
   /** Planted (item 105): the old fixed count -- three rounds, then stop. */
   plantFixedRounds = 0;

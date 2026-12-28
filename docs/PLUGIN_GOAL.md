@@ -9507,3 +9507,38 @@ transcript; its numbers are the report's own). Three questions put to the user, 
 - A next edit (rename a name in one cell, its later uses offered in grey, Tab for each): "Names first, no model".
 - Finer files than Q4: "Cursor model only" (Qwen2.5-Coder 1.5B, a Q8 file). The exact file, source and size are shown first.
 - A new writer to try on the same 25 cells, one pass each: "Qwen3.5-4B, Granite-4.2-3B". Asked again before any download.
+- Shown the three writers' results (Mistral 7B 7 alone / 9 with both helpers, Granite 9 / 9, Qwen 12 / 12 of 25): "Qwen writes,
+  Mistral talks".
+- Told that changing models each cell froze the app for 3 to 7 s, and that with Qwen alone the same check took 65 s and froze
+  0.4 s at most: "Qwen does both". Mistral answers by its own name in code. Granite and the finer cursor file: "Keep them for now".
+
+### 325 (2026-12-28): the ego drawn as the world is; materials from the projector
+
+> similar to world nodes, we need our ego projector and nodes to be identically advanced. also, we had did some prior research on PBI and other texture/material styles as extended output dimensions from our projector... did we make any headway on that?
+
+(With a picture: the world's glowing glass orbs in their own colours, and before them the ego's orbs, all one flat purple.)
+
+Read as: the ego's nodes go through the same projector outputs (place, colour, material) and the same drawing (glass, glow,
+finish) as the world's. "PBI" is read as PBR, physically based rendering (268, 269, 281; `docs/PROJECTOR_SOUND.md`).
+
+> drifting effects broke, but the ego is updated and looks better
+
+> significant lag happening on a simple search scan
+
+> also, after clicking outside the search bar, the cursor returns repeatedly to the search bar, incorrectly
+
+### 326 (2026-12-28): hover latency, branch for pin, chunk and browser fences, one tuned pipeline, the notebook reservoir harness
+
+> also concerned with hover latency. our previous way of showing just the web chunk without needing a browser in the fence was much lower latency with more or less the same quality. i think one particularly good idea would be to replace the 'pin' option with this idea of opening a new cell that duplicates the current state of another browser, if one browser is a main view and another would be for specialized traces later on. could be like 'branch' or something. then, for the remainder, when we just preview the single rending of chunk previews in our markdown fences without browsers as we had a little before, we should have the ability to change from chunk view and back by switching between ```chunk and ```browser with a `cid` attached. we should also tune-up our main scanning and embedding-projection pipeline for latency on regular scanning and 3D navigation + hovering on nodes and interacting with complex notebooks and language models *simultaneously* to properly expedite an integration test for end-to-end and manage/optimize GPU and memory adaptions and loading schemes per the full-fledged usage of the plugin. we should note to exercise, also, our own more immediate priority of the "notebook reservoir harness", we will call it, with our various tests and examples of how prompts to a chat agent with proper harness practices on the code tool space can see complex interactions and tasks within the plugin accomplished by the simple set of system prompt instructions and 'help'/navigation and understanding techniques to which the design of the code-as-tool spaces are essential for accommodating the highly limited bandwidth of quantized models (snapping, IDE helpers, etc). For the parentheses, we need extensive research on completeness of these various legacy code IDE helpers and extensions and features carried in for SLM harnessing in the code-tool space, which also aims to generalize, simplify, and minimize the required lines and tokens for each and any crucial and fundamental sequence of code-tool cell tasks on the standard smol-gym code library that includes the full suite of features; web, models, database, and so on.
+>
+> Also, please light up the glow effect back to its original luminosity, I liked it the way it was
+
+> stale dotted line panel sticks out with bad borders like a sore thumb
+
+(With a picture: in the 3D graph, a tilted flat thing of two thin vertical edges with one row of white dots between them.)
+
+> major lag still in drift effects
+
+### 327 (2026-12-28): speed against robustness in the main pipelines, graphics memory given as needed
+
+> dynamic gpu memory allocation could be worth considering more carefully as well, since the milliseconds usually stem from parallelism and how much our requirements for robustness fixes to original code designs influence the overall complexity/perplexity of the code's memory profile. Applying this to our own work, we should consider the acute interplay of these factors in careful detail when fixing vs redesigning components of the code to be more optimal to robustness/speed tradeoffs within main processing pipelines like diff tree vectorization and embedding projection, navigating and moving around the 3D space itself, watching rendering update projections in real-time, interacting with nodes to see fast and responsive previews, etc.

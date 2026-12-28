@@ -98,6 +98,8 @@ PLANT_NO_RECONCILE = [False]
 #: saved after a FULL fit only, as before -- every online update since is
 #: lost at a restart, and the reload re-trains them in a new order.
 PLANT_NO_ONLINE_SAVE = [False]
+#: Planted (326): a page still being scanned is retrained at every drain, as before.
+PLANT_TRAIN_WHILE_GROWING = [False]
 PLANT_WINDOW_ALWAYS = [False]
 #: Planted (G-80): a hovered chunk found without its vector is DROPPED from
 #: the queue like any other, as before -- and lost to a race (below).
@@ -1328,6 +1330,7 @@ class PageProjector(ChunkProjector):
         #: Pages the online model has been TRAINED on (not just transformed).
         self.trained: set = set()
         self._pending_online: set = set()
+        self._online_asked = 0.0
         self._online_thread = None
         self.online_updates: List[Dict] = []
         self.svd_f = None
@@ -1500,6 +1503,7 @@ class PageProjector(ChunkProjector):
         background worker trains on them, on the GPU, after a short quiet."""
         with self.lock:
             self._pending_online.update(urls)
+            self._online_asked = time.monotonic()
             if self._online_thread is not None and self._online_thread.is_alive():
                 return
             import threading
@@ -1507,11 +1511,27 @@ class PageProjector(ChunkProjector):
                                                    name="domvec-online-umap", daemon=True)
             self._online_thread.start()
 
+    def _still_growing(self) -> bool:
+        """Whether the waiting pages are still arriving, and none has doubled since it was trained on. What arrives is drawn
+        at once by the model as it stands; a search of 1,900 results retrained all of them at every 16 added, 1.5 s of the
+        whole GPU, 10 s of placing and 1,876 nodes sent to the view each time, under the reader's drift (326). Call under
+        `self.lock`."""
+        if PLANT_TRAIN_WHILE_GROWING[0] or time.monotonic() - self._online_asked >= 4 * self.ONLINE_DEBOUNCE_S:
+            return False
+        for u in self._pending_online:
+            held = self.by_url.get(u) or ()
+            new = sum(1 for c in held if c not in self.trained_chunks)
+            if new and new >= len(held) - new:
+                return False
+        return True
+
     def _online_worker(self) -> None:
         import copy
         while True:
             time.sleep(self.ONLINE_DEBOUNCE_S)
             with self.lock:
+                if self._pending_online and self._still_growing():
+                    continue
                 glob = self.scope == "global"
                 todo = [u for u in self._pending_online
                         if u in self.page_vec or (glob and u in self.rows.of_url)]

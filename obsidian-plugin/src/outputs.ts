@@ -246,14 +246,26 @@ export function browserBlock(url: string, name = ""): string[] {
   return ["```browser", url, ...(name ? ["name: " + name] : []), "```"];
 }
 
-/** Every ```browser fence of a note, with its page and its browser's name. */
-export function browserFences(lines: string[]): Array<{ line: number; url: string; name: string }> {
-  const out: Array<{ line: number; url: string; name: string }> = [];
+/** Every ```browser fence of a note, with its page and its browser's name. A body of `cid: ...` is a ```chunk fence with its
+ *  first word changed (326): the page that chunk is on, `<url>#<cid>`, or no page yet when the cid stands alone. */
+export function browserFences(lines: string[]): Array<{ line: number; url: string; name: string; cid: string }> {
+  const out: Array<{ line: number; url: string; name: string; cid: string }> = [];
   for (let i = 0; i < lines.length; i++) {
     if (!/^`{3,}browser\s*$/.test(lines[i])) continue;
-    out.push({ line: i, url: (lines[i + 1] || "").trim(), name: /^name:\s*(.+?)\s*$/.exec(lines[i + 2] || "")?.[1] || "" });
+    const first = (lines[i + 1] || "").trim(), of = /^cid:\s*(?:(\S+:\/\/\S*)#)?([^\s#]+)$/i.exec(first);
+    out.push({ line: i, url: of ? of[1] || "" : first, cid: of?.[2] || "", name: /^name:\s*(.+?)\s*$/.exec(lines[i + 2] || "")?.[1] || "" });
   }
   return out;
+}
+
+/** 326: the note with a second browser on `url` in a cell of its own, after the block closing at `closeLine` and its output:
+ *  its name follows the first one's, and a later cell calls it by that name. */
+export function withBranch(text: string, closeLine: number, name: string, url: string): { at: number; insert: string; name: string } {
+  const lines = text.split("\n"), base = (name || "browser").replace(/\W+/g, "_").replace(/_\d+$/, "").replace(/^(?=\d)/, "_");
+  let n = 2;
+  while (new RegExp("\\b" + base + "_" + n + "\\b").test(text)) n++;
+  const out = outputAfter(lines, closeLine), at = (out ? out.closeLine : closeLine) + 1;
+  return { at, name: base + "_" + n, insert: ["", "```python", `${base}_${n} = web.browser(${JSON.stringify(url)})`, "```", ""].join("\n") };
 }
 
 /** 312 d: the browser that shows what the cell closing at `closeLine` does: the first of that name below
@@ -298,6 +310,6 @@ export function withBrowser(text: string, closeLine: number, url: string, name =
 /** 312 e: the note with the named browser's fence on the page it now shows. */
 export function withBrowserPage(text: string, name: string, url: string): string {
   const lines = text.split("\n"), f = browserFences(lines).find((x) => x.name === name);
-  if (f && url) lines[f.line + 1] = url;
+  if (f && url && !f.cid) lines[f.line + 1] = url;
   return lines.join("\n");
 }

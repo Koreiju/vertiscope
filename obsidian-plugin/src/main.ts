@@ -44,7 +44,7 @@ import { installHarness } from "./harness";
 import { TERMINAL_VIEW, TerminalView } from "./terminal";
 import { CODE_VIEW, CodeView } from "./codeview";
 import { placeExtension, placeIn } from "./place";
-import { BROWSER_FENCE, NotebookBrowserCell, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
+import { BROWSER_FENCE, NotebookBrowserCell, browserFence, carry, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
 import {
   RunHost, RunRequest, livePreviewRunButtons, readingViewRunButtons,
 } from "./runbutton";
@@ -53,7 +53,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { browserFences, browsersOf, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, outputAfter, renderOutput, withOutput } from "./outputs";
+import { browserFences, browsersOf, browserUnder, withBranch, withBrowser, withBrowserPage, type Opened, hashCell, outputAfter, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -1266,6 +1266,25 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
    *  `url`, drawn as a tool cell (235 b; 2026-12-01 "the browser slop is still
    *  there"). Every way of putting a browser on the plane comes here -- the
    *  plane's `browser cell`, a link's new tab, a dropped browser tab. */
+  /** 326: a browser as it stands now, opened a second time in a cell of its own: below the one it came from in a notebook, both
+   *  live there; from a browser that stands in no note, a card of its own. The new browser's name, "" for a card. */
+  async branchBrowser(v: any): Promise<string> {
+    const url = await carry(v), cell = [...notebookBrowsers].find((c) => c.view === v);
+    const cm = cell?.containerEl.closest<HTMLElement>(".cm-editor"), ed = cm ? EditorView.findFromDOM(cm) : null, boxes = placeIn(ed || undefined);
+    if (!url) return "";
+    if (!cell || !ed || !boxes) { await v.openInNewTab(url); return ""; }
+    const placed = [...boxes.boxes.values()].includes(cell), text = ed.state.doc.toString();
+    const line = placed ? boxes.cellLine : ed.state.doc.lineAt(ed.posAtDOM(cell.containerEl)).number - 1;
+    const close = placed ? line : findFences(text).find((f) => f.openLine <= line && f.closeLine >= line)?.closeLine ?? line;
+    const b = withBranch(text, close, cell.name, url), end = b.at >= ed.state.doc.lines;
+    ed.dispatch({ changes: { from: end ? ed.state.doc.length : ed.state.doc.line(b.at + 1).from, insert: (end ? "\n" : "") + b.insert }, userEvent: "branch" });
+    const made = findFences(ed.state.doc.toString()).find((f) => f.body.trim().startsWith(b.name + " = web.browser("));
+    if (!made) return "";
+    if (placed) boxes.put(made.closeLine, cell.name, "");
+    boxes.put(made.closeLine, b.name, url);
+    return b.name;
+  }
+
   async openBrowserFence(url = "", title = "browser", at?: { x: number; y: number }): Promise<string> {
     const name = title.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim().slice(0, 60) || "browser";
     const text = `# ${name}\n\n\`\`\`browser\n${url || "about:blank"}\n\`\`\`\n`;

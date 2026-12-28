@@ -2600,6 +2600,7 @@ export function makeChecks(env) {
             const said = []; { const o = b.say.bind(b); b.say = (m) => { said.push(String(m).slice(0, 120)); return o(m); }; setTimeout(() => { b.say = o; }, 30000); }
             // Pointed at first and re-tried until it pins: after a load or a scroll the
             // sensor ignores input for a moment (G-80-hover, 2026-11-29); one try read 0 pins.
+            b.plant.add("right-pins");   // 326: the gesture branches otherwise
             for (let t = 0; t < 6 && !b.pinnedState().length; t++) {
               b.webview.sendInputEvent({ type: "mouseMove", x: at[0] + (t % 2), y: at[1] });
               await sleep(400);
@@ -2610,6 +2611,7 @@ export function makeChecks(env) {
               }
               for (let i = 0; i < 12 && !b.pinnedState().length; i++) await sleep(200);
             }
+            b.plant.delete("right-pins");
             await sleep(2500);
             // The PINNED chunk's own panels, by cid: since G-113 a hover panel
             // can be open beside the pinned one, and the first .domvec-bb in
@@ -4502,6 +4504,29 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "DRIFT-ABOVE",
+      asks: "the idle drift goes past the scene from any view, not only a level one (PLUGIN_GOAL 325: 'drifting effects broke'): seen from straight above, the camera travels as far as it does from the side; planted plantDriftWorldAxis it hardly moves",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, cam = v.graph.camera(), t = v.graph.controls().target;
+          const p0 = cam.position.clone(), u0 = cam.up.clone(), stamp0 = window.__domvecReaderAt, after0 = v.idleDriftAfterMs, far = 900;
+          v.driftInCheck = true; v.plantDriftDefaultOn = true; v.plantDriftWorldAxis = ${planted};
+          const from = async (x, y, z, up) => {
+            cam.position.set(t.x + x * far, t.y + y * far, t.z + z * far); cam.up.set(...up); cam.lookAt(t.x, t.y, t.z);
+            window.__domvecReaderAt = Date.now() - 60000; await sleep(400);
+            const a = cam.position.clone(), h = v.driftStats.turned; await sleep(1500);
+            return { travelled: Math.round(a.distanceTo(cam.position) / Math.max(v.driftStats.turned - h, 1e-6) / far * 1000) / 1000, kept: Math.abs(cam.position.distanceTo(t) - far) < 2 };
+          };
+          try { return { planted: ${planted}, side: await from(0, 0, 1, [0, 1, 0]), above: await from(0.01, 1, 0.01, [1, 0, 0]) }; }
+          finally { v.driftInCheck = v.plantDriftDefaultOn = v.plantDriftWorldAxis = false; window.__domvecReaderAt = stamp0; cam.position.copy(p0); cam.up.copy(u0); cam.lookAt(t.x, t.y, t.z); }
+        })()`, { timeout: 30000 });
+        const [clean, planted] = await arms(arm);
+        const all = (r) => r.travelled > 0.9 && r.kept;
+        return { pass: all(clean.side) && all(clean.above) && planted.side.travelled > 0.9 && planted.above.travelled < 0.1, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-156",
       asks: "with no reader activity the scene turns -- the camera orbits its target and the colours turn about the grey axis -- drawn only (no node's colour or layout written); the reader acting stops the turn and the colours ease back to the fit's own; planted (plantNoDrift): nothing turns",
       async run() {
@@ -6320,7 +6345,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-39",
-      asks: "right-click is the browser's menu; DOUBLE right-click pins the chunk, which emerges as a STUCK panel on the 2D plane with its content (PLUGIN_GOAL 133: \"instead of showing in the clipboard\" -- the side card stays hidden), its address an xpath, and rings the node; the single right-click is the null arm: a menu, no pin",
+      asks: "right-click is the browser's menu; DOUBLE right-click branches the browser since 326 (check BRANCH); with `right-pins` it pins the chunk as before, which emerges as a STUCK panel on the 2D plane with its content (PLUGIN_GOAL 133: \"instead of showing in the clipboard\" -- the side card stays hidden), its address an xpath, and rings the node; the single right-click is the null arm: a menu, no pin",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -6442,11 +6467,12 @@ export function makeChecks(env) {
           document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           document.querySelectorAll(".menu").forEach((m) => m.remove());
           await sleep(300);
-          b.lastGesture = "";
+          b.lastGesture = ""; b.plant.add("right-pins");
           rclick();
           await sleep(120);
           rclick();
           for (let i = 0; i < 25 && b.lastGesture !== "pin"; i++) await sleep(200);
+          b.plant.delete("right-pins");
           // The ring, read as soon as the pin lands: the hover poll moves it
           // to whatever the pointer is over a moment later.
           let ringedAtPin = 0;
@@ -13340,6 +13366,74 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "BRANCH",
+      asks: "a browser branched (PLUGIN_GOAL 326: 'opening a new cell that duplicates the current state of another browser, if one browser is a main view and another would be for specialized traces later on'): in a notebook, a page scrolled and with words typed in it is branched by its own menu's command -- a cell 'site_2 = web.browser(...)' stands after the first one, both browsers live below it, the new one with the same scroll and the same words, the first untouched; and a chunk fence whose first word is changed to browser shows the live page of that cid, and the chunk again when changed back; tab and card; planted (__domvecPlantBranchFresh) the address alone, scroll and words lost",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} };
+          window.__domvecPlantBranchFresh = ${planted};
+          const page = "data:text/html,<title>branch</title><input id=q name=q><div style='height:4000px'>long</div>";
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const n = v.graph.graphData().nodes.find((x) => !x.force && x.level !== "page" && x.level !== "path" && /^[0-9a-f]{16}$/.test(String(x.id)) && /^https:..en.wikipedia/.test(String(x.url))) || v.graph.graphData().nodes.find((x) => !x.force && x.level !== "page" && x.level !== "path" && /^[0-9a-f]{16}$/.test(String(x.id)) && String(x.url).startsWith("https:"));
+          const path = "domvec-checks/branch " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const text = ["# branch", "", F + "python", "site.look()", F, "<!-- nb-output hash=x count=1 status=ok format=text -->", F + "browser", page, "name: site", F, "<!-- /nb-output -->", "", "between", "", F + "chunk", "cid: " + n.id, F, "", "end", ""].join(NL);
+          const f = await app.vault.create(path, text), d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const ready = async (b, want) => { for (let i = 0; i < 60; i++) { try { if (b.view.webview.getURL().startsWith(want) && !b.view.webview.isLoading()) return true; } catch {} await sleep(150); } return false; };
+          const at = (b) => b.view.webview.executeJavaScript("[Math.round(scrollY), document.getElementById('q').value]");
+          const look = async (view) => {
+            const cm = view.editor.cm, live = () => [...window.__domvecNotebookBrowsers].filter((b) => cm.dom.contains(b.containerEl)), got = {};
+            view.editor.setCursor({ line: 3, ch: 2 });
+            for (let i = 0; i < 40 && !live().length; i++) await sleep(150);
+            const one = live()[0]; if (!one || !(await ready(one, "data:"))) return { error: "the first browser never stood" };
+            await one.view.webview.executeJavaScript("var q=document.getElementById('q');q.focus();document.execCommand('insertText',false,'glacier');scrollTo(0,900);1"); await sleep(700);
+            got.menu = (one.view.contextMenu({}, 5, 5), one.view.lastMenu.filter((t) => /branch|pin/i.test(t))); document.querySelectorAll(".menu").forEach((m) => m.remove());
+            const name = await one.view.branch();
+            for (let i = 0; i < 40 && live().filter((b) => b.name === name).length === 0; i++) await sleep(150);
+            const two = live().find((b) => b.name === name); if (!two || !(await ready(two, "data:"))) return { ...got, name, error: "the branch never stood" };
+            for (let i = 0; i < 20 && !(await at(two))[0]; i++) await sleep(100);
+            const shown = (b) => b.containerEl.offsetHeight > 100 && getComputedStyle(b.containerEl).visibility !== "hidden" && !b.containerEl.hasClass("is-away");
+            const L = view.editor.getValue().split(NL);
+            Object.assign(got, { name, cell: L.findIndex((l) => l.startsWith(name + " = web.browser(")) > L.indexOf("<!-- /nb-output -->"), first: await at(one), second: await at(two), both_shown: shown(one) && shown(two) });
+            // the cid switch
+            const word = (w) => { const i = view.editor.getValue().split(NL).findIndex((l) => l.startsWith("cid:")) - 1; view.editor.replaceRange(F + w, { line: i, ch: 0 }, { line: i, ch: view.editor.getLine(i).length }); view.editor.setCursor({ line: 0, ch: 0 }); };
+            const chunk = () => cm.dom.querySelector(".domvec-chunk-cell .domvec-chunk-cell-dual");
+            view.editor.setCursor({ line: 0, ch: 0 }); cm.scrollDOM.scrollTop = cm.scrollDOM.scrollHeight;
+            for (let i = 0; i < 40 && !chunk()?.dataset.form; i++) await sleep(150);
+            got.chunk = chunk()?.dataset.form || "";
+            word("browser"); cm.scrollDOM.scrollTop = cm.scrollDOM.scrollHeight;
+            let b = null; for (let i = 0; i < 60 && !b; i++) { b = live().find((x) => x.cid) || null; await sleep(150); }
+            got.page = !!b && await ready(b, String(n.url).split("#")[0].slice(0, 30));
+            word("chunk"); cm.scrollDOM.scrollTop = cm.scrollDOM.scrollHeight;
+            for (let i = 0; i < 40 && !chunk()?.dataset.form; i++) await sleep(150);
+            got.back = chunk()?.dataset.form || ""; got.cid_kept = view.editor.getValue().includes("cid: ") && view.editor.getValue().includes(String(n.id));
+            return got;
+          };
+          try {
+            await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1500);
+            out.tab = await look(leaf.view);
+            leaf.detach(); await app.vault.modify(f, text); await app.workspace.revealLeaf(plane); await sleep(600);
+            await d.open(f); await sleep(1500);
+            out.card = await look(d.viewOf(path));
+            return out;
+          } finally {
+            window.__domvecPlantBranchFresh = false;
+            try { leaf.detach(); } catch {}
+            try { d.closePath(path); } catch {} await app.workspace.revealLeaf(front);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 150000 });
+        const [clean, planted] = await arms(arm);
+        const good = (v) => !!v && !v.error && v.menu.length === 1 && /^Branch/.test(v.menu[0]) && v.name === "site_2" && v.cell && v.both_shown
+          && v.first[1] === "glacier" && v.second[1] === "glacier" && Math.abs(v.first[0] - 900) <= 2 && Math.abs(v.second[0] - v.first[0]) <= 2 && !!v.chunk && v.page && !!v.back && v.cid_kept;
+        const lost = (v) => !!v && !v.error && v.second[0] === 0 && v.second[1] === "";
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && lost(planted.tab) && lost(planted.card), evidence: { clean, planted } };
+      },
+    },
+    {
       id: "PLACE",
       asks: "one live browser in a notebook, directly below the active cell (PLUGIN_GOAL 324 f: 'no sliding. put activated cells below the cell being edited directly'): two cells that opened pages show one line each and no page; the cursor in the first puts one live browser right below it, the cursor in the second puts the same one there with what was done in its page kept; on a tab and on a 2D card alike; planted (__domvecPlantBrowserEach) each cell draws a live copy",
       async run() {
@@ -13360,6 +13454,9 @@ export function makeChecks(env) {
             for (let i = 0; i < 40 && !(live()[0]?.view?.webview && (() => { try { return live()[0].view.webview.getURL(); } catch { return ""; } })()); i++) await sleep(150);
             await sleep(500);
             got.first = [live().length, below()];
+            const v = live()[0].view, tall = () => v.status.offsetHeight, says = (t, c) => { v.say(t, c); return tall(); };
+            got.strip = [says("scanned · 173 addresses", true), says("did not load: no such host")];
+            window.__domvecPlantCounts = true; got.strip.push(says("scanned · 173 addresses", true)); window.__domvecPlantCounts = false; says("", true);
             try { await live()[0].view.webview.executeJavaScript("window.kept = 7"); } catch {}
             view.editor.setCursor({ line: 12, ch: 2 }); await sleep(900);
             got.second = [live().length, below()];
@@ -13381,7 +13478,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const good = (v) => !!v && v.before === 0 && v.lines === 2 && v.first[0] === 1 && v.second[0] === 1 && v.kept === 7
+        const good = (v) => !!v && v.strip[0] === 0 && v.strip[1] > 0 && v.strip[2] > 0 && v.before === 0 && v.lines === 2 && v.first[0] === 1 && v.second[0] === 1 && v.kept === 7
           && [v.first[1], v.second[1]].every((x) => x !== null && Math.abs(x) <= 40);
         return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.before === 2, evidence: { clean, planted } };
       },
@@ -13479,7 +13576,7 @@ export function makeChecks(env) {
             for (let i = 0; i < 50 && S.turns === t0; i++) await sleep(200);
             await sleep(500); got.answer = ed.getValue().trimEnd().endsWith("The largest is 200." + NL + NL + F + "chat" + NL + F); got.after = cells().length;
             got.free = !input().disabled && input().placeholder.startsWith("Ask");
-            const kept = (await app.vault.read(ego)).split("## Cells that worked")[1] || ""; got.kept = got.again && kept.includes(got.again.trim()); got.not_kept = !kept.includes("squares = [100");
+            const kept = (await app.vault.read(ego)).split("## Cells that worked")[1] || ""; got.kept = got.again && kept.includes(got.again.trim()); got.not_kept = !kept.includes(got.changed[0] + NL);
             return got;
           };
           try {
@@ -17009,11 +17106,11 @@ export function makeChecks(env) {
     },
     {
       id: "G-256",
-      asks: "the field the reader is typing in keeps the keyboard while the cell acts (2026-10-11: \"i type a number and am instantly kicked out\"): a real input focused, the cell acts on its own (`selfAct`) and its webview takes focus -- who holds the keyboard 1 s later; and a webview the READER clicks keeps it; planted (plantKeepFocus) the cell keeps the focus it took",
+      asks: "the field the reader is typing in keeps the keyboard while the cell acts (2026-10-11: \"i type a number and am instantly kicked out\"): a real input focused, the cell acts on its own (`selfAct`) and its webview takes focus -- who holds the keyboard 1 s later; and a webview the READER clicks keeps it, a moment after the cell's own press too; a field the reader has LEFT is not given it again (2026-12-28: \"after clicking outside the search bar, the cursor returns repeatedly to the search bar\"), pressed outside in Obsidian or in the page; planted (plantKeepFocus) the cell keeps the focus it took, (plantRemembersField) the left field gets it back",
       async run() {
-        const arm = (planted) => evaluate(`(async () => {
+        const arm = (planted, remembers = false) => evaluate(`(async () => {
           ${PREP}
-          b.plantKeepFocus = ${planted};
+          b.plantKeepFocus = ${planted}; b.plantRemembersField = ${remembers};
           const inp = document.createElement("input"); inp.placeholder = "G-256"; document.body.appendChild(inp);
           try {
             inp.focus(); inp.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
@@ -17025,11 +17122,28 @@ export function makeChecks(env) {
             await sleep(1600);
             b.webview.focus(); await sleep(900);
             const readerClickHonoured = document.activeElement === b.webview;
-            return { planted: ${planted}, field_kept_keyboard: kept, reader_click_kept_in_page: readerClickHonoured, stats: b.focusStats };
-          } finally { b.plantKeepFocus = false; inp.remove(); }
+            // The cell presses, gives the field back, and the reader clicks in the page at once.
+            inp.focus(); await sleep(100);
+            b.selfAct(); b.webview.focus(); await sleep(300);
+            b.webview.focus(); await sleep(900);
+            const quickClickHonoured = document.activeElement === b.webview;
+            // The reader presses outside the field, and the cell then acts twice more.
+            inp.focus(); await sleep(100);
+            document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); inp.blur();
+            let returned = 0;
+            for (let i = 0; i < 2; i++) { b.selfAct(); b.webview.focus(); await sleep(900); if (document.activeElement === inp) { returned++; inp.blur(); } }
+            // The reader is in the page, and the cell acts there.
+            inp.focus(); await sleep(100); b.selfActedAt = -1e9; b.webview.focus(); await sleep(100);
+            b.selfAct(); b.webview.blur(); b.webview.focus(); await sleep(900);
+            if (document.activeElement === inp) returned++;
+            return { planted: ${planted}, remembers: ${remembers}, field_kept_keyboard: kept, reader_click_kept_in_page: readerClickHonoured,
+                     quick_click_kept_in_page: quickClickHonoured, returned_to_a_left_field: returned, stats: b.focusStats };
+          } finally { b.plantKeepFocus = false; b.plantRemembersField = false; inp.remove(); }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
-        return { pass: clean.field_kept_keyboard && clean.reader_click_kept_in_page && !planted.field_kept_keyboard, evidence: { clean, planted } };
+        const remembers = await arm(false, true);
+        return { pass: clean.field_kept_keyboard && clean.reader_click_kept_in_page && clean.quick_click_kept_in_page && clean.returned_to_a_left_field === 0
+                   && !planted.field_kept_keyboard && remembers.returned_to_a_left_field === 3, evidence: { clean, planted, remembers } };
       },
     },
     {
@@ -24235,6 +24349,42 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "HOVER-FAST",
+      asks: "a hovered chunk is seen at once, without a browser (326: 'our previous way of showing just the web chunk without needing a browser in the fence was much lower latency'): six stored chunks previewed in turn, each first seen here -- from the ask to its words standing in the window, median 120 ms and worst 400 ms at most, no note written, no webview in it, the tools there; planted (__domvecPlantPreviewByNote) through its note and Obsidian's page preview",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const all = v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id)) && !app.vault.getAbstractFileByPath("domvec/chunks/" + n.id + ".md"));
+          const ns = Array.from({ length: 6 }, (_, i) => all[Math.floor((i + ${planted ? 0.75 : 0.25}) * all.length / 6)]).filter(Boolean);
+          const clear = () => { document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = ""; };
+          const said = (el) => { let t = el.innerText || ""; el.querySelectorAll("*").forEach((x) => { if (x.shadowRoot) t += " " + (x.shadowRoot.textContent || ""); if (x.tagName === "IFRAME") t += " " + (x.contentDocument?.body?.innerText || ""); }); return t.replace(/similar|ego|minimise|[–×✓]/g, "").trim().length + (el.querySelector("img") ? 9 : 0); };
+          const made0 = v.hoverPreviewStats.notes_made, ms = [], tools = []; let webviews = 0;
+          window.__domvecPlantPreviewByNote = ${planted};
+          try {
+            for (const n of ns) {
+              clear(); await sleep(150);
+              const t0 = performance.now(); void v.previewNode(n);
+              let el = null; for (;;) { el = v.hoverPopover && v.hoverPopover.hoverEl; if (el && el.isConnected && el.offsetHeight > 20 && said(el) > 3 || performance.now() - t0 > 5000) break; await new Promise((r) => setTimeout(r, 4)); }
+              ms.push(Math.round(performance.now() - t0)); await sleep(150);
+              tools.push(!!(el && el.querySelector(".domvec-pop-tools"))); webviews += el ? el.querySelectorAll("webview").length : 0;
+            }
+            const o = ms.slice().sort((a, b) => a - b);
+            return { planted: ${planted}, n: ns.length, ms, median: o[o.length >> 1], worst: o[o.length - 1], notes_made: v.hoverPreviewStats.notes_made - made0, webviews, tools: tools.every(Boolean) };
+          } finally {
+            window.__domvecPlantPreviewByNote = false; clear();
+            if (${planted}) for (const n of ns) { const f = app.vault.getAbstractFileByPath("domvec/chunks/" + n.id + ".md"); if (f) await app.vault.delete(f); }
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: clean.n === 6 && clean.median <= 120 && clean.worst <= 400 && clean.notes_made === 0 && clean.webviews === 0 && clean.tools
+          && planted.median > 2 * clean.median && planted.notes_made > 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "HOVER-REPLACE",
       asks: "the hover preview follows the pointer node to node (2026-12-11: 'hovering over nodes doesn't continuously update the note previews, and the x and _ buttons are missing'): previewing two nodes in turn leaves ONE visible popover, on the second node's note, opened beside its node (314; at the pointer until then) and carrying the tools row (similar, ego, minimise, close); hover-off closes it within 1 s; planted plantPreviewSticks: the first popover is kept",
       async run() {
@@ -24250,7 +24400,7 @@ export function makeChecks(env) {
           if (ns.length < 2) return { planted: ${planted}, error: "fewer than two stored chunk nodes" };
           document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
           v.hoverPopover = null; v.previewCid = "";
-          v.plantPreviewSticks = ${planted};
+          v.plantPreviewSticks = ${planted}; const panels = v.panelsOn; v.panelsOn = "flyto";   // hovering shows a preview; the reader's own setting back after
           const r = (v.canvasEl || v.contentEl).getBoundingClientRect();
           const px = r.left + r.width * 0.4, py = r.top + r.height * 0.5;
           v.lastPointerEvent = new MouseEvent("mousemove", { clientX: px, clientY: py });
@@ -24273,7 +24423,7 @@ export function makeChecks(env) {
                      by_node: !!b && (Math.hypot(Math.max(b.left - at.x, 0, at.x - b.right), Math.max(b.top - at.y, 0, at.y - b.bottom)) < Math.min(120, at.rad) + 60 || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom),
                      bar_is_row: !!bar && bar.height < 40 && bar.width > 100, closed_on_leave: closed };
           } finally {
-            v.plantPreviewSticks = false;
+            v.plantPreviewSticks = false; v.panelsOn = panels;
             document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
             v.hoverPopover = null; v.previewCid = "";
           }
@@ -26120,7 +26270,7 @@ export function makeChecks(env) {
     },
     {
       id: "B-238c",
-      asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is its ego-UMAP place read as RGB, so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
+      asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is the next axes of the ego's own fit (325; its place read as RGB before), so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft;
@@ -26221,8 +26371,45 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "EGOLOOK",
+      asks: "the ego is drawn as the world is (PLUGIN_GOAL 325: 'similar to world nodes, we need our ego projector and nodes to be identically advanced'): every orb has its own place, colour, material and spectrum from the ego's fit, is drawn by the world's own glass and glow on the world's live lights, and the finish shows without a search; glows that meet add their light, as before (326: 'light up the glow effect back to its original luminosity'); the sidecar told once more after it forgot the notes; each orb stands at its place in the fit; planted __domvecPlantEgoPlain + plantSphereEgo flat orbs on a sphere, uFinish 0 no finish",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft, pl = app.plugins.getPlugin("domvec-bridge");
+          window.__domvecPlantEgoPlain = c.plantSphereEgo = ${planted}; const spatial0 = c.spatial; c.spatial = true;   // the reader's "ego 3D"
+          try {
+            await pl.sidecar.egoPost("ego", { urls: [] });              // what a restart left
+            const n0 = c.stats.builds; c.dirty();
+            for (let i = 0; i < 60 && (c.stats.builds === n0 || c.building); i++) await sleep(250);
+            await sleep(400); c.key = ""; await sleep(200);
+            const orbs = c.body.children.filter((s) => s.__orbOf), W = v.batch.glass.mesh.material, places = new Set(orbs.map((s) => s.position.toArray().map((x) => x.toFixed(2)).join()));
+            const same = orbs.filter((s) => s.children[1] && s.children[1].material.fragmentShader === W.fragmentShader && s.children[1].material.uniforms.uLightPos === W.uniforms.uLightPos && s.children[0].material.uniforms.uHaloI === v.batch.halo.material.uniforms.uHaloI).length;
+            const R = v.graph.renderer(), gl = R.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+            const shot = () => { R.render(v.graph.scene(), v.graph.camera()); const a = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+            const a = shot(); W.uniforms.uFinish.value = 0; const b = shot(); W.uniforms.uFinish.value = 1; const again = shot();
+            const diff = (x, y) => { let k = 0; for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 24) k++; return k; };
+            // How well the orbs' places keep the order of the fit's distances, before orbs that touch are moved apart (a run draws 21 near-copies, the checks' own notes).
+            const P = c.places, on = orbs.filter((s) => s.__orbOf.kind !== "ego").map((s) => [new s.position.constructor().copy(c.relaxMemo.get("local|" + s.__orbOf.id)?.home || s.position), P[s.__orbOf.kind === "web" ? s.__orbOf.id.slice(10) : "vault://" + app.vault.getName() + "/" + s.__orbOf.path]]).filter((x) => x[1]), D = [], E = [];
+            for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) { D.push(on[i][0].distanceTo(on[j][0])); E.push(Math.hypot(on[i][1][0] - on[j][1][0], on[i][1][1] - on[j][1][1], on[i][1][2] - on[j][1][2])); }
+            const rank = (a) => { const r = []; a.map((x, i) => [x, i]).sort((x, y) => x[0] - y[0]).forEach((t, i) => { r[t[1]] = i; }); return r; };
+            const ra = rank(D), rb = rank(E), m = (D.length - 1) / 2; let num = 0, den = 0; for (let i = 0; i < D.length; i++) { num += (ra[i] - m) * (rb[i] - m); den += (ra[i] - m) ** 2; }
+            // Forty glows of all colours on one spot, before the camera, in a scene of their own: the light where they meet.
+            const cam = v.graph.camera(), scene = new (v.graph.scene().constructor)(), hue = orbs[0].material.color.clone(), halos = [];
+            for (let i = 0; i < 40; i++) { const h = v.batch.orb(hue.clone().setHSL(i / 40, 0.8, 0.5))[0]; h.position.set(0, 0, -60).applyMatrix4(cam.matrixWorld); h.scale.setScalar(4); h.material.uniforms.uHaloI = { value: 0.75 }; scene.add(h); halos.push(h); }
+            const mid = (eq) => { for (const h of halos) h.material.blendEquation = eq; const bg = v.graph.scene().background; R.render(scene, cam); const p = new Uint8Array(4); gl.readPixels(w >> 1, h2 >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return Math.min(p[0], p[1], p[2]); };
+            const h2 = h, meet = [v.batch.halo.material.blendEquation, mid(v.batch.halo.material.blendEquation), mid(100)]; for (const h of halos) h.material.dispose();
+            return { planted: ${planted}, meet, spatial_was: spatial0, fit_rank: Math.round(num / den * 1000) / 1000, orbs: orbs.length, own: c.colourStats.own, material: c.bodyStats.material, places: places.size, same, finish_px: diff(a, b), still_px: diff(a, again), method: c.stats.projection };
+          } finally { window.__domvecPlantEgoPlain = c.plantSphereEgo = false; c.spatial = spatial0; v.batch.glass.mesh.material.uniforms.uFinish.value = 1; c.dirty(); await sleep(2500); }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: clean.orbs > 2 && clean.own >= clean.orbs - 5 && clean.material >= clean.orbs - 5 && clean.places >= clean.orbs - 2 && clean.same === clean.orbs && clean.finish_px > 500 && clean.still_px < clean.finish_px / 10 && clean.meet[0] === 100 && clean.meet[1] === clean.meet[2] && clean.fit_rank > 0.98 && planted.fit_rank < 0.97
+          && planted.same === 0 && planted.material === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-240d",
-      asks: "the craft's links end on orbs the reader can see (2026-11-30, 'I bet you can spot what's wrong with this image (it's the links)': ego links ended on near-black glows): every craft orb's lightness >= 0.5, and each ego link's end is coloured as the orb it ends on; planted __domvecPlantCraftDarkColour + __domvecPlantEgoLinkWorldColour the darkest orb is under 0.5 or the ends differ from their orbs",
+      asks: "the craft's links end on orbs the reader can see (2026-11-30, 'I bet you can spot what's wrong with this image (it's the links)': ego links ended on near-black glows): every craft orb's brightest channel >= 0.7, and each ego link's end is coloured as the orb it ends on; planted __domvecPlantCraftDarkColour + __domvecPlantEgoLinkWorldColour the darkest orb is under 0.7 or the ends differ from their orbs",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -26231,8 +26418,7 @@ export function makeChecks(env) {
           try {
             c.key = ""; c.builtKey = ""; if (c.dirty) c.dirty(); await sleep(3000);
             const orbs = c.body ? c.body.children.filter((s) => s.__orbOf) : [];
-            const hsl = { h: 0, s: 0, l: 0 };
-            const ls = orbs.map((s) => { s.material.color.getHSL(hsl); return hsl.l; });
+            const ls = orbs.map((s) => { const x = parseInt(s.material.color.getHexString(), 16); return Math.max(x >> 16, (x >> 8) & 255, x & 255) / 255; });
             const L = c.body.children.find((o) => o.name === "domvec-ego-links");
             let ends = 0, off = 0;
             if (L && L.geometry.attributes.color) {
@@ -26247,7 +26433,7 @@ export function makeChecks(env) {
           } finally { window.__domvecPlantCraftDarkColour = false; window.__domvecPlantEgoLinkWorldColour = false; c.key = ""; if (c.dirty) c.dirty(); }
         })()`, { timeout: 20000 });
         const [clean, planted] = await arms(arm);
-        return { pass: clean.orbs > 2 && clean.min_l >= 0.5 && clean.link_ends > 0 && clean.ends_off_colour === 0 && (planted.min_l < 0.5 || planted.ends_off_colour > 0), evidence: { clean, planted } };
+        return { pass: clean.orbs > 2 && clean.min_l >= 0.7 && clean.link_ends > 0 && clean.ends_off_colour === 0 && (planted.min_l < 0.7 || planted.ends_off_colour > 0), evidence: { clean, planted } };
       },
     },
     {
