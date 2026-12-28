@@ -2008,10 +2008,12 @@ class _NamedBrowser(_GymBrowser):
             return self.click(url)
         return self._live({"go": _url(url)}, 55)
 
-    def open(self, urls, at_most=1):
+    def open(self, urls=None, at_most=1):
         """Open pages, or a link.
 
         Pages into the world, `at_most` a run (see browser.open); or the link on this page that says `urls`."""
+        if urls is None:  # opened already, when it was made
+            return self.page
         if isinstance(urls, str) and not _gym_re.search(r"[/.:|]", urls):
             return self.click(urls)
         return super().open(urls, at_most)

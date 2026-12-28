@@ -108,6 +108,26 @@ def imports(cell, names, mean) -> Optional[Edit]:
     return (0, 0, known[lost] + "\n", "%s was not imported" % lost) if lost else None
 
 
+#: What a cell that gives one of the five names away most likely made.
+_INSTEAD = {"soup": "page", "web": "site", "world": "found", "ego": "notes", "model": "loaded"}
+
+
+def kept(cell, names, mean) -> Optional[Edit]:
+    """One of the five names given to something else (soup = soup(link)): every later cell of the note would lose the tool."""
+    tree = _tree(cell)
+    for st in tree.body:
+        said = getattr(st.targets[0], "id", None) if isinstance(st, ast.Assign) and len(st.targets) == 1 else None
+        if said in _INSTEAD:
+            new, a = _INSTEAD[said], _span(cell, st)[0]
+            own = {id(n) for n in ast.walk(st.value)}  # its right side still means the tool
+            at = [_span(cell, n) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == said and id(n) not in own]
+            out = cell
+            for x, z in sorted((p for p in at if p[0] >= a), reverse=True):
+                out = out[:x] + new + out[z:]
+            return a, len(cell), out[a:], "%s stays the notebook's own name" % said
+    return None
+
+
 def spelling(cell, names, mean) -> Optional[Edit]:
     """A variable no cell made, one slip away from one that is there."""
     tree = _tree(cell)
@@ -340,7 +360,7 @@ def show(cell, names, mean) -> Optional[Edit]:
     return None
 
 
-SNAPS = (form, imports, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
+SNAPS = (form, imports, kept, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
 
 _EMBED: List[Any] = [None]
 

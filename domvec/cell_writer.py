@@ -199,6 +199,13 @@ def _over(cell: str, begun: int, lines: int) -> Optional[int]:
     return None
 
 
+def ended(reply: str) -> bool:
+    """Whether a chat's reply holds a cell that has come to its end: its fence closed, or a second comment, which is the next
+    step and waits until this one has shown something."""
+    block = re.search(r"```(?:python|py)[ \t]*\n(.*)", reply, re.S)
+    return bool(block) and ("```" in block.group(1) or _over(block.group(1), 0, LIMIT) is not None)
+
+
 def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", lines: int = LINES, choose=None) -> Iterator[Dict[str, Any]]:
     """Write on from `cell` (a comment, or a cell half written) under `above`, the notebook up to it."""
     cell = cell.rstrip() + "\n"

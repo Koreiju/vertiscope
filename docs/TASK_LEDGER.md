@@ -77,6 +77,7 @@
 | 58 | "ensure the goal hook re-prompts you, or otherwise set a smaller re-try hook ... after compaction as well" | built: `.claude/hooks/goal.mjs`; first real run after a summary still to be seen |
 | 59 | "see the chat agent be able to autonomously generate some of the code-as-tool examples" | open: a chat cell writes cells with `cell_writer`, runs them, reads the output, in the journals and atlas notebooks |
 | 60 | "loose on the 5-line only constraint, but update the system prompt heavily, as well as ego.md" | prompt rewritten (`domvec/ego_prompt.md`), ego.md no longer filled with the app's own notebooks; to be seen live |
+| 61 | "design philosophy iterations of my own base prompts, feedback from your own responses and examples ... domain-exper focused" | the three Hydrogen research agents start on it on the side; findings told in chat |
 
 ## Rows
 

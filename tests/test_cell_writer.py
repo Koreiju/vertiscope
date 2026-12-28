@@ -113,3 +113,9 @@ def test_the_writer_reads_the_note_with_its_outputs_cut_short_and_the_facts_last
     assert text.startswith("What this is for.") and "[Nature]" in text and "https" not in text and "nb-output" not in text
     assert text.endswith("page: headings: A\n\n```python\n") and len(text) < w.SHOWN + 120
     assert w.notebook("") == "```python\n" and len(w.notebook("line\n" * 9000)) < 6020
+
+
+def test_a_chats_cell_ends_at_its_fence_or_at_the_next_step():
+    assert not w.ended("I look first:\n```python\n# find it\nfound = 1\n")
+    assert w.ended("I look first:\n```python\n# find it\nfound = 1\n# open it\n") and w.ended("```python\nx\n```")
+    assert not w.ended("no cell # here\n# nor here\n")

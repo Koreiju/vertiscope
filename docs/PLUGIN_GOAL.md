@@ -9402,3 +9402,7 @@ Set by the user the same day, replacing the goal of 320:
 > I'd also like to see the chat agent be able to autonomously generate some of the code-as-tool examples.
 
 > we can be loose on the 5-line only constraint, but update the system prompt heavily, as well as ego.md which has since become polluted and stale, so that we can see the full set of features working together.
+
+> remember to stay minimal and intuitive to the human, per the goal
+
+> we should also seek design philosophy iterations of my own base prompts, feedback from your own responses and examples/structures through today's transcripts, and general integration and domain-exper focused iterations, interpretations, and analyses of the base prompts from a design philosophy's expertise and aptitudes.

@@ -66,7 +66,18 @@ export const chatCellStats = {
 };
 (window as any).__domvecChatCell = chatCellStats;
 
-const CELL = /```python[ \t]*\n([\s\S]*?)\n```/;
+/** The cell in a reply: to its closing fence, or to a second comment, which is the next step (`cell_writer.ended`). */
+export function cellIn(reply: string): { at: number; code: string } | null {
+  const m = /```(?:python|py)[ \t]*\n/.exec(reply);
+  if (!m) return null;
+  const code: string[] = [];
+  for (const l of reply.slice(m.index + m[0].length).split(NL)) {
+    if (l.trimStart().startsWith("```") || l.startsWith("#") && code.some((x) => x.trim() && !x.startsWith("#"))) break;
+    code.push(l);
+  }
+  const text = code.join(NL).trimEnd();
+  return text.trim() ? { at: m.index, code: text } : null;
+}
 const STEPS = 8;        // cells in one turn
 const SHOWN = 1400;     // characters of a result that go back to the chat
 
@@ -84,6 +95,7 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
                         stream: ChatStream, host: ChatCellHost | undefined, on: () => void, signal?: AbortSignal): Promise<string> {
   const acts = !!host?.run && !(window as any).__domvecPlantChatOneStep;
   let said = "", ask = prompt;
+  const ran = new Set<string>();
   for (let step = 0; ; step++) {
     const live = noteStream(app, f, hintLine, step ? null : prompt, host);
     let reply = "", failed = false;
@@ -92,19 +104,20 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
         step ? { session: meta.session, system: meta.system, oneCell: acts, toolRound: true } : { ...meta, oneCell: acts });
       if (signal?.aborted) { reply = reply.trimEnd() + " *(stopped)*"; chatCellStats.stopped++; }
     } catch (err) { failed = true; reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; }
-    let cell = acts && !failed && !signal?.aborted ? CELL.exec(reply) : null;
+    const cell = acts && !failed && !signal?.aborted ? cellIn(reply) : null;
+    let code = cell?.code || "";
     if (cell) {   // nothing after the cell: what follows it would be guessed, not seen
-      const code = (host!.snap ? await host!.snap(f.path, cell[1]).catch(() => cell![1]) : cell[1]).trimEnd();
-      reply = reply.slice(0, cell.index) + "```python" + NL + code + NL + "```";
-      cell = CELL.exec(reply);
+      if (host!.snap) code = (await host!.snap(f.path, code).catch(() => code)).trimEnd();
+      reply = reply.slice(0, cell.at) + "```python" + NL + code + NL + "```";
     }
     await live.end(reply);
     said += (said ? NL + NL : "") + reply;
-    if (!cell || step + 1 >= STEPS) return said;
-    const line = await lineOfCell(app, f, cell[1], host);
+    if (!cell || step + 1 >= STEPS || ran.has(code)) return said;   // the same cell again would show the same again
+    ran.add(code);
+    const line = await lineOfCell(app, f, code, host);
     if (line < 0) return said;   // the reader took it away
     chatCellStats.cells++;
-    const got = await host!.run!(f.path, line, cell[1]);
+    const got = await host!.run!(f.path, line, code);
     if (signal?.aborted || !got) return said;
     const shown = String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)).trim();
     ask = (got.ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (shown ? shown.slice(0, SHOWN) + (shown.length > SHOWN ? " …" : "") : "nothing");

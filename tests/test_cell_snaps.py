@@ -20,6 +20,7 @@ def world():
 
 
 SLIPS = [  # snap, opening, the slip, mended
+    ("kept", "trie", 'soup = soup(page)\n[h.text for h in soup.find_all("h2")]', 'page = soup(page)\n[h.text for h in page.find_all("h2")]'),
     ("form", "scholar", 'print(table["Publication"][:5]', 'print(table["Publication"][:5])'),
     ("form", "scholar", '<|im_start|> table["Publication"]', 'table["Publication"]'),
     ("form", "scholar", 'names = table["Publication"]\nnames[:5]\nfor n in', 'names = table["Publication"]\nnames[:5]'),

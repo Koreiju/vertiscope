@@ -76,7 +76,7 @@ export class Sidecar {
     // searched in the store first and the top chunks go in as context, so a small model
     // answers from what the world and ego actually hold instead of from its weights or by
     // writing code. Planted `__domvecPlantChatUngrounded`: no search, as before.
-    if (!(opts as any)?.toolRound && !(window as any).__domvecPlantChatUngrounded && !(window as any).__domvecChatDryMs) {
+    if (!opts?.oneCell /* it searches in a cell itself (324) */ && !(opts as any)?.toolRound && !(window as any).__domvecPlantChatUngrounded && !(window as any).__domvecChatDryMs) {
       try {
         const sr = await fetch(base + "/search?q=" + encodeURIComponent(prompt) + "&k=4", { signal });
         const hits: any[] = sr.ok ? ((await sr.json())?.hits || []) : [];

@@ -4682,13 +4682,14 @@ class _Handler(BaseHTTPRequestHandler):
                             time.sleep(0.05)
                     elif engine == "cuda":
                         from .. import chat_cuda as _cc
+                        from ..cell_writer import ended as _ended
                         for tok in _cc.stream(msgs, max_tokens=int(body.get("max_tokens") or 400)):
                             if not n:
                                 t_first = time.time()
                             reply_parts.append(tok)
                             self.wfile.write(tok.encode("utf-8")); self.wfile.flush(); n += 1
                             # 324: a chat that acts stops at its cell, and goes on when it has seen what the cell showed
-                            if body.get("one_cell") and "`" in tok and re.search(r"```python[ \t]*\n.*?\n```", "".join(reply_parts), re.S):
+                            if body.get("one_cell") and ("`" in tok or "\n" in tok) and _ended("".join(reply_parts)):
                                 break
                     else:
                         m = be._load()
