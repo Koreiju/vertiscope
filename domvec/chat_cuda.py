@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import gc
 import threading
+from contextlib import contextmanager
 from typing import Dict, Iterator, Optional
 
 from . import chat as _chat
@@ -106,6 +107,7 @@ def _reap() -> None:
         time.sleep(15)
         try:
             release_if_idle()
+            _models.release_jev()
         except Exception:                         # noqa: BLE001
             pass
 
@@ -240,6 +242,21 @@ def model(path: Optional[str] = None):
         import time
         _LAST_USE[0] = time.time()
         return _MODEL[0]
+
+
+@contextmanager
+def typing():
+    """The loaded chat model itself, for text that is written on rather than answered (`cell_writer`): one copy serves the
+    chat cell and the writer. Held as `stream` holds it, so that the reaper waits."""
+    import time
+    with _LOCK:
+        _IN_USE[0] += 1
+    try:
+        yield model()._load()
+    finally:
+        with _LOCK:
+            _IN_USE[0] -= 1
+            _LAST_USE[0] = time.time()
 
 
 def stream(text_or_messages, max_tokens: int = 400, temperature: float = 0.3) -> Iterator[str]:

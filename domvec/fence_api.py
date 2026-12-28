@@ -1250,7 +1250,7 @@ class Tag:
         at = self._extent()
         if at:  # a note's own source, as written
             return "".join(self.page._src[at[0]:at[1] + 1]).replace(chr(13), "").rstrip()
-        whole = lambda m: "[%s](%s)" % (_words(m), _href(self.page.url, m.group(2)))
+        whole = lambda m: _words(m) if m.group(2).startswith("javascript:") else "[%s](%s)" % (_words(m), _href(self.page.url, m.group(2)))
         seen = lambda m: "![%s](%s)" % (m.group(1), _up.urljoin(self.page.url, m.group(2)))
         rows = [_LINK.sub(whole, _IMG.sub(seen, str(l.get("text") or ""))).strip() for l in self._inside()]
         return "\n".join(r for r in rows if r)
@@ -1566,6 +1566,19 @@ def _siblings(kids, first):
     return sorted(kids, key=at.get)
 
 
+def _row_heads(cells):
+    """The rows whose first cell is the row's own heading, from {row: (first cell's tag, its line, the cells)}. The page says
+    so itself where the cell holds text (rowheader, columnheader); a cell that is a link is read from the rest of its table."""
+    tables, out = {}, set()
+    for x, (name, l, _) in cells.items():
+        tables.setdefault(x[:x.rfind("/table")] + "/" + x[x.rfind("/table") + 1:].split("/")[0], []).append((x, name, str(l.get("key") or "")))
+    for rows in tables.values():
+        heads = [(x, key) for x, name, key in rows if name == "th" and "columnheader" not in key]
+        if any("rowheader" in key for _, key in heads) or len(heads) > 2 and len(heads) == len(rows):
+            out |= {x for x, _ in heads}
+    return out
+
+
 class Page(Tag):
     """A captured page as a tree of Tags, plus search(q): its passages ranked by meaning."""
 
@@ -1644,8 +1657,11 @@ class Page(Tag):
         self._tags[root] = None
         Tag.__init__(self, self, root)
         self._tags = {x: (self if x == root else Tag(self, x)) for x in self._tags}
+        own_heads = _row_heads(cells)
         for x, (name, l, row) in cells.items():
-            self._links[x] = [Tag(self, x, name, [dict(l, text=c)], self._tags[x]) for c in row]
+            # a row that starts with its own heading (Publisher | IOP): what stands beside it is a value, not another heading
+            beside = "td" if name == "th" and x in own_heads else name
+            self._links[x] = [Tag(self, x, beside if i else name, [dict(l, text=c)], self._tags[x]) for i, c in enumerate(row)]
         for x, lines in self._own.items():  # links inside a line of text are elements too
             t = self._tags[x]
             for l in lines if t.name != "a" else ():
@@ -1898,6 +1914,11 @@ class _GymBrowser:
 _NO_SUBMIT = _gym_re.compile(r"\b(clear|reset|toggle|open|close|hide|show|cancel|delete|remove|advanced|voice|filters?|report|icon|go to|send an?)\b", _gym_re.I)
 
 
+#: True while a helper looks at a note's objects and no cell runs: the app would not answer then, so a browser stays at its
+#: last address and does nothing.
+STILL = [False]
+
+
 class _NamedBrowser(_GymBrowser):
     """A browser of its own, named after its variable. It has its own cell in the note, under the one that made it,
     and keeps its own page: `go`, `click` and `fill` act there, whichever cell calls them."""
@@ -1906,7 +1927,14 @@ class _NamedBrowser(_GymBrowser):
         super().__init__(base)
         self.name, self._at = name, ""
 
+    _did = 0  # acts so far: its page may differ after each
+
     def _live(self, ask, timeout=20):
+        if STILL[0]:
+            if "look" in ask and self._at:
+                return {"url": self._at}
+            raise RuntimeError("%s is only looked at now" % self.name)
+        self._did += "look" not in ask
         who = {"name": self.name, "url": self._at}
         got = _domvec_live(dict(ask, browser=who), timeout)
         if got.get("ok") is False and "look" not in ask:
@@ -2228,6 +2256,22 @@ def _holds(x):
     return "  \n".join("*%s*" % l.replace("*", "\\*") for l in outline(x).split("\n") if l)
 
 
+_GAP = _gym_re.compile(r"(?<!\\)\|")  # between two cells
+
+
+def _ruled(rows):
+    """Lines of markdown, each table in them with the line under its first row that makes it one."""
+    out = []
+    for i, r in enumerate(rows):
+        starts = r.startswith("|") and not (i and rows[i - 1].startswith("|"))
+        if starts and out and out[-1]:
+            out.append("")
+        out.append(r)
+        if starts and not (i + 1 < len(rows) and _gym_re.fullmatch(r"\|[\s:|-]+\|", rows[i + 1])):
+            out.append("|" + " --- |" * (len(_GAP.split(r)) - 2))
+    return "\n".join(out)
+
+
 def _as_md(x):
     """What a cell shows for page elements: one as its markdown, several as a numbered list, rows of them (dicts) as a
     table. None for anything else."""
@@ -2239,6 +2283,9 @@ def _as_md(x):
             return "\n".join("| " + " | ".join(map(str, r)) + " |" for r in rows) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
         if not isinstance(x, (list, tuple, set, frozenset)) or not x or not all(isinstance(t, Tag) for t in x):
             return None
+        table = x[0].find_parent("table") if isinstance(x, (list, tuple)) and all(t.name == "tr" and t.md.startswith("|") for t in x) else None
+        if table is not None and all(t.find_parent("table") is table and len(_GAP.split(t.md)) == len(table.columns) + 2 for t in x):  # rows of one table: that table, shorter
+            return _ruled(["| " + " | ".join(table.columns) + " |"] + [t.md for t in x[:500]]) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
         rows = [_as_md(t) + ("\n*from <%s>*" % t.page.url.replace(" ", "%20") if t.hit else "") for t in list(x)[:50]]
         return "\n".join("%d. %s" % (i + 1, r.replace("\n", "\n   ")) for i, r in enumerate(rows)) + (
             "\n\n%d more" % (len(x) - 50) if len(x) > 50 else "")
@@ -2248,7 +2295,7 @@ def _as_md(x):
     # shown, not run: a printed cell is not a cell of this note, and a comment would end the note's own output block
     rows = [_gym_re.sub(r"^(\s*)(`{3,}|~{3,})\s*[^\s`].*$", r"\1\2text", r) for r in rows if not r.lstrip().startswith("<!--")]
     # shortcut: a whole long page shows its first 500 lines; print its parts for the rest
-    return "\n".join(rows[:500]) + ("\n\n%d more lines" % (len(rows) - 500) if len(rows) > 500 else "")
+    return _ruled(rows[:500]) + ("\n\n%d more lines" % (len(rows) - 500) if len(rows) > 500 else "")
 
 
 def _ipython():

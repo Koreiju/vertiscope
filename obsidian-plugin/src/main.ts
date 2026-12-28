@@ -73,9 +73,10 @@ import { AutoRun, CrossRun, ToolRun } from "./autorun";
 import { PullApart, pullDragExtension } from "./pullapart";
 import { agentBlock } from "./agentblock";
 import { Slots, registerDecorator, registerCellControl } from "./slots";
-import { pullButton, completeButton } from "./runbutton";
+import { pullButton, completeButton, writeButton } from "./runbutton";
 import { isWireframe } from "./wiredefs";
 import { completeCell } from "./complete";
+import { isWish, writeCell } from "./writecell";
 import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
@@ -479,7 +480,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.slots.add({ id: "plus-chat", slot: "card:plus-chat", register: () => registerDecorator("plus-chat", (card, path) => plusChat(this.app, card, path)) });
     // The cell controls that are not the core's are a third kind, `cell:` (G-240).
     this.slots.add({ id: "pull-out", slot: "cell:pull-out", register: () => registerCellControl("pull-out", (req, doc) => pullButton(doc, () => this.onPullFence(req() as any))) });
-    this.slots.add({ id: "complete", slot: "cell:complete", register: () => registerCellControl("complete", (req, doc) => isWireframe(req().code) ? completeButton(doc, () => this.onCompleteFence(req() as any)) : null) });
+    this.slots.add({ id: "complete", slot: "cell:complete", register: () => registerCellControl("complete", (req, doc) => isWireframe(req().code) ? completeButton(doc, () => this.onCompleteFence(req() as any)) : isWish(req().code) && /^py/i.test(req().lang) ? writeButton(doc, () => this.onWriteFence(req() as any)) : null) });
     for (const e of ((window as any).__domvecExtraExtensions || []) as any[]) this.slots.add(e);
     this.slots.load();
     // 255: a hovered 3D node previews its chunk note through Obsidian's own page preview.
@@ -1409,6 +1410,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       extra: (path) => this.desk.chatContext(path),
       systemPrompt: () => this.cockpit.egoSystemPrompt(),
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
+      snap: (note, code) => this.sidecar.snapCell(note, code),
+      run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true } as any),
     };
   }
 
@@ -2076,6 +2079,15 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   pull: PullApart = new PullApart(this.app, () => this.desk || null);
+  /** 324, 2: the small model writes the cell its comment asks for, in the editor it is shown in (a tab or a 2D card). */
+  async onWriteFence(req: RunRequest): Promise<boolean> {
+    const at = this.markdownLeaves().map((l: any) => l.view).filter((v: any) => v?.file?.path === req.path && v.getMode?.() === "source");
+    const card = this.desk?.viewOf(req.path) as any, view = at.find((v: any) => v.editor?.hasFocus?.()) || at[0] || (card?.getMode?.() === "source" ? card : null);
+    if (!view) { new Notice("Open the note for editing to have this cell written."); return false; }
+    try {
+      return await writeCell(view.editor.cm, req.line, (above, cell, on, stop) => this.sidecar.writeCell(req.path, above, cell, on, stop));
+    } catch (e: any) { new Notice("The cell could not be written: " + (e?.message || e)); return false; }
+  }
   async onCompleteFence(req: RunRequest): Promise<void> {
     if (!req.path) return;
     await completeCell(this.app, {

@@ -9390,3 +9390,15 @@ Set by the user the same day, replacing the goal of 320:
 > ensure, going forward, that all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin
 
 > also, ensure the goal hook re-prompts you, or otherwise set a smaller re-try hook after you complete *if* our goal is present, referencing to the original goal without inundating with the same repeated massive prompt, however carrying the goal and re-hook prompting after compaction as well.
+
+> ensure, going forward, that all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin with your mcp
+
+> obsidian isn't open, though, and i mean end-to-end as in the *actual* obsidian notebook mechanics, no middleware or test rigs apart from the actual live code, and getting each feature actually working on the notebook, and overall
+
+> make sure that your end-to-end translation of all the tests doesn't pollute the feature space with unneeded notebooks or helper features though. this should just be for proving the overall built and tested end-to-end features with our handful of journal/publisher and model sourcing notebooks, and so on... feature-proving is in notebooks.
+
+> otherwise, write more notebooks to show and prove each of the features (unit and integrated) together working for practical tasks towards our atlas research as well.
+
+> I'd also like to see the chat agent be able to autonomously generate some of the code-as-tool examples.
+
+> we can be loose on the 5-line only constraint, but update the system prompt heavily, as well as ego.md which has since become polluted and stale, so that we can see the full set of features working together.

@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -340,16 +342,35 @@ def jev_readout(kind: str, opts, logprobs: List[float]) -> Dict[str, Any]:
 _JEV: List[Any] = [None]
 
 
+#: One JEV serves the decision cell, `model.load("jev")` and the writer's choices: one question at a time.
+JEV_LOCK = threading.RLock()
+_JEV_USED = [0.0]
+
+
+def release_jev(idle_s: float = 300.0) -> bool:
+    """Its memory given back after `idle_s` without a question."""
+    with JEV_LOCK:
+        if _JEV[0] is None or time.time() - _JEV_USED[0] < idle_s:
+            return False
+        _JEV[0].close()
+        _JEV[0] = None
+        return True
+
+
 def _jev_llm():
-    """OpenJev through llama-cpp-python. CPU by default: the 5.6 GB file does
-    not fit beside what this 8 GB GPU already holds; `DOMVEC_JEV_GPU_LAYERS`
-    offloads layers where it does."""
+    """OpenJev through llama-cpp-python: the 1 GB file first, which picks as well as the 5.6 GB one (320) and fits on the
+    graphics card beside the chat model; on the processor where there is no room. `DOMVEC_JEV_GPU_LAYERS` decides instead."""
+    _JEV_USED[0] = time.time()
     if _JEV[0] is None:
         from llama_cpp import Llama
-        path = find(ROLES["jev"]["file"]) or find(ROLES["jev"].get("alt") or "")
+        from . import chat_cuda
+        path = find(ROLES["jev"].get("alt") or "") or find(ROLES["jev"]["file"])
+        room = path is not None and path.stat().st_size / 1048576 + 1200 < chat_cuda.free_vram_mib() < float("inf")
+        layers = int(os.environ.get("DOMVEC_JEV_GPU_LAYERS") or (-1 if room else 0))
+        chat_cuda._start_reaper()
         if path is None:
             raise FileNotFoundError("%s is not installed in %s" % (ROLES["jev"]["file"], " or ".join(map(str, MODEL_DIRS))))
-        _JEV[0] = Llama(str(path), n_ctx=4096, n_gpu_layers=int(os.environ.get("DOMVEC_JEV_GPU_LAYERS") or 0),
+        _JEV[0] = Llama(str(path), n_ctx=4096, n_gpu_layers=layers, n_threads=4,
                         logits_all=False, verbose=False)
     return _JEV[0]
 
@@ -399,7 +420,11 @@ def run_jev(state: Any, questions: Dict[str, Dict[str, Any]], llm=None) -> Typed
             parsed[name] = jev_options(q if isinstance(q, dict) else {})
         except ValueError as exc:
             return TypedResult("jev", error="%s: %s" % (name, exc))
-    llm = llm or _jev_llm()
+    with JEV_LOCK:
+        return _run_jev(state, parsed, llm or _jev_llm())
+
+
+def _run_jev(state, parsed, llm) -> TypedResult:
     template = JEV_SMALL_TEMPLATE if (getattr(llm, "metadata", None) or {}).get("general.architecture") == "qwen2" else JEV_TEMPLATE
     ids = [llm.tokenize(L.encode("utf-8"), add_bos=False, special=False)[0] for L in JEV_LETTERS]
     notes = ["calibration: SERVE.md's vLLM constants (T %.2f, yes/no slope %.3f), assumed to carry to this GGUF"

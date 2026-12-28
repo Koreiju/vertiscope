@@ -73,8 +73,10 @@
 | 54 | 321: the agents are research agents, not reviewers | role corrected in CONSULT_PROTOCOL (brief version 5); they can search but not open a page, which is still to be given to them; new research waits for the user's word |
 | 55 | 323: "add the startup hook and put the notebook first in CLAUDE.md" | done: the long prompts come back whole after a summary; still to be seen at the next real one. Next, with the user: the harness message (320), line by line |
 | 56 | 324: the fused harness in the running plugin, items 1 to 9 (replaces the goal of 320) | open: a small working version of every item first |
-| 57 | "ensure ... all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin" | standing rule for 324: nothing counts while it runs only in the test bench; each piece goes sidecar, plugin, cell |
+| 57 | "ensure ... all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin" | standing rule for 324: nothing counts while it runs only in the test bench; each piece goes sidecar, plugin, cell, and an MCP call that drives and shows it ("... with your mcp"). Proven in the *actual* notebook, and only in the journals and the model-sourcing notebooks: no pointless notebooks or helper features; "write more notebooks" that prove features on practical tasks for the atlas research |
 | 58 | "ensure the goal hook re-prompts you, or otherwise set a smaller re-try hook ... after compaction as well" | built: `.claude/hooks/goal.mjs`; first real run after a summary still to be seen |
+| 59 | "see the chat agent be able to autonomously generate some of the code-as-tool examples" | open: a chat cell writes cells with `cell_writer`, runs them, reads the output, in the journals and atlas notebooks |
+| 60 | "loose on the 5-line only constraint, but update the system prompt heavily, as well as ego.md" | prompt rewritten (`domvec/ego_prompt.md`), ego.md no longer filled with the app's own notebooks; to be seen live |
 
 ## Rows
 

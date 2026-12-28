@@ -488,6 +488,19 @@ button.domvec-fence-more-toggle:hover {
   white-space: pre;
   background: var(--code-background);
 }
+/* 324, 4: what snapping changed, behind the cell; a click puts one back */
+.domvec-snaps button {
+  margin-left: 1ch;
+  padding: 0 4px;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--font-smallest);
+}
+.domvec-snaps button:hover { color: var(--text-normal); }
 .domvec-code-diag-err {
   text-decoration: wavy underline var(--text-error);
   text-underline-offset: 2px;

@@ -1,0 +1,232 @@
+"""A small model writes a notebook cell, and JEV chooses for it wherever a list exists (PLUGIN_GOAL 318, 324 item 2).
+
+    for step in write(writer, jev, above, "# the publishers in this table", side):
+        ...   # {"cell": all of it so far}, "asks" or "choice" with it where a list stood; then {"cell", "written", "changes", "done": True}
+
+The writer types. As soon as it has typed a name in a place where the notebook's helpers offer a list (after a dot, inside a bracket or
+a quote; `cell_hooks.offers`, the list the person sees too), or names something that is not there (`cell_hooks.hook`), JEV
+picks: the writer's own word, or one of the few nearest to the comment. The pick is written in place and the writer goes on:
+its cache holds everything before it. At the end the cell is snapped (`cell_snaps`). One pass: never run, begun again or
+compared with another.
+
+`side` answers for the live objects of the note, which are in the note's own kernel, not here: `Here` when they are in this
+process (the test bench), `Kernel` for a note."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Dict, Iterator, Optional
+
+from . import cell_hooks as hooks
+
+LIMIT = 200  # tokens in one cell
+LINES = 10  # lines of code in one cell, the comment not counted; five or fewer is the aim (324 a: "loose")
+MOST = 6  # choices in one cell
+FEW = 6  # options in one choice
+SHOWN = 600  # characters of each output that the writer reads
+#: Where a choice is made: only at a name that is not there; also at a quote or a bracket; also after a dot.
+WHERE = ("misses", "arguments", "everywhere")
+LEAVE = "none of these: the writer goes on by itself"
+TYPED = "what the writer typed"
+
+
+def comment(cell: str) -> str:
+    return " ".join(m.strip() for m in re.findall(r"(?m)^[ \t]*#(.*)$", cell))
+
+
+def _places(cell: str, after: int, dots: bool):
+    """Where a list opens at or after `after`: right after a quote that opens, or after a dot outside quotes."""
+    at = 0
+    for line in cell.split("\n"):
+        if not line.lstrip().startswith("#"):
+            spans, unclosed = hooks._strings(line)
+            opens = [s + 1 for s, _ in spans]
+            if unclosed:
+                end = spans[-1][1] if spans else 0
+                opens.append(end + min(i for i in (line[end:].find(q) for q in "\"'") if i >= 0) + 1)
+            inside = lambda i: any(s <= i < e for s, e in spans) or unclosed and i >= opens[-1] - 1
+            found = opens + ([m.end() for m in re.finditer(r"\.", line) if not inside(m.start())] if dots else [])
+            yield from (at + i for i in sorted(found) if at + i >= after)
+        at += len(line) + 1
+
+
+@hooks.still
+def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[Dict[str, Any]]:
+    """The first choice at or after `after`: {start, end, said, what, options: {code: a few words}, near}, or None."""
+    miss = hooks.hook(cell, names, after)
+    for at in _places(cell, after, where == "everywhere") if where != "misses" else ():
+        if miss and miss.start < at:
+            break
+        quote = cell[at - 1] if cell[at - 1] in "\"'" else ""
+        said = re.match(r"[^%s\n]*" % quote if quote else r"\w*", cell[at:]).group(0)
+        end = at + len(said)
+        if end == len(cell) or quote and cell[end] != quote:
+            break  # still being typed
+        end += bool(quote) or cell[end] == "("
+        got, own = hooks.offers(cell[:at], names, FEW), cell[at:end]
+        if not got or not got["options"] or not said:
+            continue
+        options = {o.replace("\\", "").replace(quote, "") + quote if quote else o: d for o, d in got["options"].items()}
+        # JEV sees what the writer means, beside what the page has: asked before the word was typed, it chose blind (1 right of 11, alone 6)
+        options = {own: ("%s; " % options[own] if own in options else "") + TYPED, **{o: d for o, d in options.items() if o != own}}
+        if len(options) > 1:
+            return {"start": at, "end": end, "said": said, "what": got["trigger"], "near": 1.0, "options": options}
+    if miss is None:
+        return None
+    options, near = hooks.few(miss, comment(cell) or cell)
+    return {"start": miss.start, "end": miss.end, "said": miss.said, "what": "no such " + miss.what, "options": options, "near": near}
+
+
+@hooks.still
+def facts(names: Dict[str, Any], task: str, made: Optional[list] = None) -> str:
+    """What the page, browser or table meant holds, and where the comment's own words stand on it. It goes under the cell above,
+    where output stands: the same lines at the cursor are copied by the writer (320, 2026-12-27). `made`: the names the cells
+    above make, in order; what a later cell made is not known yet. Meant is one the comment names, else the newest that says
+    its words, else the newest."""
+    f = hooks._f
+    of = [(k, names[k]) for k in (list(names) if made is None else made) if k in names and not k.startswith("_")]
+    of = [(k, v) for k, v in of if isinstance(v, f._NamedBrowser) and hooks._page(v) is not None or isinstance(v, f.Page) or getattr(v, "name", "") == "table"][::-1][:4]
+    if not of:
+        return ""
+    asked = [(k, v) for k, v in of if re.search(r"\b%s\b" % re.escape(k), task)]
+    name, x = next(iter(asked), None) or next(((k, v) for k, v in of if hooks.said(task, v)), of[0])
+    return "\n".join(s for s in ("%s: %s" % (name, hooks.outline(x)), hooks.said_line(task, x, name).replace("# ", "")) if s.strip())
+
+
+def made(md: str) -> list:
+    """The names the cells of a note give values to, in order, each at its last place."""
+    code = "\n".join(re.findall(r"(?ms)^```py\w*[^\n]*\n(.*?)^```", md))
+    return list(dict.fromkeys(re.findall(r"(?m)^([A-Za-z_]\w*)\s*=[^=]", code)[::-1]))[::-1]
+
+
+_OUTPUT = re.compile(r"<!-- nb-output[^>]*-->\n(.*?)<!-- /nb-output -->", re.S)
+
+
+def notebook(md: str, facts: str = "", most: int = 6000) -> str:
+    """The note above a cell as the writer reads it: its words, its cells, each with the start of what it showed, and the facts
+    as the last output. The end of a long note is kept, from the start of a line."""
+    md = re.sub(r"\A---\n.*?\n---\n", "", md.replace("\r\n", "\n"), flags=re.S)
+    md = _OUTPUT.sub(lambda m: re.sub(r"(?m)^`{3,}.*\n?", "", re.sub(r"\]\([^)]*\)", "]", m.group(1))).strip()[:SHOWN] + "\n", md).rstrip()
+    out = "%s\n%s\n\n" % (md, facts) if facts else md + "\n\n" if md else ""
+    return (out if len(out) <= most else out[-most:].split("\n", 1)[-1]) + "```python\n"
+
+
+def in_note(pool, note: str, above: str, cell: str, where: str = "misses") -> Iterator[Dict[str, Any]]:
+    """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects."""
+    from . import chat, chat_cuda, models
+    side = Kernel(pool, note)
+    with chat.GEN_LOCK, chat_cuda.typing() as writer, models.JEV_LOCK:
+        yield from write(writer, models._jev_llm(), notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
+
+
+@hooks.still
+def snapped(names: Dict[str, Any], cell: str) -> list:
+    from . import cell_snaps
+    full = sum(bool(l.strip()) and not l.lstrip().startswith("#") for l in cell.split("\n")) >= LINES  # no room for a line that shows the result
+    return list(cell_snaps.snap(cell, names, snaps=[s for s in cell_snaps.SNAPS if not (full and s is cell_snaps.show)]))
+
+
+class Here:
+    """The names are in this process."""
+
+    def __init__(self, names):
+        self.names = names
+
+    def look(self, *a):
+        return look(self.names, *a)
+
+    def facts(self, *a):
+        return facts(self.names, *a)
+
+    def snapped(self, *a):
+        return snapped(self.names, *a)
+
+
+class Kernel:
+    """The names are in a note's kernel: it is asked there, and nothing is run, pressed or typed. A note without one has none."""
+
+    def __init__(self, pool, note):
+        self.pool, self.note = pool, note
+
+    def _ask(self, what, *a, timeout=3.0):
+        code = "import json as _dj, domvec.cell_writer as _dw\nprint('__DOMVEC_WRITER__' + _dj.dumps(_dw.%s(globals(), *_dj.loads(%r))))" % (what, json.dumps(a))
+        got = self.pool.peek(self.note, code, timeout)
+        for line in ((got or {}).get("stdout") or "").splitlines():
+            if line.startswith("__DOMVEC_WRITER__"):
+                return json.loads(line[len("__DOMVEC_WRITER__"):])
+        return None
+
+    def look(self, *a):
+        return self._ask("look", *a)
+
+    def facts(self, *a):
+        return self._ask("facts", *a, timeout=8.0) or ""
+
+    def snapped(self, cell):
+        return self._ask("snapped", cell, timeout=30.0) or [cell, []]
+
+
+def seen(before: str) -> str:
+    """The comment and the cell so far. The latest output reaches a small JEV as the list, whose names and kinds are what it
+    holds; as text in front of the question it only distracts: 10 of 11 right words kept without, 4 to 7 with (2026-12-27)."""
+    return before.rpartition("```python\n")[2]
+
+
+def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
+    """JEV's choice, from the comment, the cell so far and the list; None leaves it to the writer."""
+    from . import models
+    before = seen(before)
+    miss = at["what"].startswith("no such")
+    ask = ("The cell goes on with %s, and there is %s. Which of these does its comment mean?" % (at["said"], at["what"])
+           if miss else "The cell goes on with %s. Is that what its comment needs here, or one of the others?" % at["said"])
+    got = models.run_jev(before, {"q": {"type": "choice", "instructions": ask, "criteria": {**at["options"], **({"none": LEAVE} if miss else {})}}}, llm=jev)
+    said = got.value["answers"]["q"]["choice"]
+    return None if said == "none" else said
+
+
+def _over(cell: str, begun: int, lines: int) -> Optional[int]:
+    """Where the cell has gone past its end: a second comment, which begins another wish, or one line too many."""
+    n, at = 0, begun
+    for line in cell[begun:].split("\n")[:-1]:
+        code = line.strip()
+        if n and code.startswith("#"):
+            return at
+        n += bool(code) and not code.startswith("#")
+        at += len(line) + 1
+        if n >= lines:
+            return at
+    return None
+
+
+def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", lines: int = LINES, choose=None) -> Iterator[Dict[str, Any]]:
+    """Write on from `cell` (a comment, or a cell half written) under `above`, the notebook up to it."""
+    cell = cell.rstrip() + "\n"
+    begun = after = len(cell)
+    choose = choose or (lambda before, at: pick(jev, before, at))
+    size = lambda: len(writer.tokenize(cell[begun:].encode(), add_bos=False))
+    chosen, ended = 0, False
+    while not ended and size() < LIMIT:
+        ended, at = True, None
+        for piece in writer.create_completion(above + cell, max_tokens=LIMIT - size(), temperature=0.0, seed=0, stop=["```", "\n\n\n"], stream=True):
+            text = piece["choices"][0]["text"]
+            cell += text
+            if (over := _over(cell, begun, lines)) is not None:
+                cell = cell[:over]
+                break
+            if chosen < MOST and re.search(r"\W", text) and (at := side.look(cell, after, where)):
+                break
+            yield {"cell": cell}
+        if at is None and chosen < MOST:
+            at = side.look(cell.rstrip("\n") + "\n", after, where)  # a name that ended the cell
+        if at:
+            yield {"cell": cell, "asks": at}  # the list stands there while it is picked from
+            took = choose(above + cell[:at["start"]], at)
+            chosen, ended = chosen + 1, False
+            after = at["start"] + (len(took) if took else 1)
+            if took:
+                cell = cell[:at["start"]] + took + cell[at["end"]:]
+            yield {"cell": cell, "choice": {**at, "took": took}}
+    written = cell.rstrip()
+    cell, changes = side.snapped(written)
+    yield {"cell": cell, "written": written, "changes": changes, "done": True}

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import ast
 import difflib
+import functools
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
@@ -171,7 +173,7 @@ def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
             spots += [("value", heads[i] if len(heads) == len(cells) else "", _f._bare(c.text)) for i, c in enumerate(cells)]
     else:
         site = isinstance(x, _f._NamedBrowser)
-        spots += [(d.split()[-1], w, _f._bare(w)) for field in ((True, False) if site else ()) for w, d in _labels(page, field).items() if d != "a link"]
+        spots += [("field" if field else "button", w, _f._bare(w)) for field in ((True, False) if site else ()) for w, d in _labels(page, field).items() if d != "a link"]
         for e in page.descendants:
             if re.fullmatch(_HEAD, e.name) or e.name in _KINDS:
                 spots.append((e.name, " ".join(e.text.split())[:60] if e.name not in ("p", "li") else "", _f._bare(e.text)))
@@ -243,6 +245,8 @@ ARGS = {"fill": ("the field's words", "the words to type"), "write": ("the words
         "where": ("a column's name", "the value to look for"), "search": ("the words to look for",), "read": ("a class with typed fields",)}
 _BLOCK = {"a": "a link", "p": "a paragraph", "td": "a table cell", "li": "a list item", "th": "a table heading", "input": "a field", "button": "a button"}
 
+_HOLDS = {"table": "a table", "tr": "a table row", "ul": "a list", "img": "a picture"}
+
 
 @dataclass
 class Slot:
@@ -259,34 +263,76 @@ def _quote(words: str, q: str = '"') -> str:
     return q + words.replace("\\", "").replace(q, "") + q
 
 
+def still(do):
+    """A helper only looks: no browser is asked for anything. The app answers while a cell runs, and here each question waited
+    20 s for nothing."""
+    @functools.wraps(do)
+    def looking(*a, **k):
+        was, _f.STILL[0] = _f.STILL[0], True
+        try:
+            return do(*a, **k)
+        finally:
+            _f.STILL[0] = was
+    return looking
+
+
+#: A browser's page as last seen: {id: (address and acts, page)}.
+_SEEN: Dict[int, Tuple[Any, Any]] = {}
+
+
 def _page(x) -> Optional["_f.Page"]:
     try:
-        return x.page if isinstance(x, (_f.Tag, _f._NamedBrowser)) else None
+        if not isinstance(x, _f._NamedBrowser):
+            return x.page if isinstance(x, _f.Tag) else None
+        if not x._at:  # it has opened nothing yet
+            return None
+        at = (x._at, x._did)
+        if _SEEN.get(id(x), ("",))[0] != at:
+            _SEEN[id(x)] = (at, x.page)
+        return _SEEN[id(x)][1]
     except Exception:  # noqa: BLE001
         return None
 
 
 def _root(x):
-    return x.page if isinstance(x, _f._NamedBrowser) else x
+    return _page(x) if isinstance(x, _f._NamedBrowser) else x
 
 
 def root_heads(on):
     return _root(on).find_all(re.compile("^%s$" % _HEAD))
 
 
+#: What a control is, by the class the page's trie gives it: what one types into or picks from is a field; a tick or a slider is moved.
+_MOVED = {"check": "a box to tick", "slider": "a slider"}
+
+
+def _kind(line, words: str) -> str:
+    """A field's purpose and type in a few words, as far as the page says them (324, 3)."""
+    how, low = str(line.get("key") or ""), words.lower()
+    if line.get("cls") == "choice":
+        return "a list to pick from"
+    if re.search(r"/searchbox|queryform|search\.vocab", how) or re.search(r"\bsearch\b", low):
+        return "a search box, text"
+    for says, kind in ((r"e-?mail", "an email address"), (r"phone|\btel\b|\(\d{3}\)", "a phone number"), (r"\bdate\b|yyyy", "a date"), (r"comment|thoughts|message", "a longer text")):
+        if re.search(says, low):
+            return "a field, " + kind
+    return "a field, text"
+
+
 def _labels(page, wants_field: bool) -> Dict[str, str]:
-    """A page's fields, or what can be pressed on it, by their words."""
+    """A page's fields, or what can be pressed on it, by their words. One that says the same with its shortcut is there once."""
     out: Dict[str, str] = {}
     for lines in page._own.values():
         for l in lines:
             text = str(l.get("text") or "")
             links = [w for w, _ in _f._LINK.findall(text)]
-            if not (l.get("control") or links) or ("[ ]" in text) != wants_field:
+            drawn, moved = "[ ]" in text, _MOVED.get(l.get("cls"))
+            if not (l.get("control") or links) or (drawn and not moved) != wants_field:
                 continue
             for words in links or [_f._plain(text)]:
-                words = " ".join(words.split())[:60]
+                words = re.sub(r"\s*\[[a-z-]*\+?alt[a-z+-]*\]$", "", " ".join(words.split()))[:60]
                 if words:
-                    out.setdefault(words, "a field" if wants_field else "a link" if links else "a button")
+                    out.setdefault(words, _kind(l, words) if wants_field else moved if drawn else "a link" if links else "a button")
     return out
 
 
@@ -375,8 +421,10 @@ def _options(slot: Slot, said: str = "") -> Dict[str, Tuple[str, str]]:
         have = {" ".join(t.text.split())[:60]: _BLOCK.get(slot.tag, "a heading" if slot.tag[0] == "h" else slot.tag) for t in _root(on).find_all(slot.tag)}
         return {**_says(on, said, method), **{'%s("%s", %s' % (method, slot.tag, _quote(w)): (w, d) for w, d in have.items() if w}}
     else:
+        tags = Counter(t.name for t in _root(on).descendants) if not said else {}
+        kinds = {'%s("%s"' % (method, t): (t, "%d of them: %s" % (n, _BLOCK.get(t) or _HOLDS.get(t, "a heading"))) for t, n in tags.items() if t in _BLOCK or t in _HOLDS or re.fullmatch(_HEAD, t)}
         have = {" ".join(t.text.split())[:60]: _BLOCK.get(t.name, "a heading") for t in _root(on).descendants if t.name in ("a", "button", "th") or re.fullmatch(_HEAD, t.name)}
-        return {**_says(on, said, method), **{"%s(%s" % (method, _quote(w)): (w, d) for w, d in have.items() if w}}
+        return {**kinds, **_says(on, said, method), **{"%s(%s" % (method, _quote(w)): (w, d) for w, d in have.items() if w}}
     more = _says(on, said) if method in ("section", "open") else {}
     return {**more, **{"%s(%s" % (method, _quote(w)): (w, d) for w, d in have.items() if w}}
 
@@ -476,6 +524,7 @@ def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
                   {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
 
 
+@still
 def hook(cell: str, names: Dict[str, Any], after: int = 0) -> Optional[Choice]:
     """The first miss at or after `after`, with the few that exist; None when there is nothing to choose."""
     at = 0
@@ -493,6 +542,7 @@ def hook(cell: str, names: Dict[str, Any], after: int = 0) -> Optional[Choice]:
     return None
 
 
+@still
 def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[str, Any]]:
     """What the editor shows where the cursor stands, at the end of `cell`: the same lists the hook chooses from, before a
     name is finished. {trigger, start, typed, hint, options: {code: a few words}}; None where nothing is offered."""
@@ -517,11 +567,28 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
     want = _f._bare(typed).replace("_", " ")
     first = [c for c, (w, _) in opts.items() if _f._bare(w).startswith(want)]
     rest = [c for c, (w, _) in opts.items() if want in _f._bare(w) and c not in first]
-    if trigger == "after a dot":  # the page's own words before the library's calls: those are what differs from page to page
-        first.sort(key=lambda c: opts[c][1] not in ("a value there", "a column", "a section", "a link", "a field", "a button"))
+    task = " ".join(re.findall(r"#(.*)", cell))
+    asks, says = _telling(task), " %s " % _f._bare(task)
+    # what the comment names comes first, and a label it says in full before one it says a part of
+    near = lambda c: -len(asks & _telling(opts[c][0])) - (" %s " % _f._bare(opts[c][0]) in says) * len(re.findall(r"\w+", opts[c][0]))
+    first.sort(key=near)
+    if trigger == "after a dot":  # the page's own words, then the everyday calls: both are always in sight
+        own = [c for c in first if not c.endswith("(") and opts[c][1] in _OWN]
+        calls = sorted((c for c in first if c not in own and c.rstrip("(") in USED), key=lambda c: USED.index(c.rstrip("(")))
+        own = own[:max(most - len(calls), most // 2)]
+        first = own + calls + [c for c in first if c not in own and c not in calls]
     return {"trigger": trigger, "start": at, "typed": typed, "hint": hint, "options": {c: opts[c][1] for c in (first + rest)[:most]}}
 
 
+_OWN = ("a value there", "a column", "a section", "a link", "a field", "a button")
+
+
+def _telling(words: str) -> set:
+    """The words that tell one thing from another, plural or not."""
+    return {re.sub(r"(?<=\w{3})s$", "", w) for w in re.findall(r"\w{2,}", words.lower()) if w not in _PLAIN}
+
+
+@still
 def asked(cell: str, names: Dict[str, Any]) -> Optional[str]:
     """What a line that only looks something up would show (320, 5): `help(x)`, or an opened page, browser or table by its
     name alone. None for any other line; what a cell found itself is its answer, not a question."""

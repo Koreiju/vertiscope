@@ -346,8 +346,15 @@ _EMBED: List[Any] = [None]
 
 
 def meaning(said: str, options: List[str]) -> List[float]:
-    """How close in meaning each option is, by the embedder the app already has, on the processor."""
+    """How close in meaning each option is, by the embedder the app already has: the sidecar's, asked from a note's kernel, and
+    one of its own on the processor where there is no sidecar."""
     import numpy as np
+    if getattr(_f, "BASE", "").startswith("http") and not _f.BASE.endswith(":0"):
+        import json
+        import urllib.request
+        ask = urllib.request.Request(_f.BASE + "/embed", data=json.dumps({"texts": [said, *options]}).encode(), headers={"content-type": "application/json"})
+        with urllib.request.urlopen(ask, timeout=10) as r:
+            return [float(x) for x in json.load(r)["near"]]
     if _EMBED[0] is None:
         from .core.embedding_service import EmbeddingService
         _EMBED[0] = EmbeddingService(device="cpu")
@@ -357,7 +364,7 @@ def meaning(said: str, options: List[str]) -> List[float]:
 
 
 def snap(cell: str, names: Dict[str, Any], mean: Optional[Callable] = meaning, snaps=SNAPS) -> Tuple[str, List[Dict[str, str]]]:
-    """The cell put right, and the list of changes: {snap, was, now, why}. Nothing is run and nothing is tried twice."""
+    """The cell put right, and the list of changes: {snap, at, was, now, why}, each on the cell the one before left. Nothing is run and nothing is tried twice."""
     changes: List[Dict[str, str]] = []
     for one in snaps:
         for _ in range(6):  # the same slip may stand in several places
@@ -370,6 +377,6 @@ def snap(cell: str, names: Dict[str, Any], mean: Optional[Callable] = meaning, s
             better = cell[:a] + new + cell[b:]
             if better == cell or _tree(better) is None:
                 break
-            changes.append({"snap": one.__name__, "was": cell[a:b][:200], "now": new[:200], "why": why})
+            changes.append({"snap": one.__name__, "at": a, "was": cell[a:b], "now": new, "why": why})
             cell = better
     return cell, changes

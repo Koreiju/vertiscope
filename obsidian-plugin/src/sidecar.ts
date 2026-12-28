@@ -70,7 +70,7 @@ export class Sidecar {
 
   async chatStream(prompt: string, context: string[], onToken: (t: string) => void, signal?: AbortSignal,
                    opts?: { session?: string; pins?: { cid: string; url: string; title?: string; markdown: string }[];
-                            history?: { user: string; assistant: string }[]; system?: string; reset?: boolean }): Promise<string> {
+                            history?: { user: string; assistant: string }[]; system?: string; reset?: boolean; oneCell?: boolean }): Promise<string> {
     const base = this.base().trim().replace(/\/+$/, "");
     // Grounded (2026-12-12, "chat responses are incorrect/inaccurate"): the question is
     // searched in the store first and the top chunks go in as context, so a small model
@@ -95,6 +95,7 @@ export class Sidecar {
         ...(opts?.pins?.length ? { pins: opts.pins } : {}),
         ...(opts?.history !== undefined ? { history: opts.history } : {}),
         ...(opts?.system ? { system: opts.system } : {}),
+        ...(opts?.oneCell ? { one_cell: true } : {}),
         ...(opts?.reset ? { reset: true } : {}),
         ...((window as any).__domvecChatDryMs ? { dry_ms: (window as any).__domvecChatDryMs } : {}),
         ...((window as any).__domvecChatDryText ? { dry_text: (window as any).__domvecChatDryText } : {}),
@@ -933,6 +934,26 @@ export class Sidecar {
       return !!(await res.json()).restarted;
     } catch {
       return false;
+    }
+  }
+
+  /** 324, 4: a finished cell put right, from what the note holds. */
+  async snapCell(note: string, cell: string): Promise<string> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, only: "snap" }) });
+    return r.ok ? (await r.json()).cell : cell;
+  }
+
+  /** 324, 2: the steps of a cell being written, one JSON line each, handed on in order. */
+  async writeCell(note: string, above: string, cell: string, on: (step: any) => Promise<void>, signal: AbortSignal): Promise<void> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, above, cell }), signal });
+    if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || `cell_write ${r.status}`);
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    for (let rest = ""; ;) {
+      const { done, value } = await rd.read();
+      const lines = (rest + (value ? dec.decode(value, { stream: true }) : "")).split("\n");
+      rest = lines.pop() || "";
+      for (const l of lines) await on(JSON.parse(l));
+      if (done) return;
     }
   }
 

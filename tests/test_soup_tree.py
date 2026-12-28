@@ -484,3 +484,27 @@ def test_a_browser_is_read_and_worked_as_its_page(monkeypatch):
     assert steps() == ["https://html.duckduckgo.com/html/?q=ebb", "https://y.test/a"]
     with pytest.raises(AttributeError):
         site.teleport
+
+
+def test_the_value_beside_a_rows_own_heading_is_a_cell_not_a_heading(monkeypatch):
+    """324, 5: an info box (Publisher | IOP) had two headings a row, and find_next_sibling("td") found nothing. Planted: a table
+    whose first row is all headings keeps them."""
+    row = "/html/body/table[%d]/tbody/tr[%d]/%s"
+    box = [(row % (1, 1, "th"), "| Publisher | IOP Publishing |"), (row % (1, 2, "th"), "| History | 1967 to present |"), (row % (1, 3, "th"), "| Frequency | Monthly |")]
+    grid = [(row % (2, 1, "th"), "| Title | Year |"), (row % (2, 2, "td"), "| Nature | 1869 |"), (row % (2, 3, "td"), "| Science | 1880 |")]
+    store(monkeypatch, U, {"c1": box, "c2": grid})
+    one, two = f.Page(U).find_all("table")
+    assert one.find("th", "Publisher").find_next_sibling("td").text == "IOP Publishing"
+    assert [c.name for c in two.find("tr").find_all(["th", "td"])] == ["th", "th"]
+
+
+def test_a_table_and_a_list_of_its_rows_show_as_tables(monkeypatch):
+    """324, 8. Planted: two rows of two tables stay a numbered list, and a table that has its line gets no second one."""
+    row = "/html/body/table[%d]/tbody/tr[%d]/%s"
+    grid = lambda n: [(row % (n, 1, "th"), "| Title | [Year](javascript:void(0)) |"), (row % (n, 2, "td"), "| Nature | 1869 |"), (row % (n, 3, "td"), "| Science | 1880 |")]
+    store(monkeypatch, U, {"c1": grid(1), "c2": grid(2)})
+    one, two = f.Page(U).find_all("table")
+    assert f._as_md(one).split("\n") == ["| Title | Year |", "| --- | --- |", "| Nature | 1869 |", "| Science | 1880 |"]
+    assert f._as_md([one.rows[1]]).split("\n") == ["| Title | Year |", "| --- | --- |", "| Science | 1880 |"]
+    assert f._as_md([one.rows[0], two.rows[0]]).startswith("1. ")
+    assert f._ruled(["words", "| a |", "| --- |", "| b |"]) == "words\n\n| a |\n| --- |\n| b |"

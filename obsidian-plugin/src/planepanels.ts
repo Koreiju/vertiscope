@@ -807,7 +807,8 @@ export class PlaneDesk {
 
   /** Attach `path` under its typed markdown heading (`## <Type> cells`) in `domvec/ego.md` (`G-446`). */
   async attachToEgo(path: string, knownText?: string): Promise<boolean> {
-    if (this.plantNoEgoAttach || !path || path === COCKPIT_PATH) return false;
+    // 324 a: "ego.md which has since become polluted and stale": the app's own unnamed notebooks, slates and checks filled it.
+    if (this.plantNoEgoAttach || !path || /^domvec(-checks)?\//.test(path)) return false;
     const egoFile = this.app.vault.getAbstractFileByPath(COCKPIT_PATH);
     const cellFile = this.app.vault.getAbstractFileByPath(path);
     if (!(egoFile instanceof TFile) || !(cellFile instanceof TFile)) return false;

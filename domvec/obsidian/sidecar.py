@@ -4197,6 +4197,61 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, out)
             return
 
+        if route == "embed":
+            # How close in meaning each text is to the first one (324, 4: snapping in a note's kernel).
+            try:
+                texts = [str(t)[:300] for t in json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))["texts"]][:80]
+                import numpy as np
+                with _foreground_encoder():
+                    v = np.asarray(self.workspace.embedder.embed_texts(texts))
+                v = v / np.linalg.norm(v, axis=1, keepdims=True)
+                self._send(200, {"near": [round(float(x), 4) for x in v[1:] @ v[0]]})
+            except Exception as exc:                # noqa: BLE001
+                self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
+            return
+
+        if route == "cell_write":
+            # 324, 2: a small model writes on in a notebook cell, JEV picks where a list stands, the note's kernel answers for
+            # what is there: one JSON line a step, until {"done": true}. A closed connection ends the writing.
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(403, {"error": "loopback only"})
+                return
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                note, cell = str(body["note"]), str(body["cell"])
+                if self.kernel_pool is None:
+                    raise ValueError("start the sidecar with --kernel")
+                if not cell.strip():
+                    raise ValueError("an empty cell says nothing to write from")
+            except Exception as exc:                # noqa: BLE001
+                self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
+                return
+            from .. import cell_writer as _cw
+            if body.get("only") == "snap":          # a cell written elsewhere (the chat): only put right
+                fixed, changes = _cw.Kernel(self.kernel_pool, note).snapped(cell)
+                self._send(200, {"cell": fixed, "changes": changes})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Access-Control-Allow-Origin", self._cors_origin())
+            self.send_header("Connection", "close")
+            self.end_headers()
+            t0, picks, steps = time.time(), 0, _cw.in_note(self.kernel_pool, note, str(body.get("above") or ""), cell, str(body.get("where") or "arguments"))
+            try:
+                for step in steps:
+                    picks += "choice" in step
+                    self.wfile.write((json.dumps(step) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass                                # the reader stopped it
+            except Exception as exc:                # noqa: BLE001
+                self.wfile.write((json.dumps({"error": "%s: %s" % (type(exc).__name__, exc)}) + "\n").encode("utf-8"))
+            finally:
+                steps.close()
+                _profile("cell_write", {"ms": round((time.time() - t0) * 1000), "choices": picks})
+            return
+
         if route == "code_intel":
             # G-447 (PLUGIN_GOAL 200 e, 133): VS Code-grade completions, call
             # signatures, hover docstrings, go-to-definition, and syntax
@@ -4632,6 +4687,9 @@ class _Handler(BaseHTTPRequestHandler):
                                 t_first = time.time()
                             reply_parts.append(tok)
                             self.wfile.write(tok.encode("utf-8")); self.wfile.flush(); n += 1
+                            # 324: a chat that acts stops at its cell, and goes on when it has seen what the cell showed
+                            if body.get("one_cell") and "`" in tok and re.search(r"```python[ \t]*\n.*?\n```", "".join(reply_parts), re.S):
+                                break
                     else:
                         m = be._load()
                         sys_wrapped = "<|im_start|>system\n" + msgs[0]["content"] + "<|im_end|>\n"

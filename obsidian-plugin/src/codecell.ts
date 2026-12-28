@@ -13,6 +13,7 @@
  */
 import { notebookBrowsers } from "./nbbrowser";
 import { dropGhost, ghostAt, ghostExtension, takeGhost } from "./ghost";
+import { writeCellExtension } from "./writecell";
 import {
   Decoration, EditorView, ViewPlugin, keymap, lineNumbers,
   highlightActiveLine, highlightActiveLineGutter,
@@ -276,7 +277,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     }
     return asked.got;
   };
-  const out: Extension[] = [fenceDiagField, ghostExtension(offers, fenceAt)];
+  const out: Extension[] = [fenceDiagField, ghostExtension(offers, fenceAt), writeCellExtension];
 
   // 1. Fence-scoped auto-suggest (Jedi + kernel stubs + CPG + cell symbols).
   const fenceCompletionSource = async (ctx: any) => {

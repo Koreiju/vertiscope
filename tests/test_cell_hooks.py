@@ -187,7 +187,8 @@ def test_each_open_cell_keeps_its_own_browser(world):
     assert "pioneerwoman" in fc.its(world, jobs[0])["site"].url and "iana" in fc.its(world, jobs[1])["site"].url
     assert first(fc.its(world, jobs[0])) is None
     fc.its(world, jobs[1])
-    assert first(jobs[0]["names"]) is not None
+    assert first(jobs[0]["names"]) is None  # a helper reads the address the browser itself kept
+    assert "iana" in jobs[0]["names"]["site"].url  # planted: a cell that asks gets whatever was opened last
 
 
 def test_the_last_test_is_run_once(tmp_path, monkeypatch):
@@ -236,3 +237,38 @@ def test_a_fact_over_the_cell_leaves_the_cursor_to_the_model():
     assert over.endswith('Trie\n"Trie": in a\n\n```python\n# open Trie\n')
     assert at_cursor.endswith('# open Trie\n# "Trie": in a\n')  # planted: the place the model copied from
     assert placed("", "page", "Trie", "open Trie", "", True) == placed("", "page", "Trie", "open Trie", "")
+
+
+def test_the_comment_orders_the_list_and_each_option_says_its_purpose(world):
+    """324, 3. Planted: without the comment, the page's own order; a slider or a tick-box under `fill` would be here twice over."""
+    table, site = names(world, "scholar"), names(world, "s_radix")
+    first = lambda cell, ns: next(iter(h.offers(cell, ns)["options"]))
+    assert first('# the h5-median of each publication\n[row["', table) == "h5-median" and first('[row["', table) == "Publication"
+    assert h.offers('site.fill("', site)["options"]["Search Wikipedia"] == "a search box, text"
+    assert not [w for w in h.offers('site.fill("', site)["options"] if "[alt-" in w]  # the same box, said again with its shortcut
+    after_dot = h.offers("# the lookup section\nsite.", site)["options"]
+    assert next(iter(after_dot)) == "lookup" and {"find(", "section(", "open("} <= set(after_dot)
+    tags = h.offers('site.find("', site)["options"]
+    assert tags["p"].endswith("of them: a paragraph") and "script" not in tags
+
+
+def test_what_is_ticked_or_slid_is_pressed_not_typed_into(world):
+    line = lambda cls, text: {"text": text, "cls": cls, "control": True, "key": ""}
+    page = type("P", (), {"_own": {"/a": [line("field", "[ ] Email address"), line("choice", "[ ] Country"), line("check", "[ ] Remember me"), line("slider", "[ ] Serves 4")]}})()
+    assert h._labels(page, True) == {"Email address": "a field, an email address", "Country": "a list to pick from"}
+    assert h._labels(page, False) == {"Remember me": "a box to tick", "Serves 4": "a slider"}
+
+
+def test_a_helper_never_asks_the_app(monkeypatch):
+    """324, 3: the app answers only while a cell runs; each question from a helper waited 20 s and the list came too late.
+    Planted: outside a helper the same browser does ask."""
+    f, asked = h._f, []
+    monkeypatch.setattr(f, "_domvec_live", lambda ask, timeout=20, browser=None: asked.append(ask) or {"ok": True, "url": "https://x.test/"})
+    monkeypatch.setattr(f, "_domvec_get", lambda path, missing=None: {"chunks": {"c": ["/html/body/h2"]}} if path.startswith("/page_map") else
+                        {"lines": [{"text": "## Opening hours", "key": "https://x.test/|/html/body/h2|a|text", "control": False}]})
+    site = f._NamedBrowser("", "site")
+    site._at = "https://x.test/"
+    assert "opening_hours" in h.offers("site.", {"site": site})["options"] and h.offers('x = site.page\nx.section("', {"site": site})["options"]
+    assert asked == []
+    site.page
+    assert len(asked) == 1 and asked[0]["look"]

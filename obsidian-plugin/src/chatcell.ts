@@ -20,16 +20,21 @@ import { closeOpenFence } from "./streamtext";
 import type { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { DEFAULT_EGO_SYSTEM_PROMPT } from "./cockpit";
+import { findFences } from "./fences";
 
 const NL = String.fromCharCode(10);
 /** Context sent with a turn, from the foot of the note above the cell. */
-const CONTEXT_CHARS = 8000;
+const CONTEXT_CHARS = 4000;
 
 export interface ChatStreamMeta {
   session?: string;
   pins?: { cid: string; url: string; title?: string; markdown: string }[];
   history?: { user: string; assistant: string }[];
   system?: string;
+  /** The reply ends with its first Python cell. */
+  oneCell?: boolean;
+  /** A step within a turn: not searched for, not a tool call. */
+  toolRound?: boolean;
 }
 
 export interface ChatCellHost {
@@ -37,10 +42,14 @@ export interface ChatCellHost {
   extra?: (path: string) => Promise<string[]>;
   systemPrompt?: () => string;
   markdownViews?: () => any[];
+  /** 324: how a cell the chat writes is put right and run, as any cell of the note is. */
+  snap?: (note: string, code: string) => Promise<string>;
+  run?: (note: string, line: number, code: string) => Promise<any>;
 }
 
 export const chatCellStats = {
   turns: 0,
+  cells: 0,
   stopped: 0,
   programmatic: 0,
   tool_replies: 0,
@@ -56,6 +65,58 @@ export const chatCellStats = {
   },
 };
 (window as any).__domvecChatCell = chatCellStats;
+
+const CELL = /```python[ \t]*\n([\s\S]*?)\n```/;
+const STEPS = 8;        // cells in one turn
+const SHOWN = 1400;     // characters of a result that go back to the chat
+
+/** A note's outputs, cut to their start: a page of results would push the question out of a small model's window. */
+export const shortOutputs = (md: string, most = 400): string =>
+  md.replace(/<!-- nb-output[^>]*-->\n([\s\S]*?)<!-- \/nb-output -->/g, (_all, out: string) => (out.trim().length > most ? out.trim().slice(0, most) + " …" : out.trim()));
+
+/**
+ * One turn (324: "see the chat agent be able to autonomously generate some of the code-as-tool examples"). The chat's words
+ * stream into the note above its cell. A Python cell it writes ends that step: the cell is snapped, runs in the note like any
+ * other, and what it showed goes back; the chat goes on until it answers without a cell. Planted `__domvecPlantChatOneStep`:
+ * the first cell stands unrun, as before.
+ */
+async function converse(app: App, f: TFile, hintLine: number | undefined, prompt: string, context: string[], meta: ChatStreamMeta,
+                        stream: ChatStream, host: ChatCellHost | undefined, on: () => void, signal?: AbortSignal): Promise<string> {
+  const acts = !!host?.run && !(window as any).__domvecPlantChatOneStep;
+  let said = "", ask = prompt;
+  for (let step = 0; ; step++) {
+    const live = noteStream(app, f, hintLine, step ? null : prompt, host);
+    let reply = "", failed = false;
+    try {
+      reply = await stream(ask, step ? [] : context, (t) => { on(); live.push(t); }, signal,
+        step ? { session: meta.session, system: meta.system, oneCell: acts, toolRound: true } : { ...meta, oneCell: acts });
+      if (signal?.aborted) { reply = reply.trimEnd() + " *(stopped)*"; chatCellStats.stopped++; }
+    } catch (err) { failed = true; reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; }
+    let cell = acts && !failed && !signal?.aborted ? CELL.exec(reply) : null;
+    if (cell) {   // nothing after the cell: what follows it would be guessed, not seen
+      const code = (host!.snap ? await host!.snap(f.path, cell[1]).catch(() => cell![1]) : cell[1]).trimEnd();
+      reply = reply.slice(0, cell.index) + "```python" + NL + code + NL + "```";
+      cell = CELL.exec(reply);
+    }
+    await live.end(reply);
+    said += (said ? NL + NL : "") + reply;
+    if (!cell || step + 1 >= STEPS) return said;
+    const line = await lineOfCell(app, f, cell[1], host);
+    if (line < 0) return said;   // the reader took it away
+    chatCellStats.cells++;
+    const got = await host!.run!(f.path, line, cell[1]);
+    if (signal?.aborted || !got) return said;
+    const shown = String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)).trim();
+    ask = (got.ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (shown ? shown.slice(0, SHOWN) + (shown.length > SHOWN ? " …" : "") : "nothing");
+  }
+}
+
+/** The line of the last cell with this code above the chat fence. */
+async function lineOfCell(app: App, f: TFile, code: string, host?: ChatCellHost): Promise<number> {
+  const v = (host?.markdownViews ? host.markdownViews() : []).find((x: any) => x?.file?.path === f.path && x.getMode?.() === "source" && x.editor);
+  const text: string = v ? v.editor.getValue() : await app.vault.read(f);
+  return findFences(text).filter((x) => /^py/i.test(x.lang) && x.body.trimEnd() === code.trimEnd()).pop()?.openLine ?? -1;
+}
 
 /** Parse optional `system:` override inside a ```chat fence body (`G-452`). */
 export function parseChatFenceSystem(src: string): string {
@@ -88,7 +149,7 @@ export function splitInlineTurns(above: string): { base: string; history: { user
         aLines.push(lines[i]);
         i++;
       }
-      const u = uLines.join(NL).trim(), a = aLines.join(NL).trim();
+      const u = uLines.join(NL).trim(), a = shortOutputs(aLines.join(NL)).trim();
       if (u && a) history.push({ user: u, assistant: a });
       continue;
     }
@@ -119,9 +180,11 @@ async function persistChatSystemToNote(
   });
 }
 
+type ChatStream = (prompt: string, ctx: string[], on: (t: string) => void, signal?: AbortSignal, meta?: ChatStreamMeta) => Promise<string>;
+
 export function chatCell(
   app: App,
-  stream: (prompt: string, ctx: string[], on: (t: string) => void, signal?: AbortSignal, meta?: ChatStreamMeta) => Promise<string>,
+  stream: ChatStream,
   hostCtx?: ChatCellHost,
 ) {
   return (src: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
@@ -201,18 +264,17 @@ export function chatCell(
       const above = info ? text.split(NL).slice(0, info.lineStart).join(NL) : text;
       const { base, history } = splitInlineTurns(above);
       const extra = hostCtx?.extra ? await hostCtx.extra(ctx.sourcePath).catch(() => []) : [];
-      const context = [...(base ? [base.slice(-CONTEXT_CHARS)] : []), ...extra];
+      const context = [...(base ? [shortOutputs(base).slice(-CONTEXT_CHARS)] : []), ...extra];
       const pins = hostCtx?.pins ? hostCtx.pins(ctx.sourcePath) : [];
       const effectiveSystem = (sysInput && customSys ? sysInput.value.trim() : customSys) || egoDefault();
       const t0 = performance.now(); let tokens = 0, reply = "";
-      const live = f ? noteStream(app, f, info?.lineStart, prompt, hostCtx) : null;
-      try {
-        reply = await stream(prompt, context, (t) => { tokens++; if (live) live.push(t); else out.appendText(t); }, stopper.signal,
-          { session: ctx.sourcePath || "default", pins, history, ...(effectiveSystem ? { system: effectiveSystem } : {}) });
-        if (stopper.signal.aborted) { reply = reply.trimEnd() + " *(stopped)*"; chatCellStats.stopped++; }
-      } catch (err) { reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; if (!live) out.setText(reply); }
-      let written = false;
-      if (f && live) { await live.end(reply); written = true; }
+      const meta: ChatStreamMeta = { session: ctx.sourcePath || "default", pins, history, ...(effectiveSystem ? { system: effectiveSystem } : {}) };
+      if (f) reply = await converse(app, f, info?.lineStart, prompt, context, meta, stream, hostCtx, () => { tokens++; }, stopper.signal);
+      else {
+        try { reply = await stream(prompt, context, (t) => { tokens++; out.appendText(t); }, stopper.signal, meta); }
+        catch (err) { reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; out.setText(reply); }
+      }
+      const written = !!f;
       chatCellStats.turns++;
       if (written) {
         window.dispatchEvent(new CustomEvent("domvec-tool-view", { detail: { tool: "chat", url: ctx.sourcePath } }));
@@ -241,8 +303,8 @@ export function chatCell(
 const STREAM_MS = 150;
 export const chatStreamStats = { writes: 0, turns: 0 };
 (window as any).__domvecChatStream = chatStreamStats;
-function noteStream(app: App, f: TFile, hintLine: number | undefined, prompt: string, hostCtx?: ChatCellHost) {
-  const head = "> **You** " + prompt.split(NL).join(NL + "> ") + NL + NL;
+function noteStream(app: App, f: TFile, hintLine: number | undefined, prompt: string | null, hostCtx?: ChatCellHost) {
+  const head = prompt === null ? NL : "> **You** " + prompt.split(NL).join(NL + "> ") + NL + NL;   // null: the turn goes on under its last cell
   const turnOf = (said: string) => head + said.trim() + NL + NL;
   let acc = "", prev = "", timer = 0, chain: Promise<unknown> = Promise.resolve();
   const anchor = { at: -1 };
@@ -359,27 +421,16 @@ export async function streamPromptIntoNote(
   const above = openIdx >= 0 ? lines.slice(0, openIdx).join(NL) : text;
   const { base, history } = splitInlineTurns(above);
   const extra = hostCtx?.extra ? await hostCtx.extra(path).catch(() => []) : [];
-  const context = [...(base ? [base.slice(-CONTEXT_CHARS)] : []), ...extra];
+  const context = [...(base ? [shortOutputs(base).slice(-CONTEXT_CHARS)] : []), ...extra];
   const pins = hostCtx?.pins ? hostCtx.pins(path) : [];
   const egoSys = (hostCtx?.systemPrompt ? hostCtx.systemPrompt() : DEFAULT_EGO_SYSTEM_PROMPT) || DEFAULT_EGO_SYSTEM_PROMPT;
   const effectiveSystem = (systemOverride || "").trim() || parseChatFenceSystem(fenceSrc) || egoSys;
 
   const t0 = performance.now();
   let tokens = 0;
-  let reply = "";
-  const live = noteStream(app, f, openIdx >= 0 ? openIdx : undefined, cleanPrompt, hostCtx);
-  try {
-    reply = await stream(
-      cleanPrompt,
-      context,
-      (tok) => { tokens++; live.push(tok); },
-      undefined,
-      { session: path, pins, history, ...(effectiveSystem ? { system: effectiveSystem } : {}) },
-    );
-  } catch (err) {
-    reply = "*the chat did not answer: " + String((err as Error).message || err) + "*";
-  }
-  const written = await live.end(reply);
+  const reply = await converse(app, f, openIdx >= 0 ? openIdx : undefined, cleanPrompt, context,
+    { session: path, pins, history, ...(effectiveSystem ? { system: effectiveSystem } : {}) }, stream, hostCtx, () => { tokens++; });
+  const written = true;
   chatCellStats.turns++;
   chatCellStats.programmatic++;
   if (written) {

@@ -77,6 +77,11 @@ export function takeGhost(view: EditorView): boolean {
   return true;
 }
 
+/** The list a choice is made from while the model writes: its own word stands, the others under it. */
+export function showGhost(view: EditorView, from: number, at: number, typed: string, names: string[]): void {
+  view.dispatch({ effects: setGhost.of({ from, at, typed, names: [typed, ...names.filter((n) => n !== typed)], hint: "", dot: false }) });
+}
+
 /** Escape: gone until something else is typed. */
 export function dropGhost(view: EditorView): boolean {
   if (!ghostAt(view.state)) return false;

@@ -30,7 +30,7 @@ const BT3 = "`".repeat(3);
 export const EGO_NOTEBOOK_TEXT = [
   "# ego",
   "",
-  "Workspace reference notebook: five Python names (`world`, `ego`, `web`, `soup`, `model`) whose results flow across notebooks.",
+  "What every cell and every model in this vault starts from. Five names are ready: `world` (the web), `ego` (your notes), `web` (browsers), `soup` (pages) and `model`. End a cell with a comment and press ✎ write to have it written; ask in a chat cell to have the steps written and run.",
   "",
   `${BT3}python`,
   "ego.pages()",

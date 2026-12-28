@@ -106,6 +106,15 @@ export function completeButton(doc: Document, onClick: () => void): HTMLButtonEl
   return btn;
 }
 
+/** `✎ write` on a cell that ends in a comment (324, 2). */
+export function writeButton(doc: Document, onClick: () => void): HTMLButtonElement {
+  const btn = completeButton(doc, onClick);
+  btn.title = "Write the code this comment asks for";
+  btn.setAttribute("aria-label", "Write the code this comment asks for");
+  btn.textContent = "✎ write";
+  return btn;
+}
+
 /** `⇱ pull out` beside unnest: the cell into a card of its own (pull-apart). */
 export function pullButton(doc: Document, onClick: () => void): HTMLButtonElement {
   const btn = unnestButton(doc, onClick);

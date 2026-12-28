@@ -227,11 +227,7 @@ def default_stream_system() -> str:
     if PLANT_NO_CHAT_SYSTEM[0]:
         return "You are an assistant."
     from . import tool_cells
-    return (
-        "You are a careful research and coding assistant inside an Obsidian computation-graph notebook. "
-        "Answer concisely in Markdown, grounded in the pinned web chunks and notebook cells provided.\n\n"
-        + tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
-    )
+    return tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
 
 
 class StreamSession:
@@ -270,7 +266,7 @@ class StreamSession:
         pins: Optional[List[Dict[str, str]]] = None,
         history: Optional[List[Dict[str, str]]] = None,
         system_prompt: Optional[str] = None,
-        max_ctx_chars: int = 20000,
+        max_ctx_chars: int = 9500,  # the window is 4,096 tokens (chat_cuda.CHAT_CTX), about 3 characters each, less the reply
     ) -> Tuple[List[Dict[str, str]], Dict]:
         """Build `[system, *prior_turns, user]` messages and delta metadata."""
         sys_clean = "You are an assistant." if PLANT_NO_CHAT_SYSTEM[0] else (system_prompt or default_stream_system())

@@ -209,6 +209,36 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
     return out
 
 
+def landing(role, wheres, among):
+    """The notebook's own writer (`cell_writer.write`, 324) on the tasks: JEV picks at a miss only, at quotes and brackets too, or
+    after a dot as well; `alone` is the same writer under the same facts with nobody picking. One pass each."""
+    from .. import cell_writer, models
+    world = sc.World()
+    above, llm = sc.earlier(world, "four"), sc._load(sc.MODELS[role], -1, 3072)
+    jev = sc._load(models.ROLES["jev"]["alt"], SMALL_LAYERS, 4096)
+    out = {"model": sc.MODELS[role], "arms": {}}
+    file = sc.OUT.parent / "fused_cells" / ("landing.%s.json" % role)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    for where in wheres:
+        rows, t0 = [], time.time()
+        for i in among:
+            _, name, comment, _ = sc.TASKS[i]
+            code, shows, names = world.opened(name)
+            side, chose, done = cell_writer.Here(names), [], {}
+            text = above + "```python\n%s\n```\n%s\n\n```python\n" % (code, "\n".join(x for x in (shows.rstrip(), side.facts(comment)) if x))
+            for done in cell_writer.write(llm, jev, text, "# " + comment, side, "misses" if where == "alone" else where, choose=(lambda *a: None) if where == "alone" else None):
+                chose += [done["choice"]] if "choice" in done else []
+            rows.append({"task": i, "reply": done["cell"].split("\n", 1)[-1], "changes": done["changes"], "chose": chose})
+        out["arms"][where] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+        file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+        print("%s: %d choices, %d taken, %.1f s a cell" % (where, sum(len(r["chose"]) for r in rows), sum(bool(c["took"]) for r in rows for c in r["chose"]), (time.time() - t0) / len(rows)), flush=True)
+    llm.close(), jev.close()
+    sc.grade(file)
+    for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
+        print("%-12s right %3d of %d" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"])), flush=True)
+    return 0
+
+
 def discover(among, outline=False, layers=-1):
     """A line that looks something up is answered as a notebook answers it, under its cell, and the model goes on in the next
     one. Three arms: nothing; the answers; the answers and one plain line that says help() is there."""
@@ -378,6 +408,8 @@ def main(argv=None):
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
     ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control); with -above, in the output over the cell")
+    ap.add_argument("--landing", nargs="+", metavar="WHERE", help="the notebook's own writer: alone, misses, arguments, everywhere")
+    ap.add_argument("--writer", default="chat", help="with --landing: chat, or a code model's role")
     ap.add_argument("--timing", action="store_true")
     ap.add_argument("--staging", action="store_true", help="Mistral and JEV both loaded, or swapped: seconds a choice")
     ap.add_argument("--discover", action="store_true", help="help(x) and a bare name are answered while the model writes")
@@ -385,6 +417,8 @@ def main(argv=None):
     ap.add_argument("--fused", action="store_true", help="with --style: all parts together, then each left out, on the old tasks")
     ap.add_argument("--final", action="store_true", help="the same on the last test's own tasks; once")
     a = ap.parse_args(argv)
+    if a.landing:
+        return landing(a.writer, a.landing, range(0, sc.THIRD, a.every))
     if a.final or a.fused:
         among = range(sc.THIRD, len(sc.TASKS)) if a.final else range(0, sc.THIRD, a.every)
         return final(a.style, a.way, among, "final" if a.final else "fused.%s" % a.style)
