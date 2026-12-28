@@ -1,5 +1,18 @@
 # Task ledger
 
+## Goal (324, set 2026-12-27; a box is ticked when it was seen working in the running plugin, with its test)
+
+- [ ] 1 fences are the tools: code, browser, chat, search and decision cells, one way, 5 lines at most
+- [ ] 2 writing: the small model writes in a cell, JEV picks at every choice, the writing goes on
+- [ ] 3 helpers: one list for person and model, grey text, siblings, first choice narrows the second, help() and bare names
+- [ ] 4 snapping after writing, each change listed and undone by itself
+- [ ] 5 web tools: pages as Python objects, traced to the shadow DOM, named browsers, world and ego search
+- [ ] 6 models as tools, in a cell and in code; a model writes a tool that another cell uses
+- [ ] 7 linked notebooks, retriggers; Journals and Publications, and a model notebook, start to end
+- [ ] 8 what the person sees: output window, live browser cell, play, pause, stop; no clutter
+- [ ] 9 tests: units both sides with planted faults, chains, fused against each part, live on a 2D card and in a tab
+- [ ] end: summary in chat, touched tests pass, GPU memory freed
+
 ## Open now (2026-12-25)
 
 | # | asked | state |
@@ -60,6 +73,8 @@
 | 54 | 321: the agents are research agents, not reviewers | role corrected in CONSULT_PROTOCOL (brief version 5); they can search but not open a page, which is still to be given to them; new research waits for the user's word |
 | 55 | 323: "add the startup hook and put the notebook first in CLAUDE.md" | done: the long prompts come back whole after a summary; still to be seen at the next real one. Next, with the user: the harness message (320), line by line |
 | 56 | 324: the fused harness in the running plugin, items 1 to 9 (replaces the goal of 320) | open: a small working version of every item first |
+| 57 | "ensure ... all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin" | standing rule for 324: nothing counts while it runs only in the test bench; each piece goes sidecar, plugin, cell |
+| 58 | "ensure the goal hook re-prompts you, or otherwise set a smaller re-try hook ... after compaction as well" | built: `.claude/hooks/goal.mjs`; first real run after a summary still to be seen |
 
 ## Rows
 

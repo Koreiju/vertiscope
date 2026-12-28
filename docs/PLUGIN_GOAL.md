@@ -9384,3 +9384,9 @@ Set by the user the same day, replacing the goal of 320:
 > HOW: a small working version of every item comes before any is deepened. "There shouldn't be too many different kinds of extensions". Designs are told in chat with five-line examples; no new documents. ACP and DeepSeek only do research on the side. No Claude agents, pushes or downloads without a yes; local commits.
 >
 > END: a plain chat summary of what a person and a model can now do, what helped, what did not and what is unchecked. Touched tests pass and GPU memory is freed. An item blocked from outside is complete when the obstacle and all built up to it are shown.
+
+#### 324 a (2026-12-27): the running things go end to end, and the goal prompts again in a few lines
+
+> ensure, going forward, that all these 'running' things are present, reflective, and complete in their designs end-to-end with our domvec plugin
+
+> also, ensure the goal hook re-prompts you, or otherwise set a smaller re-try hook after you complete *if* our goal is present, referencing to the original goal without inundating with the same repeated massive prompt, however carrying the goal and re-hook prompting after compaction as well.

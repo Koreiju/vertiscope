@@ -25,7 +25,7 @@ def asked():
     """The parts settings.json asks for, in order."""
     hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
     assert all("compact" in h["matcher"].split("|") for h in hooks)
-    return [int(x["command"].split()[-1]) for h in hooks for x in h["hooks"]]
+    return [int(x["command"].split()[-1]) for h in hooks for x in h["hooks"] if "prompts.mjs" in x["command"]]
 
 
 def shown(path):
