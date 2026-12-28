@@ -132,3 +132,11 @@ def test_a_cell_writes_a_notebook_that_another_reads(vault, tmp_path):
     note.write_text(note.read_text(encoding="utf-8") + "\nmy own words\n", encoding="utf-8")
     assert "is not as a cell left it" in vault(say)                       # planted: before, the reader's words were written over
     assert "my own words" in note.read_text(encoding="utf-8")
+
+
+def test_a_model_is_written_as_its_card_and_its_example_runs(vault, tmp_path):
+    said = vault("m = model.load(model.find()[0]['name'])\nego.note('models/one', 'One', m=m, about='https://a.org/')")
+    assert "one.md" in said, said
+    text = (tmp_path / "v" / "models" / "one.md").read_text(encoding="utf-8")
+    assert "| Model | " in text and "| Runs here | " in text
+    assert text.index("about = ") < text.index("m = model.load(")         # the example's answer is what the cell shows

@@ -95,6 +95,9 @@
 | 76 | 324 e: a trace played again stops and picks; JEV's pick, the person's pick and every helper stay in the code as ghost text; no secrets or autofill kept | with 69 |
 | 77 | 324 f: one browser per name in a notebook, placed directly below the active cell (running, else cursor), no sliding; one line with its page stays behind | built and seen on a tab and a 2D card: live check PLACE, planted copies caught |
 | 78 | 324 f: the same move for every interface a cell calls (chat, model, a called notebook or tool), code cells never move | built for a called notebook (scrolled to what is read from it) and a model (what it is asked, what it says, live), on a tab and a 2D card: live check CALLED; a chat fence is still to come |
+| 79 | goal 6: a model writes a tool in a cell and another cell uses it | seen in `research/papers to read`: a wish gives a function, the next cell calls it; one pass right 12 of 20 (`analytics/tool_wishes.py`; null arm 3); a wrong one is mended by hand and the cells below follow in 0.7 s |
+| 80 | goal 7: the model notebook | seen: `research/a small code model` finds it on the web, reads its page, writes `research/models/Qwen2.5 Coder` with its card and runs its example, 22 s |
+| 81 | page map: parts of one parent split over two chunks come in the order of their tag names, so `section(...)` can take a line of the next section (huggingface, `KeyError` under Introduction) | open; the store keeps no order between chunks |
 
 ## Rows
 

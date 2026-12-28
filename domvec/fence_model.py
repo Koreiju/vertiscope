@@ -22,6 +22,18 @@ def _dirs():
 class _Model:
     """A loaded model. `card` is what its GGUF header says."""
     kind = "text"
+    example = ""   # how it is called, written after its name
+
+    @property
+    def said(self):
+        """The code that gives this model."""
+        return 'model.load("%s")' % Path(self.card["path"]).stem
+
+    def _repr_markdown_(self):
+        c = self.card
+        rows = [("What it does", (type(self).__doc__ or "").split("\n")[0].split(": ")[0]), ("Takes and gives", "%s, %s" % (" and ".join(c["io"]["in"]), " and ".join(c["io"]["out"]))),
+                ("Reads at once", "%s tokens" % c.get("context")), ("File", Path(c["path"]).name), ("Runs here", "yes" if self.role else "not yet: nothing here runs this file")]
+        return "| Model | %s |\n| --- | --- |\n" % Path(c["path"]).stem + "\n".join("| %s | %s |" % r for r in rows)
 
     def __init__(self, card, run):
         self.card, self._run = card, run
@@ -45,6 +57,7 @@ class _Model:
 class chat(_Model):
     """chat model: m(prompt) -> reply text."""
     kind = "chat"
+    example = '("Say in one sentence what a map is for.")'
 
     def __call__(self, prompt):
         v = self._call(prompt=str(prompt))
@@ -56,6 +69,7 @@ class chat(_Model):
 class jev(_Model):
     """JEV, system one: decide(state, options) -> {option: probability}."""
     kind = "jev"
+    example = '.decide("The page asks for a name and a password.", ["sign in", "read on"])'
 
     def decide(self, state, options, question="Which option fits best?"):
         """Pick one of your options.
@@ -89,6 +103,7 @@ class kg(_Model):
 class line(_Model):
     """code model at the cursor: m("rows = page.") -> how the line goes on."""
     kind = "line"
+    example = '("square = lambda n:")'
 
     def __call__(self, text):
         return self._call(text=str(text))["rest"]

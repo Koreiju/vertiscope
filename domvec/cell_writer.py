@@ -6,7 +6,8 @@
 The writer types. As soon as it has typed a name in a place where the notebook's helpers offer a list (after a dot, inside a bracket or
 a quote; `cell_hooks.offers`, the list the person sees too), or names something that is not there (`cell_hooks.hook`), JEV
 picks: the writer's own word, or one of the few nearest to the comment. The pick is written in place and the writer goes on:
-its cache holds everything before it. At the end the cell is snapped (`cell_snaps`). One pass: never run, begun again or
+its cache holds everything before it. A wish answered with another comment is held to code: that line is taken back and the writer
+goes on with no `#` to begin it. At the end the cell is snapped (`cell_snaps`). One pass: never run, begun again or
 compared with another.
 
 `side` answers for the live objects of the note, which are in the note's own kernel, not here: `Here` when they are in this
@@ -198,11 +199,11 @@ def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
 
 
 def _over(cell: str, begun: int, lines: int) -> Optional[int]:
-    """Where the cell has gone past its end: a second comment, which begins another wish, or one line too many."""
+    """Where the cell has gone past its end: a second comment at the margin, which begins another wish, or one line too many."""
     n, at = 0, begun
     for line in cell[begun:].split("\n")[:-1]:
         code = line.strip()
-        if n and code.startswith("#"):
+        if n and line.startswith("#"):
             return at
         n += bool(code) and not code.startswith("#")
         at += len(line) + 1
@@ -232,18 +233,30 @@ def ended(reply: str) -> bool:
     return bool(block) and ("```" in block.group(1) or _over(block.group(1), 0, LIMIT) is not None)
 
 
+def _marks(writer) -> Dict[int, float]:
+    """The writer's own pieces that begin a comment, barred."""
+    return {t: -100.0 for s in (b"#", b"##", b"###", b"####", b" #", b" ##", b"\n#") for t in writer.tokenize(s, add_bos=False) if b"#" in writer.detokenize([t])}
+
+
 def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", lines: int = LINES, choose=None) -> Iterator[Dict[str, Any]]:
     """Write on from `cell` (a comment, or a cell half written) under `above`, the notebook up to it."""
     cell = cell.rstrip() + "\n" if cell.strip() else ""
     begun = after = len(cell)
     choose = choose or (lambda before, at: pick(jev, before, at))
     size = lambda: len(writer.tokenize(cell[begun:].encode(), add_bos=False))
-    chosen, ended = 0, False
+    chosen, ended, barred = 0, False, None
+    coded = lambda: any(l.strip() and not l.lstrip().startswith("#") for l in cell[begun:].split("\n"))
     while not ended and size() < LIMIT:
         ended, at = True, None
-        for piece in writer.create_completion(above + cell, max_tokens=LIMIT - size(), temperature=0.0, seed=0, stop=["```", "\n\n\n"], stream=True):
+        for piece in writer.create_completion(above + cell, max_tokens=LIMIT - size(), temperature=0.0, seed=0, stop=["```", "\n\n\n"], stream=True, **({"logit_bias": barred} if barred else {})):
             text = piece["choices"][0]["text"]
             cell += text
+            if barred is None and begun and not coded() and re.search(r"(?m)^[ \t]*#", cell[begun:]):
+                cell, barred, ended = cell[:begun], _marks(writer), False
+                break
+            if barred and "\n" in text and coded():
+                barred, ended = {}, False   # code has begun: a comment is the writer's own again, and ends the cell
+                break
             if (over := _over(cell, begun, lines)) is not None:
                 cell = cell[:over]
                 break

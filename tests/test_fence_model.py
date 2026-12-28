@@ -46,3 +46,8 @@ def test_a_file_no_runtime_runs_says_so(tmp_path, monkeypatch):
 def test_help_under_250_tokens(obj):
     text = pydoc.render_doc(obj, renderer=pydoc.plaintext)
     assert len(text.split()) * 1.3 < 250, len(text.split())
+
+
+def test_what_a_model_said_keeps_its_signs():
+    from domvec.obsidian.sidecar import _plain
+    assert _plain("n * n") == "n * n" and _plain("see [a_b](https://x.org) now") == "see a_b now"   # planted: "n n", "a b"

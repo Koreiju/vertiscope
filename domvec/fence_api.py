@@ -388,14 +388,17 @@ class _Ego(_Scope):
     def note(self, path, title, **fields):
         """Save results as a notebook.
 
-        ego.note("research/venues.md", "Venues", rows=rows): its title, each field as it shows (rows as a table), and one cell that
-        gives the fields their names again, so that another notebook can read them. Run again it is written again; one you have
-        edited since is left alone."""
+        ego.note("research/venues.md", "Venues", rows=rows): its title, each field as it shows (rows as a table, a model as its
+        card), and one cell that gives the fields their names again, so that another notebook can read them; a model's runs its
+        example. Run again it is written again; one you have edited since is left alone."""
         import hashlib
+        a_model = lambda v: hasattr(v, "said") and hasattr(v, "card")
+        code = lambda k, v: "%s = %s%s" % (k, v.said, "\nexample = %s%s\nexample" % (k, v.example) if v.example and v.role else "") if a_model(v) else (
+            "%s = %s" % (k, repr(_json.loads(_json.dumps(v, default=_url)))))
         path = str(path).lstrip("/")
         path += "" if path.endswith(".md") else ".md"
-        shown = ["## %s\n\n%s" % (k.replace("_", " ").capitalize(), md) for k, md in ((k, _as_md(v)) for k, v in fields.items()) if md]
-        cell = "\n".join("%s = %s" % (k, repr(_json.loads(_json.dumps(v, default=_url)))) for k, v in fields.items())
+        shown = ["## %s\n\n%s" % (k.replace("_", " ").capitalize(), md) for k, md in ((k, v._repr_markdown_() if a_model(v) else _as_md(v)) for k, v in fields.items()) if md]
+        cell = "\n".join(code(k, v) for k, v in sorted(fields.items(), key=lambda f: a_model(f[1])))   # an example's answer shows last
         text = "\n\n".join(["# %s" % title, *shown, "```python\n%s\n```" % cell]) + "\n"
         mark = lambda t: "<!-- written by a cell %s -->\n" % hashlib.sha1(t.encode("utf-8")).hexdigest()[:12]
         try:
@@ -2377,7 +2380,9 @@ def _as_md(x):
             return "\n\n".join("**%s**\n\n%s" % (k, str(x[k]) if md is None else md) for k, md in parts) if any(md is not None for _, md in parts) else None
         if isinstance(x, (list, tuple)) and x and all(isinstance(r, dict) and r for r in x):
             names = list(dict.fromkeys(k for r in x for k in r))
-            cell = lambda v: "" if v is None else " ".join(str(v).split()).replace("|", "\\|")
+            # a search's result stands in a table as its title, a link; whole, it filled the table with its passage and its site's icon
+            brief = lambda s: s.split("\n")[0] if _gym_re.match(r"\[[^\n]*\]\(\S+\)\n", s) else s
+            cell = lambda v: "" if v is None else " ".join((brief(str(v).strip()) if isinstance(v, Tag) else str(v)).split()).replace("|", "\\|")
             rows = [names, ["---"] * len(names)] + [[cell(r.get(k)) for k in names] for r in x[:500]]
             return "\n".join("| " + " | ".join(map(str, r)) + " |" for r in rows) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
         if not isinstance(x, (list, tuple, set, frozenset)) or not x or not all(isinstance(t, Tag) for t in x):

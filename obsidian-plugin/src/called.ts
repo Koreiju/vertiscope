@@ -1,7 +1,7 @@
 /**
  * What a cell calls besides a browser, standing directly below it while it is the active cell (PLUGIN_GOAL 324 f: "a neat way of
  * 'playing out' the interactions of interfaces"): another notebook, scrolled to what is read from it, and a model, with what it
- * was asked and what it said, as it says it. `place.ts` keeps the room and says when; the line of code that calls it is what stays.
+ * was asked and what it said, as it says it; and the notebook a cell writes. `place.ts` keeps the room and says when; the line of code that calls it is what stays.
  *
  * In trie terms: the called notebook is a `vault://` address of its own, drawn here, read only; nothing is written by it.
  */
@@ -24,6 +24,7 @@ export function calledIn(text: string, cell: { openLine: number; closeLine: numb
   }
   const body = cell.body.replace(/#.*$/gm, "");
   for (const m of body.matchAll(/\b(ego\.open|model\.load)\(\s*(["'])([^"'\n]+)\2\s*\)(?:\.(\w+))?/g)) add(of(m[1], m[3]), m[4] ? [m[4]] : []);
+  for (const m of body.matchAll(/\bego\.note\(\s*(["'])([^"'\n]+)\1/g)) add({ kind: "note", said: m[2], wants: [] }, []);
   const bare = body.replace(/(["'])(?:(?!\1)[^\n])*\1/g, '""');
   for (const [name, c] of named) {
     if (!new RegExp("(?<![.\\w])" + name + "\\b").test(bare)) continue;
@@ -77,7 +78,7 @@ export class CalledBox {
       return;
     }
     const f = (this.file ||= this.host.fileOf(this.what.said));
-    if (!f) { this.body.setText("no notebook of that name"); return; }
+    if (!f) { this.body.setText("no notebook of that name yet"); return; }
     const md = quietNote(await this.host.app.vault.cachedRead(f));
     if (md !== this.drawn) {
       this.drawn = md;

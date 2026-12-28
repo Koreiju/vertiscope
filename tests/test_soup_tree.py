@@ -131,6 +131,7 @@ def test_a_shown_list_leaves_out_pictures_with_no_words(monkeypatch):
     store(monkeypatch, U, {"a": [("/html/body/div/a", "[T](/t)"), ("/html/body/div/img", "![](/i.ico)"), ("/html/body/p/img", "![](/p.png)")]})
     div, p = f.Page(U).find("div"), f.Page(U).find("p")
     assert "![]" in div.md and f._as_md([div]) == "1. [T](https://x.test/t)" and f._as_md([p]) == "1. ![](https://x.test/p.png)"
+    assert f._as_md([{"Paper": div, "Seen": p}]).split("\n")[2] == "| [T](https://x.test/t) | ![](https://x.test/p.png) |"   # planted: the icon came with the title, as wide as the table
 
 
 import os, pytest

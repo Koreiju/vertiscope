@@ -600,8 +600,8 @@ _MODEL_JOBS: Dict[str, Dict] = {}
 
 
 def _plain(x: Any, most: int = 160) -> str:
-    from .. import models
-    return " ".join(models.plain(x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:most]
+    """On one line, a link as its words; signs stay, for a code model's `n * n` came out as `n n`."""
+    return " ".join(re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:most]
 
 
 def _asks(body: Dict) -> str:

@@ -348,7 +348,7 @@ def show(cell, names, mean) -> Optional[Edit]:
     if not tree.body or any(isinstance(n, ast.Call) and (getattr(n.func, "id", "") in ("print", "display") or _is(n, "write", "click", "fill", "submit", "search", "note")) for n in ast.walk(tree)):
         return None
     last = tree.body[-1]
-    if isinstance(last, ast.Assign) and isinstance(last.targets[0], ast.Name):
+    if isinstance(last, ast.Assign) and isinstance(last.targets[0], ast.Name) and not isinstance(last.value, ast.Lambda):
         return len(cell.rstrip()), len(cell), "\n" + last.targets[0].id, "nothing was shown"
     if isinstance(last, ast.For) and len(last.body) == 1:
         inner = last.body[0]

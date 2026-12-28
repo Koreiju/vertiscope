@@ -15,6 +15,7 @@ test("a notebook and a model are found by the call, and by the name a cell above
   assert.deepEqual(of(t, 1), [{ kind: "note", said: "Journals", wants: ["index"] }]);
   assert.deepEqual(of(t, 2), [{ kind: "model", said: "jev", wants: ["decide"] }]);
   assert.deepEqual(of(t, 3), []);
+  assert.deepEqual(of(note('ego.note("research/venues", "Venues", rows=rows)'), 0), [{ kind: "note", said: "research/venues", wants: [] }]);
   assert.deepEqual(of(note('ego.open("Journals").index'), 0), [{ kind: "note", said: "Journals", wants: ["index"] }]);
 });
 

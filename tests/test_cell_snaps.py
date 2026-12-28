@@ -25,6 +25,7 @@ SLIPS = [  # snap, opening, the slip, mended
     ("form", "scholar", '<|im_start|> table["Publication"]', 'table["Publication"]'),
     ("form", "scholar", 'names = table["Publication"]\nnames[:5]\nfor n in', 'names = table["Publication"]\nnames[:5]'),
     ("imports", "scholar", 'math.sqrt(4)', 'import math\nmath.sqrt(4)'),
+    ("imports", "scholar", 'urlparse("https://a.org/b").netloc', 'from urllib.parse import urlparse\nurlparse("https://a.org/b").netloc'),
     ("spelling", "scholar", 'tabel.rows[0]', 'table.rows[0]'),
     ("address", "s_radix", 'wiki = web.browser("https://en.wikipedia.org/wiki/Radix_tree")\nwiki.click("Search")', 'wiki = site\nwiki.click("Search")'),
     ("filters", "scholar", 'table.find("tr", {"Publication": "Nature"})', 'table.where(**{"Publication": "Nature"})[0]'),
@@ -58,6 +59,10 @@ def test_each_slip_is_mended_by_its_own_snap(world, which, opening, slip, mended
     rest = tuple(x for x in s.SNAPS if x.__name__ != which)
     assert s.snap(slip, names, mean, rest)[0] != mended  # planted: with that snap taken out the slip stands
     assert world.did == [] and s.snap(mended, names, mean) == (mended, [])  # nothing pressed; and what is right stays
+
+
+def test_a_tool_is_not_shown_as_a_result(world):
+    assert s.show("twice = lambda n: n * 2", {}, None) is None and s.show("twice = 2 * 2", {}, None)
 
 
 def test_no_one_clear_mend_leaves_it_alone(world):

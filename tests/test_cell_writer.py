@@ -23,8 +23,12 @@ class Typist:
     def tokenize(self, text, add_bos=False):
         return re.findall(rb"\w+|\W", text)
 
-    def create_completion(self, text, **_):
+    def detokenize(self, tokens):
+        return b"".join(tokens)
+
+    def create_completion(self, text, logit_bias=None, **_):
         self.saw.append(text)
+        self.barred = getattr(self, "barred", []) + [bool(logit_bias)]
         for piece in re.findall(r"\w+|\W", self.says.pop(0) if self.says else ""):
             yield {"choices": [{"text": piece}]}
 
@@ -68,6 +72,13 @@ def test_it_ends_at_its_lines_and_at_the_next_wish(world):
     assert done["cell"].count("\n") <= 6 and "f = 6" not in done["cell"]
     done, _, _ = go(world, "scholar", "# count", ["a = 1\n# another wish\nb = 2\n"], [], where="misses")
     assert "wish" not in done["cell"]
+
+
+def test_a_wish_answered_with_more_comments_is_held_to_code(world):
+    cell = "# a function twice(n) that doubles a number"
+    got, _, typist = go(world, "scholar", cell, ["\n# a function half(n)\n# more", "def twice(n):\n", "    # by adding\n    return n + n\n# a function half(n)\nx = 1"], [])
+    assert got["written"] == cell + "\ndef twice(n):\n    # by adding\n    return n + n"   # planted: before, the cell was comments only
+    assert typist.barred == [False, True, False]
 
 
 def test_the_changes_after_writing_are_listed(world):

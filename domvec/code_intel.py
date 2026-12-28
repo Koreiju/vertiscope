@@ -41,6 +41,7 @@ _AUTO_IMPORTS: List[Tuple[str, str, str]] = [
     ("Counter", "from collections import Counter", "class collections.Counter"),
     (" deque", "from collections import deque", "class collections.deque"),
     ("json", "import json", "module json"),
+    ("urlparse", "from urllib.parse import urlparse", "function urllib.parse.urlparse"),
     ("re", "import re", "module re"),
     ("math", "import math", "module math"),
     ("time", "import time", "module time"),
