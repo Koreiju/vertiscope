@@ -589,7 +589,7 @@ def _checkpoint_forever(workspace, stop) -> None:
 #: size (G-218), and only after this long with no request: the supervisor
 #: rebuilds it with the sidecar down (~40 s for the working store).
 _COMPACT_RATIO = 2.0
-_COMPACT_FLOOR_MB = 1500.0
+_COMPACT_FLOOR_MB = 500.0  # 2026-12-28: four crashes in two hours between 540 and 900 MB; a rebuild there takes 6 s
 _COMPACT_QUIET_S = 600.0
 _PLANT_NO_AUTOCOMPACT = [os.environ.get("DOMVEC_PLANT_NO_AUTOCOMPACT") == "1"]
 _COMPACT_BASE_MB: List[float] = []
