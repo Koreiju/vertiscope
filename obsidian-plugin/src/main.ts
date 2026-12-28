@@ -70,7 +70,7 @@ import { PLANE_FOLDER, PlaneDesk } from "./planepanels";
 import { BrowseCard } from "./browsecard";
 import { EditorCalls } from "./editorcalls";
 import { DataflowRun, noteTextOf } from "./dataflowrun";
-import { AutoRun, CrossRun, ToolRun } from "./autorun";
+import { ChunkExit, CrossRun, ToolRun } from "./autorun";
 import { PullApart, pullDragExtension } from "./pullapart";
 import { agentBlock } from "./agentblock";
 import { Slots, registerDecorator, registerCellControl } from "./slots";
@@ -341,8 +341,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       sw.paint();
     }
     this.sidecar = new Sidecar(() => this.settings.sidecar);
-    this.autoRun = new AutoRun(this.app, (req) => this.onRunFence(req), (p) => p === "domvec/ego.md" || p.startsWith("domvec-checks/g418"));
-    this.autoRun.onChunkFenceExit = (file, fence) =>
+    this.chunkExit = new ChunkExit();
+    this.chunkExit.onChunkFenceExit = (file, fence) =>
       executeChunkFenceOnExit(this.app, (addr, act, val) => this.enact(addr, act, val), file, fence);
     // Edges between notes: a change to a note re-runs the cells that read it (G-426, G-451).
     this.crossRun = new CrossRun(this.app, (req) => this.onRunFence(req));
@@ -605,7 +605,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (u.selectionSet || u.focusChanged) {
         const mv = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === u.view);
         if (mv?.editor && mv?.file) {
-          this.autoRun.flushOutside(mv.editor, mv.file, u.focusChanged && !u.view.hasFocus);
+          this.chunkExit.flushOutside(mv.editor, mv.file, u.focusChanged && !u.view.hasFocus);
         }
       }
     }));
@@ -638,7 +638,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // user agent and the search -- the text read on every edit, the agent's
     // own changes written back a few times a second.
     this.registerEvent(this.app.workspace.on("editor-change", (_e: any, info: any) => {
-      this.autoRun.onEdit(_e, info?.file || null);
+      this.chunkExit.onEdit(_e, info?.file || null);
       if (info?.file?.path) void this.desk.syncHeadTitle(info.file.path);
     }));
     this.registerInterval(window.setInterval(() => { this.cockpit.sync(); }, 250));
@@ -693,7 +693,19 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
     this.registerMarkdownPostProcessor(readingViewRunButtons(this));
     this.register(quietInCells(this.app));
-    this.registerEditorExtension(placeExtension(this.app, (view) => (view.state as any).field(editorInfoField, false)?.file?.path || ""));
+    this.registerEditorExtension(placeExtension({
+      app: this.app, noteOf: (view) => (view.state as any).field(editorInfoField, false)?.file?.path || "",
+      fileOf: (title) => {   // the same steps as `dataflow.titled`
+        const t = title.trim().toLowerCase().replace(/\.md$/, ""), all = this.app.vault.getMarkdownFiles().filter((f) => !f.path.includes("domvec/chunks/"));
+        const h1 = (f: TFile) => this.app.metadataCache.getFileCache(f)?.headings?.find((h) => h.level === 1)?.heading.trim().toLowerCase();
+        for (const fits of [(f: TFile) => f.path.toLowerCase().slice(0, -3) === t, (f: TFile) => f.basename.toLowerCase() === t, (f: TFile) => h1(f) === t, (f: TFile) => f.basename.toLowerCase().includes(t)]) {
+          const got = all.filter(fits);
+          if (got.length) return got.length === 1 ? got[0] : null;
+        }
+        return null;
+      },
+      seen: (name) => this.sidecar.modelSeen(name),
+    }));
     this.registerEditorExtension(playOnClose((view, line) => { const path = (view.state as any).field(editorInfoField, false)?.file?.path; if (path) void this.playFence(view, path, line); }));
     this.registerEditorExtension(
       // The note is the EDITOR's own, never the workspace's active file: a
@@ -1579,7 +1591,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   plantNoBrowserAsk = false;
 
   /** Edits re-run (194): a pause in a python cell runs it and its readers. */
-  autoRun!: AutoRun;
+  chunkExit!: ChunkExit;
   crossRun!: CrossRun;
   toolRun!: ToolRun;
   /** Named extension slots over the core (G-240). */
@@ -1769,6 +1781,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.runNow = this.runNow || run;
     const boxes = placeIn(this.editorOf(note)?.editor?.cm);
     if (boxes) boxes.running++;   // the cursor places nothing meanwhile
+    const calls = window.setTimeout(() => { const f = findFences(this.editorOf(note)?.editor?.getValue() || "").find((x) => x.openLine === req.line); if (f) boxes?.call(f.closeLine); }, 0);
+    const looks = window.setInterval(() => { for (const b of boxes?.called.values() || []) void b.look(); }, 700);   // what a model says, as it says it
     void this.useRunBrowser(null, run);
     try {
       // Brace-free (213): no `{ref}` inputs. Planted `__domvecPlantNoRefs` is moot.
@@ -1790,6 +1804,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       running?.hide();
       this.light(note, false);
       if (boxes) boxes.running--;
+      window.clearTimeout(calls); window.clearInterval(looks);
+      for (const b of boxes?.called.values() || []) void b.look();
       if (this.runs.get(note) === run) this.runs.delete(note);
       if (this.runNow === run) this.runNow = [...this.runs.values()].pop() || null;
       try { await this.closeParked(run); } finally {

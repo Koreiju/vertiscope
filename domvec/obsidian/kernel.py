@@ -36,6 +36,7 @@ import re
 import subprocess
 import sys
 import threading
+import contextlib
 import time
 from pathlib import Path
 from typing import Dict, Optional
@@ -230,7 +231,7 @@ def short_error(full: str, ename: str = "", evalue: str = "") -> str:
     import re
     if len(full.strip().splitlines()) <= 8:
         return full
-    out, own = [], ""
+    out, own, ours = [], "", False
     at = re.search(r"^-+> (\d+) ?(.*)$", full, re.M)
     if at:
         out.append("line %s: %s" % (at.group(1), at.group(2).strip()[:120]))
@@ -238,13 +239,15 @@ def short_error(full: str, ename: str = "", evalue: str = "") -> str:
     for path, name in frames:
         if re.search(r"[\\/]domvec[\\/](fence_api|obsidian)", path):
             cls, _, call = name.rpartition(".")
-            own = (_CALLED.get(cls, cls) + "." if cls else "") + call
-            out.append("in " + own)
+            ours = True
+            if not call.startswith("_"):   # its inner parts are nobody's business
+                own = (_CALLED.get(cls, cls) + "." if cls else "") + call
+                out.append("in " + own)
             break
     said = " ".join((evalue or "").split())[:200]
     if own and ename != "KeyboardInterrupt":
         out.append("try: help(%s)" % own)
-    elif ename != "KeyboardInterrupt":
+    elif ename != "KeyboardInterrupt" and not ours:
         pkg = next((m.group(1) for p, _ in frames for m in [re.search(r"site-packages[\\/](\w+)", p)] if m), "")
         words = re.sub(r"[\"'\\]", " ", "%s %s %s" % (pkg or "python", ename, said[:80]))
         out.append('try: world.web("%s site:%s")' % (" ".join(words.split()), "github.com" if pkg else "stackoverflow.com"))
@@ -376,11 +379,21 @@ class _JupyterKernel:
         except Exception:                       # noqa: BLE001
             self.kill()
 
+    @contextlib.contextmanager
+    def waits(self, most: float):
+        """What is done inside is another notebook's time, not the running cell's."""
+        t0 = time.time()
+        self.deadline += most
+        try:
+            yield
+        finally:
+            self.deadline -= most - (time.time() - t0)
+
     def run(self, code: str, timeout: float, history: bool = True) -> dict:
         if not self.alive:
             raise KernelError("kernel exited")
         import queue
-        deadline = time.time() + timeout
+        self.deadline = time.time() + timeout   # moved on while another notebook it called works (`waits`)
         while True:                             # what arrived between runs
             try:
                 self._iq.get_nowait()
@@ -391,10 +404,13 @@ class _JupyterKernel:
         shown = []                              # (is it markdown, words), in the order they came
         try:
             while True:
-                left = deadline - time.time()
+                left = self.deadline - time.time()
                 if left <= 0:
                     raise queue.Empty
-                m = self._iq.get(timeout=left)
+                try:
+                    m = self._iq.get(timeout=left)
+                except queue.Empty:
+                    continue                    # the clock may have been moved on meanwhile
                 if m.get("parent_header", {}).get("msg_id") != msg_id:
                     continue
                 kind, c = m["msg_type"], m["content"]
@@ -419,8 +435,8 @@ class _JupyterKernel:
             # The shell reply to THIS request: the startup's kernel_info reply
             # is on the same channel, so replies are matched by id.
             count = None
-            while time.time() < deadline:
-                r = self.kc.get_shell_msg(timeout=max(0.1, deadline - time.time()))
+            while time.time() < self.deadline:
+                r = self.kc.get_shell_msg(timeout=max(0.1, self.deadline - time.time()))
                 if r.get("parent_header", {}).get("msg_id") == msg_id:
                     count = r["content"].get("execution_count")
                     break

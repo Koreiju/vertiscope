@@ -13387,6 +13387,54 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CALLED",
+      asks: "what a cell calls stands directly below it while it is active (PLUGIN_GOAL 324 f: 'a neat way of playing out the interactions of interfaces'): a cell that reads a name of another notebook has that notebook right below it, scrolled to the cell that makes the name; the cursor in a cell that uses a model puts the model there and the notebook away; what the called notebook makes comes back; no second live browser is drawn with it; on a tab and on a 2D card; planted (__domvecPlantNoCalled) nothing stands there",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36);
+          window.__domvecPlantNoCalled = ${planted};
+          const pl = app.plugins.getPlugin("domvec-bridge"), py = (...c) => [F + "python", ...c, F, ""];
+          const other = "domvec-checks/called other " + tok + ".md", path = "domvec-checks/called " + tok + ".md";
+          const fo = await app.vault.create(other, ["# other", "", ...py("pads = 1"), ...Array.from({ length: 30 }, (_, i) => "line " + i + NL), ...py("seats = [130, 331]"), F + "browser", "https://example.com/", F, ""].join(NL));
+          const f = await app.vault.create(path, ["# caller", "", ...py("other = ego.open('called other " + tok + "')", "print(sum(other.seats))"), ...py("jev = model.load('jev')", "print(jev.kind)"), "end", ""].join(NL));
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const look = async (view) => {
+            const cm = view.editor.cm, up = () => Array.from(cm.dom.querySelectorAll(".domvec-called")).filter((e) => getComputedStyle(e).visibility !== "hidden");
+            const lineOf = (w) => view.editor.getValue().split(NL).findIndex((l) => l.startsWith(w));
+            const below = (w) => { const e = up()[0], r = cm.coordsAtPos(cm.state.doc.line(lineOf(w) + 3).to); return e && r ? Math.round(e.getBoundingClientRect().top - r.bottom) : null; };
+            const got = {};
+            view.editor.setCursor({ line: lineOf("other ="), ch: 2 }); await sleep(1200);
+            const b = up()[0]?.querySelector(".domvec-called-body"), pre = b && Array.from(b.querySelectorAll("pre")).find((p) => /seats = /.test(p.textContent));
+            got.note = [up().length, below("other ="), !!pre && pre.getBoundingClientRect().top >= b.getBoundingClientRect().top - 2 && pre.getBoundingClientRect().top < b.getBoundingClientRect().bottom, b?.querySelectorAll("webview").length ?? 0];
+            view.editor.setCursor({ line: lineOf("jev ="), ch: 2 }); await sleep(800);
+            for (let i = 0; i < 30 && !/one option out/.test(up()[0]?.textContent || ""); i++) await sleep(200);
+            got.model = [up().length, below("jev ="), /one option out/.test(up()[0]?.textContent || "")];
+            return got;
+          };
+          try {
+            await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1500);
+            out.tab = await look(leaf.view);
+            const r = await pl.onRunFence({ lang: "python", code: "other = ego.open('called other " + tok + "')" + NL + "print(sum(other.seats))", line: 2, path, quiet: true });
+            out.came_back = String(r?.stdout || r?.error || "").trim();
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            await d.open(f); await sleep(1500);
+            out.card = await look(d.viewOf(path));
+            return out;
+          } finally {
+            window.__domvecPlantNoCalled = false;
+            try { leaf.detach(); } catch {}
+            try { d.closePath(path); } catch {} await app.workspace.revealLeaf(front);
+            for (const q of [path, other]) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const near = (x) => x !== null && Math.abs(x) <= 40;
+        const good = (v) => !!v && v.note[0] === 1 && near(v.note[1]) && v.note[2] && v.note[3] === 0 && v.model[0] === 1 && near(v.model[1]) && v.model[2];
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && clean.came_back === "461" && !!planted && planted.tab?.note[0] === 0 && planted.card?.note[0] === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-428",
       asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): two cells that both make x are no problem (324 e) and nothing is marked; a tree and a cell that read each other are, and are marked; after the cell reads something else a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {
@@ -14606,7 +14654,7 @@ export function makeChecks(env) {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const P = app.plugins.getPlugin("domvec-bridge");
-          P.autoRun.plantRunInsideFence = ${planted};
+          window.__domvecPlantPlayInside = ${planted};
           const path = "domvec-checks/g449 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
           const f = await app.vault.create(path, ["# g449", "", F + "python", "import math", "", F, ""].join(NL));
@@ -14614,15 +14662,14 @@ export function makeChecks(env) {
           try {
             await leaf.openFile(f); await sleep(700);
             const ed = leaf.view.editor;
-            const runs0 = P.autoRun.stats.ran;
+            const typed = (t, a, b = a) => { const from = ed.posToOffset(a), to = ed.posToOffset(b); ed.cm.dispatch({ changes: { from, to, insert: t }, selection: { anchor: from + t.length }, userEvent: "input.type" }); };
+            const plays = window.__domvecPlayStats, runs0 = plays.closed;
             const notices0 = document.querySelectorAll(".notice").length;
             // Place cursor inside fence on line 4 and type incomplete 'math.'
             ed.setCursor({ line: 4, ch: 0 });
-            ed.replaceRange("math.", { line: 4, ch: 0 });
-            ed.setCursor({ line: 4, ch: 5 });
-            P.autoRun.onEdit(ed, f);
+            typed("math.", { line: 4, ch: 0 });
             await sleep(2800);
-            const runsInside = P.autoRun.stats.ran - runs0;
+            const runsInside = plays.closed - runs0;
             const syntaxNotices = [...document.querySelectorAll(".notice")].filter((n) => /SyntaxError/i.test(n.textContent || "")).length;
             const dfBanners = leaf.view.containerEl.querySelectorAll(".domvec-df-problem, .domvec-df-problem-msg").length;
             // The planted arm is judged on runs_inside alone: it stops here
@@ -14630,19 +14677,16 @@ export function makeChecks(env) {
             // nothing read).
             if (${planted}) return { planted: true, runs_inside: runsInside };
             // Complete valid code and move cursor OUTSIDE fence (line 0):
-            ed.replaceRange("factorial(5)" + NL + "print('FAC', math.factorial(5))", { line: 4, ch: 5 });
+            typed("factorial(5)" + NL + "print('FAC', math.factorial(5))", { line: 4, ch: 5 });
             ed.setCursor({ line: 0, ch: 0 });
-            await P.autoRun.flushOutside(ed, f, false);
             let facOk = false;
             for (let i = 0; i < 30 && !facOk; i++) { await sleep(200); facOk = ed.getValue().includes("FAC 120"); }
             // Trigger runtime error on fence exit -> rendered inline in nb-output, 0 Notice spam:
             const openLn = ed.getValue().split(NL).findIndex((l) => l === F + "python");
             ed.setCursor({ line: openLn + 1, ch: 0 });
-            ed.replaceRange("1 / 0" + NL, { line: openLn + 1, ch: 0 });
-            P.autoRun.onEdit(ed, f);
+            typed("1 / 0" + NL, { line: openLn + 1, ch: 0 });
             const noticesBeforeErr = [...document.querySelectorAll(".notice")].filter((n) => /ZeroDivisionError/i.test(n.textContent || "")).length;
             ed.setCursor({ line: 0, ch: 0 });
-            await P.autoRun.flushOutside(ed, f, false);
             let inlineTrace = false;
             for (let i = 0; i < 30 && !inlineTrace; i++) { await sleep(200); inlineTrace = ed.getValue().includes("ZeroDivisionError") && ed.getValue().includes("nb-output"); }
             const noticesAfterErr = [...document.querySelectorAll(".notice")].filter((n) => /ZeroDivisionError/i.test(n.textContent || "")).length;
@@ -14657,7 +14701,7 @@ export function makeChecks(env) {
               notices_delta: document.querySelectorAll(".notice").length - notices0,
             };
           } finally {
-            P.autoRun.plantRunInsideFence = false;
+            window.__domvecPlantPlayInside = false;
             leaf.detach();
             await sleep(300);
             const gf = app.vault.getAbstractFileByPath(path); if (gf) await app.vault.delete(gf).catch(() => 0);
@@ -15676,7 +15720,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-419",
-      asks: "edits re-run (PLUGIN_GOAL 194: 'measuring the changes instantly ... do away with calling in the terminal'): in a note of two python cells (x = 1; y = x * 2, printed), editing x to 5 and pausing -- no Run press -- runs that cell and its reader, whose output reads Y 10; planted (autoRun.plantOff) the output stays Y 2",
+      asks: "edits re-run (PLUGIN_GOAL 194: 'measuring the changes instantly ... do away with calling in the terminal'): in a note of two python cells (x = 1; y = x * 2, printed), editing x to 5 and pausing -- no Run press -- runs that cell once and its reader, whose output reads Y 10; planted (__domvecPlantNoPlayOnClose) the output stays Y 2",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -15687,23 +15731,23 @@ export function makeChecks(env) {
           const f = await app.vault.create(path, text);
           const leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f); await sleep(800);
           const v = leaf.view, ed = v.editor;
-          P.autoRun.plantOff = ${planted};
+          window.__domvecPlantNoPlayOnClose = ${planted};
+          const typed = (t, a, b = a) => { const from = ed.posToOffset(a), to = ed.posToOffset(b); ed.cm.dispatch({ changes: { from, to, insert: t }, selection: { anchor: from + t.length }, userEvent: "input.type" }); };
+          const ran = [], runCell = P.sidecar.runCell; P.sidecar.runCell = function (...a) { ran.push(String(a[1]).trim()); return runCell.apply(this, a); };
           try {
             for (const nth of [0, 1]) { const fs = ed.getValue().split(NL); const opens = fs.map((l, i) => l === F + "python" ? i : -1).filter((i) => i >= 0); const ln = opens[nth]; let j = ln + 1, body = []; while (j < fs.length && !fs[j].startsWith(F)) body.push(fs[j++]); await P.onRunFence({ lang: "python", code: body.join(NL), line: ln, path, refs: [] }); await sleep(600); }
             let before = false; for (let i = 0; i < 20 && !before; i++) { before = ed.getValue().includes("Y 2"); if (!before) await sleep(200); }
             const at = ed.getValue().split(NL).findIndex((l) => l === "x = 1");
-            ed.setCursor({ line: at, ch: 5 });
-            ed.replaceRange("5", { line: at, ch: 4 }, { line: at, ch: 5 });
-            // G-449 (amends G-419): auto-run fires once cursor exits the fence window.
+            typed("5", { line: at, ch: 4 }, { line: at, ch: 5 });
+            // G-449 (amends G-419): it plays once the cursor leaves the cell.
             ed.setCursor({ line: 0, ch: 0 });
-            P.autoRun.flushOutside(ed, f, false);
             let after = "";
             for (let i = 0; i < 40; i++) { await sleep(250); after = ed.getValue(); if (after.includes("Y 10")) break; }
-            return { planted: ${planted}, before, y10: after.includes("Y 10"), stats: { ...P.autoRun.stats } };
-          } finally { P.autoRun.plantOff = false; leaf.detach(); }
+            return { planted: ${planted}, before, y10: after.includes("Y 10"), times: ran.filter((c) => c.startsWith("x = 5")).length };
+          } finally { window.__domvecPlantNoPlayOnClose = false; delete P.sidecar.runCell; leaf.detach(); }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const pass = !!clean && !clean.error && clean.before && clean.y10 && !!planted && !planted.error && planted.before && !planted.y10;
+        const pass = !!clean && !clean.error && clean.before && clean.y10 && clean.times === 1 && !!planted && !planted.error && planted.before && !planted.y10;
         return { pass, evidence: { clean, planted } };
       },
     },

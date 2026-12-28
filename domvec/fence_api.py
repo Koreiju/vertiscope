@@ -388,11 +388,26 @@ class _Ego(_Scope):
     def note(self, path, title, **fields):
         """Save results as a notebook.
 
-        Write a notebook object into the vault: `# title`, then one python cell binding
-        each field (`name = value`), so the note is itself runnable. Returns the path."""
-        cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False, default=_url)) for k, v in fields.items())
-        __main__.Vault.write("/" + str(path).lstrip("/"), "# %s\n\n```python\n%s\n```\n" % (title, cell))
-        return str(path)
+        ego.note("research/venues.md", "Venues", rows=rows): its title, each field as it shows (rows as a table), and one cell that
+        gives the fields their names again, so that another notebook can read them. Run again it is written again; one you have
+        edited since is left alone."""
+        import hashlib
+        path = str(path).lstrip("/")
+        path += "" if path.endswith(".md") else ".md"
+        shown = ["## %s\n\n%s" % (k.replace("_", " ").capitalize(), md) for k, md in ((k, _as_md(v)) for k, v in fields.items()) if md]
+        cell = "\n".join("%s = %s" % (k, repr(_json.loads(_json.dumps(v, default=_url)))) for k, v in fields.items())
+        text = "\n\n".join(["# %s" % title, *shown, "```python\n%s\n```" % cell]) + "\n"
+        mark = lambda t: "<!-- written by a cell %s -->\n" % hashlib.sha1(t.encode("utf-8")).hexdigest()[:12]
+        try:
+            old = __main__.Vault.read("/" + path)
+        except FileNotFoundError:
+            old = None
+        if old is not None:
+            was, _, end = old.replace("\r\n", "\n").rpartition("<!-- written by a cell ")
+            if not was or mark(was) != "<!-- written by a cell " + end:
+                raise FileExistsError("%s is there and is not as a cell left it: give the note another name" % path)
+        __main__.Vault.write("/" + path, text + mark(text))
+        return path
 
     def open(self, title):
         """Another notebook of yours, by its title.
@@ -486,7 +501,7 @@ def run_role(role, prompt=None, cid=None, timeout=600, **inputs):
         raise ValueError((_json.loads(e.read() or b"{}") or {}).get("error") or str(e))
     t0 = _t.time()
     while job.get("state") == "running" and _t.time() - t0 < timeout:
-        _t.sleep(1.0)
+        _t.sleep(min(1.0, 0.03 + (_t.time() - t0) / 4))  # a decision takes a tenth of a second, a chat's answer many
         job = _domvec_get("/model_job?id=" + _up.quote(job["id"], safe="")) or job
     res = job.get("result") or {"role": role, "ok": False, "value": None, "error": job.get("error") or job.get("state")}
     return {k: res.get(k) for k in ("role", "ok", "value", "error")}

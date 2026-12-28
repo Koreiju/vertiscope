@@ -938,6 +938,12 @@ export class Sidecar {
   }
 
   /** 324, 4: a finished cell put right, from what the note holds. */
+  /** 324 f: what a model is, in a line, and what it was asked and said last. */
+  async modelSeen(name: string): Promise<any> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/model_seen?name=${encodeURIComponent(name)}`);
+    return r.ok ? await r.json() : null;
+  }
+
   async snapCell(note: string, cell: string, above: string): Promise<{ cell: string; changes: any[]; reads: boolean }> {
     const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, only: "snap" }) });
     return r.ok ? await r.json() : { cell, changes: [], reads: true };

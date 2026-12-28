@@ -7,12 +7,14 @@
  * editor's own scroller, over an empty place of the same height that the editor keeps below the active cell. Everywhere else a
  * browser block in a cell's output is one line, the page it had; pressing it puts the browser there, on that page.
  *
+ * The other things a cell calls, a notebook or a model, stand there in the same way (`called.ts`).
+ *
  * In trie terms: the place is an address, `vault://<note>#cell <n>`; the page shown there keeps its own. Nothing is written into
  * the note by it. Planted `__domvecPlantBrowserEach`: a live copy under every cell, as before.
  */
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { StateEffect, StateField, type Extension } from "@codemirror/state";
-import type { App } from "obsidian";
+import { CalledBox, calledIn, type CalledHost } from "./called";
 import { findFences } from "./fences";
 import { NotebookBrowserCell } from "./nbbrowser";
 import { browsersOf } from "./outputs";
@@ -27,12 +29,12 @@ class Room extends WidgetType {
   constructor(readonly names: string[]) { super(); }
   eq(o: Room) { return o.names.join("\n") === this.names.join("\n"); }
   toDOM(view: EditorView) {
-    const el = document.createElement("div"), boxes = view.plugin(plugin)?.boxes;
+    const el = document.createElement("div"), own = view.plugin(plugin);
     el.className = "domvec-place";
     for (const name of this.names) {
       const d = el.appendChild(document.createElement("div"));
       d.dataset.name = name;
-      d.style.height = (boxes?.get(name)?.containerEl.offsetHeight || 440) + "px";
+      d.style.height = ((own?.boxes.get(name) || own?.called.get(name))?.containerEl.offsetHeight || 440) + "px";
     }
     return el;
   }
@@ -56,10 +58,12 @@ const place = StateField.define<Place | null>({
   }),
 });
 
-let host: { app: App; noteOf: (view: EditorView) => string };
+let host: CalledHost & { noteOf: (view: EditorView) => string };
 
 const plugin = ViewPlugin.fromClass(class {
   boxes = new Map<string, NotebookBrowserCell>();
+  /** The notebooks and models called, by kind and name. */
+  called = new Map<string, CalledBox>();
   /** Runs in this note now: while there are any, the cursor places nothing. */
   running = 0;
   private sizes = new ResizeObserver(() => { this.view.requestMeasure(); this.follow(); });
@@ -71,10 +75,26 @@ const plugin = ViewPlugin.fromClass(class {
       const at = cell ? u.state.doc.line(cell.closeLine + 1).from : -1;
       if (cell && at !== u.state.field(place)?.at) {
         const lines = text.split("\n"), had = browsersOf(lines, cell);
-        if (had.some((b) => b.url || this.boxes.has(b.name))) window.setTimeout(() => { for (const b of had) if (b.url || this.boxes.has(b.name)) this.put(cell.closeLine, b.name, b.url); }, 0);
+        window.setTimeout(() => { for (const b of had) if (b.url || this.boxes.has(b.name)) this.put(cell.closeLine, b.name, b.url); this.call(cell.closeLine); }, 0);
       }
     }
     if (u.geometryChanged || u.viewportChanged || u.docChanged || u.transactions.length) this.follow();
+  }
+
+  /** What the cell closing at `closeLine` calls besides a browser, below it. */
+  call(closeLine: number): void {
+    if ((window as any).__domvecPlantNoCalled) return;
+    const text = this.view.state.doc.toString(), cell = findFences(text).find((f) => f.closeLine === closeLine);
+    for (const c of cell ? calledIn(text, cell) : []) {
+      const key = c.kind + ":" + c.said.toLowerCase(), have = this.called.get(key);
+      if (have) void have.look(c);
+      else {
+        const box = new CalledBox(host, this.view.scrollDOM, c);
+        this.called.set(key, box);
+        this.sizes.observe(box.containerEl);
+      }
+      this.stand(closeLine, key);
+    }
   }
 
   /** The browser of that name below the cell closing at `closeLine`; made on `url` when there is none yet. */
@@ -89,6 +109,11 @@ const plugin = ViewPlugin.fromClass(class {
       this.sizes.observe(el);
       placeStats.made++;
     }
+    this.stand(closeLine, name);
+    return box;
+  }
+
+  private stand(closeLine: number, name: string): void {
     const was = this.view.state.field(place), at = this.view.state.doc.line(closeLine + 1).from;
     const names = was?.at === at ? [...new Set([...was.names, name])] : [name];
     if (was?.at !== at || names.length !== was.names.length) {
@@ -99,7 +124,6 @@ const plugin = ViewPlugin.fromClass(class {
       placeStats.placed++; placeStats.last = { line: closeLine, names };
     }
     this.follow();
-    return box;
   }
 
   /** Each live page over its place; out of sight, but still drawn, while its place is not. */
@@ -113,7 +137,7 @@ const plugin = ViewPlugin.fromClass(class {
         let end = doc.lines + 1;
         for (let n = to + 1; at && n <= doc.lines; n++) if (/^`{3,}(py|python)\b/.test(doc.line(n).text)) { end = n; break; }
         return {
-          boxes: [...this.boxes].map(([name, box]) => {
+          boxes: [...this.boxes, ...this.called].map(([name, box]) => {
             const d = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".domvec-place > div")).find((x) => x.dataset.name === name), r = d?.getBoundingClientRect();
             return { box, d, tall: box.containerEl.offsetHeight, top: r ? (r.top - s.top) / k + view.scrollDOM.scrollTop : 0, left: r ? (r.left - s.left) / k + view.scrollDOM.scrollLeft : 0, width: r ? r.width / k : 0 };
           }),
@@ -139,12 +163,12 @@ const plugin = ViewPlugin.fromClass(class {
 
   destroy() {
     this.sizes.disconnect();
-    for (const box of this.boxes.values()) { box.unload(); box.containerEl.remove(); }
+    for (const box of [...this.boxes.values(), ...this.called.values()]) { box.unload(); box.containerEl.remove(); }
   }
 });
 
-export function placeExtension(app: App, noteOf: (view: EditorView) => string): Extension {
-  host = { app, noteOf };
+export function placeExtension(of: typeof host): Extension {
+  host = of;
   return [place, plugin];
 }
 

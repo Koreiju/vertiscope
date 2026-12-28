@@ -28,6 +28,7 @@ a handle on it.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -38,7 +39,7 @@ from pathlib import Path
 from collections import deque
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import tokens
@@ -596,6 +597,37 @@ _COMPACT_BASE_MB: List[float] = []
 
 #: Model jobs by id: state, result (the role's typed value), error.
 _MODEL_JOBS: Dict[str, Dict] = {}
+
+
+def _plain(x: Any, most: int = 160) -> str:
+    from .. import models
+    return " ".join(models.plain(x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:most]
+
+
+def _asks(body: Dict) -> str:
+    return _plain(next((body[k] for k in ("prompt", "state", "text", "cid") if body.get(k)), ""))
+
+
+_LIBRARY: list = [None]
+
+
+def _model_seen(name: str, most: int = 12) -> Dict:
+    """What the model `model.load(name)` gives is, in a line, and its last questions with its answers."""
+    from .. import fence_model
+    if _LIBRARY[0] is None:
+        _LIBRARY[0] = fence_model._Library(None)
+    m = _LIBRARY[0].load(name)
+    takes = {"jev": "a text and options in, one option out", "chat": "words in, words out", "line": "a line begun in, the rest of it out",
+             "kg": "a text in, its facts out"}.get(m.kind, m.kind)
+    seen = []
+    for j in [j for j in list(_MODEL_JOBS.values()) if j.get("role") == m.role][-most:]:
+        v = (j.get("result") or {}).get("value")
+        if isinstance(v, dict) and "answers" in v:
+            v = "; ".join("%s %.2f" % (a["choice"], a["probabilities"][a["choice"]]) if "choice" in a else _plain(a) for a in v["answers"].values())
+        elif isinstance(v, dict):
+            v = v.get("prose") or v.get("rest") or v
+        seen.append({"asks": j.get("asks") or "", "says": "…" if j["state"] == "running" else _plain(v) if j["state"] == "done" else _plain(j.get("error") or "")})
+    return {"card": "%s · %s" % (Path(m.card["path"]).stem, takes), "seen": seen}
 
 
 def _model_job(workspace, jid: str, body: Dict) -> None:
@@ -3486,7 +3518,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "role one of %s, with a workspace" % ", ".join(runnable)})
                 return
             jid = "%s:%s:%d" % (role, body.get("cid") or "prompt", int(time.time() * 1000))
-            _MODEL_JOBS[jid] = {"state": "running", "id": jid, "role": role, "cid": body.get("cid")}
+            _MODEL_JOBS[jid] = {"state": "running", "id": jid, "role": role, "cid": body.get("cid"), "asks": _asks(body)}
+            for old in list(_MODEL_JOBS)[:-200]:
+                _MODEL_JOBS.pop(old, None)
             threading.Thread(target=_model_job, args=(self.workspace, jid, body), daemon=True).start()
             self._send(202, dict(_MODEL_JOBS[jid]))
             return
@@ -5020,7 +5054,9 @@ class _Handler(BaseHTTPRequestHandler):
             at = _df.place(text, cell.line - 1)
             if at["key"] in have:
                 continue
-            got = self.kernel_pool.run(note, cell.source, at)
+            asking = self.kernel_pool._kernels.get(by)
+            with asking.waits(self.kernel_pool.timeout) if hasattr(asking, "waits") else contextlib.nullcontext():
+                got = self.kernel_pool.run(note, cell.source, at)
             if not got.get("ok"):
                 raise ValueError("%s stopped at the cell on line %d: %s" % (title, cell.line, str(got.get("error") or "").strip().split("\n")[-1]))
             ran.append(cell.line - 1)
@@ -5166,6 +5202,11 @@ class _Handler(BaseHTTPRequestHandler):
             place = _df_up.place(md, int(body.get("line", -1))) if isinstance(md, str) and int(body.get("line", -1)) >= 0 else None
             _OPENED.pop(note, None)
             reply = trees_reply if trees_reply is not None else self.kernel_pool.run(note, code, place)
+            gone = re.search(r"NameError: name '(\w+)' is not defined\s*$", str(reply.get("error") or "")) if isinstance(reply, dict) and place else None
+            why = gone and _df_up.unmade(md, int(body["line"]), gone[1])
+            if why:   # said in place of a search for the words of the error (324 d: a stopped cell in plain words)
+                at = re.search(r"(?m)^(?:line|-+>) ?(\d+):? ?(.*)$", reply["error"])
+                reply = dict(reply, error="\n".join((["line %s: %s" % (at[1], at[2].strip()[:120])] if at else []) + [why, "open: %tb", gone[0].strip()]))
             # The rollout (256.3): the cells of other notebooks this code called.
             try:
                 if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \
@@ -7100,6 +7141,9 @@ class _Handler(BaseHTTPRequestHandler):
 
         # `G-235`: a code file's property graph (AST, CFG, DFG, CALLS,
         # INHERITS), by the same addresses as its chunks; or the totals.
+        if segments[0] == "model_seen":  # what a model a cell calls was asked and said last (324 f)
+            self._send(200, _model_seen((parse_qs(parts.query).get("name") or [""])[0]))
+            return
         if segments[0] in ("models", "model_job"):
             # The installed model roles and their types (G-262), and a model
             # job's state (`POST /model_run`).

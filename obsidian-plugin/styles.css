@@ -1315,8 +1315,20 @@ button.domvec-fence-more-toggle:hover {
 .domvec-nb-browser > .workspace-leaf > .workspace-leaf-content { flex: 1 1 auto; min-height: 0; }
 /* 324 f: the live page stands over the room kept below the active cell; elsewhere a browser is one line. */
 .domvec-nb-browser.is-placed { position: absolute; margin: 0; z-index: 1; }
-.domvec-nb-browser.is-away { opacity: 0.01; pointer-events: none; z-index: -1; }
+.domvec-nb-browser.is-away { opacity: 0.001; pointer-events: none; z-index: -1; }
 .domvec-place > div { margin: 0; }
+.domvec-called { position: absolute; overflow: hidden; z-index: 1; border: 1px solid var(--background-modifier-border); border-radius: 6px;
+  background: var(--background-primary); font-size: var(--font-ui-small); }
+.domvec-called.is-away { visibility: hidden; }
+.domvec-called-head { padding: 3px 10px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.domvec-called.is-note .domvec-called-head { cursor: pointer; }
+.domvec-called-body { padding: 0 10px 6px; overflow: auto; max-height: 150px; }
+.domvec-called.is-note .domvec-called-body { max-height: 300px; }
+.domvec-called-body:empty { display: none; }
+.domvec-called-row { display: flex; gap: 1.5ch; line-height: 1.6; }
+.domvec-called-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.domvec-called-asks { flex: 1 1 0; color: var(--text-muted); }
+.domvec-called-says { flex: 1 1 0; }
 .domvec-browser-was { display: block; padding: 2px 0; color: var(--text-muted); font-size: var(--font-ui-small); text-decoration: none;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .domvec-browser-was:hover { color: var(--text-normal); }

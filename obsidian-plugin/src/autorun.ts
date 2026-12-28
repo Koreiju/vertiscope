@@ -1,13 +1,11 @@
 /**
- * Fence-exit reactive evaluation & cross-notebook variable reactivity (`G-419`
- * amended by `G-449`, `G-426`, `G-451`, `G-453`; PLUGIN_GOAL 194, 201 b/d/f).
+ * Chunk fences read again when they are left, and cross-notebook reactivity (`G-426`, `G-451`, `G-453`; PLUGIN_GOAL 194,
+ * 201 b/d/f). A Python cell is played by `playcell.ts` alone (324 d): played from here as well it ran twice, and a cell the cursor
+ * only rested in ran because another cell's output was written.
  *
  * In trie terms:
  * - Each note is a `vault://<vault>/<note>` page whose fenced ` ```python ` and
  *   ` ```tool ` blocks are addressed cells (`#cell <k>`).
- * - Editing inside a ` ``` ` fence marks that cell dirty without running broken
- *   mid-typing code; only once the cursor EXITS `[openLine, closeLine]` (or the
- *   editor blurs) does the cell evaluate and write its output block into the note.
  * - A note read by `Vault.read` runs its readers' cells again when it changes.
  */
 import type { App, TFile } from "obsidian";
@@ -20,29 +18,19 @@ const CHUNK = /^chunk$/i;
 interface DirtyCell {
   file: TFile;
   openLine: number;
-  lang: string;
   code: string;
 }
 
-export class AutoRun {
-  stats = { scheduled: 0, ran: 0, skipped: 0, mid_fence_held: 0, tool_exits: 0, chunk_exits: 0, last: "" };
-  /** Planted (`G-419` / `G-449`): edits never run automatically. */
-  plantOff = false;
-  /** Planted (`G-449`): old behaviour -- fires on timer WHILE cursor is still inside the fence! */
-  plantRunInsideFence = false;
-  delayMs = 900;
+export class ChunkExit {
+  stats = { chunk_exits: 0, last: "" };
   onChunkFenceExit: ((file: TFile, fence: Fence) => Promise<any>) | null = null;
-  private timers = new Map<string, number>();
-  private busy = new Set<string>();
   private dirty = new Map<string, DirtyCell>();
 
-  constructor(private app: App, private run: (req: RunRequest) => Promise<any>, private skip: (path: string) => boolean) {}
-
   onEdit(editor: any, file: TFile | null): void {
-    if (!file || !editor || this.plantOff || this.skip(file.path)) return;
+    if (!file || !editor) return;
     const at = editor.getCursor().line;
     const val = editor.getValue();
-    const fence = findFences(val).find((f) => f.openLine <= at && at <= f.closeLine && (PY.test(f.lang) || CHUNK.test(f.lang)));
+    const fence = findFences(val).find((f) => f.openLine <= at && at <= f.closeLine && CHUNK.test(f.lang));
     if (!fence) {
       // Edit occurred outside fences: if this file had any dirty fence, flush it now.
       void this.flushOutside(editor, file);
@@ -52,64 +40,31 @@ export class AutoRun {
     this.dirty.set(key, {
       file,
       openLine: fence.openLine,
-      lang: fence.lang,
       code: cellSource(fence.body),
     });
-    this.stats.scheduled++;
-    if (this.plantRunInsideFence && PY.test(fence.lang)) {
-      window.clearTimeout(this.timers.get(key));
-      this.timers.set(key, window.setTimeout(() => void this.fire(editor, file, fence.openLine, key), this.delayMs));
-      return;
-    }
-    this.stats.mid_fence_held++;
   }
 
   /** Called when the cursor moves or editor blurs: runs any dirty fence the cursor has left (`G-449`, `G-453`). */
   async flushOutside(editor: any, file: TFile | null, blurred = false): Promise<void> {
-    if (this.plantOff || !this.dirty.size) return;
+    if (!this.dirty.size) return;
     const curLine = (!blurred && editor && typeof editor.getCursor === "function") ? editor.getCursor().line : -1;
     const curText = editor && typeof editor.getValue === "function" ? editor.getValue() : "";
     const curFences = curText ? findFences(curText) : [];
 
     for (const [key, item] of [...this.dirty.entries()]) {
       if (file && item.file.path !== file.path) continue;
-      if (this.skip(item.file.path)) { this.dirty.delete(key); continue; }
-      const liveFence = curFences.find((x) => x.openLine === item.openLine && (PY.test(x.lang) || CHUNK.test(x.lang)))
-        || curFences.find((x) => cellSource(x.body) === item.code && x.lang.toLowerCase() === item.lang.toLowerCase());
+      const liveFence = curFences.find((x) => x.openLine === item.openLine && CHUNK.test(x.lang))
+        || curFences.find((x) => cellSource(x.body) === item.code && CHUNK.test(x.lang));
       if (!blurred && liveFence && curLine >= liveFence.openLine && curLine <= liveFence.closeLine) {
         // Cursor is still inside this fence window: keep waiting!
         continue;
       }
-      if (this.busy.has(key)) {
-        // Previous run still finishing: keep dirty and retry shortly so the edit is never lost.
-        window.setTimeout(() => void this.flushOutside(editor, file, blurred), 200);
-        continue;
-      }
       this.dirty.delete(key);
-      if (!liveFence) { this.stats.skipped++; continue; }
-      if (CHUNK.test(liveFence.lang)) {
-        if (this.onChunkFenceExit) {
-          this.stats.chunk_exits++;
-          this.stats.last = key;
-          await this.onChunkFenceExit(item.file, liveFence);
-        }
-        continue;
-      }
-      await this.fire(editor, item.file, liveFence.openLine, key);
+      if (!liveFence || !this.onChunkFenceExit) continue;
+      this.stats.chunk_exits++;
+      this.stats.last = key;
+      await this.onChunkFenceExit(item.file, liveFence);
     }
-  }
-
-  private async fire(editor: any, file: TFile, openLine: number, key: string): Promise<void> {
-    this.timers.delete(key);
-    if (this.busy.has(key)) { this.stats.skipped++; return; }
-    const text = editor && typeof editor.getValue === "function" ? editor.getValue() : await this.app.vault.cachedRead(file);
-    const f = findFences(text).find((x) => x.openLine === openLine && PY.test(x.lang));
-    if (!f || !cellSource(f.body).trim()) { this.stats.skipped++; return; }
-    this.busy.add(key);
-    try {
-      await this.run({ lang: f.lang, code: cellSource(f.body), line: f.openLine, path: file.path, refs: f.refs, quiet: true } as any);
-      this.stats.ran++; this.stats.last = key;
-    } finally { this.busy.delete(key); }
   }
 }
 

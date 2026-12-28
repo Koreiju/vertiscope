@@ -129,7 +129,8 @@ class _Library:
             raise KeyError("no model matching %r" % name)
         # a model a runtime can run comes first: load("chat") gave a 1B card nothing runs (2026-12-17)
         loaded = [REGISTRY.get(c["kind"], _Model)(c, self._run) for c in hits]
-        return next((m for m in loaded if m.role), loaded[0])
+        runs = [m for m in loaded if m.role]   # of two files of one role, the small one is what runs (`models._jev_llm`)
+        return next((m for m in runs if Path(m.card["path"]).name == models.ROLES[m.role].get("alt")), None) or next(iter(runs), loaded[0])
 
     def register(self, kind, cls):
         """Add a kind of model."""

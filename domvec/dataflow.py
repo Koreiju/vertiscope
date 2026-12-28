@@ -146,6 +146,38 @@ def _reads_first(stmts: List[ast.stmt], bound: Set[str]) -> Set[str]:
     return out
 
 
+_CHANGES = {"append", "extend", "insert", "add", "update", "setdefault", "pop", "popitem", "remove", "discard", "clear", "sort", "reverse"}
+
+
+def _changed(tree: ast.Module) -> Set[str]:
+    """Names whose things these statements change in place: `d["a"] = 1`, `x.y = 2`, `xs.append(3)`, and `row["a"] = 1` for the
+    rows of a list, which changes the list."""
+    out: Set[str] = set()
+
+    def root(n: ast.AST) -> Optional[str]:
+        while isinstance(n, (ast.Attribute, ast.Subscript)):
+            n = n.value
+        return n.id if isinstance(n, ast.Name) else None
+
+    def visit(n: ast.AST) -> None:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            return
+        if isinstance(n, (ast.Subscript, ast.Attribute)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            out.add(root(n))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _CHANGES:
+            out.add(root(n.func.value))
+        for c in ast.iter_child_nodes(n):
+            visit(c)
+        if isinstance(n, (ast.For, ast.AsyncFor)) and out & {t.id for t in ast.walk(n.target) if isinstance(t, ast.Name)}:
+            over = n.iter
+            if isinstance(over, ast.Call):   # d.values(), enumerate(rows)
+                over = over.func.value if isinstance(over.func, ast.Attribute) else next(iter(over.args), over)
+            out.add(root(over))
+
+    visit(tree)
+    return {n for n in out if n}
+
+
 def _parsed(source: str) -> ast.Module:
     """The cell as Python; a notebook's own marks (%, !, ?) are let through."""
     try:
@@ -173,8 +205,9 @@ def python_defs_refs(source: str) -> Tuple[Set[str], Set[str]]:
             inner(c)
 
     inner(table)
-    defs = {n for n in defs if not _local(n)}
-    refs = {n for n in reads - defs | _reads_first(tree.body, set()) if not _local(n) and n not in comp and n not in _BUILTINS}
+    first = _reads_first(tree.body, set())
+    defs = {n for n in defs | (_changed(tree) & first) if not _local(n)}
+    refs = {n for n in reads - defs | first if not _local(n) and n not in comp and n not in _BUILTINS}
     return defs, refs
 
 
@@ -324,6 +357,19 @@ def place(text: str, open_line: int = -1) -> Optional[dict]:
     import json
     got = _place(text.replace("\r\n", "\n"), open_line)
     return json.loads(got) if got else None
+
+
+def unmade(text: str, open_line: int, name: str) -> Optional[str]:
+    """Why a name of this note is not there, in plain words: which cell makes it. None when no cell does."""
+    cells = cells_of(text.replace("\r\n", "\n"))
+    me = next((c for c in cells if c.kind == "python" and c.line == open_line + 1), None)
+    if me is None:
+        return None
+    above = maker(cells, me, name)
+    if above is not None:
+        return "%s is made by the cell above on line %d, which has not run or was stopped: play that one first" % (name, cells[above].line)
+    below = next((c for c in cells[me.index + 1:] if name in c.defs), None)
+    return below and "%s is made by a cell further down, on line %d: a name comes from above" % (name, below.line)
 
 
 def needed(text: str, key: str) -> List[Cell]:

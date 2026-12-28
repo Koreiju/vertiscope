@@ -89,6 +89,7 @@ def vault(tmp_path):
             except urllib.error.HTTPError as e:
                 got = json.load(e)
             return (got.get("stdout") or "").strip() or str(got.get("error") or got).strip().split("\n")[-1]
+        run.pool = srv.RequestHandlerClass.kernel_pool
         try:
             yield run
         finally:
@@ -108,3 +109,26 @@ def test_another_notebook_is_called_by_its_title(vault):
 def test_web_objects_pass_between_notebooks():
     page = fence_api.Page("https://x.example/a", lines=[])
     assert fence_api._unpacked(fence_api._packed(page))["url"] == page["url"]
+
+
+def test_the_clock_stands_still_while_the_called_notebook_works(vault, tmp_path):
+    """Its two cells take 5 s, the calling cell may take 4: it answers. A cell slow by itself is still stopped."""
+    (tmp_path / "v" / "Slow.md").write_text("# Slow\n\n" + cell("import time\ntime.sleep(2.5)\na = 1") + "\n" + cell("time.sleep(2.5)\nb = a + 1"), encoding="utf-8")
+    assert vault("1") and vault('ego.open("Journals").base')
+    vault.pool.timeout = 4
+    assert vault('print(ego.open("Slow").b)') == "2"
+    assert "exceeded 4s" in vault("import time\ntime.sleep(7)")
+
+
+def test_a_cell_writes_a_notebook_that_another_reads(vault, tmp_path):
+    say = "ego.note('new/Venues', 'Venues', rows=[{'Journal': 'Acta', 'n': 1}], best='Acta')"
+    vault(say)
+    note = tmp_path / "v" / "new" / "Venues.md"
+    text = note.read_text(encoding="utf-8")
+    assert text.startswith("# Venues\n\n## Rows\n\n| Journal | n |\n| --- | --- |\n| Acta | 1 |\n\n```python\nrows = ")
+    assert vault("print(repr(ego.open('Venues').rows), ego.open('Venues').best)") == "[{'Journal': 'Acta', 'n': 1}] Acta"
+    vault(say.replace("'n': 1", "'n': 2"))
+    assert "| Acta | 2 |" in note.read_text(encoding="utf-8")          # run again, written again
+    note.write_text(note.read_text(encoding="utf-8") + "\nmy own words\n", encoding="utf-8")
+    assert "is not as a cell left it" in vault(say)                       # planted: before, the reader's words were written over
+    assert "my own words" in note.read_text(encoding="utf-8")

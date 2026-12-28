@@ -1,9 +1,10 @@
 /**
  * A cell plays when its fence closes (PLUGIN_GOAL 324 d: "plays are automatic as soon as the fence closes").
  *
- * The cell a person typed in is closed when the cursor leaves it: past its closing fence, or anywhere else in the note. What
+ * The cell a person typed in is closed when the cursor leaves it: past its closing fence, anywhere else in the note, or out of it. What
  * then happens is `play`'s: a wish is written, near-misses are snapped, the cell runs. Text that arrives by any other hand (the
- * writer, a snap, an undo, a run's output) closes nothing. Planted `__domvecPlantNoPlayOnClose`: it waits for a button.
+ * writer, a snap, an undo, a run's output) closes nothing. Planted `__domvecPlantNoPlayOnClose`: it waits for a button;
+ * `__domvecPlantPlayInside`: it plays while it is typed in.
  */
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
@@ -37,7 +38,8 @@ export function playOnClose(play: (view: EditorView, line: number) => void): Ext
   return ViewPlugin.fromClass(class {
     typed = -1;   // where the opening fence line of the cell typed in begins
     update(u: ViewUpdate) {
-      if (!u.docChanged && !u.selectionSet) return;
+      const out = u.focusChanged && !u.view.hasFocus;
+      if (!u.docChanged && !u.selectionSet && !out) return;
       if (this.typed >= 0 && u.docChanged) this.typed = u.changes.mapPos(this.typed, 1);
       const state = u.state, at = state.doc.lineAt(state.selection.main.head).number - 1;
       const byHand = u.docChanged && u.transactions.some((t) => t.docChanged && ["input.type", "input.paste", "input.complete", "delete"].some((e) => t.isUserEvent(e)));
@@ -45,6 +47,7 @@ export function playOnClose(play: (view: EditorView, line: number) => void): Ext
       const text = state.doc.toString(), inside = cellAt(text, at);
       if (byHand && inside) {
         this.typed = state.doc.line(inside.openLine + 1).from;
+        if ((window as any).__domvecPlantPlayInside) this.close(u.view, inside.openLine);
         return;
       }
       const line = this.typed < 0 ? -1 : state.doc.lineAt(Math.min(this.typed, state.doc.length)).number - 1;
@@ -55,7 +58,7 @@ export function playOnClose(play: (view: EditorView, line: number) => void): Ext
         this.close(u.view, f.openLine);
         return;
       }
-      if (line < 0 || inside?.openLine === line) return;
+      if (line < 0 || (inside?.openLine === line && !out)) return;
       this.typed = -1;
       if (cellAt(text, line + 1)) this.close(u.view, line);
     }

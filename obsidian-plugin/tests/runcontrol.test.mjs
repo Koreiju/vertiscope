@@ -64,3 +64,16 @@ test("a run's pop-up is one short line (planted: the whole result, as before)", 
   const worst = runLine(false, "E ".repeat(300), ["n ".repeat(300)]);
   assert.ok(worst.length <= 145 && !worst.includes("\n"));
 });
+
+test("a traceback stops the notebook at its cell, and the next play goes on from there (324 d; planted: the cells below ran on without its names)", async () => {
+  let broken = true;
+  const h = host((c) => ({ ok: !(c === OPEN && broken), value: c === OPEN ? "[]" : "1" })), rc = new RunControl(h, "n.md");
+  await rc.play();
+  assert.deepEqual(h.ran, ["a", OPEN]);
+  assert.equal(rc.state, "idle");
+  broken = false;
+  await rc.play();
+  assert.deepEqual(h.ran, ["a", OPEN, OPEN, "c"]);
+  await rc.play();
+  assert.equal(h.ran[4], "a");
+});

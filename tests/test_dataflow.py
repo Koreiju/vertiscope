@@ -80,10 +80,10 @@ def test_what_a_question_makes_is_its_own():
     assert flat.edges[1] == {2, 3, 4} and flat.edges[0] == set()
 
 
-def test_mutation_is_invisible_as_in_marimo():
+def test_a_change_in_place_is_seen():
     g = df.graph(note("xs = []", "xs.append(1)"))
     assert g.problems == [] and g.edges[0] == {1}
-    assert g.cells[1].defs == set()
+    assert g.cells[1].defs == {"xs"}   # marimo leaves it out; a called notebook then came back half filled (324 f)
 
 
 def test_two_cells_that_read_each_other_are_no_cycle():
@@ -137,3 +137,26 @@ def test_graph_json_round_trips_the_shape():
     j = df.graph(note("a = 1", "b = a")).to_json()
     assert j["edges"] == {"0": [1]}
     assert j["cells"][1]["refs"] == ["a"]
+
+
+def test_a_thing_changed_in_place_is_made_again_where_it_is_changed():
+    """The journals' rows were filled in by a later cell; asked for by another notebook, that cell was left out (324 f)."""
+    f = df.python_defs_refs
+    for change in ('d["a"] = 1', "d.a = 1", "d.append(1)", "del d['a']", "for row in d:\n    row['a'] = 1", "for k, row in enumerate(d):\n    row['a'] = 1",
+                   "for v in d.values():\n    v.append(1)", 'd["x"].update({})'):
+        assert "d" in f(change)[0] and "d" in f(change)[1], change
+    for only_read in ("print(d['a'])", "e = d.a", "for row in d:\n    print(row)", "e = []\nfor row in d:\n    e.append(row)", "def g():\n    d['a'] = 1"):
+        assert "d" not in f(only_read)[0], only_read
+    F = "```"
+    note = "\n".join([F + "python", "places = [{}]", F, "", F + "python", "for p in places:", "    p['a'] = 1", F, "", F + "python", "index = [p['a'] for p in places]", F, ""])
+    from domvec.dataflow import needed, place
+    assert [c.index for c in needed(note, place(note, 9)["key"])] == [0, 1, 2]
+
+
+def test_a_missing_name_says_which_cell_makes_it():
+    from domvec.dataflow import unmade
+    F = "```"
+    note = "\n".join([F + "python", "a = 1", F, "", F + "python", "b = a + c", F, "", F + "python", "c = 2", F, ""])
+    assert unmade(note, 4, "a") == "a is made by the cell above on line 1, which has not run or was stopped: play that one first"
+    assert unmade(note, 4, "c") == "c is made by a cell further down, on line 9: a name comes from above"
+    assert unmade(note, 4, "zebra") is None

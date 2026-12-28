@@ -62,6 +62,7 @@ export class RunControl {
     if (this.state === "playing") return;
     this.stopFlag = this.pauseFlag = false;
     this.set("playing"); this.stats.plays++;
+    let failed = false;   // a traceback stops the notebook at its cell, where the next play goes on (324 d)
     try {
       const all = await this.host.cells(this.note);
       const todo = this.line === null ? all : all.filter((c) => c.line === this.line);
@@ -74,16 +75,18 @@ export class RunControl {
         for (let i = 0, was = ""; i < this.maxCycles; i++) {
           const r = await this.host.run(this.note, fresh);
           this.stats.cells++;
+          failed = !!r && r.ok === false;
           if (this.stopFlag || !unfinished(r, fresh.code) || r.value === was) break;
           was = r.value;
           this.stats.cycles++;
           if (this.pauseFlag) break;
         }
         if (this.stopFlag) { this.next = 0; this.stats.stopped++; break; }
+        if (failed) { this.stats.stopped++; break; }
         this.next++;
         if (this.pauseFlag) { this.stats.paused++; this.set("paused"); return; }
       }
-      if (!this.stopFlag) this.next = 0;
+      if (!this.stopFlag && !failed) this.next = 0;
     } finally {
       if ((this.state as RunState) === "playing") this.set("idle");
     }
