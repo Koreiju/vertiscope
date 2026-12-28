@@ -413,4 +413,18 @@ Asked: Hydrogen and Neon at their highest effort, three briefs each, and DeepSee
   The 66 sealed tasks show a gain of about 11 in 100 with 5 to 8 wordings, 15 to 17 with one. New: a useless line of the same length as the baseline of every change to the text; the 251 split by page, a rule written on four parts and tried on the fifth.
 - **Wrong, checked:** DeepSeek takes the 42 answers moved by a useless line for the noise of every helper, and so calls the chooser's 10 unproved: task by task it is 10 to 0. Its table of tasks counts runs, not tasks (3 wordings: 398 tasks, not 1,195).
   Hydrogen quotes a study of 20 students reading code with an AI beside them (2611.12019) as evidence against code lenses; it is about neither. The `--deterministic` switch of llama.cpp is named again; it is not in the program.
-- **Predictions against the score (no outline, Mistral 90):** Qwen2.5-Coder 7B is right on 113. Neon said 114 (106 to 122), Hydrogen 122 to 136, DeepSeek 146 (126 to 166).
+- **DeepSeek, the same briefs in full:** it opened its sources, which the other two cannot. New from it: an instruct model fills in at the cursor badly (extra code in 48% of its failures, 10% for the base model; 2606.08676, not checked here), so a base model is needed there;
+  about half of all suggestions are never looked at. Its example cells still ask for a class, which it had been told our pages do not keep.
+- **How many tasks for a gain of 5 in 100, one wording:** Hydrogen 523, Neon says one wording can never do it, DeepSeek 249 to 469 by how many answers flip. With more wordings: 6 on 251 (Hydrogen), 9 to 11 on 251 (Neon), 4 on 500 (DeepSeek).
+  Ours, before any of it: measure how far five harmless wordings move the 251, and take the number from that.
+- **Predictions against the score** (Qwen2.5-Coder 7B, 4-bit; Mistral 90 and 106):
+
+| | no outline | outline |
+|---|---|---|
+| **scored** | **113** | **122** |
+| Neon | 114 | 138 |
+| Hydrogen | 122 to 136 | 142 to 158 |
+| DeepSeek, first chat | 146 | 161 |
+| DeepSeek, second chat | 96 | 112 |
+
+  All but one were too high, and one model gave 146 and 96 to the same question: a forecast from any of them is a guess. What they agree on is worth a test, no more.
