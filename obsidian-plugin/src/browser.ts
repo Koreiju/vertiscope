@@ -531,6 +531,8 @@ export class BrowserView extends ItemView {
         // Every box moved and nothing mutated: the overlay re-measures what
         // it shows (pins, the streaming diff boxes) from the page's new place.
         this.pipebox?.pageScrolled();
+      } else if (body.startsWith("act ")) {
+        try { this.onOwnAct?.(JSON.parse(body.slice(4)), this.shownUrl()); } catch { /* not whole */ }
       } else if (body.startsWith("hover ")) {
         // Planted by D-40's check: the old path, hover found by the poll.
         if (this.plant.has("poll-hover")) return;
@@ -1963,6 +1965,8 @@ export class BrowserView extends ItemView {
    * viewport). A newer query cancels an older one. Bot checks are never
    * answered: a page with no results and no button just ends the run.
    */
+  /** What the reader did in the page (`trace.ts`), for the notebook this browser stands in. */
+  onOwnAct: ((act: any, url: string) => void) | null = null;
   webSearchStats = { asked: 0, rounds: 0, clicked: 0, results: 0, last: "", ms: 0, stopped: "", deltas: [] as number[] };
   private webSeq = 0;
   /** Planted (item 85): the web half never runs. */

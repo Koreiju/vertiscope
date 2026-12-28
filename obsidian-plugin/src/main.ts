@@ -53,7 +53,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { browserFences, browsersOf, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, renderOutput, withOutput } from "./outputs";
+import { browserFences, browsersOf, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, outputAfter, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -80,6 +80,7 @@ import { completeCell } from "./complete";
 import { isWish, snapIn, writeCell } from "./writecell";
 import { playOnClose, quietInCells } from "./playcell";
 import { showStop, stoppedExtension } from "./stopped";
+import { keepTraces } from "./trace";
 import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
@@ -1930,7 +1931,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         outcome = "output not stored: the cell moved or changed";
         return text;
       }
-      return withOutput(text, target.closeLine, renderOutput(reply, hash, opened));
+      const lines = text.split("\n"), had = outputAfter(lines, target.closeLine), block = renderOutput(reply, hash, opened);
+      return withOutput(text, target.closeLine, had ? keepTraces(block, lines.slice(had.openLine, had.closeLine)) : block);
     };
     try {
       await this.editNote(file, place);

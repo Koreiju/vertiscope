@@ -19,6 +19,7 @@ import { findFences } from "./fences";
 import { NotebookBrowserCell } from "./nbbrowser";
 import { browsersOf } from "./outputs";
 import { cellAt } from "./playcell";
+import { addAct, traceOf, type Act } from "./trace";
 
 interface Place { at: number; names: string[] }   // the start of the closing fence line of the active cell
 const setPlace = StateEffect.define<Place>();
@@ -78,6 +79,7 @@ const plugin = ViewPlugin.fromClass(class {
         window.setTimeout(() => { for (const b of had) if (b.url || this.boxes.has(b.name)) this.put(cell.closeLine, b.name, b.url); this.call(cell.closeLine); }, 0);
       }
     }
+    if (u.docChanged || u.transactions.some((t) => t.effects.some((e) => e.is(setPlace)))) for (const [name, box] of this.boxes) if (box.onAct) box.showTrace(this.cellLine < 0 ? [] : traceOf(u.state.doc.toString(), this.cellLine, name).lines);
     if (u.geometryChanged || u.viewportChanged || u.docChanged || u.transactions.length) this.follow();
   }
 
@@ -105,12 +107,34 @@ const plugin = ViewPlugin.fromClass(class {
       el.className = "domvec-nb-browser is-placed";
       box = new NotebookBrowserCell(host.app, el, url, host.noteOf(this.view), name);
       this.boxes.set(name, box);
+      if (!(window as any).__domvecPlantNoTrace) {
+        box.onAct = (a) => this.did(name, a);
+        box.onErase = (n) => this.erase(name, n);
+      }
       box.load();
       this.sizes.observe(el);
       placeStats.made++;
     }
     this.stand(closeLine, name);
     return box;
+  }
+
+  /** The closing line of the cell the browsers stand below, or -1. */
+  private get cellLine(): number { const at = this.view.state.field(place)?.at; return at === undefined ? -1 : this.view.state.doc.lineAt(at).number - 1; }
+
+  /** What the person did in that browser, one more line of code in its fence. */
+  private did(name: string, a: Act): void {
+    const doc = this.view.state.doc, c = addAct(doc.toString(), this.cellLine, name, a);
+    if (!c) return;
+    const from = doc.line(c.line + 1).from;
+    this.view.dispatch({ changes: { from, to: c.remove ? doc.line(c.line + 1).to : from, insert: c.insert + (c.remove ? "" : "\n") } });
+  }
+
+  private erase(name: string, n: number): void {
+    const doc = this.view.state.doc, had = traceOf(doc.toString(), this.cellLine, name);
+    if (n >= had.lines.length) return;
+    const line = doc.line(had.at + n + 1);
+    this.view.dispatch({ changes: { from: line.from, to: Math.min(doc.length, line.to + 1) }, userEvent: "delete.line" });
   }
 
   private stand(closeLine: number, name: string): void {

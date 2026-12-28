@@ -3542,8 +3542,46 @@
       }
     }
   }
+  // What the READER does here, told to the notebook the page stands in (PLUGIN_GOAL 324 d): a press, a field, a form sent, by the
+  // name a reader sees. Trusted events only, so a cell's own acts are not told twice. A password, a card or code field and what
+  // the browser filled in are never told (324 e). Read, never written; the fold is not touched.
+  var lastPressAt = 0;
+  var PRIVATE = /passw|passcode|secret|token|card|cvc|cvv|iban|ssn|otp|one-time|^pin$/i;
+  function actName(el) {
+    var by = el.getAttribute('aria-label') || '';
+    if (!by && el.labels && el.labels.length) by = el.labels[0].textContent || '';
+    if (!by) by = el.getAttribute('placeholder') || '';
+    if (!by && !/^(input|textarea|select)$/i.test(el.tagName)) by = el.textContent || '';
+    if (!by && /^(submit|button|reset)$/i.test(el.type || '')) by = el.value || '';
+    if (!by) { var img = el.querySelector && el.querySelector('img[alt],[aria-label],svg title'); if (img) by = img.getAttribute('alt') || img.getAttribute('aria-label') || img.textContent || ''; }
+    if (!by) by = el.getAttribute('title') || el.getAttribute('name') || '';
+    return by.replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+  function tellAct(kind, on, value) {
+    if (!SAY || (!on && kind !== 'submit')) return;
+    try { SAY(SIGNAL + 'act ' + JSON.stringify({ kind: kind, on: on, value: value })); } catch (e) { stats.errors++; }
+  }
+  function onOwnAct(ev) {
+    if (!SAY || !ev.isTrusted) return;
+    try {
+      var el = (ev.composedPath && ev.composedPath()[0]) || ev.target;
+      if (el && el.nodeType !== 1) el = el.parentElement;
+      if (ev.type === 'submit') { if (ev.timeStamp - lastPressAt > 600) tellAct('submit', ''); return; }
+      if (ev.type === 'mouseup') { var s = String(window.getSelection() || '').trim(); if (s) tellAct('read', s.slice(0, 300)); return; }
+      if (ev.type === 'click') {
+        el = el && el.closest && el.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],input[type=submit],input[type=button],input[type=checkbox],input[type=radio]');
+        if (el) { lastPressAt = ev.timeStamp; tellAct('click', actName(el)); }
+        return;
+      }
+      if (!el || !/^(input|textarea|select)$/i.test(el.tagName) || /^(password|hidden|file|submit|button|checkbox|radio)$/i.test(el.type || '')) return;
+      if (PRIVATE.test([el.name, el.id, el.autocomplete, el.getAttribute('autocomplete')].join(' ')) || /\bcc-/.test(el.getAttribute('autocomplete') || '')) return;
+      try { if (el.matches(':autofill') || el.matches(':-webkit-autofill')) return; } catch (e) { /* no such selector here */ }
+      tellAct('fill', actName(el), String(el.tagName === 'SELECT' && el.selectedOptions[0] ? el.selectedOptions[0].textContent : el.value).trim().slice(0, 200));
+    } catch (e) { stats.errors++; }
+  }
   if (SIGNAL && typeof document !== 'undefined' && document.addEventListener) {
     try {
+      ['click', 'change', 'submit', 'mouseup'].forEach(function (t) { document.addEventListener(t, onOwnAct, { passive: true, capture: true }); });
       document.addEventListener('pointermove', onPointer, { passive: true, capture: true });
       document.addEventListener('pointerout', onPointerOut, { passive: true, capture: true });
       document.addEventListener('scroll', onScroll, { passive: true, capture: true });

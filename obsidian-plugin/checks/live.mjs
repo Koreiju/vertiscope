@@ -13526,6 +13526,67 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "TRACE",
+      asks: "what a person does in a notebook's browser stands in its cell as code (PLUGIN_GOAL 324 d: 'diffed into the same trace, with a record button ... they can erase irrelevant parts themselves, but also undo'; 324 e: never secrets): real key and pointer input types in a field, a password and a card number and presses a button: the field and the press are two lines of the browser's fence, the secrets are nowhere; a cross erases a line and the note's undo brings it back; a word marked is kept only while recording; on a tab and on a 2D card; planted (__domvecPlantNoTrace) the fence stays bare",
+      async run() {
+        const fixtures = await T.serveFixtures();
+        const page = fixtures.origin + "/trace_form.html?token=trace" + Date.now().toString(36);
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, d = window.__domvecPlane;
+          window.__domvecPlantNoTrace = ${planted};
+          const plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab"), paths = [];
+          const make = async (n) => { const p = "domvec-checks/trace " + n + " " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md"; paths.push(p);
+            return app.vault.create(p, ["# t", "", F + "python", "site.page", F, "<!-- nb-output hash=x count=1 status=ok format=text -->", F + "browser", ${JSON.stringify(page)}, "name: site", F, "<!-- /nb-output -->", "", "end", ""].join(NL)); };
+          const look = async (view) => {
+            const ed = view.editor, cm = ed.cm, box = () => [...window.__domvecNotebookBrowsers].find((b) => cm.dom.contains(b.containerEl)), got = {};
+            const lines = () => { const l = ed.getValue().split(NL), a = l.indexOf("name: site"); return l.slice(a + 1, l.indexOf(F, a)); };
+            ed.setCursor({ line: 3, ch: 2 });
+            let wv = null;
+            for (let i = 0; i < 80; i++) { await sleep(200); wv = box()?.view?.webview; try { if (wv && await wv.executeJavaScript("!!document.getElementById('q')")) break; } catch {} }
+            await sleep(1500);   // its sensor is in
+            const press = async (id, n = 1) => {
+              const r = await wv.executeJavaScript("(() => { const e = document." + (id === "button" ? "querySelector('button')" : "getElementById('" + id + "')") + "; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.left + Math.min(b.width / 2, 60), b.top + b.height / 2]; })()");
+              const z = wv.getZoomFactor ? wv.getZoomFactor() : 1, x = Math.round(r[0] * z), y = Math.round(r[1] * z);
+              for (let k = 1; k <= n; k++) { wv.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: k }); wv.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: k }); }
+              await sleep(250);
+            };
+            const type = async (id, t) => { await press(id); await wv.insertText(t); await sleep(150); };
+            await type("q", "Brest"); await type("p", "hunter2"); await type("c", "4111 1111"); await press("button"); await sleep(400);
+            got.page = await wv.executeJavaScript("document.getElementById('said').textContent");
+            got.trace = lines(); got.secrets = /hunter2|4111/.test(ed.getValue());
+            const strip = () => Array.from(box().containerEl.querySelectorAll(".domvec-trace-line > span")).map((e) => e.textContent);
+            got.strip = strip();
+            box().containerEl.querySelector(".domvec-trace-line > a")?.click(); await sleep(200);
+            got.erased = lines(); ed.undo(); await sleep(200); got.undone = lines();
+            await press("word", 2); got.unrecorded = lines().length;
+            box().containerEl.querySelector(".domvec-trace-record")?.click(); await press("word", 2); got.recorded = lines().slice(-1)[0] || "";
+            return got;
+          };
+          try {
+            await leaf.openFile(await make("tab"), { state: { mode: "source" } }); await sleep(800);
+            out.tab = await look(leaf.view);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const f = await make("card"); await d.open(f); await sleep(1200);
+            out.card = await look(d.viewOf(f.path));
+            return out;
+          } finally {
+            window.__domvecPlantNoTrace = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 90000 });
+        try {
+          const [clean, planted] = await arms(arm);
+          const want = ['site.fill("Harbour", "Brest")', 'site.click("Look up")'], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+          const good = (v) => !!v && v.page === "found Brest" && same(v.trace, want) && same(v.strip, want) && !v.secrets && same(v.erased, want.slice(1)) && same(v.undone, want) && v.unrecorded === 2 && v.recorded === "# Springtide";
+          return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.page === "found Brest" && !planted.tab.trace.length && !planted.card.trace.length, evidence: { clean, planted } };
+        } finally { await fixtures.close?.(); }
+      },
+    },
+    {
       id: "G-428",
       asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): two cells that both make x are no problem (324 e) and nothing is marked; a tree and a cell that read each other are, and are marked; after the cell reads something else a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {

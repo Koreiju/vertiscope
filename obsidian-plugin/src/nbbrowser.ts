@@ -20,6 +20,7 @@ import { MarkdownRenderChild, setIcon, type App } from "obsidian";
 import { BROWSER_VIEW } from "./browser";
 import { browserFences, inOutput } from "./outputs";
 import { wasLine } from "./place";
+import type { Act } from "./trace";
 
 export const BROWSER_FENCE = "browser";
 
@@ -145,6 +146,7 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
     }
     await this.leaf.setViewState({ type: BROWSER_VIEW, active: false });
     const v = this.view;
+    if (v && this.onAct) v.onOwnAct = (a: Act) => this.did(a);
     if (this.name) v?.titleEl?.setText?.(this.name);
     if (!v || !this.url || typeof v.go !== "function") return;
     // A webview takes no `loadURL` until it is attached and dom-ready; before
@@ -153,6 +155,44 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
       try { v.webview?.getURL(); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
     }
     if (this.leaf && this.view === v) { try { v.go(this.url); } catch { /* the cell went away */ } }
+  }
+
+  /** Set by the note it stands in: what is done in it, and a line of its trace erased (`place.ts`). */
+  onAct: ((a: Act) => void) | null = null;
+  onErase: ((line: number) => void) | null = null;
+  /** The record button: pages opened and words marked are kept too, not acts alone. */
+  recording = false;
+  private actedAt = 0;
+  private did(a: Act): void {
+    if (a.kind === "read" && !this.recording) return;
+    if (a.kind !== "read") this.actedAt = Date.now();
+    this.onAct?.(a);
+  }
+
+  /** Its trace, as code, over the foot of the page; a press on a line's cross erases it (the note's undo brings it back). */
+  showTrace(lines: string[]): void {
+    let el = this.containerEl.querySelector<HTMLElement>(":scope > .domvec-trace");
+    if (!el) {
+      el = this.containerEl.createDiv({ cls: "domvec-trace" });
+      const dot = this.containerEl.createEl("button", { cls: "domvec-trace-record clickable-icon", attr: { "aria-label": "Record the pages opened and the words marked, too" } });
+      setIcon(dot, "circle-dot");
+      dot.onclick = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        this.recording = !this.recording; dot.toggleClass("is-on", this.recording);
+        const wv: any = this.view?.webview;
+        if (wv && !wv.__domvecTraced) { wv.__domvecTraced = true; wv.addEventListener("did-navigate", (n: any) => { if (this.recording && n?.isMainFrame !== false && Date.now() - this.actedAt > 3000) this.onAct?.({ kind: "go", on: String(n.url || "") }); }); }
+      };
+    }
+    const now = lines.join("\n");
+    if (el.dataset.now === now) return;
+    el.dataset.now = now;
+    el.empty();
+    lines.forEach((l, i) => {
+      const row = el!.createDiv({ cls: "domvec-trace-line" });
+      row.createSpan({ text: l, attr: { title: l } });
+      row.createEl("a", { text: "\u00d7", attr: { "aria-label": "Erase this line" } }).onclick = (e) => { e.preventDefault(); e.stopPropagation(); this.onErase?.(i); };
+    });
+    el.scrollTop = el.scrollHeight;
   }
 
   private unmount(): void {

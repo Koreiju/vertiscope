@@ -1,0 +1,10 @@
+<!doctype html><title>trace form</title>
+<h1>Tides</h1>
+<form onsubmit="event.preventDefault(); document.getElementById('said').textContent = 'found ' + document.getElementById('q').value">
+<p><label>Harbour <input id="q" name="q"></label></p>
+<p><label>Password <input id="p" name="p" type="password"></label></p>
+<p><label>Card number <input id="c" name="c" autocomplete="cc-number"></label></p>
+<p><button>Look up</button></p>
+</form>
+<p id="said">nothing yet</p>
+<p id="word" style="font-size:40px">Springtide</p>
