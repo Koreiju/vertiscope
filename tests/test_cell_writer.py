@@ -86,6 +86,16 @@ def test_the_changes_after_writing_are_listed(world):
     assert "table.rows" in done["cell"] and done["changes"][0]["was"] == "tabel"
 
 
+def test_a_stopped_cell_says_what_is_there(world):
+    names, cell = world.opened("venues")[2], 'x = 1\nseen = [row["Nation"] for row in table.rows]'
+    got = w.stopped(names, cell, "line 2: seen = ...\nin table\nKeyError: \"no column 'Nation'\"")
+    assert (got["line"], got["said"]) == (2, '"Nation"') and '"Country"' in got["options"] and '"Nation"' not in got["options"]
+    assert w.stopped({"seats": 3}, "seets + 1", "----> 1 seets + 1\n\nNameError: name 'seets' is not defined") == {"line": 1, "said": "seets", "options": {"seats": "int"}}
+    assert list(w.stopped({}, "where = 3\nwheer", "----> 2 wheer\n\nNameError: name 'wheer' is not defined")["options"]) == ["where"]   # made in the cell itself
+    assert w.stopped(names, "1 / 0", "----> 1 1 / 0\n\nZeroDivisionError: division by zero") is None        # nothing was asked for
+    assert w.stopped(names, cell, "line 1: x = 1\nKeyError: 'x'") is None                                 # another line's miss is not this one's
+
+
 def test_the_facts_name_what_is_open_and_where_the_comments_words_stand(world):
     said = w.facts(world.opened("scholar")[2], "the h5-median of Nature")
     ns = dict(world.opened("scholar")[2], other=world.opened("trie")[2]["page"])

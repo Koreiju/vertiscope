@@ -12,6 +12,7 @@
  * native.
  */
 import { notebookBrowsers } from "./nbbrowser";
+import { tabStop } from "./stopped";
 import { dropGhost, ghostAt, ghostExtension, takeGhost } from "./ghost";
 import { writeCellExtension } from "./writecell";
 import {
@@ -549,7 +550,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
       key: "Tab",
       run: (view: EditorView) => {
         if (ac.completionStatus?.(view.state) === "active" && ac.acceptCompletion?.(view)) return true;
-        if (takeGhost(view, host.writeOn)) return true;
+        if (takeGhost(view, host.writeOn) || tabStop(view)) return true;
         const sel = view.state.selection.main;
         const fc = fenceAt(view.state, sel.head);
         if (!fc) return false;

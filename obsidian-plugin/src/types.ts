@@ -135,6 +135,8 @@ export interface KernelReply {
   /** A formatted traceback when the cell raised, or the server's own refusal. */
   error?: string;
   detail?: string;
+  /** Where it asked for a name that is not there, and the few that are (`stopped.ts`). */
+  stop?: { line: number; said: string; options: Record<string, string> };
   /** How many cells this kernel has run, which is the execution count. */
   count?: number;
   /** Said when the kernel was started, or died, or was killed on a timeout --

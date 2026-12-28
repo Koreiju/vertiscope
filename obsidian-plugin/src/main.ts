@@ -79,6 +79,7 @@ import { isWireframe } from "./wiredefs";
 import { completeCell } from "./complete";
 import { isWish, snapIn, writeCell } from "./writecell";
 import { playOnClose, quietInCells } from "./playcell";
+import { showStop, stoppedExtension } from "./stopped";
 import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
@@ -705,6 +706,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         return null;
       },
       seen: (name) => this.sidecar.modelSeen(name),
+    }));
+    this.registerEditorExtension(stoppedExtension((view, from, to, name) => {
+      const line = view.state.doc.lineAt(from).number - 1, cell = findFences(view.state.doc.toString()).find((f) => f.openLine < line && line < f.closeLine), path = (view.state as any).field(editorInfoField, false)?.file?.path;
+      view.dispatch({ changes: { from, to, insert: name } });
+      if (cell && path) void this.playFence(view, path, cell.openLine);
     }));
     this.registerEditorExtension(playOnClose((view, line) => { const path = (view.state as any).field(editorInfoField, false)?.file?.path; if (path) void this.playFence(view, path, line); }));
     this.registerEditorExtension(
@@ -1780,6 +1786,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.runs.set(note, run);
     this.runNow = this.runNow || run;
     const boxes = placeIn(this.editorOf(note)?.editor?.cm);
+    showStop(this.editorOf(note)?.editor?.cm, req.line, null);
     if (boxes) boxes.running++;   // the cursor places nothing meanwhile
     const calls = window.setTimeout(() => { const f = findFences(this.editorOf(note)?.editor?.getValue() || "").find((x) => x.openLine === req.line); if (f) boxes?.call(f.closeLine); }, 0);
     const looks = window.setInterval(() => { for (const b of boxes?.called.values() || []) void b.look(); }, 700);   // what a model says, as it says it
@@ -1839,6 +1846,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     await Promise.all([...cids].slice(0, 200).map((cid) => ensureChunkNote(this.app, cid, () => this.sidecar.chunk(cid))));
     const opened = (window as any).__domvecPlantNoOpenedFence ? [] : run.pages;   // planted: opens stay text
     const stored = await this.storeOutput(note, req, reply, opened);
+    if (reply.stop) showStop(this.editorOf(note)?.editor?.cm, req.line, reply.stop);
     // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.
     const errLast = String(reply.error || "").trim().split("\n").filter((x: string) => x.trim()).pop() || "";
     this.runLog.push({ at: Date.now(), note, line: req.line, ok: !!reply.ok, count: reply.count ?? null,

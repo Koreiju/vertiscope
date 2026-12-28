@@ -13435,6 +13435,57 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "STOPPED",
+      asks: "a stopped cell gives a pick from what exists (PLUGIN_GOAL 324 d: 'plain words, then a pick'): a cell that asks a table for a column it has not stops, and the columns it has stand in grey right under that line; one press puts it in the code and the cell plays again with its answer; a name misspelt is picked with Tab; on a tab and on a 2D card; planted (__domvecPlantNoStopPick) the traceback stands alone",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36);
+          window.__domvecPlantNoStopPick = ${planted};
+          const pl = app.plugins.getPlugin("domvec-bridge"), py = (...c) => [F + "python", ...c, F, ""], other = "domvec-checks/stopped table " + tok + ".md", paths = [];
+          await app.vault.create(other, ["# t", "", "| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |", ""].join(NL));
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/stopped " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# s", "", ...py("table = soup('" + other + "').find('table')"), ...py("where = [r['Nation'] for r in table.rows]", "print(len(where), where[0])"), "end", ""].join(NL)); };
+          const look = async (view, path) => {
+            const ed = view.editor, cm = ed.cm, got = {}, lineOf = (w) => ed.getValue().split(NL).findIndex((l) => l.startsWith(w));
+            const run = async (w) => { const o = lineOf(w) - 1, ls = ed.getValue().split(NL), body = []; for (let j = o + 1; !ls[j].startsWith(F); j++) body.push(ls[j]); await pl.onRunFence({ lang: "python", code: body.join(NL), line: o, path, quiet: true }); };
+            await run("table ="); await run("where ="); await sleep(400);
+            const box = () => cm.dom.querySelector(".domvec-stopped"), said = (x) => Array.from(x?.querySelectorAll("a") || []).map((a) => a.textContent);
+            got.picks = said(box());
+            got.under = box() ? Math.round(box().getBoundingClientRect().top - cm.coordsAtPos(cm.state.doc.line(lineOf("where =") + 1).to).bottom) : null;
+            got.stopped = /KeyError/.test(ed.getValue());
+            Array.from(box()?.querySelectorAll("a") || []).find((a) => /Country/.test(a.textContent))?.click();
+            for (let i = 0; i < 30 && box() !== null || i < 30 && /KeyError/.test(ed.getValue()) && !${planted}; i++) await sleep(200);
+            got.code = ed.getLine(lineOf("where =")); got.answer = (got.shown = ed.getValue().split("where[0])")[1]?.slice(0, 260) || "", got.shown.replace(/[^2A-Za-z]+/g, " ").includes(" 2 Peru")); got.gone = !box();
+            // a name misspelt, and Tab
+            const n = lineOf("print("); ed.setLine(n, "print(len(wheer))"); await run("where ="); await sleep(400);
+            got.names = said(box()); cm.focus(); ed.setCursor({ line: n, ch: 3 });
+            if (box()) cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, bubbles: true, cancelable: true }));
+            for (let i = 0; i < 30 && /NameError/.test(ed.getValue()) && !${planted}; i++) await sleep(200);
+            got.tab = ed.getLine(n); got.answer2 = !/NameError/.test(ed.getValue());
+            return got;
+          };
+          try {
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view, f.path);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path), g.path);
+            return out;
+          } finally {
+            window.__domvecPlantNoStopPick = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of [...paths, other]) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const good = (v) => !!v && v.stopped && v.picks.some((x) => /Country/.test(x)) && Math.abs(v.under) <= 6 && /Country/.test(v.code) && v.answer && v.gone && v.names[0] === "where" && /len\(where\)/.test(v.tab) && v.answer2;
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.stopped && !planted.tab.picks.length && !planted.card.picks.length, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-428",
       asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): two cells that both make x are no problem (324 e) and nothing is marked; a tree and a cell that read each other are, and are marked; after the cell reads something else a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {

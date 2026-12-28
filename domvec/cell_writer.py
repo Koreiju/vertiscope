@@ -80,6 +80,31 @@ def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[D
 
 
 @hooks.still
+def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, Any]]:
+    """Where a cell that failed asked for something that is not there, and the few that are: {line, said, options: {code: a few
+    words}}, nearest first. None when the error is about something else."""
+    at = re.search(r"(?m)^(?:line|-+>) ?(\d+)", error)
+    if not at or int(at[1]) > cell.count("\n") + 1:
+        return None
+    n, lines = int(at[1]), cell.split("\n")
+    begin = sum(len(l) + 1 for l in lines[:n - 1])
+    gone = re.search(r"NameError: name '(\w+)' is not defined\s*$", error)
+    if gone:
+        import difflib
+        there = {k: v for k, v in names.items() if not k.startswith("_") and k not in ("In", "Out", "exit", "quit", "get_ipython")}
+        there.update((k, there.get(k, "made in this cell")) for k in re.findall(r"(?m)^\s*(\w+)\s*=[^=]", cell[:begin]))
+        near = difflib.get_close_matches(gone[1], there, FEW, 0.6)
+        return {"line": n, "said": gone[1], "options": {k: there[k] if isinstance(there[k], str) and k not in names else type(there[k]).__name__ for k in near}} if near else None
+    if not re.search(r"(?m)^(?:KeyError|AttributeError|LookupError|TypeError|ValueError)\b", error):
+        return None
+    miss = hooks.hook(cell, names, begin)
+    if miss is None or miss.start >= begin + len(lines[n - 1]):
+        return None
+    options, _ = hooks.few(miss, comment(cell) or cell)
+    return {"line": n, "said": cell[miss.start:miss.end], "options": {o: d for o, d in options.items() if o != cell[miss.start:miss.end]}}
+
+
+@hooks.still
 def facts(names: Dict[str, Any], task: str, made: Optional[list] = None) -> str:
     """What the page, browser or table meant holds, and where the comment's own words stand on it. It goes under the cell above,
     where output stands: the same lines at the cursor are copied by the writer (320, 2026-12-27). `made`: the names the cells
@@ -174,6 +199,9 @@ class Kernel:
 
     def facts(self, *a):
         return self._ask("facts", *a, timeout=8.0) or ""
+
+    def stopped(self, *a):
+        return self._ask("stopped", *a)
 
     def snapped(self, cell):
         from . import cell_snaps

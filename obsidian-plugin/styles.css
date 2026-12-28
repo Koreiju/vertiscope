@@ -477,6 +477,26 @@ button.domvec-fence-more-toggle:hover {
   pointer-events: none;
   user-select: none;
 }
+/* a cell stopped at a name that is not there: the few that are, under that line */
+.domvec-stopped {
+  padding: 0 var(--size-4-4) 0.2em;
+  background: var(--code-background);
+  font-family: var(--font-monospace);
+  font-size: var(--code-size);
+}
+.domvec-stopped a {
+  margin-right: 2ch;
+  color: var(--text-faint);
+  cursor: pointer;
+  text-decoration: none;
+}
+.domvec-stopped a:hover,
+.domvec-stopped a:first-child {
+  color: var(--text-muted);
+}
+.domvec-stopped-at {
+  text-decoration: underline dotted var(--text-error);
+}
 /* a grey line longer than the card is cut at its edge: wrapped, it pushed the lines below */
 .domvec-ghost-line {
   position: absolute;

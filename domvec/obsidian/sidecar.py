@@ -5207,6 +5207,11 @@ class _Handler(BaseHTTPRequestHandler):
             if why:   # said in place of a search for the words of the error (324 d: a stopped cell in plain words)
                 at = re.search(r"(?m)^(?:line|-+>) ?(\d+):? ?(.*)$", reply["error"])
                 reply = dict(reply, error="\n".join((["line %s: %s" % (at[1], at[2].strip()[:120])] if at else []) + [why, "open: %tb", gone[0].strip()]))
+            if isinstance(reply, dict) and reply.get("error") and place and "Interrupt" not in reply["error"]:
+                from ..cell_writer import Kernel as _At
+                stop = _At(self.kernel_pool, note, place).stopped(code, reply["error"])
+                if stop and stop["options"]:
+                    reply = dict(reply, stop=stop)
             # The rollout (256.3): the cells of other notebooks this code called.
             try:
                 if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \
