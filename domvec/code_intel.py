@@ -587,6 +587,46 @@ def goto(
     return None
 
 
+#: What Pyflakes finds that would stop a cell or make it say something else than it reads; its tidiness notes are left out.
+_WRONG = ("UndefinedName", "UndefinedLocal", "RedefinedWhileUnused", "IsLiteral", "MultiValueRepeatedKeyLiteral", "AssertTuple", "IfTuple",
+          "ReturnOutsideFunction", "YieldOutsideFunction", "BreakOutsideLoop", "ContinueOutsideLoop", "RaiseNotImplemented", "DuplicateArgument")
+
+
+def lint(cells: List[str], live=(), words: str = "") -> List[Dict[str, Any]]:
+    """Pyflakes over a notebook, one cell at a time, joined with the notebook's rule that a name means what a cell above made
+    (324 e). `live`: the names the note's kernel has; `words`: its other text, whose trees give names too."""
+    import difflib
+    from pyflakes import checker
+    from . import dataflow, fence_api, slate_module
+    known = {n for n in vars(fence_api) if not n.startswith("_")} | set(live) | {"display", "get_ipython", "In", "Out", "Vault", "vault", "Chat", "answer", "re",
+        "model", "browser", "Browser", "Database", "WebBrowser", "Agent", "Search", "Terminal"} | set(re.findall(r"[A-Za-z_]\w*", slate_module.trees_of(words) if words.strip() else ""))
+    made: List[set] = []
+    for raw in cells:
+        try:
+            made.append(dataflow.python_defs_refs(raw)[0])
+        except SyntaxError:
+            made.append(set(re.findall(r"(?m)^([A-Za-z_]\w*)\s*=[^=]", raw)))
+    out: List[Dict[str, Any]] = []
+    for idx, raw in enumerate(cells):
+        src = re.sub(r"(?m)^([ \t]*)[%!?].*$", r"\1pass", raw.replace("\r\n", "\n"))
+        above = set().union(*made[:idx]) if idx else set()
+        try:
+            tree = compile(src, "cell", "exec", flags=0x2400)  # to a tree only; await on the top line is allowed
+        except (SyntaxError, ValueError):
+            continue   # its syntax is said by `diagnostics`
+        for m in checker.Checker(tree, filename="cell", builtins=known | above).messages:
+            kind = type(m).__name__
+            if kind not in _WRONG:
+                continue
+            said, length = m.message % m.message_args, 1
+            if kind == "UndefinedName":
+                name = str(m.message_args[0])
+                near = difflib.get_close_matches(name, [n for n in known | above | made[idx] if n[0] != "_"], 1, 0.75)
+                said, length = "%s is made by a cell below" % name if any(name in d for d in made[idx + 1:]) else "no cell above makes %s%s" % (name, ": %s?" % near[0] if near else ""), len(name)
+            out.append({"cell_index": idx, "line": m.lineno, "col": m.col, "end_line": m.lineno, "end_col": m.col + length, "message": said, "kind": kind})
+    return out
+
+
 def diagnostics(cells: List[str]) -> List[Dict[str, Any]]:
     if PLANT_NO_CODE_INTEL[0] or not cells:
         return []
@@ -614,6 +654,12 @@ def diagnostics(cells: List[str]) -> List[Dict[str, Any]]:
         except Exception:  # noqa: BLE001
             pass
     return out
+
+
+def _live_names(pool, note: str) -> List[str]:
+    """The names a note's kernel holds now; none when it has no kernel: nothing is started to find out."""
+    got = pool.peek(note, "print('__N__' + ' '.join(k for k in globals() if k[0] != '_'))", 0.5) if pool is not None and note else None
+    return ((got or {}).get("stdout") or "").partition("__N__")[2].split()
 
 
 def handle(
@@ -660,7 +706,8 @@ def handle(
     if op == "goto":
         return {"target": goto(cells, cell_index, line, col, workspace=workspace)}
     if op == "diagnostics":
-        return {"diagnostics": diagnostics(cells)}
+        live = _live_names(kernel_pool, note)
+        return {"diagnostics": diagnostics(cells) + ([] if PLANT_NO_CODE_INTEL[0] else lint(cells, live, str(body.get("words") or "")))}
     if op == "references":
         return {
             "references": find_references(

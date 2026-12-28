@@ -50,6 +50,8 @@ export interface CodeCellHost {
     embedding_model?: string;
     notes?: Record<string, string>;
     above?: string;
+    /** The note without its cells: its trees give names too. */
+    words?: string;
   }) => Promise<any>;
 }
 
@@ -779,7 +781,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
       const text = this.view.state.doc.toString();
       const pyFences = findFences(text).filter((f) => isPythonLang(f.lang));
       if (!pyFences.length) return;
-      const got = await host.codeIntel({ op: "diagnostics", cells: pyFences.map((f) => f.body) }).catch(() => null);
+      const got = await host.codeIntel({ op: "diagnostics", cells: pyFences.map((f) => f.body), note: host.noteOfView?.(this.view) || "", words: text.replace(/^```(?:py|python)\b[\s\S]*?^```/gm, "").replace(/<!-- nb-output[\s\S]*?<!-- \/nb-output -->/g, "") }).catch(() => null);
       if (this.destroyed || this.view.state.doc.toString() !== text) return;
       const marks: DiagRange[] = [];
       for (const d of got?.diagnostics || []) {
@@ -790,6 +792,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
         const ln = this.view.state.doc.line(docLineNum);
         const from = Math.min(ln.to, ln.from + Math.max(0, Number(d.col || 0)));
         const to = Math.min(ln.to, Math.max(from + 1, ln.from + Math.max(Number(d.end_col || 0), Number(d.col || 0) + 1)));
+        if (this.view.hasFocus && d.kind === "UndefinedName" && this.view.state.selection.main.head === to) continue;   // still being typed
         if (to > from) marks.push({ from, to, message: String(d.message || "Syntax error") });
       }
       codeCellStats.diagnostics_drawn = marks.length;

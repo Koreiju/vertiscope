@@ -59,6 +59,15 @@ def test_signature_hover_goto_and_app_tool_boundary():
     assert db_gt is not None and db_gt["kind"] == "app_tool"
 
 
+def test_the_linter_knows_what_the_cells_above_make():
+    found = code_intel.lint(["rows = [1]\nsoup(rows)", "for r in rows:\n    print(r, seats)", "seats = 2\nseets + 1", "import os\nx = {'a': 1, 'a': 2}\n%time x"])
+    assert [(d["cell_index"], d["line"], d["message"]) for d in found][:2] == [(1, 2, "seats is made by a cell below"), (2, 2, "no cell above makes seets: seats?")]
+    assert [d["kind"] for d in found[2:]] == ["MultiValueRepeatedKeyLiteral"] * 2          # an import not used yet is no fault
+    assert code_intel.lint(["old + 1"], live=["old"]) == [] and code_intel.lint(["total + 1"], words="total\n\tkind number\n") == []
+    assert code_intel.lint(["jev = model.load('jev')\nbrowser.go(world.web('x')[0])"]) == []           # what every kernel starts with
+    assert code_intel.lint(["x = ("]) == []                                               # `diagnostics` says that one
+
+
 def test_diagnostics_and_planted_no_code_intel():
     diags = code_intel.diagnostics(["x = 1", "def broken(\n    pass"])
     assert len(diags) >= 1

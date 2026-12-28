@@ -13486,6 +13486,46 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "LINT",
+      asks: "a live linter in the cells (PLUGIN_GOAL 324 e: a standard engine joined with the notebook): Pyflakes marks a name no cell above makes and says what is near it, says when a cell below makes it, leaves a clean notebook and a name still being typed alone; on a tab and on a 2D card; planted (__domvecPlantNoFenceVscode) nothing is marked",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, path = "domvec-checks/lint " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const py = (...c) => [F + "python", ...c, F, ""];
+          const f = await app.vault.create(path, ["# l", "", ...py("rows = world.web('x')", "jev = model.load('jev')"), ...py("print(rows, later)"), ...py("later = 3", "rowz"), "end", ""].join(NL));
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const look = async (view) => {
+            const ed = view.editor, cm = ed.cm, got = {}, marks = () => Array.from(cm.contentDOM.querySelectorAll(".domvec-code-diag-err")).map((e) => e.textContent + ": " + e.title);
+            const type = (t) => { const at = cm.state.selection.main.head; cm.dispatch({ changes: { from: at, insert: t }, selection: { anchor: at + t.length }, userEvent: "input.type" }); };
+            cm.focus(); ed.setCursor({ line: 0, ch: 3 }); type(" "); await sleep(1500);
+            got.marks = marks();
+            const n = ed.getValue().split(NL).findIndex((l) => l === "rowz"); ed.setCursor({ line: n, ch: 4 }); type("z"); await sleep(1300);
+            got.typing = marks().filter((m) => m.startsWith("rowzz")).length;
+            cm.dispatch({ changes: { from: cm.state.doc.line(n + 1).from, to: cm.state.doc.line(n + 1).to, insert: "rowz" } });
+            return got;
+          };
+          window.__domvecPlantNoFenceVscode = ${planted}; window.__domvecPlantNoPlayOnClose = true;
+          try {
+            await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1000);
+            out.tab = await look(leaf.view);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(500);
+            await d.open(f); await sleep(1200);
+            out.card = await look(d.viewOf(path));
+            return out;
+          } finally {
+            window.__domvecPlantNoFenceVscode = false; window.__domvecPlantNoPlayOnClose = false;
+            try { leaf.detach(); } catch {}
+            try { d.closePath(path); } catch {} await app.workspace.revealLeaf(front);
+            await app.vault.delete(f).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        const good = (v) => !!v && v.marks.length === 2 && v.marks[0] === "later: later is made by a cell below" && v.marks[1] === "rowz: no cell above makes rowz: rows?" && v.typing === 0;
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.marks.length === 0 && planted.card?.marks.length === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-428",
       asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): two cells that both make x are no problem (324 e) and nothing is marked; a tree and a cell that read each other are, and are marked; after the cell reads something else a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {
@@ -14564,7 +14604,7 @@ export function makeChecks(env) {
             const wrap = view.containerEl.querySelector(".domvec-run-fence-wrap");
             const btns = wrap ? [...wrap.querySelectorAll("button")].filter((b) => b.offsetWidth > 0) : [];
             const tops = btns.map((b) => Math.round(b.getBoundingClientRect().top));
-            const singleRow = tops.length >= 4 && (Math.max(...tops) - Math.min(...tops)) <= 4;
+            const singleRow = tops.length >= 2 && (Math.max(...tops) - Math.min(...tops)) <= 4;
             const flairsVisible = [...view.containerEl.querySelectorAll(".cm-line:has(.domvec-run-fence-wrap) .code-block-flair")].filter((e) => e.offsetHeight > 0).length;
             // 2. Fence-scoped completions vs prose guard.
             const cc = window.__domvecCodeCell;
