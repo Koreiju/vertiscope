@@ -9352,3 +9352,35 @@ Mystery buttons, counted the same day (`python -m domvec.analytics.mystery_butto
 761 say what they do in the markup (about 605 open something, the rest send a form, pick a tab or are off), 492 by their own words, 358 by neither. Read by eye, most of the 358 are plain words the list lacks: other languages, language names, tab names.
 About 55 (3 to 4%) stay unknown: 36 have no words at all, the rest are like `Generate` or `Dock`. Weak side: 233 of those that open something do not name the part they open, and the pages are mostly for reading, few are shops or apps.
 In the cell tasks' right answers: 60 presses, 22 follow a link, 30 say what they do, 8 are named outright by the task (`press button 4`). None needs a guess at what comes next, so WebWorld-8B is not fetched.
+
+### 324 (2026-12-27): the fused harness, the goal the user set
+
+> why are you so distorted in your reasoning? you must clearly review the real intent and carefully integrate my own prompts together as their verbatim, organizing their culmination clearly and completely, for all prompts regarding autorgression on the unified coding harness, web tools, agent and quantized model tools, and other smolified code-as-tools. the fact that you ask questions and get answers from ACP and deepseek is only a side note.
+
+> now turn this into the /goal, within 4000 characters
+
+Set by the user the same day, replacing the goal of 320:
+
+> /goal Build the "fused and unified harness (autoregression, hooks/choices+jev, snapping, and syntax/tool design)" in one markdown notebook that a person and a small quantized model write together. Quotes are the user's words. Done when the transcript shows each item working in the running plugin, with its test.
+>
+> 1. FENCES ARE THE TOOLS: "the 'inside' of fences can be simple code", and the interactive thing shows in front. Code, browser, chat, search and decision cells work this one way. Every task is "only 1-5 lines at most".
+>
+> 2. WRITING: "code generation is driven by quantized auto-regression, but with auxiliary decisions on auto-suggest items". "As soon as it lands on a choice", mistake or not, JEV picks from the list, seeing the comment, the latest output and the cell so far. The choice is written in place, the cache is kept and the writing goes on.
+>
+> 3. HELPERS: person and model get the same lists from one source. The person sees grey text and "suggestion popups/lists from tries"; Tab takes, Escape drops. "First-var choices and then second-var instructions": an earlier choice narrows the next, and each option says its purpose and type in a few words. Siblings show as an inline list (.peru / .romania / .botswana). help() and a bare name show what a thing holds. Their silence rule is stated.
+>
+> 4. SNAPPING: after writing, near-misses in form, names and synonyms are put right "without triggering the agent to stop midway". Each change is listed and can be undone by itself.
+>
+> 5. WEB TOOLS: pages are Python objects reached "soup-style, but also with regex patterns, xpath expressions, and other thing.call() simplifications", by names, dots, forms and verbs, with "the same structure under the hood". Each element traces to the original shadow DOM. Browsers are named objects. `world` and `ego` each have their own search. Pages, saved chunks and notes are read with the same calls. Folders, pandas and SQL stay out.
+>
+> 6. MODELS AS TOOLS: chat, decision and other models are called by what goes in and comes out, each in its own cell and in code. One writes, JEV decides, others join where they help. A model writes a tool of its own in a cell, and another cell uses it.
+>
+> 7. LINKED NOTEBOOKS: one notebook calls another, passes results on and writes a new one while the person watches. "Inline edits with automatic retriggers" work after an edit or an error. Two run from start to end: Journals and Publications (web sources in a table with descriptions, links and saved chunks), and a model notebook (found on the web, opened as a card, its example run; one already on disk serves if no download is allowed).
+>
+> 8. WHAT THE PERSON SEES: "clear, responsive, and minimal features". Printed web objects render as markdown in a window that scrolls, expands and minimizes. The browser cell shows live updates. Play, pause and stop work for the notebook and each cell. No panels that take space, numbered gutters, jitter or lag.
+>
+> 9. TESTS: each helper, model and web call has a unit test for the person's side and the model's, with a planted fault it catches. Integration tests run chains of cells, checking after every step that notebook, page and links agree. The fused harness and each part alone run on the same tasks: "single pass, generic or nonexistent text prompts and minimal code comments", no retries. Items 1 to 8 are seen live on a 2D card and in a tab, with screenshots.
+>
+> HOW: a small working version of every item comes before any is deepened. "There shouldn't be too many different kinds of extensions". Designs are told in chat with five-line examples; no new documents. ACP and DeepSeek only do research on the side. No Claude agents, pushes or downloads without a yes; local commits.
+>
+> END: a plain chat summary of what a person and a model can now do, what helped, what did not and what is unchecked. Touched tests pass and GPU memory is freed. An item blocked from outside is complete when the obstacle and all built up to it are shown.

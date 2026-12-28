@@ -59,6 +59,7 @@
 | 53 | 321: the code models graded, then the corrected hint test, then five harmless wordings; the no-match hook meanwhile | code models graded again (Mistral 116, Qwen 125, DeepSeek-Coder 135 of 251 with the outline and closest word); hint test done (Mistral, outline, right of 251, no chooser / closest word): no facts 108 / 116, the comment's words with where they stand, shown in the output over the cell 123 / 127, true facts about something else 99 / 105 (own facts against others' p .002 / .006; against no facts p .044 / .17; one wording, one run); hook not built yet: first a fault of ours, a table's value cell is called a heading (`th`), so a right search finds nothing |
 | 54 | 321: the agents are research agents, not reviewers | role corrected in CONSULT_PROTOCOL (brief version 5); they can search but not open a page, which is still to be given to them; new research waits for the user's word |
 | 55 | 323: "add the startup hook and put the notebook first in CLAUDE.md" | done: the long prompts come back whole after a summary; still to be seen at the next real one. Next, with the user: the harness message (320), line by line |
+| 56 | 324: the fused harness in the running plugin, items 1 to 9 (replaces the goal of 320) | open: a small working version of every item first |
 
 ## Rows
 
