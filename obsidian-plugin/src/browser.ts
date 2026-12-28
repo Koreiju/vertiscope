@@ -501,7 +501,7 @@ export class BrowserView extends ItemView {
       this.pipebox = null;
     }
 
-    view.addEventListener("did-start-loading", () => this.say("loading…"));
+    view.addEventListener("did-start-loading", () => this.say("loading…", true));
     // The sensor's PUSHED signals (2026-09-27): "dirty" -- chunks are ready,
     // drain now instead of on the next 1.2 s tick; "hover <id> <box>" -- the
     // pointer is over this chunk, outline it now instead of on the next poll.
@@ -628,7 +628,7 @@ export class BrowserView extends ItemView {
           if (id) { try { const m = JSON.parse(window.localStorage.getItem("domvec-browser-tab-urls") || "{}"); m[id] = u; window.localStorage.setItem("domvec-browser-tab-urls", JSON.stringify(m)); } catch { /* a convenience */ } }
         }
       } catch { /* not attached */ }
-      this.say(view.getTitle() || view.getURL());
+      this.say(view.getTitle() || view.getURL(), true);
       // A PDF is read as a document, not folded as a viewer (G-248).
       void this.maybePdf();
       // A load finishing is when a page becomes worth reading. Booting here
@@ -772,7 +772,7 @@ export class BrowserView extends ItemView {
     this.registerInterval(window.setInterval(() => { void this.tick(); },
                                              LIVE_MS));
 
-    this.say("ready");
+    this.say("ready", true);
     // Back where the reader was (2026-09-27: after a window reload the cell
     // came back on about:blank, and "nothing showing in the obsidian
     // browser" was the report). The last page is remembered per vault.
@@ -2359,7 +2359,7 @@ export class BrowserView extends ItemView {
                error: refused ? "refused in the page: the never-press set names this element"
                               : failed.map((f) => `${f[0]}: ${f[1]}`).join("; ") };
     }
-    this.say(`${rec.action} · ${plan.label || plan.xpath}`);
+    this.say(`${rec.action} · ${plan.label || plan.xpath}`, true);
     return { ok: true, stage: "done", ...base, url: out.url, done: out.done,
              did: `${rec.action}${plan.label ? " " + plan.label.slice(0, 40) : ""}` };
   }
@@ -2611,7 +2611,7 @@ export class BrowserView extends ItemView {
     // The projector rings the same chunk (`G-38`) and opens its billboard.
     this.onHover(cid, read.url);
     this.onPin(cid);
-    this.say(`${cid} · ${markdown.split("\n").length} lines · pinned`);
+    this.say(`${cid} · ${markdown.split("\n").length} lines · pinned`, true);
     return { cid };
   }
 
@@ -2735,7 +2735,7 @@ export class BrowserView extends ItemView {
       // transform, so its chunk nodes fold back into its page node (S-6).
       if (this.session !== leaving) this.onLeft(leaving);
     }
-    if (this.live) this.say(`live · ${url}`);
+    if (this.live) this.say(`live · ${url}`, true);
   }
 
   /**
@@ -3101,7 +3101,7 @@ export class BrowserView extends ItemView {
       this.gateStats.drains++;
       if (this.gateStats.lastSeq !== this.docSeq) { this.gateStats.docs++; this.gateStats.lastSeq = this.docSeq; }
       this.gateStats.last = gate.why; this.gateStats.at = Date.now();
-      this.say(`page state · ${gate.why} · not stored; the stream resumes on the page itself`);
+      this.say(`page state · ${gate.why} · not stored; the stream resumes on the page itself`, true);
       this.capturedAt.set(url, performance.now());     // nothing to wait for
       prof.fact(trace, "gated", gate.why);
       prof.finish(trace, "nothing_placed");
@@ -3690,7 +3690,7 @@ export class BrowserView extends ItemView {
     this.pdfDoc = seq;
     const url = String(wv.getURL());
     this.pdfStats.seen++;
-    this.say(`pdf · reading ${url.split("/").pop()}`);
+    this.say(`pdf · reading ${url.split("/").pop()}`, true);
     const t0 = performance.now();
     let b64 = "";
     try {
@@ -3710,7 +3710,7 @@ export class BrowserView extends ItemView {
     if (!got || got.error) { this.pdfStats.error = String(got?.error || "no reply"); this.say(`pdf · ${this.pdfStats.error}`); return; }
     this.pdfStats.sent++; this.pdfStats.chunks += Number(got.chunks || 0); this.pdfStats.pages += Number(got.pages || 0);
     this.pdfStats.last = String(got.url || url); this.pdfStats.error = "";
-    this.say(`pdf · ${got.pages} pages · ${got.chunks} chunks · kept as ${got.kept}`);
+    this.say(`pdf · ${got.pages} pages · ${got.chunks} chunks · kept as ${got.kept}`, true);
     // Drawn as the page's chunks are: the placement queue waits for vectors.
     if (this.docSeq === seq) void this.placeWholePage(String(got.url || url));
   }
@@ -3858,7 +3858,7 @@ export class BrowserView extends ItemView {
         this.formsDirty(cids);
       }
       if (!cids.length) {
-        this.say(`live · ${reply.addresses} addresses`);
+        this.say(`live · ${reply.addresses} addresses`, true);
         prof.fact(trace, "why", "nothing dirty");
         prof.finish(trace, "nothing_placed");
         return;
@@ -3900,7 +3900,7 @@ export class BrowserView extends ItemView {
                 : waiting ? ` · ${waiting} awaiting a vector` : "") +
                (reply.place_error ? ` · ${reply.place_error}` : "") +
                (reply.stale ? " · fit is stale, refit" : "") +
-               ` · ${reply.ms} ms`);
+               ` · ${reply.ms} ms`, true);
   }
 
   /**
@@ -3938,7 +3938,7 @@ export class BrowserView extends ItemView {
     if (!url || url === "about:blank") return fail("nothing to scan");
 
     if (!BrowserView.sensorSource) {
-      this.say("fetching the sensor…");
+      this.say("fetching the sensor…", true);
       const got = await this.sidecar.sensor();
       if (!got || !got.source) return fail("no sensor from the sidecar");
       BrowserView.sensorSource = got.source;
@@ -3947,7 +3947,7 @@ export class BrowserView extends ItemView {
     // Boot once per page, then drain. The handle is checked rather than
     // re-installed, because re-booting would throw away the fold and make
     // every pass a full read -- which is the opposite of what the sensor is.
-    this.say("folding the page…");
+    this.say("folding the page…", true);
     let booted = false;
     try {
       booted = await wv.executeJavaScript(`(function () {
@@ -4032,7 +4032,7 @@ export class BrowserView extends ItemView {
       quiet = dirty || streamed ? 0 : quiet + 1;
 
       this.say(`pass ${passes}: ${reply.addresses} addresses, ` +
-               `${dirty} rewritten, ${reply.ms} ms, next in ${pause} ms`);
+               `${dirty} rewritten, ${reply.ms} ms, next in ${pause} ms`, true);
 
       // Settled: seen to the bottom, and the trie has stopped changing.
       // The fixed arm counts its passes out regardless, which is the
@@ -4068,7 +4068,7 @@ export class BrowserView extends ItemView {
     this.say(`scanned · ${done.addresses} addresses · ${done.chunks} chunks ` +
              `· ${total} rewrites over ${passes + 1} passes ` +
              `· ${(elapsedMs / 1000).toFixed(1)}s` +
-             (this.lastScan.settled ? " · settled" : " · capped"));
+             (this.lastScan.settled ? " · settled" : " · capped"), true);
     return "";
   }
 
@@ -4085,7 +4085,15 @@ export class BrowserView extends ItemView {
     return had;
   }
 
-  private say(text: string): void {
+  private sayTimer = 0;
+  /** A word to the person floats over the page's foot for a few seconds. A
+   *  reading (`count`) shows nowhere here: the scan's figures belong to the
+   *  corner box and take no space of their own ("segregated statistics panels
+   *  on scans"). The text stays readable to the tools either way. */
+  private say(text: string, count = false): void {
     this.status.setText(text);
+    window.clearTimeout(this.sayTimer);
+    this.status.toggleClass("is-said", !count || !!(window as any).__domvecPlantCounts);
+    if (!count) this.sayTimer = window.setTimeout(() => this.status.removeClass("is-said"), 8000);
   }
 }

@@ -685,6 +685,7 @@ button.domvec-fence-more-toggle:hover {
   flex-direction: column;
   height: 100%;
   padding: 0;
+  position: relative;
 }
 .domvec-browser-bar {
   display: flex;
@@ -715,15 +716,23 @@ button.domvec-fence-more-toggle:hover {
   font-size: 12px;
 }
 .domvec-browser-status {
-  flex: 0 0 auto;
+  display: none;
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: 70%;
+  z-index: 3;
+  pointer-events: none;
   padding: 2px 8px;
   font-size: 11px;
-  color: var(--text-muted);
-  border-top: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  border-radius: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.domvec-browser-status.is-said { display: block; }
 
 /* The merge layer (`G-26`, `G-27`). A chunk says it is part of a group and
    can show the group; it is still served as itself. */

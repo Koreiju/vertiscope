@@ -21,7 +21,7 @@ message), so what crosses into the context window per turn is exactly the
 turn's delta -- `delta_chars` measures it. Planted `PLANT_RESEND`: every turn
 carries every chunk pinned so far, as a stateless chat would.
 
-The model is L-1's: Nous Hermes 2 DPO (Mistral 7B, Q4_0), local, on CUDA.
+The model here is L-1's: Nous Hermes 2 DPO (Mistral 7B, Q4_0), local, on CUDA; the chat cell's is `models.ROLES["chat"]`.
 """
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ PLANT_CHAT_ONESHOT = [False]
 PLANT_NO_CHAT_SYSTEM = [False]
 
 #: L-1 (`docs/PLUGIN_PRD.md`): Nous Hermes 2 DPO 7B, quantized, local CUDA --
-#: read from the one model table (`models.ROLES["chat"]`).
+#: read from the one model table (`models.ROLES["mistral"]`).
 from . import models as _models_table
-MODEL_FILE = _models_table.ROLES["chat"]["file"]
+MODEL_FILE = _models_table.ROLES["mistral"]["file"]
 SYSTEM = ("<|im_start|>system\nYou are a careful research assistant inside a web browser. The reader pins "
           "parts of web pages as markdown and asks about them. Answer in markdown, from the pinned material "
           "when it is relevant, and say so when it does not contain the answer.<|im_end|>\n")

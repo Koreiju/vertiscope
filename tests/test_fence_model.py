@@ -17,8 +17,17 @@ def _lib(value, tmp_path, monkeypatch, kind="chat", file="Nous-Hermes-2-Mistral-
 def test_chat_card_loads_the_chat_class_and_runs_its_role(tmp_path, monkeypatch):
     lib, calls = _lib({"ok": True, "value": {"prose": "a trie", "code": []}}, tmp_path, monkeypatch)
     m = lib.load("hermes")
-    assert type(m) is fence_model.chat and m.role == "chat"
-    assert m("what?") == "a trie" and calls == [("chat", {"prompt": "what?"})]
+    assert type(m) is fence_model.chat and m.role == "mistral"
+    assert m("what?") == "a trie" and calls == [("mistral", {"prompt": "what?"})]
+
+
+def test_a_role_is_loaded_by_its_name_whichever_card_comes_first(tmp_path, monkeypatch):
+    """324 h: Qwen is the chat; Mistral, a chat model too and first on the disk, answers by its own name."""
+    lib, _ = _lib(None, tmp_path, monkeypatch)
+    one = fence_model.gguf_card.cards(None)[0]
+    qwen = {**one, "name": "Qwen", "path": str(tmp_path / fence_model.models.ROLES["chat"]["file"])}
+    monkeypatch.setattr(fence_model.gguf_card, "cards", lambda dirs: [one, qwen])
+    assert lib.load("chat").role == "chat" and lib.load("mistral").role == "mistral"
 
 
 def test_planted_untyped_reply_is_an_error_not_coerced(tmp_path, monkeypatch):

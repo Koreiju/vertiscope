@@ -53,15 +53,19 @@ MODEL_DEVICE = os.environ.get("DOMVEC_MODEL_DEVICE") or "cuda"
 #: the system runs a local model for, one file each. It replaced three that
 #: disagreed: this one had chat = DeepSeek-Coder, `agent_model.TASK_MODELS`
 #: and `chat.MODEL_FILE` had chat = Nous Hermes 2 DPO (L-1, the chat cell).
-#: Chat is Hermes; DeepSeek-Coder keeps its own role, `coder` (item 166).
+#: Chat is Qwen, which talks and writes the cells (324 h: "Qwen does both"); Mistral answers by its own name, and stands in
+#: where GPT4All runs (it cannot read Qwen's file). DeepSeek-Coder keeps its own role, `coder` (item 166).
 #: `agent_model` and `chat` read their files from here.
 ROLES: Dict[str, Dict[str, Any]] = {
     "triplex": {"file": "triplex-Q4_K_M.gguf", "template": "<|user|>\n{msg}<|end|>\n<|assistant|>\n",
                 "inputs": {"text": "str", "entity_types": "list[str]", "predicates": "list[str]"},
                 "outputs": {"entities": "dict[int, {type, name}]", "triples": "list[{s, p, o}]"}},
-    "chat": {"file": "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf",
+    "chat": {"file": "Qwen3.5-4B-Q6_K.gguf",
              "template": "<|im_start|>user\n{msg}<|im_end|>\n<|im_start|>assistant\n",
              "inputs": {"prompt": "str"}, "outputs": {"prose": "str", "code": "list[{lang, text, kg?}]"}},
+    "mistral": {"file": "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf",
+                "template": "<|im_start|>user\n{msg}<|im_end|>\n<|im_start|>assistant\n",
+                "inputs": {"prompt": "str"}, "outputs": {"prose": "str", "code": "list[{lang, text, kg?}]"}},
     "coder": {"file": "deepseek-coder-6.7b-instruct.Q4_K_M.gguf",
               "template": "You are an AI programming assistant.\n### Instruction:\n{msg}\n### Response:\n",
               "inputs": {"prompt": "str"}, "outputs": {"prose": "str", "code": "list[{lang, text, kg?}]"}},
@@ -249,7 +253,7 @@ def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, r
     if raw is None:
         from .gpu_gate import cuda_turn
         with cuda_turn():  # a load and a generate never overlap another thread's gpt4all CUDA work
-            raw = _model(role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
+            raw = _model("mistral" if role == "chat" else role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
     res = parse_chat(raw)
     res.role = role                                 # the role RUN, not the parser's name
     return res

@@ -9,11 +9,11 @@ from domvec.obsidian import kernel_objects as ko
 def test_every_reader_of_a_model_file_reads_the_one_table():
     agent_model = pytest.importorskip("domvec.agent_model")
     from domvec import chat
-    assert chat.MODEL_FILE == models.ROLES["chat"]["file"]
+    assert chat.MODEL_FILE == models.ROLES["mistral"]["file"]
     for task, f in agent_model.TASK_MODELS.items():
         assert models.ROLES[task]["file"] == f
     # The disagreement it replaced: chat was DeepSeek-Coder here and Hermes there.
-    assert models.ROLES["chat"]["file"].startswith("Nous-Hermes")
+    assert models.ROLES["chat"]["file"].startswith("Qwen3.5")
     assert models.ROLES["coder"]["file"].startswith("deepseek-coder")
 
 
@@ -65,5 +65,6 @@ def test_a_cells_chat_still_answers_when_the_gpu_is_refused(monkeypatch):
         def generate(self, text, **kw):
             return "slow"
     monkeypatch.setattr(chat_cuda, "stream", refused)
-    monkeypatch.setattr(models, "_model", lambda role, device=None: devices.append(device) or Old())
-    assert models.run_chat("hi").value["prose"] == "slow" and devices == ["cpu"]
+    monkeypatch.setattr(models, "_model", lambda role, device=None: devices.append((role, device)) or Old())
+    # GPT4All cannot read the chat's own file, so Mistral answers.
+    assert models.run_chat("hi").value["prose"] == "slow" and devices == [("mistral", "cpu")]

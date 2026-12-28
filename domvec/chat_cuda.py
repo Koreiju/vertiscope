@@ -1,7 +1,7 @@
 """The chat cell's model on CUDA, streamed and gated (G-385; PLUGIN_GOAL 171).
 
-The plane's chat cell (`/chat_stream`, PLUGIN_GOAL 134) streams the same
-Hermes GGUF it always has (`chat.MODEL_FILE`) -- but through llama.cpp
+The plane's chat cell (`/chat_stream`, PLUGIN_GOAL 134) streams
+`models.ROLES["chat"]` -- through llama.cpp
 (`agent_model.LlamaCppModel`) rather than GPT4All, so it runs every layer on
 CUDA and holds the GPU gate (`gpu_gate`) while it streams: the embedder
 yields instead of cutting the stream to a third of its rate (measured,
@@ -221,7 +221,7 @@ PLANT_GPU_LOST = [False]
 
 
 def model(path: Optional[str] = None):
-    path = path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE)
+    path = path or str(_models.find(_models.ROLES["chat"]["file"]) or _models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _models.ROLES["chat"]["file"])
     with _LOCK:
         if _MODEL[0] is not None and getattr(_MODEL[0], "path", path) != path and _IN_USE[0] <= 1:   # another one is asked for: this one makes room
             if _MODEL[0]._llm is not None:
