@@ -40,6 +40,7 @@ import { treeVerdict } from "./treeguard";
 import { isolation, WORLD } from "./isolate";
 import { anomalies } from "./anomalies";
 import { integrity } from "./integrity";
+import { tracker } from "./track";
 import { installLagProbe } from "./lagprobe";
 
 export interface TraceCall {
@@ -575,7 +576,7 @@ export function installHarness(app: App, sidecarBase: () => string) {
     /** The empty-workspace switch: `empty()` starts a test workspace on its
      *  own sidecar, `reader()` returns to the reader's own. */
     session: {
-      empty: () => session.empty(),
+      empty: (copy = false) => session.empty(copy),
       reader: () => session.reader(),
       restart: () => session.restart(),
       state: () => session.state(),
@@ -618,6 +619,8 @@ export function installHarness(app: App, sidecarBase: () => string) {
     anomalies: () => anomalies(app, () => profiler().list()),
     // Do the store and every view hold the same trie? Asked after any gesture (PLUGIN_GOAL 300).
     integrity: () => integrity(app, sidecarBase()),
+    /** Every frame followed while a gesture runs (`chains.mjs`, 327). */
+    track: tracker(app),
     lag: {
       snapshot: (limit = 20) => (w.__domvecLagInstance || lagProbe).snapshot(limit),
       windowSince: (seq = 0) => (w.__domvecLagInstance || lagProbe).windowSince(seq),

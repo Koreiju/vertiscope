@@ -9542,3 +9542,22 @@ finish) as the world's. "PBI" is read as PBR, physically based rendering (268, 2
 ### 327 (2026-12-28): speed against robustness in the main pipelines, graphics memory given as needed
 
 > dynamic gpu memory allocation could be worth considering more carefully as well, since the milliseconds usually stem from parallelism and how much our requirements for robustness fixes to original code designs influence the overall complexity/perplexity of the code's memory profile. Applying this to our own work, we should consider the acute interplay of these factors in careful detail when fixing vs redesigning components of the code to be more optimal to robustness/speed tradeoffs within main processing pipelines like diff tree vectorization and embedding projection, navigating and moving around the 3D space itself, watching rendering update projections in real-time, interacting with nodes to see fast and responsive previews, etc.
+
+> ?
+
+(With a picture: two chunk panels over the 3D graph, "Trie - Wikipedia" with light words on white, and "Radix tree - Wikipedia"
+dark within a white frame.)
+
+> make sure the lag tests include chunk views and continuously track everything (i.e. 3D positions, previews, each state-diagram element that I think we also touched on in some previous discussions on a test integration harness on things like determinism and persistence between UI elements.
+
+> missing 3D world graph when you ran the throwaway gesture test
+
+> (was lag)
+
+(With a picture: only the ego's orbs in the 3D graph, two panels of a test page, the × of one cut off.)
+
+> also ask the same to deepseek
+
+(The three research questions on editor helpers, shortest library calls and harness parts for small models.)
+
+> also, we must test on an assortment of *real* webpages, not test shims.

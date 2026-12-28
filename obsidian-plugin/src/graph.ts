@@ -1184,7 +1184,7 @@ export class GraphView extends ItemView {
         layout.nodes = layout.nodes.filter((n: any) => !this.isOwnDoc(String(n.url || "")));
         const keep = new Set(layout.nodes.map((n: any) => String(n.id)));
         const L: any = layout as any;
-        if (Array.isArray(L.links)) L.links = L.links.filter((l: any) => keep.has(String(l.source?.id ?? l.source)) && keep.has(String(l.target?.id ?? l.target)));
+        if (Array.isArray(L.edges)) L.edges = L.edges.filter((l: any) => keep.has(String(l.source?.id ?? l.source)) && keep.has(String(l.target?.id ?? l.target)));
         this.ownDocsDropped = before - layout.nodes.length;
       }
       if (!layout.nodes.length) {
@@ -2941,7 +2941,7 @@ export class GraphView extends ItemView {
     const queue = ps.queue ? ` · ${ps.queue} queued` : "";
     // The epoch is an identity (milliseconds), not a count; say WHEN.
     const when = new Date(this.projEpoch).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return ` · chunk projector: UMAP on a ${ps.fit_sample ?? "?"}-chunk sample (fit ${when}) · ` +
+    return ` · chunk projector: UMAP on ${ps.fit_sample ?? "?"} ${ps.last_fit?.kind === "page" ? "pages" : "chunks"} (fit ${when}) · ` +
            `${ps.projected ?? "?"} chunks placed by transform` +
            `${refit}${queue}${ps.fitting ? " · refitting" : ""}`;
   }
@@ -3158,6 +3158,7 @@ export class GraphView extends ItemView {
     // Planted (G-175): the view is never closed -- nothing torn down -- as a
     // view the workspace dropped without closing it.
     if ((window as any).__domvecPlantSkipClose) return;
+    this.hoverPopover?.hide?.(); this.hoverPopover = null;   // ours stands in the document, not in this view
     this.tileAtlas?.dispose();  // 289: closes the diff stream, or every reload leaves a subscriber
     this.clearEgoBoard();
     // `_destructor` releases the WebGL context. Without it, reopening the
@@ -5531,7 +5532,7 @@ export class GraphView extends ItemView {
       const fz = carried ? dA[2] + ((c.fitZ ?? 0) - dF[2]) : (c.fitZ ?? 0);
       let dx = fx - px, dy = fy - py, dz = fz - pz;
       let r = Math.hypot(dx, dy, dz);
-      if (r < 1e-9) { dx = 1; dy = 0; dz = 0; r = 1e-9; }
+      if (r < 1e-9) { dx = 1; dy = 0; dz = 0; r = (window as any).__domvecPlantHoleThrow ? 1e-9 : 1; }
       const rc = this.drawnRadiusOf ? this.drawnRadiusOf(c) : drawnRadius(c, relSize, media);
       if (r < rp + rc) inB++;
       const f = carried ? (r >= rp + rc ? 1 : (rp + rc) / Math.max(r, 1e-9)) : (r + hole) / Math.max(r, 1e-9);
@@ -8767,22 +8768,23 @@ export class GraphView extends ItemView {
       for (const q of pts) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], q[a]); hi[a] = Math.max(hi[a], q[a]); }
       const vol = Math.max(1e-9, (hi[0] - lo[0]) * (hi[1] - lo[1]) * Math.max(hi[2] - lo[2], 1e-3));
       const cell = Math.max(1e-6, 2 * Math.cbrt(vol / pts.length));
-      const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
-      const grid = new Map<string, number[]>();
-      pts.forEach((q, i) => { const k = key(q[0], q[1], q[2]); const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); });
+      // Cells by number, one row and layer wider than the cloud so a neighbour never wraps: as text, 81,000 keys took 170 ms (2026-12-28).
+      const at = (v: number, a: number) => Math.floor((v - lo[a]) / cell) + 1, W = at(hi[0], 0) + 2, H = at(hi[1], 1) + 2;
+      const grid = new Map<number, number[]>();
+      pts.forEach((q, i) => { const k = at(q[0], 0) + W * (at(q[1], 1) + H * at(q[2], 2)); const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); });
       const nn: number[] = [];
       const step = Math.max(1, Math.floor(pts.length / 3000));
       for (let i = 0; i < pts.length; i += step) {
         const [x, y, z] = pts[i]; let best = Infinity;
-        const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+        const cx = at(x, 0), cy = at(y, 1), cz = at(z, 2);
         for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (let oz = -1; oz <= 1; oz++) {
-          for (const j of grid.get(`${cx + ox},${cy + oy},${cz + oz}`) || []) {
+          for (const j of grid.get(cx + ox + W * (cy + oy + H * (cz + oz))) || []) {
             if (j === i) continue;
-            const d = Math.hypot(pts[j][0] - x, pts[j][1] - y, pts[j][2] - z);
-            if (d > 1e-9 && d < best) best = d;
+            const q = pts[j], dx = q[0] - x, dy = q[1] - y, dz = q[2] - z, d = dx * dx + dy * dy + dz * dz;
+            if (d > 1e-18 && d < best) best = d;
           }
         }
-        if (Number.isFinite(best)) nn.push(best);
+        if (Number.isFinite(best)) nn.push(Math.sqrt(best));
       }
       nn.sort((a, b) => a - b);
       const rs = g.nodeRelSize ? g.nodeRelSize() : 1;
@@ -12560,6 +12562,9 @@ export class GraphView extends ItemView {
         void this.togglePage(n);
       });
 
+    // Asking each new shader for its errors makes the window wait on the graphics card, at every redraw. Set
+    // `__domvecShaderErrors` while writing one: a broken shader is silent without it.
+    graph.renderer().debug.checkShaderErrors = !!(window as any).__domvecShaderErrors;
     // A chunk that showed a picture looks like the thing it showed.
     //
     // Only when the reader has remote media on, and for the reason the

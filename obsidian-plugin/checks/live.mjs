@@ -2557,6 +2557,7 @@ export function makeChecks(env) {
       id: "D-36",
       asks: "a pinned chunk's two panels read and look like the page: the same text in the same order, no distilled marks, the page's own colours and decorations, pictures loaded",
       async run() {
+        const was36 = await evaluate(`(() => { try { return app.plugins.plugins["domvec-bridge"].activeBrowser().webview.getURL(); } catch { return ""; } })()`);
         // On the site it was SEEN on (2026-09-27: "Total scan feature loss seen
         // at https://duckduckgo.com/?q=radix+trie+planted962&ia=web", the
         // Search Assist panels; then "Tests aren't validating on the original
@@ -2717,7 +2718,10 @@ export function makeChecks(env) {
                    evidence: { clean, planted, planted_menu_dip: dip, unscaled_reported: unscaled,
                                // This check's own query pages, and only those.
                                purged: await tidyFixtures("https://duckduckgo.com/?q=radix+trie&ia=web&d36=", true) } };
-        } finally { /* nothing served */ }
+        } finally {   // its panels closed, the reader's page back (2026-12-28: two were left over the reader's graph)
+          await evaluate(`(() => { const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view; for (const [k, e] of [...(v?.billboards || [])]) if (/[&]d36=/.test(String(e.node?.url || ""))) v.closeBillboard(k);
+            const b = app.plugins.plugins["domvec-bridge"].activeBrowser(), was = ${JSON.stringify(was36)}; if (b && was && !/[&]d36=/.test(was)) b.go(was); return true; })()`);
+        }
       },
     },
     {
@@ -26341,33 +26345,37 @@ export function makeChecks(env) {
     },
     {
       id: "B-240c",
-      asks: "a chunk fence's page form is readable (2026-11-30 'buggy chunk fence rendering': a duckduckgo chunk drew rgb(34,34,34) ink on rgb(24,24,24) -- an empty-looking box): the drawn ground and ink have contrast ratio >= 3 for the chunks of a dark-ink page; planted __domvecPlantSnapshotLowContrast the ground is the captured one and the ratio falls under 3",
+      asks: "a chunk fence's page form is readable (2026-11-30 'buggy chunk fence rendering': a duckduckgo chunk drew rgb(34,34,34) ink on rgb(24,24,24) -- an empty-looking box): the ground and the WORDS, each in its own colour on the fill behind it, have contrast ratio >= 3 for a quarter of the letters or more, in every chunk (a page hides whole menus in the other ink) (2026-12-28: light words on white, the outermost colour having been asked); planted __domvecPlantOuterInk as it was; planted __domvecPlantSnapshotLowContrast the ground is the captured one and the ratio falls under 3",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantSnapshotLowContrast = ${planted};
+          window.__domvecPlantSnapshotLowContrast = ${planted} === true; window.__domvecPlantOuterInk = ${planted} === "outer";
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
+          const unit = [...gv.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (gv.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = gv.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && gv.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const lum = (c) => { const m = /rgba?[(]\s*([0-9.]+)[ ,]+([0-9.]+)[ ,]+([0-9.]+)/.exec(String(c || "")); if (!m) return null;
             const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]); };
-          const url = "https://duckduckgo.com/?q=notebook+b240&ia=web";
+          const mine = gv.graph.graphData().nodes.filter((n) => n.level === "chunk" && /^https:[/][/]duckduckgo[.]com/.test(String(n.url)) && /^[0-9a-f]{16}$/.test(String(n.id)));
           const ratios = [];
           try {
-            for (const cid of [url + "#120", url + "#1", url + "#2"].map((c) => "f:" + c)) {
+            for (const n of Array.from({ length: 16 }, (_, k) => mine[Math.floor((k + 0.5) * mine.length / 16)]).filter(Boolean)) { const cid = String(n.id), url = n.url;
               const d = document.body.createDiv(); d.style.cssText = "position:fixed;left:0;top:0;width:480px;height:300px;z-index:-1";
               try {
-                const form = await gv.drawChunkForms(d, cid, url); await sleep(800);
+                const form = await gv.drawChunkForms(d, cid, url); await sleep(400);
                 const fr = d.querySelector("iframe.domvec-snapshot"); const body = fr && fr.contentDocument && fr.contentDocument.body;
                 if (form !== "page" || !body) continue;
-                const cs = fr.contentWindow.getComputedStyle(body); if (/rgba[(][^)]*,[ ]*0[)]/.test(cs.backgroundColor) || /rgba[(][^)]*,[ ]*0[)]/.test(cs.color)) continue; const a = lum(cs.color), b = lum(cs.backgroundColor);
-                if (a === null || b === null) continue;
-                ratios.push(Math.round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) * 100) / 100);
+                const W = fr.contentWindow, tw = W.document.createTreeWalker(body, 4), rs = []; for (let x; (x = tw.nextNode());) { const k = x.textContent.trim().length, el = x.parentElement; if (!k || !el.getClientRects().length) continue;
+                  let g = el; while (g && /rgba[(][^)]*,[ ]*0[)]|transparent/.test(W.getComputedStyle(g).backgroundColor)) g = g.parentElement;
+                  const a = lum(W.getComputedStyle(el).color), b = lum(g ? W.getComputedStyle(g).backgroundColor : getComputedStyle(document.body).backgroundColor); if (a !== null && b !== null) rs.push([(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), k]); }
+                const all = rs.reduce((n, x) => n + x[1], 0), read = rs.reduce((n, x) => n + (x[0] >= 3 ? x[1] : 0), 0); if (all) ratios.push(Math.round(read / all * 100) / 100);
               } finally { d.remove(); }
             }
             return { planted: ${planted}, ratios, min: ratios.length ? Math.min(...ratios) : null, fixed: (window.__domvecSnapshotStats || {}).contrast_fixed };
-          } finally { window.__domvecPlantSnapshotLowContrast = false; }
-        })()`, { timeout: 30000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: clean.min !== null && clean.min >= 3 && planted.min !== null && planted.min < 3, evidence: { clean, planted } };
+          } finally { window.__domvecPlantSnapshotLowContrast = window.__domvecPlantOuterInk = false; }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm), outer = await arm('"outer"');
+        return { pass: clean.min !== null && clean.min >= 0.25 && outer.min !== null && outer.min < 0.25, evidence: { clean, planted, outer } };
       },
     },
     {

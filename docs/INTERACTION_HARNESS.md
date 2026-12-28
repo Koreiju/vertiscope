@@ -113,3 +113,27 @@ of the check was empty; and a plant counted as caught by an ordinary write still
 
 **Listed, not fixed: half-states that heal within 1.3 s.** A write under way reads as "other text than the page has"; a link
 or a node of a retired chunk is drawn until the next pass. The report counts them with how long each lasted.
+
+## 6. Lag, chunk views, every element, real pages: 2026-12-28 (Addendum 327)
+
+    --lag [--busy]           every gesture several times, over a copy of the reader's store and twelve real pages
+    --twice --chain a,b      the same chain twice: do states and places agree?
+    --lag-plants             a slow preview, a gesture that moves what is not its own, a second run that differs
+    --pages URL,URL          these pages instead; --shim: the runner's own page (always so for planted faults)
+
+`src/track.ts` follows every step frame by frame: each drawn node's place, the level, view, page, preview, panels, pins, cards, fences,
+search, menus. A gesture that changes an element it has no business with is a fault (`MAY` in `chains.mjs`). A frame over 150 ms names
+what ran in it. The server's phases are printed apart. New gestures: `hover`, `level` (pages or chunks), `fence` (a chunk fence in a note).
+
+**Faults it found, fixed**
+
+| Fault | Guard |
+|---|---|
+| A chunk standing exactly on its page was thrown 16 billion units away: its direction was divided by a length of nothing | the runner's THROWN line; planted `__domvecPlantHoleThrow` |
+| A chunk that took over a neighbour's unchanged lines, or was split off with them, was not rewritten: "other text than the page has", "not stored". **The runner's own page never showed it; w3schools, Wikipedia and DuckDuckGo did within minutes** | `tests/test_written_is_drawn.py`: 167 wrong chunks on 40 random pages before, 0 after |
+| 7 links to nodes that were left out of the world (this project's own docs) | `integrity()` |
+| A page whose text another page had first is drawn by that page's chunks (G-97): the check called them gone | `tests/test_store_integrity.py` |
+| Pages to chunks: the common node size took 252 ms, 38 now, the same number | the `level` row |
+
+**Open.** Pages to chunks still holds one frame of 0.2 to 0.6 s with no script in it: the graph is thrown away and built anew, and the
+graphics card compiles its shaders again. One frame of 1.4 s on Hugging Face came once and not again.

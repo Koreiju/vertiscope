@@ -24,6 +24,14 @@ def test_each_fault_is_named():
     assert "gone" in _ask([("a", URL, "one", "lost", "")], {"a": "one"})[0]
 
 
+def test_what_stands_for_a_copy_is_held_for_the_page():
+    """A page whose text another page had first is drawn by that page's chunks: no phantom (2026-12-28)."""
+    rows = [("a", URL, "one", "lead", ""), ("lead", "https://example.org/first", "one", "", "")]
+    ws = SimpleNamespace(store=SimpleNamespace(_rows=lambda *a: rows))
+    page = store_integrity(ws, {URL: {"render": {"a": _digest("one")}, "kept": set()}})["pages"][URL]
+    assert page["cids"] == ["a", "lead"] and page["stored"] == 1
+
+
 def test_a_group_whose_lead_is_deleted_is_freed_and_planted_it_is_not(tmp_path):
     from domvec import graphstore
     from domvec.address import ContentAddress

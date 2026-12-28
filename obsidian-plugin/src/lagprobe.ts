@@ -388,7 +388,7 @@ export class LagProbe {
       W.__domvecLoaf = W.__domvecLoaf || [];
       const loaf = new PerformanceObserver((list) => {
         for (const e of list.getEntries() as any[]) {
-          if ((e.duration || 0) < 300) continue;
+          if ((e.duration || 0) < 150) continue;
           const ring = W.__domvecLoaf;
           ring.push({
             at: Math.round(performance.timeOrigin + e.startTime), ms: Math.round(e.duration),

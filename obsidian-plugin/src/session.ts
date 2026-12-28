@@ -76,7 +76,8 @@ export class SessionSwitch {
     return true;
   }
 
-  async empty(): Promise<SessionState> {
+  /** `copy`: begins with a copy of the reader's store, for what only its size shows (327: lag). */
+  async empty(copy = false): Promise<SessionState> {
     const plugin = this.plugin;
     const prev = this.state();
     if (prev.kind === "empty") await this.reader();
@@ -92,6 +93,15 @@ export class SessionSwitch {
     const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     const ws = path.join(root, `session_${stamp}`);
     await fsp.mkdir(ws);
+    if (copy) {
+      const h: any = await this.verifier.ask(String(this.plugin.settings.sidecar), "/health", 20000), from = String(h?.launch?.workspace || "");
+      if (!from) return { ...prev, phase: "the reader's sidecar did not say where its store is" };
+      // Windows' own copier, in its own process: thousands of small pictures took three minutes from inside the window
+      await new Promise((ok) => req("child_process").execFile("robocopy", [from, ws, "/E", "/MT:16", "/NFL", "/NDL", "/NJH", "/NJS", "/NP",
+        "/XF", "*prev*", "*unreplayable*", "*damaged*", "*.log", "graph.kuzu*", "/XD", "*prev*"], { windowsHide: true }, ok));
+      // the open store is locked: its last rebuild's copy where it cannot be read
+      await fsp.copyFile(path.join(from, "graph.kuzu"), path.join(ws, "graph.kuzu")).catch(() => fsp.copyFile(path.join(from, "graph.kuzu.prev-auto"), path.join(ws, "graph.kuzu")));
+    }
     const url = `http://127.0.0.1:${PORT}`;
     const saved = String(plugin.settings.sidecar || "");
     this.set({ kind: "empty", url, workspace: ws, startedAt: Date.now(), pid: null, saved, phase: "starting its sidecar" });

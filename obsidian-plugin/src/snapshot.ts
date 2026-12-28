@@ -35,6 +35,7 @@
  *   is not open has no live elements to read.
  */
 
+import { inksOf } from "./fitcolour";
 import type { ActRecord, ActResult, PanelEl } from "./panelact";
 import { actFromEvent, describeResult } from "./panelact";
 
@@ -214,10 +215,14 @@ export function renderSnapshot(host: HTMLElement, snap: Snapshot,
     const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
   };
-  const li = lum(snap.color), lb = lum(snap.bg);
-  if (li !== null && lb !== null && !(window as any).__domvecPlantSnapshotLowContrast) {
-    const ratio = (Math.max(li, lb) + 0.05) / (Math.min(li, lb) + 0.05);
-    if (ratio < 3) { bg = li < 0.5 ? "rgb(255, 255, 255)" : "rgb(24, 24, 24)"; snapshotStats.contrast_fixed++; }
+  // Asked of the words: the page's own ground stays while a quarter of them can be read on it. Its outermost colour alone was asked,
+  // and light words got a white ground (2026-12-28). Planted `__domvecPlantOuterInk`: that.
+  const near = (a: number | null, b: number | null) => a !== null && b !== null && (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 3;
+  const lb = lum(snap.bg), li = lum(snap.color);
+  if (near(li, lb) && !(window as any).__domvecPlantSnapshotLowContrast) {
+    const inks = (window as any).__domvecPlantOuterInk ? [] : [...inksOf(new DOMParser().parseFromString(snap.html, "text/html"), snap.color)];
+    const all = inks.reduce((n, [, k]) => n + k, 0), read = inks.reduce((n, [c, k]) => n + (near(lum(c), lb) ? 0 : k), 0);
+    if (read <= all / 4) { bg = li! < 0.5 ? "rgb(255, 255, 255)" : "rgb(24, 24, 24)"; snapshotStats.contrast_fixed++; }
   }
   frame.style.background = bg;
   const css = "html,body{margin:0;padding:0;background:" + bg + ";color:" + snap.color +

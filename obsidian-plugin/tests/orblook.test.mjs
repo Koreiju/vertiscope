@@ -1,7 +1,8 @@
 // 325: the fit's colour as the fit means it, and the ego's orbs drawn by the world's own shaders.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitColour, pictureFit } from "../src/fitcolour.ts";
+import { parseHTML } from "linkedom";
+import { fitColour, inksOf, pictureFit } from "../src/fitcolour.ts";
 
 const light = (css) => Number(/(\d+)%\)$/.exec(css)[1]);
 
@@ -27,4 +28,11 @@ test("326: a strip of sprites is no picture of a node, and a picture leaves a cl
   }
   globalThis.__domvecPlantStrips = true;
   try { const at = pictureFit(3000, 40, 64); assert.ok(at.w === 64 && at.h === 1 && at.x === 0); } finally { delete globalThis.__domvecPlantStrips; }
+});
+
+test("a snapshot's inks are its words' colours, by letters", () => {
+  const inks = (h) => Object.fromEntries(inksOf(parseHTML("<!doctype html><html><body>" + h + "</body></html>").document, "own"));
+  const dark = "rgb(34, 34, 34)", light = "rgb(204, 204, 204)";
+  assert.deepEqual(inks(`<article style="color:${dark}"> <p style="color:${light}">Radix tree</p>. </article>`), { [light]: 10, [dark]: 1 });
+  assert.deepEqual(inks("<p>none named</p>"), { own: 10 });
 });

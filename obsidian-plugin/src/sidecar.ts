@@ -387,6 +387,12 @@ export class Sidecar {
     return (got && got.keywords) || {};
   }
 
+  /** Every chunk id a view may draw for a page: its own, and those that stand for its copies (G-97). */
+  async pageDraws(url: string): Promise<string[]> {
+    const got: any = await this.get("/page_status?cids=1&url=" + encodeURIComponent(url));
+    return [...(got?.cids || []), ...(got?.drawn_by || [])];
+  }
+
   /** Every chunk id the store holds for a page. */
   async pageCids(url: string): Promise<string[]> {
     const got: any = await this.get(

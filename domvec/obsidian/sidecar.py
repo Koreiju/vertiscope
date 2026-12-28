@@ -1380,7 +1380,8 @@ def store_integrity(workspace, sessions: Dict[str, dict]) -> dict:
                 problems.append("chunk %s of %s is drawn from the page and not stored" % (cid[:12], url[-60:]))
             elif stored[cid] != digest:
                 problems.append("chunk %s of %s is stored with other text than the page has" % (cid[:12], url[-60:]))
-        pages[url] = {"drawn": len(render), "stored": len(stored), "kept": len(kept), "cids": sorted(stored)}
+        pages[url] = {"drawn": len(render), "stored": len(stored), "kept": len(kept),
+                      "cids": sorted(set(stored) | {r[3] for r in rows if r[1] == url and r[3]})}   # and what draws its copies
     return {"problems": problems, "pages": pages, "chunks": len(rows)}
 
 
@@ -5897,6 +5898,8 @@ class _Handler(BaseHTTPRequestHandler):
         rows = store._rows(
             "MATCH (c:Chunk {url: $u}) RETURN c.cid, c.md, "
             "c.embedding IS NOT NULL", {"u": url})
+        copies = (query.get("cids") or [""])[0] and store._rows(
+            "MATCH (c:Chunk {url: $u}) WHERE c.dup_of <> '' RETURN DISTINCT c.dup_of", {"u": url})
         # The DRAWABLE chunks, which is the denominator "in the graph" is
         # answerable for. A duplicate is drawn once as the copy it is
         # (`G-25`) and a merge-group member through its lead (`G-27`), so
@@ -5957,7 +5960,8 @@ class _Handler(BaseHTTPRequestHandler):
             # Asked for when the browser lands on a page, so every chunk
             # can be queued for the projector and not only the ones a
             # drain happens to re-dirty.
-            **({"cids": [c for c, _m, _e in rows]}
+            # `drawn_by`: the chunks, often another page's, that stand for this page's copies in every view (G-97).
+            **({"cids": [c for c, _m, _e in rows], "drawn_by": [r[0] for r in copies]}
                if (query.get("cids") or [""])[0] else {}),
         }
         if not plant_scan:

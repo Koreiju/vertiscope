@@ -17,3 +17,19 @@ export function pictureFit(iw: number, ih: number, cell: number): { x: number; y
   const k = Math.min(room / iw, room / ih), w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
   return { x: (cell - w) / 2, y: (cell - h) / 2, w, h };
 }
+
+/** The colours a snapshot's words are drawn in, with how many letters each has; `own` for words that name none. The outermost colour is
+ *  often no word's (DuckDuckGo in the dark: rgb(34,34,34) outside, light words inside, a hidden menu in dark ones). */
+export function inksOf(doc: Document, own: string): Map<string, number> {
+  const said = new Map<string, number>();
+  const walk = (el: Element, ink: string) => {
+    ink = (el as HTMLElement).style?.color || ink;
+    for (const n of Array.from(el.childNodes)) {
+      const k = n.nodeType === 3 ? (n.textContent || "").trim().length : 0;
+      if (n.nodeType === 1) walk(n as Element, ink);
+      else if (k) said.set(ink, (said.get(ink) || 0) + k);
+    }
+  };
+  walk(doc.body, own);
+  return said;
+}

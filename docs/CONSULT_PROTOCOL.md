@@ -450,3 +450,24 @@ Asked: Hydrogen and Neon at their highest effort, three briefs each, and DeepSee
 | DeepSeek, second chat | 96 | 112 |
 
   All but one were too high, and one model gave 146 and 96 to the same question: a forecast from any of them is a guess. What they agree on is worth a test, no more.
+
+### C17 to C19. Complete list of editor helpers, shortest library calls, harness parts for small models, 2026-12-28 (Addenda 326, 327)
+
+The same three questions to three Hydrogen agents and to DeepSeek. Nearly every figure is from a search excerpt or a paper's
+abstract page, not from a paper read whole: **leads, not evidence**. Nothing here is built before the user has chosen.
+
+| Part of a harness | Reported effect, models of 7B or less | Said by |
+|---|---|---|
+| Only names that exist are offered while writing | compiles 22 to 25% more often at 1.1B and 2B (MGD, 2306.10763); picking a tool name +28.6 points at 7B, but -22.7 at 3B on another test (PA-Tool, 2510.07248) | both |
+| A small model shortens the list before the choice | step success 17.5 to 41.5% at 250M (MindAct, 2306.06070) | Hydrogen |
+| A decision model picks alone, with no "not sure" | -19 points against the writer alone; with a fitted threshold 91.5% against 82.0% (JevAgentHarness; the writer was a large model) | DeepSeek |
+| Help text given up front, clean and short | +5 points on average, +10 in a terminal, at 3B (Meta-Tool); retrieved, noisy help: up to -52% (Gorilla) | both |
+| The format forced on the whole answer | harm: 75 to 49% at 8B (2408.02442) | Hydrogen |
+| The model shown its own failed code | harm below 7B: -6 to -7 points (Try Again) | DeepSeek |
+| Cells that worked, kept as examples | disagree: +21.5 points on average (Meta-Tool, five examples), nothing (Try Again), both ways (Synapse) | both |
+| Near misses put right after writing, by rule | nobody has measured it at 7B or less | both |
+| Inlay hints, rename, code lens, semantic colours, postfix and live templates, inline values | nobody has measured them for a model | both |
+
+**Library calls.** No benchmark says which web, model or vector-store calls a 2 to 4B model knows by heart. The wrong names come from
+older versions and neighbours: `findAll`, `text=`, `class=`, `find_element_by_*`, `type()` for `fill()`, `append_text`, `collection.search`,
+`ChatCompletion.create`. `domvec/cell_snaps.py` has the web ones among them already.

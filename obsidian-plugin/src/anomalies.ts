@@ -55,7 +55,7 @@ export async function anomalies(app: any, profile: () => any[]): Promise<any> {
   await Promise.all(urls.map(async (u) => {
     const c = cidCache.get(u);
     if (c && now - c.at < 2000) return;
-    try { cidCache.set(u, { at: now, cids: new Set(await g.sidecar.pageCids(u)) }); } catch { /* no answer */ }
+    try { cidCache.set(u, { at: now, cids: new Set(await g.sidecar.pageDraws(u)) }); } catch { /* no answer */ }
   }));
   const census = { page: 0, path: 0, force_pending: 0, force_orphan: 0, stored: 0, phantom: 0 };
   const phantoms: any[] = [];
@@ -68,7 +68,7 @@ export async function anomalies(app: any, profile: () => any[]): Promise<any> {
     if (c && !c.cids.has(n.id) && now - c.at > 0) {
       // A miss is re-asked once before it is called a phantom: a chunk
       // stored a moment ago is not one.
-      try { c = { at: Date.now(), cids: new Set(await g.sidecar.pageCids(n.url)) }; cidCache.set(n.url, c); } catch { /* keep */ }
+      try { c = { at: Date.now(), cids: new Set(await g.sidecar.pageDraws(n.url)) }; cidCache.set(n.url, c); } catch { /* keep */ }
     }
     if (!c) continue;
     if (c.cids.has(n.id)) census.stored++;
