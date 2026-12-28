@@ -9329,6 +9329,10 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 
 (This corrects the reading given before it, in which the research agents worked inside the notebooks. Research agents: ACP and DeepSeek, used by the assistant to inform the design. Quantized agents: the small models in 5-line cells, part of what is designed.)
 
+> what the hell is wrong with the way you're using our agents? Re read all of my prompts immediately. i shouldn't be seeing results for 'reviewer' agents. these are research agents/
+
+(2026-12-27, on the ACP and DeepSeek reports. The briefs had given them the role "critical reviewer" and asked them to predict our scores. The brief for research is in CONSULT_PROTOCOL, version 5.)
+
 ### 322 (2026-12-27): a model for each job, chained with the code tools and the helpers
 
 > We can also consider expanding our model-set and harnessing to accompany specialized models to each task as well, so the harness is sort of this chained workflow that integrates with the code-tools, as well as our snapping/IDE and various helpers themselves:

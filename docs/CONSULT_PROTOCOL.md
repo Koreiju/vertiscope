@@ -328,9 +328,29 @@ the incoming content?
 - **References:** arXiv 2608.21779 was not found by search; the 2022 web article was not looked for. Neither is cited.
 - **Next question:** how few streamed samples are enough to tell a new topic from a known one?
 
+## Research brief (version 5, 2026-12-27; 321)
+
+For the agy models over ACP and for DeepSeek. User, 2026-12-27: "i shouldn't be seeing results for 'reviewer' agents. these are
+research agents". They find out what is known and built in the world, and that informs the design. They do not judge our work,
+defend an earlier report, vote, or predict our scores.
+
+```
+YOU ARE a research agent. This is your own research task.
+1 QUESTION: what is to be found out, in one sentence   2 THE OWNER'S WORDS on it, unshortened: the authority
+3 WHAT IT IS FOR: the notebook in a few plain lines, as background; not to be judged
+4 FIND: what exists, how it works in practice, who built or measured it, on which models and people, where it failed, what is close to it and less known
+5 DELIVER: the findings by subject, each with its source and what it could mean for this notebook; then what stays open. As long as the findings need
+RULES: open and read the sources; mark what was read, seen only in an excerpt, or remembered; GUESS where guessing
+```
+
+**Round 2** goes deeper into the findings that matter to the owner's words. Our own results stay out unless a finding needs one to be understood.
+**Reported** to the user as findings by subject with their sources, never as who agreed or who was right.
+
 ## Dossier template (version 3, 2026-12-25; 304 a)
 
-For open research, where a long answer is worth reading. The short templates stay for choosing between options: their word limit
+For attacking one worked-out proposal of ours, and only when the user asks for a review. Open research uses the brief above.
+
+The short templates stay for choosing between options: their word limit
 does not apply here. Prompts are kept whole in `docs/consults/`; that folder is the pattern to copy.
 
 **Before writing it:** a battery in specgraph on the question, our past failures and the user's rulings; then the measurement,
@@ -401,6 +421,8 @@ Asked: Opus 5.5, Gemini Neon, Hydrogen and Helium over ACP, and DeepSeek; then N
 - **Done from this:** right answers tried again on thinned pages. Of 116, 34 could be told; 1 did not read the page.
 
 ### C14 to C16. Helpers, small coding models, tests: round 2, 2026-12-27 (Addendum 321)
+
+**Asked in the wrong role (user, 2026-12-27):** the briefs made them reviewers of our results and forecasters of our scores, so each report opens by defending itself. The findings below stand as leads; the forecasts say nothing about the design.
 
 Asked: Hydrogen and Neon at their highest effort, three briefs each, and DeepSeek. Each was given our result against their own advice (a comment's facts at the cursor: 106 right to 65), and asked to predict the code models before the scores were known.
 
