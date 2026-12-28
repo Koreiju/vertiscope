@@ -389,6 +389,15 @@ class StreamSession:
             if self.turns:
                 self.turns[-1]["assistant"] += "\n" + cell.strip("\n") + "\n```"
 
+    def back(self, steps: int, reply: str) -> None:
+        """The person changed what the reply `steps` back wrote: it says `reply` now, and what came after it is forgotten."""
+        with self.lock:
+            if steps:
+                del self.turns[-steps:]
+                self.sent = self.sent[:-2 * steps]   # a step is what was asked and what was answered
+            if self.turns:
+                self.turns[-1]["assistant"] = reply.strip()
+
     def to_json(self) -> Dict:
         with self.lock:
             return {

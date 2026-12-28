@@ -252,6 +252,9 @@ TRIGGERS = [
 ARGS = {"fill": ("the field's words", "the words to type"), "write": ("the words to type", "the field's words"), "click": ("the button's or link's words",), "open": ("the link's words",),
         "section": ("the heading's words",), "find": ("a tag, or the words on it", "the words in it"), "find_all": ("a tag, or the words on it", "the words in it"),
         "where": ("a column's name", "the value to look for"), "search": ("the words to look for",), "read": ("a class with typed fields",)}
+#: The calls that take a name of what is on this computer, and what there is.
+_NAMED = {"model.load": lambda on: {**{k: "a small model" for k in ("chat", "jev")}, **{re.sub(r"(?i)[.-](i?q\w+|f16|bf16|gguf)$", "", c["name"]): "a %s model" % c["kind"] for c in on.cards()}},
+          "ego.open": lambda on: {p.rsplit("/", 1)[-1][:-3]: "a notebook of yours" for p in on.pages()}}
 _BLOCK = {"a": "a link", "p": "a paragraph", "td": "a table cell", "li": "a list item", "th": "a table heading", "input": "a field", "button": "a button"}
 
 _HOLDS = {"table": "a table", "tr": "a table row", "ul": "a list", "img": "a picture"}
@@ -366,6 +369,8 @@ def _slot(cell: str, start: int, names) -> Optional[Slot]:
     if "." not in call:
         return None
     expr, method = call.rsplit(".", 1)
+    if call in _NAMED and hasattr(names.get(expr), method) and not m.group("args").strip():
+        return Slot("first argument", names[expr], call, start=start)
     if method not in ARGS:
         return None
     on, args = value(expr, head, names), m.group("args").strip()
@@ -407,6 +412,8 @@ def _says(on, said: str, method: str = "find") -> Dict[str, Tuple[str, str]]:
 def _options(slot: Slot, said: str = "") -> Dict[str, Tuple[str, str]]:
     """What could stand here: code -> (the words to match, a few words on it)."""
     on, method = slot.on, slot.method
+    if method in _NAMED:
+        return {_quote(w): (w, d) for w, d in _NAMED[method](on).items()}
     if method == "[":
         table = _table_of(on)
         if table is not None:
@@ -452,6 +459,8 @@ def _there(slot: Slot, said: str) -> bool:
     """Whether what was written is there already."""
     on, method = slot.on, slot.method
     want = _f._bare(said)
+    if method in _NAMED:
+        return bool(on.find(said)) if method == "model.load" else any(said.lower().removesuffix(".md") in p.lower() for p in on.pages())
     if method in ("search", "read") or slot.kind == "second argument" and not slot.tag and not slot.column:
         return True
     try:
@@ -585,8 +594,8 @@ def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
     if slot.method == "fill" and not cell[end:].lstrip().startswith(","):  # site.fill("tides") types into the search box
         return None
     opts = _options(slot, said)
-    whole = slot.method != "[" and not slot.column
-    return Choice(slot.start if whole else start, end, said, {"[": "column" if _table_of(slot.on) is not None else "name", "section": "heading", "open": "link", "click": "button or link", "fill": "field",
+    whole = slot.method != "[" and not slot.column and slot.method not in _NAMED
+    return Choice(slot.start if whole else start, end, said, {"[": "column" if _table_of(slot.on) is not None else "name", "section": "heading", "open": "link", "click": "button or link", "fill": "field", "model.load": "model", "ego.open": "notebook",
                                                              "write": "field", "where": "value" if slot.column else "column"}.get(slot.method, "element"),
                   {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
 
@@ -625,7 +634,7 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
         if slot is None:
             return None
         opts = {w: (w, d) for w, d in _options(slot).values()}
-        hint, trigger, at = ARGS.get(slot.method, ("a name on it",)), slot.kind, start + 1
+        hint, trigger, at = ARGS.get(slot.method, ("its name",) if slot.method in _NAMED else ("a name on it",)), slot.kind, start + 1
         hint = hint[min(len(hint) - 1, slot.kind == "second argument")]
     else:
         m = re.search(r"\.(\w*)$", line)

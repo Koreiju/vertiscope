@@ -1439,8 +1439,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
       snap: async (note, code) => (await this.sidecar.snapCell(note, code, "")).cell,
       shown: (path) => !!this.editorOf(path)?.editor?.cm,
+      keep: (note, cell) => this.cockpit.keep(note, cell),
       write: (path, line, talk, halt) => writeCell(this.editorOf(path).editor.cm, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop, talk), halt),
-      run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true } as any),
+      run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true, chat: true } as any),
     };
   }
 
@@ -1807,7 +1808,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         : nf instanceof TFile ? await this.app.vault.cachedRead(nf) : "";
       // The note's I/O toggle (item 79): its inputs from the ego or the web.
       const maps = nf instanceof TFile ? String(this.app.metadataCache.getFileCache(nf)?.frontmatter?.maps || "") : "";
-      reply = await this.sidecar.runCell(note, req.code, req.lang, refs, req.line, req.sample, markdown, maps);
+      reply = await this.sidecar.runCell(note, req.code, req.lang, refs, req.line, req.sample, markdown, maps, !!(req as any).chat);
     } finally {
       running?.hide();
       this.light(note, false);

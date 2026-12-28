@@ -331,3 +331,20 @@ def test_looking_asks_nothing_of_the_app(monkeypatch):
     with pytest.raises(OSError):
         f._domvec_live({"look": True})
     assert asked == ["http://x.test/live_ask"]
+
+
+def test_a_model_and_a_notebook_are_picked_from_what_is_there():
+    class Models:
+        def cards(self): return [{"name": "Qwen2.5-Coder-1.5B.Q4_K_M", "kind": "line"}]
+        def find(self, q): return [c for c in self.cards() if q.lower() in c["name"].lower()]
+        def load(self, name): return name
+
+    class Notes:
+        def pages(self, contains=""): return ["research/Journals and Publications.md"]
+        def open(self, title): return title
+    names = {"model": Models(), "ego": Notes()}
+    miss = h.hook('coder = model.load("Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF")\n', names)
+    assert miss.what == "model" and '"Qwen2.5-Coder-1.5B"' in miss.options and '"jev"' in miss.options
+    assert h.hook('coder = model.load("qwen2.5-coder")\n', names) is None  # planted the other way: what is there asks nothing
+    assert '"Journals and Publications"' in h.hook('ego.open("journals list")\n', names).options
+    assert h.offers('ego.open("', names)["options"] == {"Journals and Publications": "a notebook of yours"}

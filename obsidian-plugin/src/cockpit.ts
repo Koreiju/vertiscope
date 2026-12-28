@@ -30,7 +30,7 @@ const BT3 = "`".repeat(3);
 export const EGO_NOTEBOOK_TEXT = [
   "# ego",
   "",
-  "What every cell and every model in this vault starts from. Five names are ready: `world` (the web), `ego` (your notes), `web` (browsers), `soup` (pages) and `model`. End a cell with a comment and press ✎ write to have it written; ask in a chat cell to have the steps written and run.",
+  "What every cell and every model in this vault starts from. Five names are ready: `world` (the web), `ego` (your notes), `web` (browsers), `soup` (pages) and `model`. Say in a comment what a cell should do and leave the cell: it is written and run. Grey text ahead of the cursor is taken with Tab. Ask in a chat cell to have the steps written and run.",
   "",
   `${BT3}python`,
   "ego.pages()",
@@ -41,6 +41,9 @@ export const EGO_NOTEBOOK_TEXT = [
   DEFAULT_EGO_SYSTEM_PROMPT,
   "",
 ].join("\n");
+
+const WORKED = "## Cells that worked", KEPT = 40;
+const WORKED_SAYS = "Cells the chat wrote that ran and were left as they were. New cells are written from the ones nearest to what is asked. Delete one and it is forgotten.";
 
 /** The `## System prompt` section of `domvec/ego.md`, else the default (`G-452`). */
 export function extractEgoSystemPrompt(text: string): string {
@@ -90,6 +93,21 @@ export class Cockpit {
     const f = this.file();
     if (f) void this.app.vault.cachedRead(f).then((t) => { this.egoSysCache = extractEgoSystemPrompt(t); }).catch(() => undefined);
     return this.egoSysCache || DEFAULT_EGO_SYSTEM_PROMPT;
+  }
+
+  /** 324 g: a chat's cell that ran clean and was left as it was is kept, by itself; later cells are written from the nearest
+   *  (`cell_writer.worked`). Planted `__domvecPlantKeepNone`. */
+  async keep(note: string, cell: string): Promise<void> {
+    const f = this.file(), stands = "```python\n" + cell.trim() + "\n```";
+    if (!f || (window as any).__domvecPlantKeepNone || note.startsWith("domvec-checks/") && !(window as any).__domvecCheckKeeps) return;   // a check's cells teach nothing
+    await this.app.vault.process(f, (t) => {
+      const [before, after] = t.split("\n" + WORKED + "\n");
+      if (t.includes(stands)) return t;
+      const kept = after === undefined ? [] : after.match(/^```python\n[\s\S]*?\n```$/gm) || [];
+      if (after !== undefined && kept.length < KEPT) return t.trimEnd() + "\n\n" + stands + "\n";
+      if (after === undefined) return t.trimEnd() + "\n\n" + WORKED + "\n\n" + WORKED_SAYS + "\n\n" + stands + "\n";
+      return before + "\n" + WORKED + "\n" + after.replace(kept[0] + "\n\n", "").trimEnd() + "\n\n" + stands + "\n";   // full: the oldest goes
+    });
   }
 
   /** A note still carrying the deleted cockpit fields (slate frontmatter, or `view` + `throttle`). */

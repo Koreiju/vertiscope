@@ -21,6 +21,7 @@ import type { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { DEFAULT_EGO_SYSTEM_PROMPT } from "./cockpit";
 import { findFences } from "./fences";
+import { hashCell, inOutput, outputAfter } from "./outputs";
 
 const NL = String.fromCharCode(10);
 /** Context sent with a turn, from the foot of the note above the cell. */
@@ -35,6 +36,8 @@ export interface ChatStreamMeta {
   oneCell?: boolean | "open";
   /** A step within a turn: not searched for, not a tool call. */
   toolRound?: boolean;
+  /** 324 g: the person changed the cell that many steps back; its reply reads so now, and what came after is forgotten. */
+  back?: { steps: number; reply?: string };
 }
 
 export interface ChatCellHost {
@@ -46,7 +49,9 @@ export interface ChatCellHost {
   snap?: (note: string, code: string) => Promise<string>;
   run?: (note: string, line: number, code: string) => Promise<any>;
   /** 324 b: the cell the chat opened at `line`, written in place as any cell is (lists, JEV, snaps); what it holds, or null. */
-  write?: (note: string, line: number, talk: { session: string; said: string }, stop?: AbortSignal) => Promise<string | null>;
+  write?: (note: string, line: number, talk: { session: string; said: string; back?: { steps: number } }, stop?: AbortSignal) => Promise<string | null>;
+  /** 324 g: a cell that ran clean and was left as it was, kept for later ones to be written from. */
+  keep?: (note: string, cell: string) => Promise<void>;
   /** The note is open in an editor, so that a cell can be written in it. */
   shown?: (note: string) => boolean;
 }
@@ -82,7 +87,7 @@ export function cellIn(reply: string): { at: number; code: string } | null {
   const text = code.join(NL).trimEnd();
   return text.trim() ? { at: m.index, code: text } : null;
 }
-const STEPS = 8;        // cells in one turn
+const STEPS = 8;        // cells in one turn nobody sits at
 const SHOWN = 1400;     // characters of a result that go back to the chat
 
 /** A note's outputs, cut to their start: a page of results would push the question out of a small model's window. */
@@ -92,38 +97,53 @@ export const shortOutputs = (md: string, most = 400): string =>
 /**
  * One turn (324: "see the chat agent be able to autonomously generate some of the code-as-tool examples"). The chat's words
  * stream into the note above its cell. A Python cell it writes ends that step: the cell is snapped, runs in the note like any
- * other, and what it showed goes back; the chat goes on until it answers without a cell. Planted `__domvecPlantChatOneStep`:
- * the first cell stands unrun, as before.
+ * other, and what it showed goes back; the chat goes on until it answers without a cell. `waits`: after each cell the person
+ * says how it goes on (`goOn`). Planted `__domvecPlantChatOneStep`: the first cell stands unrun, as before;
+ * `__domvecPlantChatNoWait`: it goes on by itself.
  */
 async function converse(app: App, f: TFile, hintLine: number | undefined, prompt: string, context: string[], meta: ChatStreamMeta,
-                        stream: ChatStream, host: ChatCellHost | undefined, on: () => void, signal?: AbortSignal): Promise<string> {
+                        stream: ChatStream, host: ChatCellHost | undefined, on: () => void, signal?: AbortSignal, waits = false): Promise<string> {
   const acts = !!host?.run && !(window as any).__domvecPlantChatOneStep;
   const open = acts && host!.write && host!.shown?.(f.path) && !(window as any).__domvecPlantChatFree;   // planted: it types its cells alone
   const oneCell = open ? "open" as const : acts;
-  let said = "", ask = prompt;
-  const ran = new Set<string>();
+  let said = "", ask = prompt, heard = prompt, last = false, back: ChatStreamMeta["back"];
+  const ran = new Set<string>(), steps: Step[] = [];
   for (let step = 0; ; step++) {
-    const live = noteStream(app, f, hintLine, step ? null : prompt, host);
+    const live = noteStream(app, f, hintLine, heard || null, host);
     let reply = "", failed = false;
     try {
       reply = await stream(ask, step ? [] : context, (t) => { on(); live.push(t); }, signal,
-        step ? { session: meta.session, system: meta.system, oneCell, toolRound: true } : { ...meta, oneCell });
+        step ? { session: meta.session, system: meta.system, oneCell, toolRound: true, ...(back ? { back } : {}) } : { ...meta, oneCell });
       if (signal?.aborted) { reply = reply.trimEnd() + " *(stopped)*"; chatCellStats.stopped++; }
     } catch (err) { failed = true; reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; }
     const begun = open && !failed && !signal?.aborted ? /```(?:python|py)[ \t]*\n\s*$/.exec(reply) : null;
+    if (last) {   // the person asked for the answer: a cell it begins after all is left out
+      await live.end(begun ? reply.slice(0, begun.index) : reply);
+      return said + NL + NL + reply;
+    }
     if (begun) {
       await live.end(reply.slice(0, begun.index) + "```python" + NL + NL + "```");
       const line = await lineOfCell(app, f, "", host);
       const code = line < 0 ? null : await host!.write!(f.path, line, { session: meta.session || "default", said: reply }, signal);
       said += (said ? NL + NL : "") + reply + (code || "") + NL + "```";
       if (!code?.trim()) return said;   // stopped, or the reader's own words stand there
+      if (waits && !(window as any).__domvecPlantChatNoWait) {
+        steps.push({ heard: step ? heard : "", said: reply, code });
+        const go = await goOn(app, f, prompt, steps, host!, meta.session || "default", signal);
+        if (!go) return said;
+        ({ ask, heard, last, back } = go);
+        continue;
+      }
+      heard = "";
       if (ran.has(code) || step + 1 >= STEPS) { await noteStream(app, f, hintLine, null, host).end("*(" + (ran.has(code) ? "the same cell again" : STEPS + " cells") + ": stopped here)*"); return said; }
       ran.add(code);
       const next = await shownBy(app, f, code, host!, signal);
       if (next === null) return said;
+      if (ranClean) await host!.keep?.(f.path, kept({ heard, said: reply, code }));
       ask = next;
       continue;
     }
+    heard = "";
     const cell = acts && !failed && !signal?.aborted ? cellIn(reply) : null;
     let code = cell?.code || "";
     if (cell) {   // nothing after the cell: what follows it would be guessed, not seen
@@ -140,6 +160,101 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
   }
 }
 
+/** The cell with what it was for in its first line. */
+const kept = (s: Step) => (/^#/.test(s.code) ? "" : "# " + (s.said.split(NL).filter((l) => l.trim() && !l.includes("```")).pop() || "").trim() + NL) + s.code.trim();
+let ranClean = false;   // the last cell run by a chat: no error, and nothing it asked for was missing
+
+/** A cell the chat wrote: what the person had said for it, the chat's words up to its fence, and the cell. */
+interface Step { heard: string; said: string; code: string }
+const codeOf = (cell: string) => cell.split(NL).filter((l) => l.trim() && !/^\s*#/.test(l)).join(NL);
+
+/**
+ * 324 g: "it waits after each cell: Tab for the next one, Escape for the answer". Before it goes on it reads the turn as it stands
+ * in the note. A cell that was changed counts as the chat's own, and what came after it is taken out and written again; where
+ * only its comment was changed, the cell itself is written again from it. Words typed below the last cell are read first.
+ * Null: stopped.
+ *
+ * In trie terms: the turn's cells are the note's own addresses, read again at each step; nothing else is kept of them.
+ */
+async function goOn(app: App, f: TFile, prompt: string, steps: Step[], host: ChatCellHost, session: string, signal?: AbortSignal): Promise<{ ask: string; heard: string; last: boolean; back?: ChatStreamMeta["back"] } | null> {
+  let shown = await shownBy(app, f, steps[steps.length - 1].code, host, signal);
+  while (shown !== null) {
+    const clean = ranClean, got = await person(f.path, signal);
+    const ed = (host.markdownViews?.() || []).find((v: any) => v?.file?.path === f.path && v.getMode?.() === "source" && v.editor)?.editor;
+    if (!got || !ed) return null;
+    const text: string = ed.getValue(), lines = text.split(NL), all = findFences(text);
+    const foot = all.find((x) => x.lang === "chat")?.openLine ?? lines.length;
+    const top = lines.slice(0, foot).lastIndexOf("> **You** " + prompt.split(NL)[0]);
+    const cells = all.filter((x) => /^py/i.test(x.lang) && x.openLine > top && x.openLine < foot && !inOutput(lines, x.openLine));
+    const under = (c: { closeLine: number }) => (outputAfter(lines, c.closeLine)?.closeLine ?? c.closeLine) + 1;
+    const at = top < 0 || cells.length < steps.length ? -1 : steps.findIndex((s, k) => cells[k].body.trimEnd() !== s.code.trimEnd());
+    if (at < 0) {
+      const below = cells.length < steps.length ? "" : shortOutputs(lines.slice(under(cells[steps.length - 1]), foot).join(NL)).trim();
+      if (clean && cells.length >= steps.length) await host.keep?.(f.path, kept(steps[steps.length - 1]));
+      return { ask: [shown, below, got.said, got.last && ANSWER].filter(Boolean).join(NL + NL), heard: got.said, last: got.last };
+    }
+    const cell = cells[at], now = cell.body.trimEnd(), gone = steps.slice(at + 1), notes = now.split(NL).filter((l) => /^#/.test(l)).join(NL);
+    if (gone.length) ed.replaceRange("", { line: under(cell), ch: 0 }, { line: under(cells[steps.length - 1]), ch: 0 });
+    steps.length = at + 1;
+    const heard = [...gone.map((s) => s.heard), got.said].filter(Boolean).join(NL);
+    if (notes && codeOf(now) === codeOf(steps[at].code)) {   // only the comment: the cell is written again from it
+      ed.replaceRange(notes + NL, { line: cell.openLine + 1, ch: 0 }, { line: cell.closeLine, ch: 0 });
+      const code = await host.write!(f.path, cell.openLine, { session, said: steps[at].said, back: { steps: gone.length } }, signal);
+      if (!code?.trim()) return null;
+      steps[at].code = code;
+      shown = await shownBy(app, f, code, host, signal);
+      continue;
+    }
+    steps[at].code = now;
+    const out = outputAfter(lines, cell.closeLine);   // played since: a click is not made twice
+    shown = out && out.attrs.hash === await hashCell(now) ? told(out.attrs.status !== "error", lines.slice(out.openLine + 1, out.closeLine).join(NL)) : await shownBy(app, f, now, host, signal);
+    if (shown === null) return null;
+    return { ask: [shown, heard, got.last && ANSWER].filter(Boolean).join(NL + NL), heard, last: got.last, back: { steps: gone.length, reply: steps[at].said + now + NL + "```" } };
+  }
+  return null;
+}
+const ANSWER = "Answer in words now.";
+
+/** The turns under way, by note: how each is stopped and, while it waits, how the person says it goes on. */
+const under_way = new Map<string, { stop: AbortController; go?: (a: { said: string; last: boolean } | null) => void }>();
+const ASK = "Ask about this note -- Enter sends, Shift+Enter for a new line";
+const NEXT = "Tab: the next cell. Escape: the answer. Or say what it should know first, then Enter.";
+
+/** A chat cell as its note's turn stands: free, busy, or waiting for the person. */
+function dress(box: HTMLElement): void {
+  const turn = under_way.get(box.dataset.path || ""), input = box.querySelector(".domvec-chat-cell-input") as HTMLTextAreaElement | null, stop = box.querySelector(".domvec-chat-stop") as HTMLElement | null;
+  if (!input || !stop) return;
+  input.disabled = !!turn && !turn.go;
+  input.placeholder = turn?.go ? NEXT : ASK;
+  if (turn && !(window as any).__domvecPlantNoStop) stop.show(); else stop.hide();
+}
+function dressAll(path: string, empty: boolean): void {
+  for (const box of Array.from(document.querySelectorAll(`.domvec-chat-cell[data-path="${CSS.escape(path)}"]`)) as HTMLElement[]) {
+    dress(box);
+    const input = box.querySelector(".domvec-chat-cell-input") as HTMLTextAreaElement | null;
+    if (!input || !empty) continue;
+    input.value = "";
+    if (document.activeElement === document.body && input.offsetParent) input.focus({ preventScroll: true });   // never taken from where the person types
+  }
+}
+
+/** What the person says at the chat cell once a cell has run. Null: stopped. */
+function person(path: string, signal?: AbortSignal): Promise<{ said: string; last: boolean } | null> {
+  const turn = under_way.get(path);
+  if (!turn || signal?.aborted) return Promise.resolve(null);
+  return new Promise((r) => {
+    turn.go = (a) => { turn.go = undefined; dressAll(path, true); r(a); };
+    signal?.addEventListener("abort", () => turn.go?.(null), { once: true });
+    dressAll(path, true);
+  });
+}
+
+/** What a cell showed, as the chat reads it. */
+const told = (ok: boolean, shown: string): string => {
+  const s = shown.trim();
+  return (ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (s ? s.slice(0, SHOWN) + (s.length > SHOWN ? " …" : "") : "nothing");
+};
+
 /** Run the chat's cell where it stands; what it showed, as the chat reads it. Null when it is gone or was stopped. */
 async function shownBy(app: App, f: TFile, code: string, host: ChatCellHost, signal?: AbortSignal): Promise<string | null> {
   const line = await lineOfCell(app, f, code, host);
@@ -147,8 +262,8 @@ async function shownBy(app: App, f: TFile, code: string, host: ChatCellHost, sig
   chatCellStats.cells++;
   const got = await host.run!(f.path, line, code);
   if (signal?.aborted || !got) return null;
-  const shown = String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)).trim();
-  return (got.ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (shown ? shown.slice(0, SHOWN) + (shown.length > SHOWN ? " …" : "") : "nothing");
+  ranClean = !!got.ok && !got.stop;
+  return told(!!got.ok, String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)));
 }
 
 /** The line of the last cell with this code above the chat fence. */
@@ -240,11 +355,9 @@ export function chatCell(
     const out = box.createDiv({ cls: "domvec-chat-cell-out" });
     const input = box.createEl("textarea", { cls: "domvec-chat-cell-input" });
     input.rows = 2;
-    input.placeholder = "Ask about this note -- Enter sends, Shift+Enter for a new line";
-    let busy = false, stopper: AbortController | null = null;
     const stop = box.createEl("button", { cls: "domvec-chat-stop", text: "■ stop" });
-    stop.hide();
-    stop.onclick = () => { stopper?.abort(); };
+    stop.onclick = () => { under_way.get(box.dataset.path!)?.stop.abort(); };
+    dress(box);
 
     // Placed after `input` in DOM order (with CSS `order: -1` so it renders at the top)
     // so `.domvec-chat-cell textarea` queries (`G-422`, `G-436`, `G-442`) always hit `input` first!
@@ -291,13 +404,20 @@ export function chatCell(
       };
     }
     input.addEventListener("keydown", async (e: KeyboardEvent) => {
+      const now = under_way.get(box.dataset.path!);
+      if (now?.go && !e.shiftKey && (e.key === "Tab" || e.key === "Enter" || e.key === "Escape")) {
+        e.preventDefault(); e.stopPropagation();
+        now.go({ said: input.value.trim(), last: e.key === "Escape" });
+        return;
+      }
       if (e.key !== "Enter" || e.shiftKey) return;
       e.preventDefault(); e.stopPropagation();
       const prompt = input.value.trim();
-      if (!prompt || busy) return;
-      busy = true; input.disabled = true; out.setText("");
-      stopper = new AbortController();
-      if (!(window as any).__domvecPlantNoStop) stop.show();
+      if (!prompt || now) return;
+      out.setText("");
+      const stopper = new AbortController();
+      under_way.set(box.dataset.path!, { stop: stopper });
+      dressAll(box.dataset.path!, false); dress(box);
       const f = app.vault.getAbstractFileByPath(ctx.sourcePath) as TFile | null;
       const info = ctx.getSectionInfo(el);
       const text = f ? await app.vault.read(f) : "";
@@ -309,7 +429,7 @@ export function chatCell(
       const effectiveSystem = (sysInput && customSys ? sysInput.value.trim() : customSys) || egoDefault();
       const t0 = performance.now(); let tokens = 0, reply = "";
       const meta: ChatStreamMeta = { session: ctx.sourcePath || "default", pins, history, ...(effectiveSystem ? { system: effectiveSystem } : {}) };
-      if (f) reply = await converse(app, f, info?.lineStart, prompt, context, meta, stream, hostCtx, () => { tokens++; }, stopper.signal);
+      if (f) reply = await converse(app, f, info?.lineStart, prompt, context, meta, stream, hostCtx, () => { tokens++; }, stopper.signal, true).catch((err) => "*the chat did not answer: " + String((err as Error).message || err) + "*");
       else {
         try { reply = await stream(prompt, context, (t) => { tokens++; out.appendText(t); }, stopper.signal, meta); }
         catch (err) { reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; out.setText(reply); }
@@ -329,7 +449,8 @@ export function chatCell(
         ms: Math.round(performance.now() - t0),
         written,
       };
-      busy = false; input.disabled = false; input.value = ""; stop.hide(); stopper = null;
+      under_way.delete(box.dataset.path!);
+      input.value = ""; dress(box); dressAll(box.dataset.path!, true);
     });
   };
 }

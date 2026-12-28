@@ -9483,3 +9483,18 @@ placed is every interface a cell uses by name (browser, chat, model) and what it
 which overrules the sliding of my question:
 
 > no sliding. put activated cells below the cell being edited directly.
+
+#### 324 g (2026-12-28): the research agents again, on their allotted tasks
+
+> consider consulting each of our deepseek and agy acp agents as well for the allotted research tasks
+
+Their questions, put to the user as eight (their choice, my words):
+
+- the five names with an example each stand as grey text in an empty cell, gone at the first key;
+- a call of a known library that has a clear counterpart here (`requests.get(url)`) is changed, listed, with undo; others stay;
+- the chat alone cuts a question into steps, as now (not JEV, not a finished notebook);
+- a step that gives nothing or stops: the chain waits there with the reason in plain words and two or three ways on, JEV's first;
+- the person decides when a chain ends: it waits after each cell, Tab for the next one, Escape for the answer;
+- any cell of the chat that ran clean and was left unchanged may become an example for later cells, by itself;
+- steering both ways: a changed cell or comment has what follows written again from there; a line typed below is read before the next cell;
+- samples for the benchmark come from our own notebooks as they grow; until then small gains are reported as unclear.

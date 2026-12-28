@@ -604,11 +604,12 @@ def _plain(x: Any, most: int = 160) -> str:
     return " ".join(re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:most]
 
 
-def _jev_first(stop: Dict, above: str, code: str) -> Dict:
+def _jev_first(stop: Dict, above: str, code: str, several: bool = True) -> Dict:
     """A stopped line's options with JEV's pick first, and said to be JEV's; the person picks (324 e). As they were where JEV cannot run."""
     from .. import models
     try:
-        ask = "The cell stopped at %s: several things on the page say that. Which one does it mean?" % stop["said"]
+        why = "several things on the page say that" if several else "there is no such thing"
+        ask = "The cell stopped at %s: %s. Which one does it mean?" % (stop["said"], why)
         got = models.run_jev("\n".join(re.findall(r"(?m)^#+ .*$|^#.*$", above)[-3:] + [code]), {"q": {"type": "choice", "instructions": ask, "criteria": stop["options"]}})
         pick = got.value["answers"]["q"]["choice"]
     except Exception:  # noqa: BLE001 - no JEV on this computer: the page's own order
@@ -4309,8 +4310,10 @@ class _Handler(BaseHTTPRequestHandler):
             if body.get("session"):                 # 324 b: a cell the chat opened, written on from its conversation
                 from .. import chat as _chat, chat_cuda as _cc
                 talk, said = _chat.stream_session(str(body["session"])), str(body.get("said") or "")
+                if body.get("back"):                # its comment was changed: the cell itself is written again
+                    talk.back(int(body["back"]["steps"]), said)
                 above = _cc.written_on(talk.sent, said)
-            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said, place)
+            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said, place, body.get("vault_root"))
             try:
                 for step in steps:
                     picks += "choice" in step
@@ -4680,12 +4683,17 @@ class _Handler(BaseHTTPRequestHandler):
             context = [str(c) for c in (body.get("context") or []) if str(c).strip()]
             pins = body.get("pins") if isinstance(body.get("pins"), list) else []
             history = body.get("history") if isinstance(body.get("history"), list) else None
+            if body.get("one_cell") and history is not None:   # a turn's first step: cells that worked here for a like wish
+                from ..cell_writer import worked as _worked
+                context += [c for c in [_worked(body.get("vault_root"), prompt).strip()] if c]
             sys_prompt = str(body.get("system") or "").strip() or None
             # `dry_ms`: the turn without the model -- a token a tick for that
             # long -- so the live check can put two turns in flight with the
             # lock planted away and not take the worker down with them.
             dry_ms = float(body.get("dry_ms") or 0)
             unlocked = bool(body.get("plant_unlocked")) and dry_ms > 0
+            if body.get("back"):                    # 324 g: a cell of this turn was changed; what follows is written again from there
+                sess.back(int(body["back"]["steps"]), str(body["back"]["reply"]))
             msgs, sess_meta = sess.prepare(prompt, context=context, pins=pins, history=history, system_prompt=sys_prompt)
             text = msgs[-1]["content"]
             self.send_response(200)
@@ -5219,11 +5227,15 @@ class _Handler(BaseHTTPRequestHandler):
             if why:   # said in place of a search for the words of the error (324 d: a stopped cell in plain words)
                 at = re.search(r"(?m)^(?:line|-+>) ?(\d+):? ?(.*)$", reply["error"])
                 reply = dict(reply, error="\n".join((["line %s: %s" % (at[1], at[2].strip()[:120])] if at else []) + [why, "open: %tb", gone[0].strip()]))
-            if isinstance(reply, dict) and reply.get("error") and place and "Interrupt" not in reply["error"]:
+            # a chat's cell that showed nothing stops too, if it asked for what is not there (324 g); its picks are JEV's first
+            chat, error = bool(body.get("chat")), str(reply.get("error") or "") if isinstance(reply, dict) else ""
+            if isinstance(reply, dict) and place and "Interrupt" not in error and (
+                    error or chat and not str(reply.get("stdout") or "").strip() and str(reply.get("value")) in ("None", "[]", "{}", "''")):
                 from ..cell_writer import Kernel as _At
-                stop = _At(self.kernel_pool, note, place).stopped(code, reply["error"])
+                stop = _At(self.kernel_pool, note, place).stopped(code, error)
                 if stop and stop["options"]:
-                    reply = dict(reply, stop=_jev_first(stop, md, code) if stop.pop("ask", None) else stop)
+                    several = bool(stop.pop("ask", None))
+                    reply = dict(reply, stop=_jev_first(stop, md, code, several) if several or chat else stop)
             # The rollout (256.3): the cells of other notebooks this code called.
             try:
                 if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \

@@ -89,5 +89,35 @@ def test_a_name_no_cell_has_made_yet_is_not_turned_into_a_function(world):
     assert s.snap("len(page.find_all('a'))", names, mean)[1] == []
 
 
+class _Notes:
+    def pages(self, contains=""):
+        return [p for p in ("research/Journals and Publications.md",) if contains.lower() in p.lower()]
+
+
+HERE = {"soup": 1, "ego": _Notes(), "model": 1}
+
+
+@pytest.mark.parametrize("cell, mended", [
+    ('import requests\nfrom bs4 import BeautifulSoup\n\nurl = "https://doaj.org/"\nresponse = requests.get(url)\nresponse.raise_for_status()\npage = BeautifulSoup(response.text, "html.parser")\npage',
+     '\nurl = "https://doaj.org/"\npage = soup(url)\npage'),
+    ('import json\nwith open("Journals and Publications.ipynb") as f:\n    journals = json.load(f)\njournals.index', 'journals = ego.open("Journals and Publications")\njournals.index'),
+])
+def test_a_known_library_gives_way_where_one_call_here_does_the_same(cell, mended):
+    got, changes = s.snap(cell, HERE, mean, (s.ours,))
+    assert (got, len(changes)) == (mended, 1) and changes[0]["was"] == cell  # one change, undone by itself
+    assert s.snap(cell, {}, mean, (s.ours,)) == (cell, [])  # planted: without the names here nothing takes its place
+
+
+@pytest.mark.parametrize("cell", ['import requests\nr = requests.get("https://api.example/v1")\nr.json()', 'r = requests.post("https://a.example")\nr.text',
+                                  'with open("notes.txt") as f:\n    text = f.read()', 'with open("Unknown.ipynb") as f:\n    x = json.load(f)'])
+def test_a_known_library_stays_where_nothing_here_does_the_same(cell):
+    assert s.snap(cell, HERE, mean, (s.ours,)) == (cell, [])
+
+
+def test_a_model_used_by_its_name_is_loaded_first():
+    assert s.snap('jev.decide("a", ["b", "c"])', HERE, mean, (s.imports,))[0] == 'jev = model.load("jev")\njev.decide("a", ["b", "c"])'
+    assert s.snap('jev.decide("a", ["b", "c"])', {**HERE, "jev": 1}, mean, (s.imports,))[1] == []
+
+
 def test_every_saved_kind_of_slip_has_a_snap():
-    assert {w for w, *_ in SLIPS} == {x.__name__ for x in s.SNAPS}
+    assert {w for w, *_ in SLIPS} | {"ours"} == {x.__name__ for x in s.SNAPS}

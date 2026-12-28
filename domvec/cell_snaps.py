@@ -97,15 +97,57 @@ def form(cell, names, mean) -> Optional[Edit]:
     return (0, len(cell), good[1], good[0]) if good else None
 
 
+def ours(cell, names, mean) -> Optional[Edit]:
+    """A page or a notebook read by a library the writer knows, where one call here does the same (324 g: "changed, listed, with
+    undo", clear cases alone): BeautifulSoup(requests.get(link).text) is soup(link), and json.load of a notebook's file is ego.open."""
+    if "soup" not in names or "ego" not in names:
+        return None
+    tree, edits, read = _tree(cell), [], {}
+    fetched = lambda n: _code(cell, n.args[0]) if _is(n, "get") and getattr(n.func.value, "id", "") in ("requests", "httpx") and len(n.args) == 1 and all(k.arg in ("headers", "timeout") for k in n.keywords) else None
+    for st in tree.body:
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and fetched(st.value):
+            read[st.targets[0].id] = (st, fetched(st.value))
+        if isinstance(st, ast.With) and len(st.items) == 1 and len(st.body) == 1 and isinstance(st.body[0], ast.Assign):
+            call = st.items[0].context_expr
+            file = call.args[0].value if getattr(getattr(call, "func", None), "id", "") == "open" and call.args and isinstance(call.args[0], ast.Constant) else ""
+            title = re.sub(r"\.(ipynb|md)$", "", str(file)).rsplit("/", 1)[-1]
+            if title != str(file).rsplit("/", 1)[-1] and (_is(st.body[0].value, "load", "read")) and any(p.rsplit("/", 1)[-1][:-3].lower() == title.lower() for p in names["ego"].pages(title)):
+                edits.append((*_span(cell, st), "%s = ego.open(%s)" % (_code(cell, st.body[0].targets[0]), h._quote(title)), "open"))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == "BeautifulSoup" and n.args and isinstance(n.args[0], ast.Attribute) and n.args[0].attr in ("text", "content"):
+            of = n.args[0].value
+            link = fetched(of) or read.get(getattr(of, "id", ""), (None, None))[1]
+            if link:
+                edits.append((*_span(cell, n), "soup(%s)" % link, "requests.get"))
+    if not edits:
+        return None
+    used = lambda text, name: sum(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) for n in ast.walk(_tree(text) or ast.parse("")))
+    new, said = cell, edits[0][3]
+    for a, b, code, _ in sorted(edits, reverse=True):
+        new = new[:a] + code + new[b:]
+    for name, (st, _) in read.items():  # what only fed the calls that are gone goes too
+        checks = re.compile(r"(?m)^%s\.raise_for_status\(\)\n?" % name)
+        if used(checks.sub("", new), name) == 0:
+            new = checks.sub("", new).replace(_code(cell, st) + "\n", "", 1)
+    for line in [l for l in new.split("\n") if re.match(r"(import (requests|httpx|json|bs4)|from bs4 import BeautifulSoup)\s*$", l)]:
+        if not used(new, line.split()[-1]):
+            new = new.replace(line + "\n", "", 1)
+    return 0, len(cell), new, "%s here" % {"open": "ego.open reads a notebook", "requests.get": "soup reads a page"}[said]
+
+
+#: What a cell calls by its bare name, and how it is loaded.
+_MODELS = {"jev": 'jev = model.load("jev")', "chat": 'chat = model.load("chat")'}
+
+
 def imports(cell, names, mean) -> Optional[Edit]:
-    """A name every notebook knows, used without its import."""
+    """A name every notebook knows, used without its import; a model, without being loaded."""
     from .code_intel import _AUTO_IMPORTS
     tree = _tree(cell)
-    known = {n.strip(): line for n, line, _ in _AUTO_IMPORTS}
+    known = {**{n.strip(): line for n, line, _ in _AUTO_IMPORTS}, **(_MODELS if "model" in names else {})}
     given = set(names) | set(dir(builtins)) | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
     given |= {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     lost = next((n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in known and n.id not in given), None)
-    return (0, 0, known[lost] + "\n", "%s was not imported" % lost) if lost else None
+    return (0, 0, known[lost] + "\n", "%s was not %s" % (lost, "loaded" if lost in _MODELS else "imported")) if lost else None
 
 
 #: What a cell that gives one of the five names away most likely made.
@@ -362,7 +404,7 @@ def show(cell, names, mean) -> Optional[Edit]:
 
 #: The snaps that need the cell alone, for a note whose kernel has not started.
 ALONE = (form, kept, case, show)
-SNAPS = (form, imports, kept, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
+SNAPS = (form, ours, imports, kept, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
 
 _EMBED: List[Any] = [None]
 

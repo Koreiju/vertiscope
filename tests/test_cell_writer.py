@@ -26,6 +26,9 @@ class Typist:
     def detokenize(self, tokens):
         return b"".join(tokens)
 
+    def token_eos(self):
+        return b""
+
     def create_completion(self, text, logit_bias=None, **_):
         self.saw.append(text)
         self.barred = getattr(self, "barred", []) + [bool(logit_bias)]
@@ -94,6 +97,17 @@ def test_a_stopped_cell_says_what_is_there(world):
     assert list(w.stopped({}, "where = 3\nwheer", "----> 2 wheer\n\nNameError: name 'wheer' is not defined")["options"]) == ["where"]   # made in the cell itself
     assert w.stopped(names, "1 / 0", "----> 1 1 / 0\n\nZeroDivisionError: division by zero") is None        # nothing was asked for
     assert w.stopped(names, cell, "line 1: x = 1\nKeyError: 'x'") is None                                 # another line's miss is not this one's
+    assert w.stopped(names, cell, "") == got                                                              # it showed nothing: the same pick
+    assert w.stopped(names, 'seen = [row["Country"] for row in table.rows]', "") is None                  # everything it asked for is there
+
+
+def test_a_cell_that_worked_is_written_from(tmp_path):
+    (tmp_path / "domvec").mkdir()
+    cells = ["# the journals of each publisher, sorted\nsorted(venues)", "# search the web for new journals\nworld.web('new journals')", "# the largest number\nmax(seats)"]
+    (tmp_path / "domvec" / "ego.md").write_text("# ego\n\n```python\n# search journals publisher\nnot_kept\n```\n\n%s\n\nWords.\n\n%s\n" % (w.WORKED, "\n\n".join("```python\n%s\n```" % c for c in cells)), encoding="utf-8")
+    assert w.worked(str(tmp_path), "search for journals about maps") == "```python\n%s\n```\n\n" % cells[1]       # one shared word is not enough
+    assert w.worked(str(tmp_path), "search the journals of the publisher").count("```python") == 2
+    assert w.worked(str(tmp_path), "open the page") == w.worked(None, "journals") == w.worked(str(tmp_path / "none"), "search journals") == ""
 
 
 def test_a_played_trace_stops_where_its_number_is_gone(world):
@@ -107,6 +121,13 @@ def test_a_played_trace_stops_where_its_number_is_gone(world):
     assert got["said"] == '"Add to cart", 9' and list(got["options"]) == ['"Add to cart", %d' % n for n in range(1, 6)] and got["ask"]
     site.click("Add to cart", 2)
     assert len(world.did) == 1
+
+
+def test_a_wish_answered_by_a_closed_cell_is_held_to_code(world):
+    cell = "# a function twice(n) that doubles a number"
+    got, _, typist = go(world, "scholar", cell, ["", "def twice(n):\n", "    return n + n"], [])
+    assert got["written"] == cell + "\ndef twice(n):\n    return n + n"   # planted: before, the cell stayed empty
+    assert typist.barred == [False, True, False]
 
 
 def test_the_facts_name_what_is_open_and_where_the_comments_words_stand(world):

@@ -67,6 +67,20 @@ def test_stream_session_rehydrates_from_note_markdown_when_cold_and_clears_on_wi
     assert [m["role"] for m in msgs_after_clear] == ["system", "user"]
 
 
+def test_a_changed_cell_takes_the_talk_back_to_it():
+    sess = chat.StreamSession("test/back.md")
+    for ask, reply in (("Which are open?", "```python\nfound\n```"), ("The cell showed: a", "```python\na\n```"), ("The cell showed: b", "The answer")):
+        _, meta = sess.prepare(ask)
+        sess.commit(meta, reply)
+    sess.back(2, "```python\nfound[:3]\n```")
+    assert [t["assistant"] for t in sess.turns] == ["```python\nfound[:3]\n```"]
+    assert [m["content"] for m in sess.sent[1:]] == ["Which are open?"]        # the writer goes on from the question as it was read
+    msgs, _ = sess.prepare("The cell showed: c")
+    assert "The cell showed: b" not in str(msgs) and "found[:3]" in str(msgs)
+    sess.back(0, "changed")                                                    # the last cell: nothing after it
+    assert [t["assistant"] for t in sess.turns] == ["changed"]
+
+
 def test_planted_chat_oneshot_drops_history_and_resends_pins():
     """Non-vacuity check: `PLANT_CHAT_ONESHOT` reproduces the old stateless bug."""
     sess = chat.StreamSession("test/planted_oneshot.md")

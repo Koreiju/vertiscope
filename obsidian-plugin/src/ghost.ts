@@ -3,6 +3,7 @@
  * goes on, by the small code model, and the likeliest name's siblings under it, as the reader drew them (`country.peru`, below
  * it `.romania`, `.botswana`). Tab takes the name, Tab again the rest of the line, a third Tab has the cell written on; the
  * up and down keys go through the siblings; Escape puts it away, typing on narrows it. No grey text in a comment, nor inside a line.
+ * An empty cell shows the five names it may start from (324 g), the same the writer reads, gone at the first key.
  *
  * In trie terms: the names are the open page's own (its columns, headings, fields, links), read by the note's kernel
  * from the same list the model's hooks choose from (`cell_hooks.offers`, by way of `/code_intel` op `offers`).
@@ -14,8 +15,14 @@ import type { FenceCursorContext } from "./fencecode";
 
 interface Offer { trigger: string; start: number; typed: string; hint: string; options: Record<string, string> }
 /** `from`: where the name being typed begins; `at`: the cursor. No names: the hint alone is shown. `rest`: how the line goes on
- *  after the first name. `cell`: the line is done, and Tab would have the cell written on. */
-export interface Ghost { from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean; rest?: string; cell?: boolean }
+ *  after the first name. `cell`: the line is done, and Tab would have the cell written on.
+ *  `starts`: the cell is empty. */
+export interface Ghost { from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean; rest?: string; cell?: boolean; starts?: boolean }
+
+/** What an empty cell may start from: the names of `ego_prompt.md`, which the writer reads, one call each. */
+export const STARTS = [["world.web(\"words\")", "search the web"], ["soup(\"https://…\")", "read a page"], ["web.browser(\"https://…\")", "open a browser"],
+  ["ego.open(\"Title\")", "open a notebook"], ["model.load(\"chat\")", "ask a small model"], ["# in plain words", "have it written"]] as const;
+const startsText = STARTS.map(([call, does]) => call.padEnd(26) + does).join("\n");
 
 const setGhost = StateEffect.define<Ghost | null>();
 const LATE = 250; // ms a list waits for the model to say which of it, and how the line goes on
@@ -46,6 +53,7 @@ const field = StateField.define<Ghost | null>({
     for (const e of tr.effects) if (e.is(setGhost)) return e.value;
     if (!g) return null;
     const head = tr.state.selection.main.head;
+    if (g.starts) return tr.docChanged || head !== g.at ? null : g;
     if (!tr.docChanged) return tr.selection && head !== g.at ? null : g;
     // Typed on: the same offer, narrowed where it stands, so the grey text does not blink at every letter.
     let on = head > g.at;
@@ -57,6 +65,7 @@ const field = StateField.define<Ghost | null>({
   },
   provide: (f) => EditorView.decorations.from(f, (g): DecorationSet => {
     if (!g) return Decoration.none;
+    if (g.starts) return Decoration.set(Decoration.widget({ widget: new Grey(startsText, "domvec-ghost-more"), side: 1 }).range(g.at));
     const rest = (g.names[0] || "").slice(g.typed.length), out: Range<Decoration>[] = [];
     if (rest || g.rest || g.cell) out.push(Decoration.widget({ widget: new Grey(g.cell ? "  \u21e5 write the cell" : clip(rest, 48) + clip(g.rest || "", 90), g.cell || g.rest !== undefined ? "domvec-ghost domvec-ghost-line" : "domvec-ghost"), side: 1 }).range(g.at));
     const more = g.names.slice(1, 5).map((n) => (g.dot ? "." : "") + clip(n, 28));
@@ -118,7 +127,22 @@ export function ghostExtension(ask: (view: EditorView, fc: FenceCursorContext) =
   const keys = Prec.highest(EditorView.domEventHandlers({   // ahead of every keymap: the note's own takes the arrows
     keydown: (e, view) => (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && turnGhost(view, e.key === "ArrowDown" ? 1 : -1),
   }));
+  // An empty cell the cursor stands in, by a key or a click. The line is looked at first: a fence is searched for only on a blank one.
+  const empty = (view: EditorView) => {
+    const s = view.state, head = s.selection.main.head;
+    if (!s.selection.main.empty || s.doc.lineAt(head).text.trim() || !view.hasFocus || (window as any).__domvecPlantNoNear) return false;
+    const fc = fenceAt(s, head);
+    return !!fc?.isPython && fc.closed && !fc.fence.body.trim();
+  };
   return [field, keys, EditorView.updateListener.of((u: ViewUpdate) => {
+    if ((u.selectionSet || u.docChanged || u.focusChanged) && !ghostAt(u.state) && empty(u.view)) {
+      const view = u.view, at = u.state.selection.main.head;
+      window.clearTimeout(waiting.get(view));
+      waiting.set(view, window.setTimeout(() => {
+        if (view.state.selection.main.head === at && !ghostAt(view.state) && empty(view)) view.dispatch({ effects: setGhost.of({ from: at, at, typed: "", names: [], hint: "", dot: false, starts: true }) });
+      }, PAUSE));
+      return;
+    }
     // Only the reader's own typing asks: not a note that loads, a cell that writes its result, or a taken name.
     const typed = u.transactions.some((t) => t.docChanged && (t.isUserEvent("input") || t.isUserEvent("delete")) && !t.isUserEvent("input.complete"));
     if (!u.docChanged || !typed && !u.view.hasFocus || u.transactions.some((t) => t.isUserEvent("input.complete"))) return;

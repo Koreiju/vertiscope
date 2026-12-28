@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
+from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 
 from . import cell_hooks as hooks
@@ -27,7 +29,7 @@ MOST = 6  # choices in one cell
 FEW = 6  # options in one choice
 SHOWN = 600  # characters of each output that the writer reads
 #: Where a choice is made: only at a name that is not there; also at a quote or a bracket; also after a dot.
-WHERE = ("misses", "arguments", "everywhere")
+WHERE = ("none", "misses", "arguments", "everywhere")
 LEAVE = "none of these: the writer goes on by itself"
 TYPED = "what the writer typed"
 
@@ -55,6 +57,8 @@ def _places(cell: str, after: int, dots: bool):
 @hooks.still
 def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[Dict[str, Any]]:
     """The first choice at or after `after`: {start, end, said, what, options: {code: a few words}, near}, or None."""
+    if where == "none":  # the writer alone, for measuring
+        return None
     miss = hooks.hook(cell, names, after)
     for at in _places(cell, after, where == "everywhere") if where != "misses" else ():
         if miss and miss.start < at:
@@ -82,7 +86,11 @@ def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[D
 @hooks.still
 def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, Any]]:
     """Where a cell that failed asked for something that is not there, and the few that are: {line, said, options: {code: a few
-    words}}, nearest first. None when the error is about something else."""
+    words}}, nearest first. None when the error is about something else. No error: the cell showed nothing, and the first word
+    in it that is not there is why."""
+    if not error:
+        miss = hooks.hook(cell, names)
+        error = miss and "line %d: \nLookupError: " % (cell.count("\n", 0, miss.start) + 1) or ""
     at = re.search(r"(?m)^(?:line|-+>) ?(\d+)", error)
     if not at or int(at[1]) > cell.count("\n") + 1:
         return None
@@ -143,8 +151,33 @@ def notebook(md: str, facts: str = "", most: int = 6000) -> str:
     return (out if len(out) <= most else out[-most:].split("\n", 1)[-1]) + "```python\n"
 
 
+def ego() -> str:
+    """What a notebook starts from (`ego.md`, shared with the chat): the five names and a cell for each. Without it the writer
+    of a new note reaches for the libraries it knows: requests, transformers, open('x.ipynb') (324, 2026-12-28)."""
+    from . import tool_cells
+    # shortcut: the text as shipped; the vault's own ego.md, once a reader has changed it and the writer should follow
+    return "# ego\n\nFive names" + tool_cells.DEFAULT_EGO_SYSTEM_PROMPT.partition("Five names")[2] + "\n\n"
+
+
+WORKED = "## Cells that worked"
+
+
+def worked(vault: Optional[str], wish: str, most: int = 2) -> str:
+    """The cells kept in the vault's ego.md, a chat's that ran clean and were left as they were (324 g), whose comments share the
+    most words with `wish`, two at least; the nearest last, where a small model looks first. A rare word counts for more."""
+    try:
+        kept = (Path(vault) / "domvec" / "ego.md").read_text(encoding="utf-8").replace("\r\n", "\n").partition("\n%s\n" % WORKED)[2] if vault else ""
+    except OSError:
+        return ""
+    words = lambda s: set(re.findall(r"\w{4,}", s.lower()))
+    cells = [(c, words(comment(c))) for c in re.findall(r"(?ms)^```python\n(.*?)\n```", kept.partition("\n## ")[0])]
+    often = Counter(w for _, said in cells for w in said)
+    near = sorted((sum(1 / often[w] for w in said & words(wish)), i) for i, (_, said) in enumerate(cells) if len(said & words(wish)) > 1)
+    return "".join("```python\n%s\n```\n\n" % cells[i][0] for _, i in near[-most:])
+
+
 def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None,
-            place: Optional[dict] = None) -> Iterator[Dict[str, Any]]:
+            place: Optional[dict] = None, vault: Optional[str] = None) -> Iterator[Dict[str, Any]]:
     """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
     chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
     from . import chat, chat_cuda, models
@@ -154,7 +187,7 @@ def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said:
     with chat.GEN_LOCK, chat_cuda.typing() as writer, models.JEV_LOCK:
         jev = models._jev_llm()
         if said is None:
-            yield from write(writer, jev, notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
+            yield from write(writer, jev, ego() + worked(vault, comment(cell)) + notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
         else:  # a cell with no comment of its own: the chat's last words are its wish
             wish = next((" ".join(l.split()) for l in reversed(said.split("\n")) if l.strip() and "```" not in l), "")
             yield from write(writer, jev, above, cell, side, where, choose=lambda before, at: pick(
@@ -267,8 +300,9 @@ def ended(reply: str) -> bool:
 
 
 def _marks(writer) -> Dict[int, float]:
-    """The writer's own pieces that begin a comment, barred."""
-    return {t: -100.0 for s in (b"#", b"##", b"###", b"####", b" #", b" ##", b"\n#") for t in writer.tokenize(s, add_bos=False) if b"#" in writer.detokenize([t])}
+    """The writer's own pieces that begin a comment or close the cell, barred."""
+    return {**{t: -100.0 for s in (b"#", b"##", b"###", b"####", b" #", b" ##", b"\n#", b"`", b"``", b"```", b"\n```") for t in writer.tokenize(s, add_bos=False) if set(b"#`") & set(writer.detokenize([t]))},
+            writer.token_eos(): -100.0}
 
 
 def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", lines: int = LINES, choose=None) -> Iterator[Dict[str, Any]]:
@@ -296,6 +330,9 @@ def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", l
             if chosen < MOST and re.search(r"\W", text) and (at := side.look(cell, after, where)):
                 break
             yield {"cell": cell}
+        if ended and barred is None and begun and not coded():  # a wish answered by nothing: the cell stays open until code has begun
+            cell, barred, ended = cell[:begun], _marks(writer), False
+            continue
         if at is None and chosen < MOST:
             at = side.look(cell.rstrip("\n") + "\n", after, where)  # a name that ended the cell
         if at:

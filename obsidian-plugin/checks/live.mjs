@@ -13435,6 +13435,71 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CHAIN",
+      asks: "a chat waits after each cell it writes (PLUGIN_GOAL 324 g: 'Tab for the next one, Escape for the answer'; 'change any cell or its comment and what follows is written again from there; or type a line below, which it reads before its next cell'): the chat's words are scripted, its cells are written by the models and run; Tab gives the next cell, a changed first cell takes the second away and is what the next is written from, a line typed in the chat cell stands in the note as the person's, Escape ends the turn in words; in a tab and on a 2D card; planted (__domvecPlantChatNoWait): it goes on by itself",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [];
+          const pl = app.plugins.getPlugin("domvec-bridge"), base = pl.settings.sidecar.replace(/[/]+$/, ""), S = window.__domvecChatCell;
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const ego = app.vault.getAbstractFileByPath("domvec/ego.md"), was = await app.vault.read(ego);
+          const make = async (n) => { const p = "domvec-checks/chain " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# c", "", F + "chat", F, ""].join(NL)); };
+          const words = (s) => { window.__domvecChatDryMs = 80; window.__domvecChatDryText = s; }, cell = (s) => words(s + NL + NL + F + "python" + NL);
+          const look = async (view, path) => {
+            const ed = view.editor, got = {}, input = () => [...view.containerEl.querySelectorAll(".domvec-chat-cell-input")].find((t) => t.offsetParent !== null);
+            const cells = () => ed.getValue().split(F + "python" + NL).slice(1).map((x) => x.split(NL + F)[0]);
+            const key = (k, said) => { const i = input(); i.focus(); if (said) i.value = said; i.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); };
+            const waits = async () => { for (let i = 0; i < 150; i++) { await sleep(200); const x = input(); if (x && !x.disabled && x.placeholder.startsWith("Tab:")) return true; if (!x?.disabled && i > 3) return false; } return false; };
+            const t0 = S.turns;
+            cell("squares, a list of the squares of 1 to 4"); key("Enter", "Add up some squares");
+            got.waits = await waits(); await sleep(1500);
+            got.first = cells(); got.ended = S.turns - t0;
+            if (!got.waits) { for (let i = 0; i < 150 && S.turns === t0; i++) await sleep(200); got.by_itself = cells().length; return got; }
+            got.focus = document.activeElement === input();
+            cell("the sum of squares"); key("Tab");
+            await waits(); got.second = cells();
+            // the first cell is changed by hand: the second goes, the changed one runs, the next is written from it
+            const ls = ed.getValue().split(NL), o = ls.indexOf(F + "python"), z = ls.findIndex((l, i) => i > o && l === F);
+            ed.replaceRange("squares = [100, 200]" + NL + "squares" + NL, { line: o + 1, ch: 0 }, { line: z, ch: 0 });
+            cell("the largest of squares"); key("Enter", "Give me the largest instead");
+            await sleep(600); got.taken = !cells().includes(got.second[1]);
+            await waits(); got.changed = cells(); const text = ed.getValue();
+            got.heard = text.includes("> **You** Give me the largest instead");
+            got.replayed = text.includes("[100, 200]" + NL) && !text.includes("[1, 4, 9, 16]");
+            got.shows = text.split("> **You** Give me")[1]?.includes("200");
+            got.talk = (await (await fetch(base + "/chat_stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: path, inspect: true }) })).json()).turns;
+            words("The largest is 200."); key("Escape");
+            for (let i = 0; i < 50 && S.turns === t0; i++) await sleep(200);
+            await sleep(500); got.answer = ed.getValue().trimEnd().endsWith("The largest is 200." + NL + NL + F + "chat" + NL + F); got.after = cells().length;
+            got.free = !input().disabled && input().placeholder.startsWith("Ask");
+            const kept = (await app.vault.read(ego)).split("## Cells that worked")[1] || ""; got.kept = got.changed[1] && kept.includes(got.changed[1].trim()); got.not_kept = !kept.includes("squares = [100");
+            return got;
+          };
+          try {
+            window.__domvecPlantChatNoWait = ${planted}; window.__domvecCheckKeeps = !${planted};
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view, f.path);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path), g.path);
+            return out;
+          } finally {
+            window.__domvecCheckKeeps = false; if (await app.vault.read(ego) !== was) await app.vault.modify(ego, was);
+            window.__domvecPlantChatNoWait = false; window.__domvecChatDryMs = 0; window.__domvecChatDryText = "";
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { await pl.sidecar.restartKernel(q).catch(() => 0); const x = app.vault.getAbstractFileByPath(q); if (x) await app.vault.delete(x).catch(() => 0); }
+          }
+        })()`, { timeout: 240000 });
+        const [clean, planted] = await arms(arm);
+        const good = (g) => !!g && g.waits && g.focus && g.first.length === 1 && g.ended === 0 && g.second.length === 2 && g.taken && g.changed.length === 2 && g.changed[0].startsWith("squares = [100") && g.heard && g.replayed && g.shows && g.talk === 2 && g.kept && g.not_kept && g.answer && g.after === 2 && g.free;
+        const ok = !!clean && good(clean.tab) && good(clean.card);
+        return { pass: ok && !!planted && [planted.tab, planted.card].every((g) => g && !g.waits), evidence: { clean, planted } };
+      },
+    },
+    {
       id: "STOPPED",
       asks: "a stopped cell gives a pick from what exists (PLUGIN_GOAL 324 d: 'plain words, then a pick'): a cell that asks a table for a column it has not stops, and the columns it has stand in grey right under that line; one press puts it in the code and the cell plays again with its answer; a name misspelt is picked with Tab; on a tab and on a 2D card; planted (__domvecPlantNoStopPick) the traceback stands alone",
       async run() {
@@ -24914,6 +24979,8 @@ export function makeChecks(env) {
               await over("rows = page.table.country."); await until(() => grey()); await sleep(100); out.dot = [grey(), more()];
               key("ArrowDown"); await sleep(120); out.down = [grey(), more()]; key("Tab"); await sleep(120); out.taken = text();
               await over("# the seats of"); await until(() => grey()); out.wish = grey();
+              view.editor.setSelection({ line, ch: 0 }, { line, ch: text().length }); document.execCommand("delete"); await until(() => more()); out.starts = more().split(NL); out.starts_moved = was !== tops();
+              window.__domvecShot = "starts ${surface}"; await sleep(1000); await type("x"); out.starts_gone = more();
             }
           } catch (e) { out.error = String(e && e.stack || e).slice(0, 300); } finally {
             window.__domvecPlantNoNear = false; window.__domvecPlantNoPlayOnClose = false; window.__domvecShot = null;
@@ -24927,7 +24994,7 @@ export function makeChecks(env) {
         for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
         const ok = (s) => { const c = ev[s].clean, p = ev[s].planted, whole = 'romania = page.table.where(Country="Romania")';
           return !c.error && ("romania =" + c.line) === whole && !c.moved && c.sideways[1] <= c.sideways[0] && c.tab1[0] === "romania = page" && c.tab1[1] && c.tab2[0] === whole && /write the cell/.test(c.tab2[1]) && !c.after_escape
-            && c.dot[0] !== c.down[0] && c.taken === "rows = page.table.country." + c.down[0] && /write the cell/.test(c.wish) && !p.error && !p.line; };
+            && c.dot[0] !== c.down[0] && c.taken === "rows = page.table.country." + c.down[0] && /write the cell/.test(c.wish) && c.starts?.length === 6 && /^world.web/.test(c.starts[0]) && !c.starts_moved && !c.starts_gone && !p.error && !p.line; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
       },
     },

@@ -70,7 +70,7 @@ export class Sidecar {
 
   async chatStream(prompt: string, context: string[], onToken: (t: string) => void, signal?: AbortSignal,
                    opts?: { session?: string; pins?: { cid: string; url: string; title?: string; markdown: string }[];
-                            history?: { user: string; assistant: string }[]; system?: string; reset?: boolean; oneCell?: boolean | "open" }): Promise<string> {
+                            history?: { user: string; assistant: string }[]; system?: string; reset?: boolean; oneCell?: boolean | "open"; back?: { steps: number; reply?: string } }): Promise<string> {
     const base = this.base().trim().replace(/\/+$/, "");
     // Grounded (2026-12-12, "chat responses are incorrect/inaccurate"): the question is
     // searched in the store first and the top chunks go in as context, so a small model
@@ -96,6 +96,8 @@ export class Sidecar {
         ...(opts?.history !== undefined ? { history: opts.history } : {}),
         ...(opts?.system ? { system: opts.system } : {}),
         ...(opts?.oneCell ? { one_cell: opts.oneCell } : {}),
+        ...(opts?.back ? { back: opts.back } : {}),
+        ...(this.vaultRoot ? { vault_root: this.vaultRoot } : {}),
         ...(opts?.reset ? { reset: true } : {}),
         ...((window as any).__domvecChatDryMs ? { dry_ms: (window as any).__domvecChatDryMs } : {}),
         ...((window as any).__domvecChatDryText ? { dry_text: (window as any).__domvecChatDryText } : {}),
@@ -950,8 +952,8 @@ export class Sidecar {
   }
 
   /** 324, 2: the steps of a cell being written, one JSON line each, handed on in order. */
-  async writeCell(note: string, above: string, cell: string, on: (step: any) => Promise<void>, signal: AbortSignal, talk?: { session: string; said: string }): Promise<void> {
-    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, ...talk }), signal });
+  async writeCell(note: string, above: string, cell: string, on: (step: any) => Promise<void>, signal: AbortSignal, talk?: { session: string; said: string; back?: { steps: number } }): Promise<void> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, ...(this.vaultRoot ? { vault_root: this.vaultRoot } : {}), ...talk }), signal });
     if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || `cell_write ${r.status}`);
     const rd = r.body.getReader(), dec = new TextDecoder();
     for (let rest = ""; ;) {
@@ -1008,7 +1010,7 @@ export class Sidecar {
   vaultRoot = "";
 
   async runCell(note: string, code: string,
-                lang = "python", refs: string[] = [], line = -1, sample?: number, markdown = "", maps = ""): Promise<KernelReply | null> {
+                lang = "python", refs: string[] = [], line = -1, sample?: number, markdown = "", maps = "", chat = false): Promise<KernelReply | null> {
     const base = this.base().trim().replace(/\/+$/, "");
     if (!base) return null;
     // 253: while a cell runs, its asks are carried out live (main.ts liveAskLoop polls only then).
@@ -1019,7 +1021,7 @@ export class Sidecar {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note, code, lang, refs, line, ...(sample === undefined ? {} : { sample }),
                                ...(this.vaultRoot ? { vault_root: this.vaultRoot } : {}),
-                               ...(markdown ? { markdown } : {}), ...(maps ? { maps } : {}) }),
+                               ...(markdown ? { markdown } : {}), ...(maps ? { maps } : {}), ...(chat ? { chat } : {}) }),
       });
       return (await res.json()) as KernelReply;
     } catch {
