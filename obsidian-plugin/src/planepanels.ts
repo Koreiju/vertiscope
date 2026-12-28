@@ -35,7 +35,7 @@ import { edgeResizable } from "./edgeresize";
 import { COCKPIT_PATH } from "./cockpit";
 import { EgoCanvas } from "./egocanvas";
 import { classifyCellHeading, migrateDeprecatedSlateText, normVaultPath, parseInternalMdLinks, pruneMissingEgoCellLinks, removeEgoCellLink, titleOfNote, upsertEgoCellLink } from "./egolinks";
-import { extractNotePyDefsRefs } from "./fencecode";
+import { callsNote } from "./fencecode";
 
 export interface PlaneHost {
   /** The plane over the 3D view, when a graph is open. */
@@ -1363,28 +1363,13 @@ export class PlaneDesk {
           if (la.has(open[j].path) || rel(open[j].path).has(open[i].path)) pairs.push([open[i].path, open[j].path]);
         }
       }
-      // Cross-notebook direct Python variable dependencies (`G-451`, PLUGIN_GOAL 201 d):
-      // if open panel A defines top-level variable `v` and open panel B reads `v`
-      // without defining it locally, draw a visible link between A and B.
+      // A notebook that calls another by its title, or reads a tool card's name, is linked to it (324 e; G-516).
       if (!(window as any).__domvecPlantNoCrossVarLinks) {
-        const pyByPath = new Map<string, { defs: Set<string>; refs: Set<string> }>();
-        for (const item of open) {
-          if (item.path === COCKPIT_PATH) continue;
-          const vw = this.viewOf(item.path);
-          const txt = vw?.editor ? vw.editor.getValue() : "";
-          if (txt) pyByPath.set(item.path, extractNotePyDefsRefs(txt, !(window as any).__domvecPlantNoToolLinks));
-        }
-        for (let i = 0; i < open.length; i++) {
-          const a = open[i].path, pa = pyByPath.get(a);
-          if (!pa) continue;
-          for (let j = i + 1; j < open.length; j++) {
-            const b = open[j].path, pb = pyByPath.get(b);
-            if (!pb) continue;
-            const ab = [...pa.defs].some((d) => pb.refs.has(d)) || [...pb.defs].some((d) => pa.refs.has(d));
-            if (ab && !pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) {
-              pairs.push([a, b]);
-            }
-          }
+        const texts = new Map(open.filter((p) => p.path !== COCKPIT_PATH).map((p) => [p.path, this.viewOf(p.path)?.editor?.getValue() || ""]));
+        const tools = !(window as any).__domvecPlantNoToolLinks;
+        for (const [a, ta] of texts) for (const [b, tb] of texts) {
+          if (a === b || !ta || !tb || !callsNote(ta, b, tb, tools)) continue;
+          if (!pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) pairs.push([a, b]);
         }
       }
     }

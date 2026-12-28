@@ -1303,6 +1303,14 @@ button.domvec-fence-more-toggle:hover {
   border: 1px solid var(--background-modifier-border); border-radius: 6px; margin: 6px 0; }
 .domvec-nb-browser > .workspace-leaf { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .domvec-nb-browser > .workspace-leaf > .workspace-leaf-content { flex: 1 1 auto; min-height: 0; }
+/* 324 f: the live page stands over the room kept below the active cell; elsewhere a browser is one line. */
+.domvec-nb-browser.is-placed { position: absolute; margin: 0; z-index: 1; }
+.domvec-nb-browser.is-away { opacity: 0.01; pointer-events: none; z-index: -1; }
+.domvec-place > div { margin: 0; }
+.domvec-browser-was { display: block; padding: 2px 0; color: var(--text-muted); font-size: var(--font-ui-small); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.domvec-browser-was:hover { color: var(--text-normal); }
+.domvec-browser-was.is-here { display: none; }
 
 /* Items 50, 52-53: the 2D computation-graph plane over the 3D view, and the
    cockpit stuck on it (cockpit.ts dock). The plane passes every pointer event

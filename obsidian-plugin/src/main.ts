@@ -43,6 +43,7 @@ import {
 import { installHarness } from "./harness";
 import { TERMINAL_VIEW, TerminalView } from "./terminal";
 import { CODE_VIEW, CodeView } from "./codeview";
+import { placeExtension, placeIn } from "./place";
 import { BROWSER_FENCE, NotebookBrowserCell, browserFence, notebookBrowsers, registerNotebookLeaves } from "./nbbrowser";
 import {
   RunHost, RunRequest, livePreviewRunButtons, readingViewRunButtons,
@@ -52,7 +53,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { browserFences, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, renderOutput, withOutput } from "./outputs";
+import { browserFences, browsersOf, browserUnder, withBrowser, withBrowserPage, type Opened, hashCell, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -540,7 +541,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         const mv = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === cm);
         return mv?.file?.path || "";
       },
-      externalDefs: (n) => this.crossRun.externalDefsFor(n),
       notesMap: () => this.collectWorkspaceNotes(this.activeView()?.file?.path || ""),
       applyNoteEdits: (edits) => this.applyWorkspaceNoteEdits(edits),
     }));
@@ -688,6 +688,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
     this.registerMarkdownPostProcessor(readingViewRunButtons(this));
     this.register(quietInCells(this.app));
+    this.registerEditorExtension(placeExtension(this.app, (view) => (view.state as any).field(editorInfoField, false)?.file?.path || ""));
     this.registerEditorExtension(playOnClose((view, line) => { const path = (view.state as any).field(editorInfoField, false)?.file?.path; if (path) void this.playFence(view, path, line); }));
     this.registerEditorExtension(
       // The note is the EDITOR's own, never the workspace's active file: a
@@ -1377,12 +1378,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
 
   /** The editor's own calls from a cell -- create, link, invoke, commit, review (G-386). */
   editor: EditorCalls = new EditorCalls(this as any);
-  /** Marimo-style & cross-notebook DAG re-runs: a cell's readers run after it (`G-380`, `G-451`). */
+  /** A cell's readers below it run after it (`G-380`). */
   dataflow: DataflowRun = new DataflowRun(
     this as any,
     (p: string) => noteTextOf(this.app, p, () => this.markdownLeaves().map((l) => l.view)),
     (p, marks) => { markProblems(this.markdownLeaves().map((l) => l.view), p, marks); },
-    async (focusPath: string) => this.collectWorkspaceNotes(focusPath),
   );
 
   /** Gather computation-graph markdown notes for cross-notebook DAG compilation (`G-451`). */
@@ -1413,7 +1413,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       extra: (path) => this.desk.chatContext(path),
       systemPrompt: () => this.cockpit.egoSystemPrompt(),
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
-      snap: async (note, code) => (await this.sidecar.snapCell(note, code)).cell,
+      snap: async (note, code) => (await this.sidecar.snapCell(note, code, "")).cell,
       shown: (path) => !!this.editorOf(path)?.editor?.cm,
       write: (path, line, talk, halt) => writeCell(this.editorOf(path).editor.cm, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop, talk), halt),
       run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true } as any),
@@ -1659,6 +1659,22 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       }
       return out;
     };
+    const ready0 = (view: any) => { try { return typeof view?.webview?.getURL() === "string"; } catch { return false; } };
+    // 324 f: in an open editor there is one live browser of that name, and it stands below the cell that asks.
+    const cm = (window as any).__domvecPlantBrowserEach ? undefined : this.editorOf(run.note)?.editor?.cm, boxes = placeIn(cm);
+    if (cm && boxes) {
+      const text: string = cm.state.doc.toString(), cell = cellOf(text), had = boxes.boxes.get(name);
+      if (!ask) { run.browser = had?.view || null; return; }
+      if (!cell) return;
+      const start = url || browsersOf(text.split("\n"), cell).find((b) => b.name === name)?.url || String(ask?.browser?.url || "");
+      if (!had && !start) return;
+      const box = boxes.put(cell.closeLine, name, start);
+      for (let i = 0; i < 80 && !ready0(box.view); i++) await new Promise((r) => window.setTimeout(r, 100));
+      if (!ready0(box.view)) return;
+      run.opened = had ? "" : start;
+      run.browser = box.view;
+      return;
+    }
     const ready = (view: any) => { try { return typeof view?.webview?.getURL() === "string"; } catch { return false; } };   // a call to the page before it attaches throws
     const file = this.app.vault.getAbstractFileByPath(run.note);
     if (!(file instanceof TFile)) return;
@@ -1746,6 +1762,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const run: NonNullable<DomvecPlugin["runNow"]> = { note, line: req.line, code: req.code, browser: null, own: null, opened: "", elsewhere: false, parked: new Map(), pages: [] };
     this.runs.set(note, run);
     this.runNow = this.runNow || run;
+    const boxes = placeIn(this.editorOf(note)?.editor?.cm);
+    if (boxes) boxes.running++;   // the cursor places nothing meanwhile
     void this.useRunBrowser(null, run);
     try {
       // Brace-free (213): no `{ref}` inputs. Planted `__domvecPlantNoRefs` is moot.
@@ -1762,12 +1780,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         : nf instanceof TFile ? await this.app.vault.cachedRead(nf) : "";
       // The note's I/O toggle (item 79): its inputs from the ego or the web.
       const maps = nf instanceof TFile ? String(this.app.metadataCache.getFileCache(nf)?.frontmatter?.maps || "") : "";
-      // Cross-notebook upstream cells in topological order (`G-451`).
-      const upstream = /^py/i.test(req.lang || "python") ? await this.dataflow.upstreamFor(note, req.line) : [];
-      reply = await this.sidecar.runCell(note, req.code, req.lang, refs, req.line, req.sample, markdown, maps, upstream);
+      reply = await this.sidecar.runCell(note, req.code, req.lang, refs, req.line, req.sample, markdown, maps);
     } finally {
       running?.hide();
       this.light(note, false);
+      if (boxes) boxes.running--;
       if (this.runs.get(note) === run) this.runs.delete(note);
       if (this.runNow === run) this.runNow = [...this.runs.values()].pop() || null;
       try { await this.closeParked(run); } finally {
@@ -1833,7 +1850,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (said) notes.push(said);
     }
 
-    // Its readers, re-run (G-380, G-451): the cells (same note + downstream notebooks) that read the names this one defines.
+    // Its readers, run again (G-380): the cells below that read the names this one makes.
     const reran = await this.dataflow.after({ ...req, path: note }, reply);
     if (reran) notes.push(reran);
 
@@ -2098,7 +2115,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     try {
       if (isWish(code)) code = await writeCell(view, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop));
       else {
-        const got = await this.sidecar.snapCell(path, code), now = findFences(view.state.doc.toString()).find((x) => x.openLine === line);
+        const got = await this.sidecar.snapCell(path, code, view.state.sliceDoc(0, view.state.doc.line(line + 1).from)), now = findFences(view.state.doc.toString()).find((x) => x.openLine === line);
         if (!got.reads || now?.body !== code) return;   // half a cell, or typed in again meanwhile
         code = snapIn(view, view.state.doc.line(line + 2).from, code, got.changes);
       }

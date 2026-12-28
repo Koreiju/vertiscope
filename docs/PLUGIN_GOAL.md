@@ -9452,3 +9452,34 @@ On the sizes of a snap (a: Tab again grows it, b: by where you stand, c: try bot
 On the research (all four subjects: names in a shared namespace, snapping as one feature, dense and simple toolsets, traces of app use), and:
 
 > more question-answering discussions with the same way you've raised and posed questions on the relevant topics as just now
+
+#### 324 e (2026-12-27): the second pit-stop, eight questions and the user's answers
+
+Picked from my options (their choice, my words): when a name changes, only cells below that read it run again, never one above; each notebook has its own names and
+another is called by its title; a small code model for the cursor may be downloaded and tested (Qwen2.5-Coder-1.5B base, about 0.99 GB, Hugging Face); grey text
+appears always, as fast as it can; a browser trace never keeps secrets or what the browser filled in.
+
+In the user's own words, on a name the chat's cell takes that is already taken:
+
+> private to the question as in overridden for the local namespace, while still using and inheriting the previous namespace variables.
+
+On what the live linter says:
+
+> standard engine that goes to fuse the most established permissive functionalities as possible, including standard vscode extensions into python itself, using these established extensions as assists and hooks in our standard quantized notebook SLM-agent code-as-tool framework
+
+On a trace played again where three things match (a: stop and pick, JEV picking for a model):
+
+> a) with notification of jev's pick and user selection in-code (as in the JEV and selection and helpers/interactions all stay like ghost-code).
+
+#### 324 f (2026-12-27): one browser that moves to the cell that uses it, and the same for every interface
+
+> wondering two things:
+>
+> * if there are currently duplicative browsers in our 'atlas that generates' notebook, could we control the placement of the browser itself to move up and down to whichever code cell that's active is calling the same browser? hence the shared namespace.
+> * if we can regularize the 'move to where active' sliding of the referenced and activated cells to the other notebook cells that are referencing, that would be a neat way of 'playing out' the interactions of interfaces
+
+Asked back (four questions, 2026-12-27). Picked from my options: a cell is active while it runs, else when the cursor is in it; what stays behind is one line, the page it had; what is
+placed is every interface a cell uses by name (browser, chat, model) and what it calls (another notebook, a tool), never the code cells themselves. In the user's own words, on going back to an older cell,
+which overrules the sliding of my question:
+
+> no sliding. put activated cells below the cell being edited directly.

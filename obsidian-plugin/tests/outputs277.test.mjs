@@ -1,7 +1,7 @@
 // 277: a cell that opened pages produces an interactive ```browser fence in its readout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { browserFences, browserUnder, withBrowser, withBrowserPage, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
+import { browserFences, browsersOf, inOutput, browserUnder, withBrowser, withBrowserPage, renderOutput, outputAfter, markdownOutputs, withOutput, withView } from "../src/outputs.ts";
 
 test("the last opened page is a live browser fence, earlier ones links; the block still parses", () => {
   const out = renderOutput({ ok: true, value: "[]", count: 3 }, "h", ["https://a.com/x", "https://b.com/y", "https://b.com/y"]);
@@ -74,4 +74,14 @@ test("312 e: each named browser keeps a fence of its own", () => {
   const text = withBrowser(lines.join("\n"), 2, "https://c.test/", "third");
   assert.equal(browserFences(text.split("\n")).length, 3);
   assert.equal(browserFences(withBrowserPage(text, "papers", "https://p.test/9").split("\n"))[1].url, "https://p.test/9");
+});
+
+test("324 f: which browsers a cell uses, and the page each had there", () => {
+  const F = "`".repeat(3), py = (...l) => [F + "python", ...l, F], shown = (url, name = "") => ["<!-- nb-output hash=h -->", F + "browser", url, ...(name ? ["name: " + name] : []), F, "<!-- /nb-output -->"];
+  const lines = [...py('found = world.web("tides")'), ...shown("https://a.test/"), ...py('doaj = web.browser("d.test")', "doaj.click(x)"), ...shown("https://d.test/", "doaj"),
+    ...py("browser.open(found[0])"), ...py("print(found)"), F + "browser", "https://own.test/", F];
+  const cells = lines.flatMap((l, i) => (l === F + "python" ? [{ openLine: i, closeLine: lines.indexOf(F, i + 1) }] : [])).map((c) => ({ ...c, body: lines.slice(c.openLine + 1, c.closeLine).join("\n") }));
+  assert.deepEqual(cells.map((c) => browsersOf(lines, c)), [[{ name: "", url: "https://a.test/" }], [{ name: "doaj", url: "https://d.test/" }], [{ name: "", url: "https://a.test/" }], []]);
+  assert.equal(inOutput(lines, lines.indexOf("https://a.test/")), true);
+  assert.equal(inOutput(lines, lines.indexOf("https://own.test/")), false);   // planted near-miss: a browser block of the reader's own stays a browser
 });

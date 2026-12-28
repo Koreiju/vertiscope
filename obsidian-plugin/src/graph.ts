@@ -16,7 +16,7 @@
  */
 
 import { padStop, padTo, padStats, isMuted, setMuted } from "./projsound";
-import { extractNotePyDefsRefs } from "./fencecode";
+import { callsNote } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
 import { spreadFactor, adaptiveSpreadFactor } from "./spread.ts";
@@ -7975,19 +7975,12 @@ export class GraphView extends ItemView {
       const p = dec.split("#")[0].replace(/^\/+/, "");
       if (egoPaths.includes(p) && p !== path) to.add(p);
     }
-    // Cross-notebook variables (G-451, PLUGIN_GOAL 201: "the code dependency
-    // graph and variable links between cells as the same pure-graph form"):
-    // a note that READS a top-level name another ego note DEFINES is linked to
-    // it, as on the 2D plane. Planted `plantNoEgoVarLinks`.
-    if (!this.plantNoEgoVarLinks) {
-      const mine = extractNotePyDefsRefs(text);
-      if (mine.refs.size) for (const q of egoPaths) {
-        if (q === path || to.has(q)) continue;
-        const g: any = this.app.vault.getAbstractFileByPath(q);
-        if (!g || !g.stat) continue;
-        const theirs = extractNotePyDefsRefs(await this.app.vault.cachedRead(g));
-        if ([...theirs.defs].some((d) => mine.refs.has(d) && !mine.defs.has(d))) { to.add(q); this.egoVarLinks++; }
-      }
+    // A note that calls another by its title, or reads a tool card's name, is linked to it, as on the 2D plane (324 e).
+    // Planted `plantNoEgoVarLinks`.
+    if (!this.plantNoEgoVarLinks) for (const q of egoPaths) {
+      if (q === path || to.has(q)) continue;
+      const g: any = this.app.vault.getAbstractFileByPath(q);
+      if (g?.stat && callsNote(text, q, await this.app.vault.cachedRead(g))) { to.add(q); this.egoVarLinks++; }
     }
     this.egoRefs.set(path, { at: stamp, to: [...to] });
     return [...to];

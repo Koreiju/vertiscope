@@ -129,6 +129,8 @@ def _domvec_live(ask, timeout=20, browser=None):
     """253: an ask carried out NOW, while this cell runs -- the cell waits for what the app did, in `browser`
     when it is a named one (312 e).
     Set `_DOMVEC_ASKS_AFTER = True` for the old routing: queued, carried out when the cell ends."""
+    if STILL[0]:
+        raise RuntimeError("only looking: nothing is asked of the app")
     if isinstance(browser, _NamedBrowser):
         return browser._live(ask, timeout)
     if vars(__main__).get("_DOMVEC_ASKS_AFTER"):
@@ -303,6 +305,73 @@ class _World(_Scope):
         return {"pages": len(self.pages())}
 
 
+class _Notebook:
+    """Another notebook, whose names are read with a dot."""
+
+    def __init__(self, title):
+        self._title = str(title)
+        got = self._ask()
+        self._note, self._names = got["note"], got["names"]
+
+    def _ask(self, name="", call=None):
+        if STILL[0]:
+            raise AttributeError(name)
+        root = getattr(getattr(__main__, "Vault", None), "root", "")
+        req = _ur.Request(BASE + "/notebook", data=_json.dumps({"root": str(root), "title": self._title, "name": name, "call": call,
+                                                               "by": vars(__main__).get("_domvec_note") or ""}).encode(),
+                          headers={"Content-Type": "application/json"})
+        got = _json.load(_ur.urlopen(req, timeout=600))
+        if got.get("error"):
+            raise NameError(got["error"])
+        return got
+
+    def _take(self, name, call=None):
+        got = self._ask(name, call)
+        if got.get("calls"):
+            def there(*a, **k):
+                return self._take(name, _packed((a, k)))
+            there.__name__, there.__doc__ = name, got.get("doc")
+            return there
+        return _unpacked(got["value"])
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self._take(name)
+
+    def __dir__(self):
+        return self._names
+
+    def __repr__(self):
+        return "%s: %s" % (self._note, ", ".join(self._names) or "nothing yet")
+
+
+def _packed(x):
+    import base64
+    import pickle
+    return base64.b64encode(pickle.dumps(x)).decode("ascii")
+
+
+def _unpacked(s):
+    import base64
+    import pickle
+    return pickle.loads(base64.b64decode(s))
+
+
+def _give(key, name, call=None):
+    """What a cell of this notebook made, for another one (324 e): the value as it is, or that it is called, or what the call gave."""
+    x = _MADE[key][1][name]
+    if callable(x) and getattr(x, "__module__", "") == "__main__":
+        if call is None:
+            return {"calls": True, "doc": x.__doc__}
+        a, k = _unpacked(call)
+        x = x(*a, **k)
+    try:
+        return {"value": _packed(x)}
+    except Exception:
+        raise TypeError("`%s` is a %s, which cannot leave its notebook" % (name, type(x).__name__)) from None
+
+
 class _Ego(_Scope):
     """ego: the reader's own notes and cells, and the passages tagged into them. `ego()` is its record."""
 
@@ -324,6 +393,12 @@ class _Ego(_Scope):
         cell = "\n".join("%s = %s" % (k, _json.dumps(v, indent=1, ensure_ascii=False, default=_url)) for k, v in fields.items())
         __main__.Vault.write("/" + str(path).lstrip("/"), "# %s\n\n```python\n%s\n```\n" % (title, cell))
         return str(path)
+
+    def open(self, title):
+        """Another notebook of yours, by its title.
+
+        Its names are read with a dot: `ego.open("Journals").index`. A function of it runs there. Cells it has not run yet run first."""
+        return _Notebook(title)
 
     def __call__(self):
         return _domvec_get("/ego") or {}
@@ -1841,12 +1916,13 @@ class _GymBrowser:
     def open(self, urls, at_most=1):
         """Read pages into the world.
 
-        273: open (and full-scan) up to `at_most` pages not opened before; returns the
+        One address gives its page. 273: of several, open (and full-scan) up to `at_most` pages not opened before; returns the
         urls still waiting, so a cell re-runs until it returns []. A load plus full scan is
         up to ~45 s and a cell has 60 s (a timeout kills the kernel and its state), so 1 a
         run. Pages the store already holds count as opened: their scan is not redone. A
         page whose go failed is NOT counted as opened."""
-        urls = [urls] if isinstance(urls, (str, Tag)) else list(urls)
+        one = isinstance(urls, (str, Tag))
+        urls = [urls] if one else list(urls)
         held = set(pages()) if urls else set()
         _OPENED.update(_url(u) for u in urls if _url(u) in held)
         todo = [u for u in urls if _url(u) not in _OPENED]
@@ -1859,7 +1935,10 @@ class _GymBrowser:
                 raise RuntimeError("bot check at %s -- stopped; not solved from here" % at[:120])
             if not isinstance(got, dict) or got.get("ok") is not False:
                 _OPENED.add(_url(u))
-        return [u for u in todo if _url(u) not in _OPENED]
+        left = [u for u in todo if _url(u) not in _OPENED]
+        if one and left:
+            raise RuntimeError("%s did not open" % _url(left[0]))
+        return soup(urls[0]) if one else left
 
     def _step(self, spec):
         return _TOOLS.call({"browser": dict({"back": False, "forward": False, "chunks": False}, **spec)})
@@ -2335,6 +2414,40 @@ def _said_nothing(result):
     if result.success and isinstance(got, (list, tuple, dict, set)) and not got:
         from domvec.cell_hooks import nothing
         print(nothing(result.info.raw_cell, __main__.__dict__) or "Nothing: an empty %s." % type(got).__name__)
+
+
+_GONE = object()
+_MADE = {}  # a cell -> (the questions it stands under, the names it made); the newest last
+_WERE = {}  # what a name was before any cell made it
+
+
+def _stand(seen, defs=()):
+    """A name means what the nearest cell above made (324 e): `seen` says which cell that is (`dataflow.place`). What only a
+    cell below or another question made is not there. Names no cell is known to make are left alone."""
+    names = vars(__main__)
+    for n in {n for _, made in _MADE.values() for n in made} | {n for n in seen if any(n in m for _, m in _MADE.values())}:
+        key, under = seen.get(n) or (None, None)
+        if key in _MADE:
+            got = _MADE[key][1].get(n, _GONE)
+        else:  # that cell was changed and not run since: what was last made there
+            got = next((m[n] for u, m in reversed(list(_MADE.values())) if u == under and n in m), _GONE)
+        got = _WERE.get(n, _GONE) if got is _GONE else got
+        if got is _GONE:
+            names.pop(n, None)
+        else:
+            names[n] = got
+    for n in defs:
+        if n in names and n not in _WERE and not any(n in m for _, m in _MADE.values()):
+            _WERE[n] = names[n]
+
+
+def _made(key, under, defs):
+    """What the cell that just ran holds, kept as its own."""
+    names = vars(__main__)
+    _MADE.pop(key, None)
+    _MADE[key] = (under, {n: names[n] for n in defs if n in names})
+    while len(_MADE) > 200:  # shortcut: the oldest of 200 cells is forgotten; forget by what the note still holds if it matters
+        _MADE.pop(next(iter(_MADE)))
 
 
 def _show_markdown():

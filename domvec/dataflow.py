@@ -10,9 +10,11 @@ format, so the note stays a markdown tree with python fences:
   ``global`` declared in a function and assigned there);
 * its REFS are the global names it reads and does not itself define;
 * a name starting with ``_`` is local to its cell: neither def nor ref;
-* one definition per global: two cells defining one name is an error;
-* a cycle among cells is an error;
-* running a cell makes every cell that reads its defs -- transitively -- stale.
+* a name means what the nearest cell ABOVE made (324 e, which here overrides marimo's one definition per name): a second
+  maker is no error, and a cell never waits for one below it;
+* a cell under a question (`> **You** ...`) makes names for that question alone, and reads those of the notebook and of the
+  questions before it (324 e); a heading of the first two levels ends the questions above it;
+* running a cell makes every cell below that reads its defs -- transitively -- stale.
 
 A slate tree is a cell too: each top-level tree defines its title's identifier
 (``ego``, ``params``), and its ``{ref}`` values that resolve outside the tree
@@ -32,6 +34,8 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
+import hashlib
 import re
 import symtable
 from dataclasses import dataclass, field
@@ -53,6 +57,7 @@ class Cell:
     defs: Set[str] = field(default_factory=set)
     refs: Set[str] = field(default_factory=set)
     error: Optional[str] = None    # a SyntaxError in the cell itself
+    under: Tuple[str, ...] = ()    # the questions it stands under, the first one first
 
     def to_json(self) -> dict:
         return {"index": self.index, "kind": self.kind, "line": self.line,
@@ -61,7 +66,7 @@ class Cell:
 
 @dataclass
 class Problem:
-    kind: str                  # "MultipleDefinitionError" | "CycleError" | "SyntaxError"
+    kind: str                  # "CycleError" (only through a slate tree) | "SyntaxError"
     cells: List[int]
     name: str
     message: str
@@ -110,9 +115,49 @@ def _top_stores(tree: ast.Module) -> Tuple[Set[str], Set[str]]:
     return top, comp - top
 
 
+def _reads_first(stmts: List[ast.stmt], bound: Set[str]) -> Set[str]:
+    """Names read before these statements bind them: `x = x + 1`, `xs += [1]`."""
+    out: Set[str] = set()
+
+    def read(*nodes) -> None:
+        for n in nodes:
+            if n is not None:
+                own = {t.id for c in ast.walk(n) if isinstance(c, ast.comprehension) for t in ast.walk(c.target) if isinstance(t, ast.Name)}
+                own |= {a.arg for c in ast.walk(n) if isinstance(c, ast.Lambda) for a in ast.walk(c.args) if isinstance(a, ast.arg)}
+                out.update({c.id for c in ast.walk(n) if isinstance(c, ast.Name) and isinstance(c.ctx, ast.Load)} - own - bound)
+
+    for st in stmts:
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(st.name)
+            continue
+        inside = [getattr(st, k, None) or [] for k in ("body", "orelse", "finalbody")] + [h.body for h in getattr(st, "handlers", [])]
+        if any(inside):
+            heads = [getattr(st, k, None) for k in ("test", "iter", "subject")] + [i.context_expr for i in getattr(st, "items", [])]
+            read(*heads)
+            for t in [getattr(st, "target", None)] + [i.optional_vars for i in getattr(st, "items", [])]:
+                bound |= {c.id for c in ast.walk(t) if isinstance(c, ast.Name)} if t is not None else set()
+            for body in inside:
+                out |= _reads_first(body, bound)
+            continue
+        read(st)
+        if isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Name):
+            out |= {st.target.id} - bound
+        bound |= _top_stores(ast.Module([st], []))[0]
+    return out
+
+
+def _parsed(source: str) -> ast.Module:
+    """The cell as Python; a notebook's own marks (%, !, ?) are let through."""
+    try:
+        return ast.parse(source)
+    except SyntaxError:
+        return ast.parse(re.sub(r"(?m)^([ \t]*)[%!?].*$", r"\1pass", source))
+
+
 def python_defs_refs(source: str) -> Tuple[Set[str], Set[str]]:
-    """The global names one python cell defines and reads. Raises SyntaxError."""
-    tree = ast.parse(source)
+    """The global names one python cell defines, and those it needs from elsewhere: a name it changes is both. Raises SyntaxError."""
+    tree = _parsed(source)
+    source = ast.unparse(tree)
     defs, comp = _top_stores(tree)
     table = symtable.symtable(source, "<cell>", "exec")
     reads: Set[str] = {s.get_name() for s in table.get_symbols() if s.is_referenced()}
@@ -129,23 +174,35 @@ def python_defs_refs(source: str) -> Tuple[Set[str], Set[str]]:
 
     inner(table)
     defs = {n for n in defs if not _local(n)}
-    refs = {n for n in reads if not _local(n) and n not in defs and n not in comp and n not in _BUILTINS}
+    refs = {n for n in reads - defs | _reads_first(tree.body, set()) if not _local(n) and n not in comp and n not in _BUILTINS}
     return defs, refs
+
+
+_HEAD = re.compile(r"#{1,2} ")
+_ASKED = "> **You** "
 
 
 def cells_of(text: str) -> List[Cell]:
     """The note's cells in order: each python fence, and each top-level slate tree."""
     lines = text.split("\n")
     found: List[Tuple[int, Cell]] = []
+    under: Tuple[str, ...] = ()
+    shown = False                                 # inside a cell's output, whose words are not the note's
     i = 0
     while i < len(lines):
         m = _FENCE.match(lines[i])
+        if lines[i].startswith(("<!-- nb-output", "<!-- /nb-output")):
+            shown = not lines[i].startswith("<!-- /")
+        elif not shown and _HEAD.match(lines[i]):
+            under = ()
+        elif not shown and lines[i].startswith(_ASKED):
+            under += (lines[i][len(_ASKED):].strip(),)
         if m:
             j = i + 1
             while j < len(lines) and not lines[j].strip().startswith(m.group(1)):
                 j += 1
             if m.group(2).lower() in _PY:
-                found.append((i, Cell(0, "python", i + 1, "\n".join(lines[i + 1:j]))))
+                found.append((i, Cell(0, "python", i + 1, "\n".join(lines[i + 1:j]), under=under)))
             i = j + 1
             continue
         i += 1
@@ -224,6 +281,78 @@ class Graph:
         return out + [c.index for c in self.cells if c.index not in out]
 
 
+def sees(reader: Cell, other: Cell) -> bool:
+    """Whether what `other` makes can be read where `reader` stands: the notebook's own, or made under a question it stands under too."""
+    return other.under == reader.under[:len(other.under)]
+
+
+def maker(cells: List[Cell], reader: Cell, name: str) -> Optional[int]:
+    """The cell a name comes from. Trees are compiled before every cell, so they and what they read stand anywhere."""
+    slate = reader.kind == "slate"
+    for c in reversed(cells if slate else cells[:reader.index]):
+        if name in c.defs and c.index != reader.index and (slate or sees(reader, c)):
+            return c.index
+    return next((c.index for c in cells if c.kind == "slate" and name in c.defs), None)
+
+
+@functools.lru_cache(maxsize=16)
+def _place(text: str, open_line: int) -> str:
+    import json
+    cells = [c for c in cells_of(text) if c.kind == "python"]
+    me = next((c for c in cells if c.line == open_line + 1), None)
+    if open_line >= 0 and me is None:
+        return ""
+    counts: Dict[tuple, int] = {}
+    keys = []
+    for c in cells:
+        at = (c.under, c.source.rstrip())
+        counts[at] = counts.get(at, 0) + 1
+        keys.append(hashlib.sha1(json.dumps([c.under, c.source.rstrip(), counts[at]]).encode("utf-8")).hexdigest())
+    here = me or Cell(len(cells), "python", 0, "", under=cells_of(text + "\n```python\n```\n")[-1].under)
+    seen = {}
+    for c, k in zip(cells, keys):
+        if c is me:
+            break
+        if sees(here, c):
+            seen.update({n: [k, list(c.under)] for n in c.defs})
+    return json.dumps({"seen": seen, "key": keys[cells.index(me)] if me else "", "under": list(here.under), "defs": sorted(me.defs) if me else []})
+
+
+def place(text: str, open_line: int = -1) -> Optional[dict]:
+    """What the cell whose fence opens at `open_line` sees, or one that would stand at the end of `text`: each name with the
+    cell it comes from (`seen`), and what the cell itself makes. `fence_api._stand` puts the note's kernel there (324 e)."""
+    import json
+    got = _place(text.replace("\r\n", "\n"), open_line)
+    return json.loads(got) if got else None
+
+
+def needed(text: str, key: str) -> List[Cell]:
+    """The cells that make what the cell `key` (`place`) makes, itself last: those above that it reads from, and so on."""
+    g = graph(text)
+    want = {next(c.index for c in g.cells if c.kind == "python" and place(text, c.line - 1)["key"] == key)}
+    while True:
+        more = {a for a, readers in g.edges.items() if readers & want} - want
+        if not more:
+            return [c for c in g.cells if c.index in want and c.kind == "python"]
+        want |= more
+
+
+def titled(root, title: str) -> str:
+    """The path of the notebook with this title: its path, its file name, or its first heading; else the one whose name holds the words."""
+    want = title.strip().lower().removesuffix(".md")
+    paths = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.md")
+                   if not any(x.startswith(".") for x in p.relative_to(root).parts) and "domvec/chunks/" not in p.as_posix())
+    for fits in (lambda p: p.lower()[:-3] == want, lambda p: p.lower()[:-3].rsplit("/", 1)[-1] == want,
+                 lambda p: re.search(r"(?mi)^# %s[ \t]*$" % re.escape(want), (root / p).read_text(encoding="utf-8", errors="replace")[:4000]),
+                 lambda p: want in p.lower().rsplit("/", 1)[-1]):
+        got = [p for p in paths if fits(p)]
+        if len(got) == 1:
+            return got[0]
+        if got:
+            raise ValueError("%d notebooks are called %s: %s" % (len(got), title, ", ".join(got[:4])))
+    raise ValueError("no notebook is called %s" % title)
+
+
 def graph(text: str, known: Iterable[str] = ()) -> Graph:
     """The note's dataflow graph. `known`: names that exist outside the note
     (the kernel's base objects: `search`, `Database`, `WebBrowser`, ...)."""
@@ -233,20 +362,11 @@ def graph(text: str, known: Iterable[str] = ()) -> Graph:
     for c in cells:
         if c.error:
             problems.append(Problem("SyntaxError", [c.index], "", c.error))
-    definer: Dict[str, int] = {}
-    for c in cells:
-        for n in sorted(c.defs):
-            if n in definer:
-                problems.append(Problem("MultipleDefinitionError", [definer[n], c.index], n,
-                                        "'%s' is defined by cell %d and cell %d -- one definition per name"
-                                        % (n, definer[n] + 1, c.index + 1)))
-            else:
-                definer[n] = c.index
     edges: Dict[int, Set[int]] = {c.index: set() for c in cells}
     outside: Dict[int, Set[str]] = {}
     for c in cells:
         for n in c.refs:
-            d = definer.get(n)
+            d = maker(cells, c, n)
             if d is None:
                 if n not in known:
                     outside.setdefault(c.index, set()).add(n)
@@ -292,8 +412,6 @@ def graph(text: str, known: Iterable[str] = ()) -> Graph:
 
 #: Planted (G-380): the plan names no readers, so a run leaves them stale.
 PLANT_NO_READERS = [False]
-#: Planted (G-451): cross-notebook direct variable references are ignored.
-PLANT_NO_CROSS_NOTE_VARS = [False]
 
 
 def rerun_plan(text: str, open_line: int, known: Iterable[str] = ()) -> dict:
@@ -337,273 +455,14 @@ def _linked_notes_of(text: str) -> Set[str]:
     return out
 
 
-def workspace_graph(notes: Dict[str, str], known: Iterable[str] = ()) -> dict:
-    """Global computation graph across multiple markdown notebooks (`G-451`, PLUGIN_GOAL 201).
-
-    Variables defined at top level in one notebook's python cells can be referenced
-    directly in another notebook without `Vault.read` or special links:
-    - Intra-note definitions take precedence inside their own note (so independent
-      scratch notes defining `x` never collide with each other).
-    - Any unresolved reference `v` (`v in cell.refs` and not defined in the same
-      note or `known`) resolves to the external notebook cell defining `v` (using
-      explicit `[title](path.md)` links in the reader note to disambiguate if
-      multiple external notebooks define `v`).
-    """
-    known_set = set(known)
-    per_note: Dict[str, Graph] = {}
-    links_by_note: Dict[str, Set[str]] = {}
-    # var_name -> list of (note_path, cell_index, open_line)
-    ext_definers: Dict[str, List[Tuple[str, int, int]]] = {}
-
-    for path in sorted(notes.keys()):
-        txt = str(notes[path] or "")
-        g = graph(txt, known_set)
-        per_note[path] = g
-        links_by_note[path] = _linked_notes_of(txt)
-        for c in g.cells:
-            if c.kind != "python" or c.error:
-                continue
-            for d in sorted(c.defs):
-                ext_definers.setdefault(d, []).append((path, c.index, c.line - 1))
-
-    # Node key: `(note_path, cell_index)`
-    NodeKey = Tuple[str, int]
-    all_nodes: List[NodeKey] = []
-    cell_meta: Dict[NodeKey, dict] = {}
-    edges: Dict[NodeKey, Set[NodeKey]] = {}
-    edge_vars: Dict[Tuple[NodeKey, NodeKey], Set[str]] = {}
-    note_edges: Dict[Tuple[str, str], Set[str]] = {}
-    problems: List[dict] = []
-
-    for path, g in per_note.items():
-        for c in g.cells:
-            if c.kind != "python":
-                continue
-            nk = (path, c.index)
-            all_nodes.append(nk)
-            edges[nk] = set()
-            cell_meta[nk] = {
-                "note": path,
-                "index": c.index,
-                "open_line": c.line - 1,
-                "source": c.source,
-                "defs": sorted(c.defs),
-                "refs": sorted(c.refs),
-                "error": c.error,
-            }
-        # Intra-note edges
-        for src_i, dsts in g.edges.items():
-            if (path, src_i) not in edges:
-                continue
-            src_defs = per_note[path].cells[src_i].defs
-            for dst_i in dsts:
-                if (path, dst_i) not in edges:
-                    continue
-                edges[(path, src_i)].add((path, dst_i))
-                shared = src_defs & per_note[path].cells[dst_i].refs
-                edge_vars.setdefault(((path, src_i), (path, dst_i)), set()).update(shared)
-
-    if not PLANT_NO_CROSS_NOTE_VARS[0]:
-        for path, g in per_note.items():
-            local_defs = {d for c in g.cells for d in c.defs}
-            linked = links_by_note.get(path) or set()
-            for c in g.cells:
-                if c.kind != "python":
-                    continue
-                dst_nk = (path, c.index)
-                for ref_name in sorted(c.refs):
-                    if ref_name in local_defs or ref_name in known_set:
-                        continue
-                    cands = [x for x in (ext_definers.get(ref_name) or []) if x[0] != path]
-                    if not cands:
-                        continue
-                    if len(cands) > 1:
-                        linked_cands = [x for x in cands if x[0] in linked]
-                        if len(linked_cands) == 1:
-                            cands = linked_cands
-                        else:
-                            problems.append({
-                                "kind": "AmbiguousExternalError",
-                                "note": path,
-                                "open_line": c.line - 1,
-                                "name": ref_name,
-                                "definers": [x[0] for x in cands],
-                                "message": f"'{ref_name}' is defined in multiple notebooks ({', '.join(x[0] for x in cands)})",
-                            })
-                            continue
-                    src_path, src_idx, _ = cands[0]
-                    src_nk = (src_path, src_idx)
-                    if src_nk in edges:
-                        edges[src_nk].add(dst_nk)
-                        edge_vars.setdefault((src_nk, dst_nk), set()).add(ref_name)
-                        note_edges.setdefault((src_path, path), set()).add(ref_name)
-
-    # Topological sort over `all_nodes` (Kahn's algorithm; cycle participants reported).
-    indeg: Dict[NodeKey, int] = {nk: 0 for nk in all_nodes}
-    rev_edges: Dict[NodeKey, Set[NodeKey]] = {nk: set() for nk in all_nodes}
-    for u, vs in edges.items():
-        for v in vs:
-            indeg[v] += 1
-            rev_edges[v].add(u)
-
-    ready = sorted([nk for nk, d in indeg.items() if d == 0])
-    topo: List[NodeKey] = []
-    while ready:
-        u = ready.pop(0)
-        topo.append(u)
-        for v in sorted(edges.get(u, ())):
-            indeg[v] -= 1
-            if indeg[v] == 0:
-                ready.append(v)
-        ready.sort()
-
-    cycle_nodes = [nk for nk in all_nodes if nk not in topo]
-    if cycle_nodes:
-        problems.append({
-            "kind": "CrossCycleError",
-            "nodes": [{"note": n[0], "index": n[1], "open_line": cell_meta[n]["open_line"]} for n in cycle_nodes],
-            "message": "cross-notebook cycle among " + ", ".join(f"{n[0]}#{n[1] + 1}" for n in cycle_nodes),
-        })
-        topo.extend(cycle_nodes)
-
-    return {
-        "nodes": [cell_meta[nk] for nk in topo],
-        "topo": topo,
-        "edges": edges,
-        "rev_edges": rev_edges,
-        "edge_vars": edge_vars,
-        "cell_meta": cell_meta,
-        "note_edges": [
-            {"from": a, "to": b, "vars": sorted(vs)}
-            for (a, b), vs in sorted(note_edges.items())
-        ],
-        "cell_edges": [
-            {
-                "from_note": u[0],
-                "from_line": cell_meta[u]["open_line"],
-                "to_note": v[0],
-                "to_line": cell_meta[v]["open_line"],
-                "vars": sorted(vs),
-            }
-            for (u, v), vs in sorted(edge_vars.items())
-        ],
-        "external_defs": [
-            {
-                "name": var,
-                "note": locs[0][0],
-                "cell_index": locs[0][1],
-                "open_line": locs[0][2],
-            }
-            for var, locs in sorted(ext_definers.items())
-            if len(locs) == 1
-        ],
-        "problems": problems,
-    }
-
-
-def compile_plan(
-    notes: Dict[str, str],
-    target_note: str,
-    open_line: int = -1,
-    known: Iterable[str] = (),
-) -> dict:
-    """Return upstream cells (across other notebooks + earlier cells) that must be
-    evaluated BEFORE `(target_note, open_line)`, and downstream cells across all
-    notebooks that become stale AFTER `(target_note, open_line)` runs (`G-451`)."""
-    wg = workspace_graph(notes, known)
-    topo: List[Tuple[str, int]] = wg["topo"]
-    edges = wg["edges"]
-    rev_edges = wg["rev_edges"]
-    edge_vars = wg["edge_vars"]
-    cell_meta = wg["cell_meta"]
-
-    # Locate target cell(s) in `target_note`.
-    targets = [
-        nk for nk in topo
-        if nk[0] == target_note and (open_line < 0 or cell_meta[nk]["open_line"] == open_line)
-    ]
-    if not targets:
-        return {
-            "note": target_note,
-            "open_line": open_line,
-            "upstream": [],
-            "downstream": [],
-            "note_edges": wg["note_edges"],
-            "cell_edges": wg["cell_edges"],
-            "external_defs": wg["external_defs"],
-            "problems": wg["problems"],
-        }
-
-    # Upstream closure (ancestors in `rev_edges`, excluding `targets` themselves).
-    anc: Set[Tuple[str, int]] = set()
-    stack = list(targets)
-    while stack:
-        cur = stack.pop()
-        for p in rev_edges.get(cur, ()):
-            if p not in anc and p not in targets:
-                anc.add(p)
-                stack.append(p)
-
-    upstream = []
-    for nk in topo:
-        if nk not in anc:
-            continue
-        meta = cell_meta[nk]
-        if meta.get("error"):
-            continue
-        # Which vars defined by `nk` are read by downstream nodes in `anc | set(targets)`?
-        needed: Set[str] = set()
-        for dst in edges.get(nk, ()):
-            if dst in anc or dst in targets:
-                needed.update(edge_vars.get((nk, dst), set()))
-        upstream.append({
-            "note": nk[0],
-            "index": nk[1],
-            "open_line": meta["open_line"],
-            "source": meta["source"],
-            "exports": sorted(needed or set(meta["defs"])),
-        })
-
-    # Downstream closure (descendants in `edges`, excluding `targets`).
-    desc: Set[Tuple[str, int]] = set()
-    if not PLANT_NO_READERS[0]:
-        stack = list(targets)
-        while stack:
-            cur = stack.pop()
-            for ch in edges.get(cur, ()):
-                if ch not in desc and ch not in targets:
-                    desc.add(ch)
-                    stack.append(ch)
-
-    downstream = []
-    for nk in topo:
-        if nk not in desc:
-            continue
-        meta = cell_meta[nk]
-        if meta.get("error"):
-            continue
-        reads_vars: Set[str] = set()
-        for p in rev_edges.get(nk, ()):
-            if p in targets or p in desc:
-                reads_vars.update(edge_vars.get((p, nk), set()))
-        downstream.append({
-            "note": nk[0],
-            "index": nk[1],
-            "open_line": meta["open_line"],
-            "source": meta["source"],
-            "reads": sorted(reads_vars),
-        })
-
-    return {
-        "note": target_note,
-        "open_line": open_line,
-        "upstream": upstream,
-        "downstream": downstream,
-        "note_edges": wg["note_edges"],
-        "cell_edges": wg["cell_edges"],
-        "external_defs": wg["external_defs"],
-        "problems": wg["problems"],
-    }
+def calls(text: str, other: str, other_text: str) -> bool:
+    """Whether a note calls another one by its title: `ego.open("Title")` (324 e)."""
+    stem, head = other.lower().removesuffix(".md"), re.search(r"(?m)^# (.+)$", other_text)
+    for m in re.finditer(r"""\bego\.open\(\s*["']([^"'\n]+)["']""", text):
+        t = m.group(1).strip().lower().removesuffix(".md")
+        if stem == t or t in stem.rsplit("/", 1)[-1] or head and head.group(1).strip().lower() == t:
+            return True
+    return False
 
 
 #: Planted (`G-459`): leaks external imported libraries (`numpy`, `math`, etc.) into procedural notebook tool schemas.

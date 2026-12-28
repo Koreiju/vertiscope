@@ -44,7 +44,7 @@ export class Sidecar {
     embedding_model?: string;
     notes?: Record<string, string>;
     tool_body?: Record<string, any>;
-    external_defs?: { name: string; note: string }[];
+    above?: string;
     [k: string]: any;
   }): Promise<any> {
     const base = this.base().trim().replace(/\/+$/, "");
@@ -938,14 +938,14 @@ export class Sidecar {
   }
 
   /** 324, 4: a finished cell put right, from what the note holds. */
-  async snapCell(note: string, cell: string): Promise<{ cell: string; changes: any[]; reads: boolean }> {
-    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, only: "snap" }) });
+  async snapCell(note: string, cell: string, above: string): Promise<{ cell: string; changes: any[]; reads: boolean }> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, only: "snap" }) });
     return r.ok ? await r.json() : { cell, changes: [], reads: true };
   }
 
   /** 324, 2: the steps of a cell being written, one JSON line each, handed on in order. */
   async writeCell(note: string, above: string, cell: string, on: (step: any) => Promise<void>, signal: AbortSignal, talk?: { session: string; said: string }): Promise<void> {
-    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, ...(talk || { above }) }), signal });
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, ...talk }), signal });
     if (!r.ok || !r.body) throw new Error((await r.json().catch(() => null))?.error || `cell_write ${r.status}`);
     const rd = r.body.getReader(), dec = new TextDecoder();
     for (let rest = ""; ;) {
@@ -1002,7 +1002,7 @@ export class Sidecar {
   vaultRoot = "";
 
   async runCell(note: string, code: string,
-                lang = "python", refs: string[] = [], line = -1, sample?: number, markdown = "", maps = "", upstream?: any[]): Promise<KernelReply | null> {
+                lang = "python", refs: string[] = [], line = -1, sample?: number, markdown = "", maps = ""): Promise<KernelReply | null> {
     const base = this.base().trim().replace(/\/+$/, "");
     if (!base) return null;
     // 253: while a cell runs, its asks are carried out live (main.ts liveAskLoop polls only then).
@@ -1013,8 +1013,7 @@ export class Sidecar {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note, code, lang, refs, line, ...(sample === undefined ? {} : { sample }),
                                ...(this.vaultRoot ? { vault_root: this.vaultRoot } : {}),
-                               ...(markdown ? { markdown } : {}), ...(maps ? { maps } : {}),
-                               ...(upstream && upstream.length ? { upstream } : {}) }),
+                               ...(markdown ? { markdown } : {}), ...(maps ? { maps } : {}) }),
       });
       return (await res.json()) as KernelReply;
     } catch {

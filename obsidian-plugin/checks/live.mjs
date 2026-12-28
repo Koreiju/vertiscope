@@ -13336,8 +13336,55 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PLACE",
+      asks: "one live browser in a notebook, directly below the active cell (PLUGIN_GOAL 324 f: 'no sliding. put activated cells below the cell being edited directly'): two cells that opened pages show one line each and no page; the cursor in the first puts one live browser right below it, the cursor in the second puts the same one there with what was done in its page kept; on a tab and on a 2D card alike; planted (__domvecPlantBrowserEach) each cell draws a live copy",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} };
+          window.__domvecPlantBrowserEach = ${planted};
+          const path = "domvec-checks/place " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const page = (n) => "data:text/html,<title>" + n + "</title><h1>" + n + "</h1>";
+          const cell = (n) => [F + "python", "browser.go('" + n + "')", F, "<!-- nb-output hash=x count=1 status=ok format=text -->", F + "browser", page(n), F, "<!-- /nb-output -->", ""];
+          const text = ["# place", "", ...cell("one"), ...cell("two"), "end", ""].join(NL);
+          const f = await app.vault.create(path, text), d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const look = async (view) => {
+            const cm = view.editor.cm, live = () => [...window.__domvecNotebookBrowsers].filter((b) => cm.dom.contains(b.containerEl));
+            const below = () => { const b = live()[0]?.containerEl.getBoundingClientRect(), n = view.editor.getCursor().line + 1, r = cm.coordsAtPos(cm.state.doc.line(n + 1).to); return b && r ? Math.round(b.top - r.bottom) : null; };
+            const got = { before: live().length, lines: cm.dom.querySelectorAll(".domvec-browser-was").length };
+            view.editor.setCursor({ line: 3, ch: 2 });
+            for (let i = 0; i < 40 && !(live()[0]?.view?.webview && (() => { try { return live()[0].view.webview.getURL(); } catch { return ""; } })()); i++) await sleep(150);
+            await sleep(500);
+            got.first = [live().length, below()];
+            try { await live()[0].view.webview.executeJavaScript("window.kept = 7"); } catch {}
+            view.editor.setCursor({ line: 12, ch: 2 }); await sleep(900);
+            got.second = [live().length, below()];
+            try { got.kept = await live()[0].view.webview.executeJavaScript("window.kept"); } catch {}
+            return got;
+          };
+          try {
+            await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1500);
+            out.tab = await look(leaf.view);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            await d.open(f); await sleep(1500);
+            out.card = await look(d.viewOf(path));
+            return out;
+          } finally {
+            window.__domvecPlantBrowserEach = false;
+            try { leaf.detach(); } catch {}
+            try { d.closePath(path); } catch {} await app.workspace.revealLeaf(front);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const good = (v) => !!v && v.before === 0 && v.lines === 2 && v.first[0] === 1 && v.second[0] === 1 && v.kept === 7
+          && [v.first[1], v.second[1]].every((x) => x !== null && Math.abs(x) <= 40);
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.before === 2, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "G-428",
-      asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): in a note where two cells define x, running the first marks BOTH fences in the editor with the one-definition message; after the second is changed to define y, a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
+      asks: "the editor draws the dataflow's problems (G-380's open part: 'the editor drawing the problems'): two cells that both make x are no problem (324 e) and nothing is marked; a tree and a cell that read each other are, and are marked; after the cell reads something else a run clears the marks; planted (__domvecPlantNoProblemMarks) nothing is drawn",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -13345,27 +13392,30 @@ export function makeChecks(env) {
           const pl = app.plugins.getPlugin("domvec-bridge");
           window.__domvecPlantNoProblemMarks = ${planted};
           const path = "domvec-checks/g428 " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
-          const text = F + "python" + NL + "x = 1" + NL + F + NL + NL + F + "python" + NL + "x = 2" + NL + F + NL;
+          const text = F + "python" + NL + "x = q = 1" + NL + F + NL + NL + F + "python" + NL + "x = 2" + NL + F + NL + NL + "params" + NL + String.fromCharCode(9) + "k" + String.fromCharCode(9) + "{q}" + NL + NL + F + "python" + NL + "q = params" + NL + F + NL;
           const leaf = app.workspace.getLeaf("tab");
           try {
             if (!app.vault.getAbstractFileByPath("domvec-checks")) await app.vault.createFolder("domvec-checks").catch(() => 0);
             const f = await app.vault.create(path, text);
             await leaf.openFile(f, { state: { mode: "source" } }); await sleep(800);
             const root = leaf.view.containerEl;
-            await pl.onRunFence({ path, lang: "python", code: "x = 1", line: 0, refs: [] }); await sleep(600);
+            await pl.onRunFence({ path, lang: "python", code: "x = q = 1", line: 0, refs: [] }); await sleep(600);
+            const twice = root.querySelectorAll(".cm-line.domvec-df-problem").length;
+            const at = leaf.view.editor.getValue().split(NL).indexOf("q = params") - 1;
+            await pl.onRunFence({ path, lang: "python", code: "q = params", line: at, refs: [] }); await sleep(600);
             const marked = root.querySelectorAll(".cm-line.domvec-df-problem").length;
             const msg = (root.querySelector(".domvec-df-problem-msg") || {}).textContent || "";
-            const ed = leaf.view.editor; ed.setValue(ed.getValue().replace("x = 2", "y = 2")); await sleep(300);
-            await pl.onRunFence({ path, lang: "python", code: "x = 1", line: 0, refs: [] }); await sleep(600);
+            const ed = leaf.view.editor; ed.setValue(ed.getValue().replace("q = params", "q = 3")); await sleep(300);
+            await pl.onRunFence({ path, lang: "python", code: "q = 3", line: ed.getValue().split(NL).indexOf("q = 3") - 1, refs: [] }); await sleep(600);
             const after = root.querySelectorAll(".cm-line.domvec-df-problem").length;
-            return { planted: ${planted}, marked, msg: msg.slice(0, 80), cleared: after === 0 };
+            return { planted: ${planted}, twice, marked, msg: msg.slice(0, 80), cleared: after === 0 };
           } finally {
             window.__domvecPlantNoProblemMarks = false; leaf.detach();
             const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const ok = !!clean && clean.marked === 2 && clean.msg.includes("one definition") && clean.cleared;
+        const ok = !!clean && clean.twice === 0 && clean.marked >= 1 && clean.msg.includes("cycle") && clean.cleared;
         return { pass: ok && !!planted && planted.marked === 0, evidence: { clean, planted } };
       },
     },
@@ -14692,7 +14742,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-451",
-      asks: "direct cross-notebook variable references and global topological DAG compilation (PLUGIN_GOAL 201 d; closes O-5): variables defined in one notebook are referenced directly in another notebook without Vault.read; running the downstream notebook compiles and runs upstream cells first in topological order, editing the upstream notebook re-runs the downstream notebook automatically, and 2D plane links draw variable edges; planted (no-cross-vars + dataflow.plantNoCrossNote) fails with NameError",
+      asks: "a notebook calls another by its title (PLUGIN_GOAL 201 d, 324 e: own names, call by title): ego.open(title).name runs the cells it needs there first, on a cold kernel; the bare name is not known; the 2D plane draws the link; planted (no-cross-vars + __domvecPlantNoCrossVarLinks) neither the value nor the link comes",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -14702,38 +14752,29 @@ export function makeChecks(env) {
           const egoFile = app.vault.getAbstractFileByPath("domvec/ego.md");
           const keepEgo = egoFile ? await app.vault.read(egoFile) : "";
           await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "no-cross-vars", on: ${planted} }) });
-          P.dataflow.plantNoCrossDag = ${planted};
+          window.__domvecPlantNoCrossVarLinks = ${planted};
           const tag = (${planted} ? "p" : "c") + Date.now().toString(36);
           const upPath = "domvec/graph/g451 up " + tag + ".md";
           const downPath = "domvec/graph/g451 down " + tag + ".md";
           try {
             if (!app.vault.getAbstractFileByPath("domvec/graph")) await app.vault.createFolder("domvec/graph").catch(() => 0);
             const fUp = await app.vault.create(upPath, ["# Upstream", "", F + "python", "shared_g451 = [10, 20, 30]", F, ""].join(NL));
-            const fDown = await app.vault.create(downPath, ["# Downstream", "", F + "python", "ans_g451 = sum(shared_g451)", "print('SUM451', ans_g451)", F, ""].join(NL));
+            const fDown = await app.vault.create(downPath, ["# Downstream", "", F + "python", "ans_g451 = sum(ego.open('g451 up " + tag + "').shared_g451)", "print('SUM451', ans_g451)", F, ""].join(NL));
             await desk.open(fUp);
             await desk.open(fDown);
             await sleep(500);
             desk.drawLinks();
             const edgeDrawn = (desk.linkStats.pairs || []).some((pr) => pr.includes(upPath) && pr.includes(downPath));
-            // Run ONLY downstream first (cold kernels on both!) -> topological upstream runs automatically!
-            const r1 = await P.onRunFence({ path: downPath, lang: "python", code: "ans_g451 = sum(shared_g451)" + NL + "print('SUM451', ans_g451)", line: 2, quiet: true });
+            // Only the caller is run, both kernels cold: the called notebook's cell runs first, there.
+            const code = "ans_g451 = sum(ego.open('g451 up " + tag + "').shared_g451)" + NL + "print('SUM451', ans_g451)";
+            const r1 = await P.onRunFence({ path: downPath, lang: "python", code, line: 2, quiet: true });
             const first60 = !!(r1 && r1.ok && String(r1.stdout || "").includes("SUM451 60"));
-            // Update upstream and run upstream -> downstream re-runs in DAG order to SUM451 600!
-            const vUp = desk.viewOf(upPath);
-            const nextUp = ["# Upstream", "", F + "python", "shared_g451 = [100, 200, 300]", F, ""].join(NL);
-            if (vUp?.editor) vUp.editor.setValue(nextUp);
-            await app.vault.modify(fUp, nextUp);
-            await P.onRunFence({ path: upPath, lang: "python", code: "shared_g451 = [100, 200, 300]", line: 2, quiet: true });
-            let updated600 = false;
-            for (let i = 0; i < 20 && !updated600; i++) {
-              const dt = desk.viewOf(downPath)?.editor ? desk.viewOf(downPath).editor.getValue() : await app.vault.read(fDown);
-              updated600 = dt.includes("SUM451 600");
-              if (!updated600) await sleep(200);
-            }
-            return { planted: ${planted}, edge_drawn: edgeDrawn, first_60: first60, updated_600: updated600, err: r1?.error || "" };
+            const r2 = await P.sidecar.runCell(downPath, "shared_g451");
+            const own = String(r2?.error || "").includes("NameError");
+            return { planted: ${planted}, edge_drawn: edgeDrawn, first_60: first60, own, err: r1?.error || "" };
           } finally {
             await fetch(base + "/plant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "no-cross-vars", on: false }) });
-            P.dataflow.plantNoCrossDag = false;
+            window.__domvecPlantNoCrossVarLinks = false;
             for (const p of [upPath, downPath]) {
               try { desk.closePath(p); } catch {}
               await P.sidecar.restartKernel(p).catch(() => 0);
@@ -14747,8 +14788,8 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && clean.edge_drawn && clean.first_60 && clean.updated_600;
-        const caught = !!planted && !planted.error && !planted.first_60 && !planted.updated_600;
+        const ok = !!clean && !clean.error && clean.edge_drawn && clean.first_60 && clean.own;
+        const caught = !!planted && !planted.error && !planted.first_60 && !planted.edge_drawn;
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },
@@ -14966,7 +15007,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-463",
-      asks: "the ego's cell graph links by the pivot's two edge kinds in 3D AND on the 2D editor alike (G-438 aligned to Items 200-201: 'show the code dependency graph and variable links between cells as the same pure-graph form'; Item 212): a notebook that READS a top-level name another notebook DEFINES is linked to it, and a [title](encodeURI(path)) link is an edge too; the 2D plane draws the same variable pair, and the three cards open where none covers another (a link stays visible); planted plantNoEgoVarLinks: the 3D variable edge is gone while the markdown-link edge stays; planted __domvecPlantCascade: the cards cover each other",
+      asks: "the ego's cell graph links by the pivot's two edge kinds in 3D AND on the 2D editor alike (G-438 aligned to Items 200-201: 'show the code dependency graph and variable links between cells as the same pure-graph form'; Item 212): a notebook that calls another by its title (324 e) is linked to it, and a [title](encodeURI(path)) link is an edge too; the 2D plane draws the same variable pair, and the three cards open where none covers another (a link stays visible); planted plantNoEgoVarLinks: the 3D variable edge is gone while the markdown-link edge stays; planted __domvecPlantCascade: the cards cover each other",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -14979,7 +15020,7 @@ export function makeChecks(env) {
           g.plantNoEgoVarLinks = ${planted}; window.__domvecPlantCascade = ${planted};
           try {
             await app.vault.create(a, "# defines" + NL + NL + F + "python" + NL + v + " = 5" + NL + F + NL);
-            await app.vault.create(b, "# reads" + NL + NL + F + "python" + NL + "print(" + v + " + 1)" + NL + F + NL);
+            await app.vault.create(b, "# reads" + NL + NL + F + "python" + NL + "print(ego.open('g463 a " + tok + "')." + v + " + 1)" + NL + F + NL);
             await app.vault.create(c, "# links" + NL + NL + "see [defines](" + encodeURI(a) + ")" + NL);
             // On the 2D editor, all three: the plane is where they live (Item 212).
             for (const p of [a, b, c]) { await d.open(app.vault.getAbstractFileByPath(p)); await sleep(300); }

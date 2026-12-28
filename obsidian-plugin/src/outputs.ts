@@ -263,6 +263,23 @@ export function browserUnder(lines: string[], closeLine: number, name = ""): num
   return browserFences(lines).find((f) => f.name === name && f.line > closeLine && (next < 0 || f.line < next))?.line ?? -1;
 }
 
+/** Whether a note's line stands in a cell's output. */
+export function inOutput(lines: string[], line: number): boolean {
+  for (let i = Math.min(line, lines.length - 1); i >= 0; i--) if (/^<!-- \/?nb-output/.test(lines[i])) return !lines[i].startsWith("<!-- /");
+  return false;
+}
+
+/** 324 f: the browsers a cell uses, by the names its code says, each with the last page it had there, else above ("" for none). */
+export function browsersOf(lines: string[], cell: { openLine: number; closeLine: number; body: string }): Array<{ name: string; url: string }> {
+  const all = browserFences(lines), names = new Set(all.map((f) => f.name));
+  for (const m of lines.join("\n").matchAll(/^\s*(\w+)\s*=\s*web\.browser\(/gm)) names.add(m[1]);
+  const uses = (n: string) => (n ? new RegExp("\\b" + n + "\\b") : names.has("browser") ? /\bworld\.web\(/ : /\bworld\.web\(|(?<![.\w])browser\b/).test(cell.body);
+  return [...new Set([...names, ""])].filter(uses).map((name) => {
+    const own = browserUnder(lines, cell.closeLine, name), above = all.filter((f) => f.name === name && f.line < cell.openLine).pop();
+    return { name, url: all.find((f) => f.line === own)?.url || above?.url || "" };
+  });
+}
+
 /** 312 d: the note with a browser under that cell on `url`, so a running cell's first page is seen as it
  *  opens. In the cell's own output (a new one, `status=running`, when it has none); the run's output
  *  replaces it. */

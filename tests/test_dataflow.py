@@ -38,11 +38,11 @@ def test_global_assigned_in_a_function_is_a_def():
     assert "g" not in d2 and "g" in r2
 
 
-def test_edges_follow_names_not_document_order():
+def test_a_cell_never_waits_for_one_below_it():
+    """324 e: only below, never above."""
     g = df.graph(note("y = x * 2", "x = 1", "print(y)"))
-    assert g.edges[1] == {0} and g.edges[0] == {2}
-    assert g.order() == [1, 0, 2]
-    assert g.problems == []
+    assert g.edges[0] == {2} and g.edges[1] == set()
+    assert g.outside == {0: {"x"}} and g.problems == []
 
 
 def test_running_a_cell_stales_its_descendants_transitively():
@@ -51,17 +51,33 @@ def test_running_a_cell_stales_its_descendants_transitively():
     assert g.descendants(3) == []      # planted near-miss: an unrelated cell stales nothing
 
 
-def test_one_definition_per_name():
-    clean = df.graph(note("x = 1", "y = x"))
-    planted = df.graph(note("x = 1", "x = 2"))
-    assert clean.problems == []
-    assert kinds(planted) == ["MultipleDefinitionError"]
-    assert planted.problems[0].cells == [0, 1] and planted.problems[0].name == "x"
+def test_a_name_comes_from_the_nearest_cell_above():
+    """324 e: two makers are no error; each reader has the one right above it."""
+    g = df.graph(note("x = 1", "y = x", "x = 2", "z = x"))
+    assert g.problems == [] and g.edges[0] == {1} and g.edges[2] == {3}
 
 
-def test_rebinding_another_cells_name_is_a_redefinition_as_in_marimo():
-    g = df.graph(note("x = 1", "x = x + 1"))
-    assert kinds(g) == ["MultipleDefinitionError"]
+def test_a_cell_that_changes_a_name_reads_it_first():
+    g = df.graph(note("x = 1", "x = x + 1", "x += 1", "print(x)"))
+    assert g.edges[0] == {1} and g.edges[1] == {2} and g.edges[2] == {3}
+    # planted near-misses: a name bound before it is read, a loop's own variable and a comprehension's need nothing from above
+    d = df.graph(note("x = i = 0", "x = 5\nx = x + 1", "for i in [1]:\n    print(i)", "i = [i for i in range(3)]"))
+    assert d.edges[0] == set()
+
+
+QUESTIONS = "\n\n".join(["# Notes", "```python\npapers = 1\n```", "> **You** find papers", "```python\npapers = 2\n```",
+                         "```python\nprint(papers)\n```", "<!-- nb-output -->\n# a heading in what it showed\n<!-- /nb-output -->",
+                         "> **You** and now read them", "```python\nread = papers\n```", "# My own", "```python\nprint(papers)\n```"])
+
+
+def test_what_a_question_makes_is_its_own():
+    """324 e: "private to the question as in overridden for the local namespace, while still using and inheriting the previous"."""
+    g = df.graph(QUESTIONS)
+    assert [c.under for c in g.cells] == [(), ("find papers",), ("find papers",), ("find papers", "and now read them"), ()]
+    assert g.edges[1] == {2, 3} and g.edges[0] == {4}
+    # planted: without the question's line everything below reads the last maker
+    flat = df.graph(QUESTIONS.replace("> **You** ", ""))
+    assert flat.edges[1] == {2, 3, 4} and flat.edges[0] == set()
 
 
 def test_mutation_is_invisible_as_in_marimo():
@@ -70,11 +86,9 @@ def test_mutation_is_invisible_as_in_marimo():
     assert g.cells[1].defs == set()
 
 
-def test_a_cycle_is_an_error():
-    clean = df.graph(note("a = 1", "b = a"))
-    planted = df.graph(note("a = b", "b = a"))
-    assert clean.problems == []
-    assert kinds(planted) == ["CycleError"] and planted.problems[0].cells == [0, 1]
+def test_two_cells_that_read_each_other_are_no_cycle():
+    g = df.graph(note("a = b", "b = a"))
+    assert g.problems == [] and g.edges[0] == {1} and g.edges[1] == set()
 
 
 def test_a_syntax_error_is_reported_on_its_cell_only():

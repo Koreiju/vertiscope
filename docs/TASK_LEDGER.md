@@ -87,7 +87,14 @@
 | 68 | 324 d: no cell button in sight, all still there; a cell plays when its fence closes; hooks pause, tracebacks stop | decided; next |
 | 69 | 324 d: a browser cell holds its trace as code; acts always, everything else with a record button; erase, undo | decided; after 67 and 68 |
 | 70 | 324 d: a stopped cell: plain words, then a pick from what exists | decided |
-| 71 | 324 d: one name twice: a linter standard, no silent overrides, duplicates named in tracebacks | research first (64), then a pit-stop |
+| 71 | 324 d, e: one name twice: a linter standard, no silent overrides, duplicates named in tracebacks | decided in 324 e: rows 72 to 75 |
+| 72 | 324 e: the chat's names are private to its question: they override locally and inherit what the notebook has | built: `tests/test_names.py`; seen in the atlas notebook, the chat's `papers` held only its own finds |
+| 73 | 324 e: a changed name runs again only the cells below that read it, never one above; each notebook its own names, another is called by title | built and seen: live checks G-380, G-451, G-463, G-428 |
+| 74 | 324 e: the live linter: a standard engine joined with established permissive Python and editor tools, as assists and hooks for person and model | after 72 and 73 |
+| 75 | 324 e: a small code model at the cursor: download approved (0.99 GB), grey text always and as fast as it can, tested against the plain lists | downloaded and its SHA-256 checked; trial running next |
+| 76 | 324 e: a trace played again stops and picks; JEV's pick, the person's pick and every helper stay in the code as ghost text; no secrets or autofill kept | with 69 |
+| 77 | 324 f: one browser per name in a notebook, placed directly below the active cell (running, else cursor), no sliding; one line with its page stays behind | built and seen on a tab and a 2D card: live check PLACE, planted copies caught |
+| 78 | 324 f: the same move for every interface a cell calls (chat, model, a called notebook or tool), code cells never move | next, same mechanism |
 
 ## Rows
 

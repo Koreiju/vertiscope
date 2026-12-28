@@ -215,7 +215,6 @@ def complete(
     limit: int = 120,
     kernel_pool: Any = None,
     note: str = "",
-    external_defs: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     if PLANT_NO_CODE_INTEL[0] or not cells:
         return []
@@ -349,20 +348,8 @@ def complete(
     if is_attr:
         return out[:limit]
 
-    # Top-level completions: cross-notebook variables (`G-451`), auto-imports, snippets, and CPG symbols (`G-450`).
+    # Top-level completions: auto-imports, snippets, and CPG symbols (`G-450`).
     p_low = prefix.lower()
-    for ext in external_defs or []:
-        nm = str(ext.get("name") or "")
-        src_note = str(ext.get("note") or "")
-        if nm and nm not in seen and (not p_low or nm.lower().startswith(p_low)):
-            seen.add(nm)
-            out.insert(0, {
-                "label": nm,
-                "type": "variable",
-                "detail": f"from {src_note}",
-                "info": f"Cross-notebook variable defined in `{src_note}` (compiled automatically in DAG order).",
-            })
-
     stmt_head = before.lstrip()
     if prefix and stmt_head == prefix:
         for sn in _SNIPPETS:
@@ -432,9 +419,9 @@ def live_arguments(before: str, labels: Any) -> Optional[List[Dict[str, Any]]]:
     return sorted(out, key=lambda r: not r["label"].lower().startswith(typed.lower()))
 
 
-def offers(cells: List[str], cell_index: int, line: int, col: int, kernel_pool: Any, note: str) -> Optional[Dict[str, Any]]:
+def offers(cells: List[str], cell_index: int, line: int, col: int, kernel_pool: Any, note: str, above: str = "") -> Optional[Dict[str, Any]]:
     """320, 12: what may stand at the cursor, from the note's own objects as they are now: the list the model's hooks choose
-    from (`cell_hooks.offers`). None when nothing is offered, the note has no kernel, or a cell is running in it."""
+    from (`cell_hooks.offers`). `above`: the note up to the cell, for what a name means there. None when nothing is offered, the note has no kernel, or a cell is running in it."""
     if PLANT_NO_CODE_INTEL[0] or kernel_pool is None or not note or not 0 <= cell_index < len(cells):
         return None
     rows = cells[cell_index].replace("\r\n", "\n").split("\n")
@@ -443,7 +430,9 @@ def offers(cells: List[str], cell_index: int, line: int, col: int, kernel_pool: 
     before = "\n".join(rows[:line - 1] + [rows[line - 1][:col]])
     if not re.search(r"\.\w*$|[\"'][^\"']*$", before):  # neither after a dot nor in a string: not worth asking
         return None
-    got = kernel_pool.peek(note, "import json as _dj, domvec.cell_hooks as _dh\nprint('__DOMVEC_OFFERS__' + _dj.dumps(_dh.offers(%r, globals())))" % before)
+    from . import dataflow
+    got = kernel_pool.peek(note, "import json as _dj, domvec.cell_hooks as _dh\nprint('__DOMVEC_OFFERS__' + _dj.dumps(_dh.offers(%r, globals())))" % before,
+                           place=dataflow.place(above) if above else None)
     for ln in ((got or {}).get("stdout") or "").splitlines():
         if ln.startswith("__DOMVEC_OFFERS__"):
             return json.loads(ln[len("__DOMVEC_OFFERS__"):])
@@ -626,7 +615,6 @@ def handle(
     line = int(body.get("line") or 1)
     col = int(body.get("col") or 0)
     note = str(body.get("note") or "")
-    ext_defs = body.get("external_defs") if isinstance(body.get("external_defs"), list) else None
 
     if op == "complete":
         rows = cells[cell_index].replace("\r\n", "\n").split("\n") if 0 <= cell_index < len(cells) else []
@@ -644,11 +632,10 @@ def handle(
                 workspace=workspace,
                 kernel_pool=kernel_pool,
                 note=note,
-                external_defs=ext_defs,
             )
         }
     if op == "offers":
-        return {"offers": offers(cells, cell_index, line, col, kernel_pool, note)}
+        return {"offers": offers(cells, cell_index, line, col, kernel_pool, note, str(body.get("above") or ""))}
     if op == "signature":
         return {"signatures": signature(cells, cell_index, line, col)}
     if op == "hover":
@@ -961,18 +948,15 @@ def graph_rag_context(
     # 1. Cross-notebook AST + docstrings + `[title](link)` artifact traversal (`G-460`).
     if isinstance(notes_map, dict) and notes_map and not unscoped:
         from . import dataflow as _df
-        wg = _df.workspace_graph(notes_map)
         nb_schemas = _df.notebook_tool_schemas(notes_map)
 
-        # Follow markdown `[title](path)` links AND cross-notebook `note_edges` touching `note`.
+        # Follow markdown `[title](path)` links, and the notebooks this one calls by title or is called by.
         linked_paths = set()
         if note and note in notes_map:
             linked_paths.update(_df._linked_notes_of(notes_map[note]))
-        for e in wg.get("note_edges") or []:
-            if e.get("from") == note:
-                linked_paths.add(str(e.get("to") or ""))
-            elif e.get("to") == note:
-                linked_paths.add(str(e.get("from") or ""))
+        for path, text in notes_map.items():
+            if path != note and (_df.calls(notes_map.get(note, ""), path, text) or _df.calls(text, note, notes_map.get(note, ""))):
+                linked_paths.add(path)
 
         for tkey, schema in nb_schemas.items():
             npath = str(schema.get("note") or "")

@@ -91,7 +91,7 @@ def test_a_kernel_answers_as_this_process_does(world):
     ns = dict(world.opened("scholar")[2])
 
     class Pool:
-        def peek(self, note, code, timeout):
+        def peek(self, note, code, timeout, place=None):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 exec(code, ns)

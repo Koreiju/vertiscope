@@ -18,7 +18,8 @@
  */
 import { MarkdownRenderChild, setIcon, type App } from "obsidian";
 import { BROWSER_VIEW } from "./browser";
-import { browserFences } from "./outputs";
+import { browserFences, inOutput } from "./outputs";
+import { wasLine } from "./place";
 
 export const BROWSER_FENCE = "browser";
 
@@ -171,7 +172,7 @@ export class NotebookBrowserCell extends MarkdownRenderChild {
 /** The fence processor: one browser cell per ```browser block. Planted
  *  `__domvecPlantNoNotebookBrowser`: the url stays a plain code block. */
 export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement, ctx: any) => any) {
-  return (source: string, el: HTMLElement, ctx: { sourcePath: string; addChild: (c: MarkdownRenderChild) => void }) => {
+  return (source: string, el: HTMLElement, ctx: { sourcePath: string; addChild: (c: MarkdownRenderChild) => void; getSectionInfo: (el: HTMLElement) => { text: string; lineStart: number } | null }) => {
     const first = (source.trim().split(/\r?\n/)[0] || "about:blank").trim();
     let url = first;
     if (first.startsWith("{")) { try { const j = JSON.parse(source); url = String((j.browser || j).url || "about:blank"); } catch { url = "about:blank"; } }
@@ -180,9 +181,20 @@ export function browserFence(app: App, toolCell?: (src: string, el: HTMLElement,
     // card: back/forward, chunks, search, prev/next chunk), its live page
     // below. Planted `__domvecPlantBrowserFenceBare`: the page alone, as before.
     if (toolCell && !(window as any).__domvecPlantBrowserFenceBare) void toolCell(source, el.createDiv({ cls: "domvec-nb-browser-tool" }), ctx);
-    const frame = el.createDiv({ cls: "domvec-nb-browser" });
-    frame.setAttr("data-url", url);
     const name = browserFences(["```browser", ...source.split(/\r?\n/)])[0].name;
-    ctx.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath, name));
+    // 324 f: in a cell's output it is the page that cell had, one line; the live one stands below the active cell (`place.ts`).
+    const block = new MarkdownRenderChild(el);
+    block.onload = () => {
+      const draw = (tries: number) => {
+        if (!el.isConnected && tries) { window.setTimeout(() => draw(tries - 1), 50); return; }
+        const at = ctx.getSectionInfo(el), plant = (window as any).__domvecPlantBrowserEach;
+        if (!plant && at && inOutput(at.text.split("\n"), at.lineStart)) { wasLine(el, url, name); return; }
+        const frame = el.createDiv({ cls: "domvec-nb-browser" });
+        frame.setAttr("data-url", url);
+        block.addChild(new NotebookBrowserCell(app, frame, url, ctx.sourcePath, name));
+      };
+      draw(40);
+    };
+    ctx.addChild(block);
   };
 }

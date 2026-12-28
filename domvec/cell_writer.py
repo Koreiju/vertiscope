@@ -112,11 +112,12 @@ def notebook(md: str, facts: str = "", most: int = 6000) -> str:
     return (out if len(out) <= most else out[-most:].split("\n", 1)[-1]) + "```python\n"
 
 
-def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None,
+            place: Optional[dict] = None) -> Iterator[Dict[str, Any]]:
     """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
     chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
     from . import chat, chat_cuda, models
-    side = Kernel(pool, note)
+    side = Kernel(pool, note, place)
     if said is not None and side.facts("") == "" and pool.peek(note, "0") is None:
         pool.run(note, "0")
     with chat.GEN_LOCK, chat_cuda.typing() as writer, models.JEV_LOCK:
@@ -153,14 +154,15 @@ class Here:
 
 
 class Kernel:
-    """The names are in a note's kernel: it is asked there, and nothing is run, pressed or typed. A note without one has none."""
+    """The names are in a note's kernel, as they stand at `place`: it is asked there, and nothing is run, pressed or typed. A note
+    without a kernel has none."""
 
-    def __init__(self, pool, note):
-        self.pool, self.note = pool, note
+    def __init__(self, pool, note, place=None):
+        self.pool, self.note, self.place = pool, note, place
 
     def _ask(self, what, *a, timeout=3.0):
         code = "import json as _dj, domvec.cell_writer as _dw\nprint('__DOMVEC_WRITER__' + _dj.dumps(_dw.%s(globals(), *_dj.loads(%r))))" % (what, json.dumps(a))
-        got = self.pool.peek(self.note, code, timeout)
+        got = self.pool.peek(self.note, code, timeout, self.place)
         for line in ((got or {}).get("stdout") or "").splitlines():
             if line.startswith("__DOMVEC_WRITER__"):
                 return json.loads(line[len("__DOMVEC_WRITER__"):])

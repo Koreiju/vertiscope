@@ -8,12 +8,9 @@
  * - Editing inside a ` ``` ` fence marks that cell dirty without running broken
  *   mid-typing code; only once the cursor EXITS `[openLine, closeLine]` (or the
  *   editor blurs) does the cell evaluate and write its output block into the note.
- * - Cross-notebook `defs -> refs` (`extractNotePyDefsRefs`) and `Vault.read`
- *   edges re-run dependent open notebooks in topological order when upstream
- *   definitions change.
+ * - A note read by `Vault.read` runs its readers' cells again when it changes.
  */
 import type { App, TFile } from "obsidian";
-import { extractNotePyDefsRefs } from "./fencecode";
 import { cellSource, findFences, type Fence } from "./fences";
 import type { RunRequest } from "./runbutton";
 
@@ -120,21 +117,18 @@ const READ = /Vault\.read\(\s*["']([^"'\n]+)["']/g;
 const SKIP = /^(build|\.trash|domvec\/chunks|\.obsidian|docs)\//;
 
 export class CrossRun {
-  stats = { indexed: 0, edges: 0, var_edges: 0, reran: 0, last: "" };
+  stats = { indexed: 0, edges: 0, reran: 0, last: "" };
   plantOff = false;
   delayMs = 900;
   /** target path -> reader paths (`Vault.read`). */
   readers = new Map<string, Set<string>>();
   private reads = new Map<string, Set<string>>();
-  /** note path -> `{defs, refs}` for direct cross-notebook variable DAG (`G-451`). */
-  pyGraph = new Map<string, { defs: Set<string>; refs: Set<string> }>();
   private timers = new Map<string, number>();
   private running = new Set<string>();
 
   constructor(
     private app: App,
     private run: (req: RunRequest) => Promise<any>,
-    private isActiveNote: (path: string) => boolean = (p) => p.startsWith("domvec/graph/"),
   ) {}
 
   static targetOf(reader: string, ref: string): string {
@@ -149,47 +143,13 @@ export class CrossRun {
     if (ts.size) this.reads.set(path, ts); else this.reads.delete(path);
     for (const t of ts) { if (!this.readers.has(t)) this.readers.set(t, new Set()); this.readers.get(t)!.add(path); }
     this.stats.edges = [...this.readers.values()].reduce((n, s) => n + s.size, 0);
-
-    if (text.includes("```")) {
-      const py = extractNotePyDefsRefs(text);
-      if (py.defs.size || py.refs.size) this.pyGraph.set(path, { defs: py.defs, refs: py.refs });
-      else this.pyGraph.delete(path);
-    } else {
-      this.pyGraph.delete(path);
-    }
-    let varEdges = 0;
-    for (const [a, pa] of this.pyGraph.entries()) {
-      for (const [b, pb] of this.pyGraph.entries()) {
-        if (a !== b && [...pa.defs].some((d) => pb.refs.has(d))) varEdges++;
-      }
-    }
-    this.stats.var_edges = varEdges;
-  }
-
-  /** External variable definitions from other indexed notebooks (`G-450`, `G-451`). */
-  externalDefsFor(notePath: string): { name: string; note: string }[] {
-    const out: { name: string; note: string }[] = [];
-    const seen = new Set<string>();
-    const localDefs = this.pyGraph.get(notePath)?.defs || new Set<string>();
-    for (const [p, g] of this.pyGraph.entries()) {
-      if (p === notePath || !this.isActiveNote(p)) continue;
-      for (const d of g.defs) {
-        if (!localDefs.has(d) && !seen.has(d)) {
-          seen.add(d);
-          out.push({ name: d, note: p });
-        }
-      }
-    }
-    return out;
   }
 
   async build(): Promise<void> {
     for (const f of this.app.vault.getMarkdownFiles()) {
       if (SKIP.test(f.path)) continue;
       const t = await this.app.vault.cachedRead(f);
-      if (t.includes("Vault.read(") || (this.isActiveNote(f.path) && t.includes("```"))) {
-        this.reindex(f.path, t);
-      }
+      if (t.includes("Vault.read(")) this.reindex(f.path, t);
       this.stats.indexed++;
     }
   }

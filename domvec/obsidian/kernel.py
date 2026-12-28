@@ -514,7 +514,12 @@ class KernelPool:
         return True
 
     # -- execution --------------------------------------------------------
-    def peek(self, note: str, code: str, timeout: float = 1.5) -> Optional[dict]:
+    @staticmethod
+    def _aside(kernel, code: str) -> None:
+        """A step of our own beside a cell: no count, and never the cell's failure."""
+        kernel.run("import domvec.fence_api as _dfa; " + code, 10, **({"history": False} if hasattr(kernel, "kc") else {}))
+
+    def peek(self, note: str, code: str, timeout: float = 1.5, place: Optional[dict] = None) -> Optional[dict]:
         """Ask a note's kernel something while the reader types (320, 12): never starts one, waits 0.3 s at most (behind
         a short question of the app's own, not behind a cell), leaves the cell count alone, and one that takes too long is given up without losing the note's state."""
         with self._guard:
@@ -523,6 +528,8 @@ class KernelPool:
             return None
         used = kernel.last_used, kernel.executions
         try:
+            if place:
+                self._aside(kernel, "_dfa._stand(%r)" % place["seen"])
             return kernel.run(code, timeout, history=False)
         except (TimeoutError, KernelError):
             try:
@@ -534,8 +541,9 @@ class KernelPool:
             kernel.last_used, kernel.executions = used
             kernel.lock.release()
 
-    def run(self, note: str, code: str) -> dict:
-        """Run `code` in `note`'s kernel, starting or replacing it as needed."""
+    def run(self, note: str, code: str, place: Optional[dict] = None) -> dict:
+        """Run `code` in `note`'s kernel, starting or replacing it as needed. `place` (`dataflow.place`): where the cell stands,
+        so that it reads what the cells above it made (324 e)."""
         evicted = None
         fresh = False
         with self._guard:
@@ -567,7 +575,11 @@ class KernelPool:
         # writes to it.
         with kernel.lock:
             try:
+                if place:
+                    self._aside(kernel, "_dfa._stand(%r, %r)" % (place["seen"], place["defs"]))
                 reply = kernel.run(code, self.timeout)
+                if place:
+                    self._aside(kernel, "_dfa._made(%r, %r, %r)" % (place["key"], place["under"], place["defs"]))
             except TimeoutError as exc:
                 # Kill rather than abandon. A reply that arrives after we have
                 # stopped waiting would be read as the answer to a later cell.

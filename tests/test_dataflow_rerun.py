@@ -27,10 +27,10 @@ def test_planted_no_readers_is_caught(monkeypatch):
     assert df.rerun_plan(NOTE, 2)["rerun"] == []
 
 
-def test_a_cell_in_a_problem_is_refused_not_run_around():
+def test_a_second_maker_below_does_not_stop_or_steal_the_readers():
     twice = NOTE + "\n" + F + "python\nx = 3\n" + F + "\n"
-    plan = df.rerun_plan(twice, 2)
-    assert plan["rerun"] == [] and plan["problems"][0]["kind"] == "MultipleDefinitionError"
+    assert [r["open_line"] for r in df.rerun_plan(twice, 2)["rerun"]] == [6, 10]
+    assert df.rerun_plan(twice, 19)["rerun"] == []   # it stands below every reader: nothing above it runs again
 
 
 def test_no_cell_at_the_line():

@@ -341,7 +341,7 @@ def test_rows_of_elements_show_as_a_table_with_links_to_their_chunks(monkeypatch
     got = f._as_md([{"Name": "x", "About": p.find("p"), "Saved": p.find("p").saved}, {"Name": "y", "Site": p.find("a")}]).split("\n")
     assert got == ["| Name | About | Saved | Site |", "| --- | --- | --- | --- |",
                    "| x | A \\| b | [[domvec/chunks/c1\\|saved text]] |  |", "| y |  |  | [Site](https://x.test/s) |"]
-    assert f._as_md([{"Name": "x"}]) is None and f._as_md([{"a": p.find("p")}, 3]) is None
+    assert f._as_md([{"Name": "x"}]) == "| Name |\n| --- |\n| x |" and f._as_md([{"a": p.find("p")}, 3]) is None
 
 
 def test_a_paragraph_is_found_by_a_word_in_bold(monkeypatch):

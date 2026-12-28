@@ -30,7 +30,6 @@ export interface CodeCellHost {
   codeNodes: (q: string) => Promise<any[]>;
   openCode: (url: string) => void;
   noteOfView?: (view: EditorView) => string;
-  externalDefs?: (note: string) => { name: string; note: string }[];
   notesMap?: () => Promise<Record<string, string>>;
   applyNoteEdits?: (edits: Record<string, string>) => Promise<void>;
   codeIntel?: (body: {
@@ -47,7 +46,7 @@ export interface CodeCellHost {
     query?: string;
     embedding_model?: string;
     notes?: Record<string, string>;
-    external_defs?: { name: string; note: string }[];
+    above?: string;
   }) => Promise<any>;
 }
 
@@ -200,7 +199,6 @@ async function buildCompletions(
   }
 
   if (isPython && host.codeIntel) {
-    const extDefs = !isAttr && host.externalDefs ? host.externalDefs(notePath) : undefined;
     const res = await host.codeIntel({
       op: "complete",
       cells,
@@ -208,7 +206,6 @@ async function buildCompletions(
       line: line1,
       col: col0,
       note: notePath || undefined,
-      external_defs: extDefs,
     }).catch(() => null);
     for (const it of res?.items || []) {
       const label = String(it.label || "");
@@ -272,7 +269,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
     if (!note || !host.codeIntel || !fc.isPython) return Promise.resolve(null);
     const key = `${note}\n${fc.pyCellIndex}\n${fc.cellLine}\n${fc.col}\n${fc.fence.body}`;
     if (asked.key !== key) {
-      asked = { key, got: host.codeIntel({ op: "offers", cells: fc.pyCells, cell_index: fc.pyCellIndex, line: fc.cellLine, col: fc.col, note }).then((r) => r?.offers ?? null, () => null) };
+      asked = { key, got: host.codeIntel({ op: "offers", cells: fc.pyCells, cell_index: fc.pyCellIndex, line: fc.cellLine, col: fc.col, note, above: view!.state.sliceDoc(0, view!.state.doc.line(fc.fence.openLine + 1).from) }).then((r) => r?.offers ?? null, () => null) };
       void asked.got.then(() => window.setTimeout(() => { if (asked.key === key) asked.key = ""; }, 500)); // a cell run since may have changed the answer
     }
     return asked.got;

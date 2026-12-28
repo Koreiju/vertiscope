@@ -41,7 +41,7 @@ import { COCKPIT_PATH } from "./cockpit";
 import { PLANE_FOLDER } from "./planepanels";
 import { dominatedBy } from "./dominance";
 import { parseInternalMdLinks, titleOfNote } from "./egolinks";
-import { extractNotePyDefsRefs, toolNamesOf } from "./fencecode";
+import { callsNote, extractNotePyDefsRefs, toolNamesOf } from "./fencecode";
 /** Where the live checks write their scratch notes. */
 export const CHECKS_FOLDER = "domvec-checks";
 
@@ -461,6 +461,7 @@ export class Craft {
       this.builtDuringRun = run;
       let keptOff = 0;
       const notePyDefs = new Map<string, { noteId: string; cellByDef: Map<string, string>; cellRefs: { cid: string; refs: Set<string> }[] }>();
+      const texts = new Map<string, string>();   // the notes that hold cells
       const toolDefs: [string, { noteId: string; cellByDef: Map<string, string>; cellRefs: { cid: string; refs: Set<string> }[] }][] = [];
       for (const f of app.vault.getMarkdownFiles()) {
         if (f.path === COCKPIT_PATH) continue;
@@ -561,6 +562,7 @@ export class Craft {
             cellRefs.push({ cid, refs: pc.refs });
           }
           notePyDefs.set(f.path, { noteId: id, cellByDef, cellRefs });
+          texts.set(f.path, text);
         }
         if (ran && !this.plantNoReadouts) {
           const lines = text.split("\n");
@@ -696,12 +698,18 @@ export class Craft {
       if (!(window as any).__domvecPlantNoCrossVarLinks) {
         const globalDefCell = new Map<string, { path: string; cid: string }>();
         for (const [p, info] of toolDefs) notePyDefs.set(p, info);  // last: a notebook's own `notes = ...` wins over the tool
-        for (const [p, info] of notePyDefs.entries()) {
+        for (const [p, info] of toolDefs) {   // a notebook's names are its own (324 e); a tool card's are every cell's
           for (const [v, cid] of info.cellByDef.entries()) {
             if (!globalDefCell.has(v)) globalDefCell.set(v, { path: p, cid });
           }
         }
         const edgeSeen = new Set<string>();
+        for (const [a, ta] of texts) for (const [b, tb] of texts) {
+          const nk = "craft:" + a + "<-craft:" + b;
+          if (a === b || !callsNote(ta, b, tb, false)) continue;
+          edgeSeen.add(nk);
+          edges.push({ a: "craft:" + a, b: "craft:" + b, kind: "link" });
+        }
         for (const [p, info] of notePyDefs.entries()) {
           for (const cr of info.cellRefs) {
             for (const rName of cr.refs) {

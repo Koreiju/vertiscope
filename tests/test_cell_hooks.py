@@ -309,3 +309,25 @@ def test_an_empty_answer_says_what_was_looked_through():
     assert said == "None of the 2 in `papers` fits `'generative' in p.lower()`. The first is: https://arxiv.org/abs/2602.06964"
     assert h.nothing("[x for x in none]", ns) == "Nothing to look through: `none` is empty."
     assert h.nothing("none", ns) is None and h.nothing("[p for p in papers]", ns) is None  # planted: no filter, nothing to tell
+
+
+def test_looking_asks_nothing_of_the_app(monkeypatch):
+    """2026-12-27: an ask of the default `browser` got past the guard: the app answers only while a cell runs, and each look waited 20 s."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fence_api_alone", h._f.__file__)  # its own copy: the saved world above answers for the app
+    f = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(f)
+    asked = []
+
+    def out(to, *a, **k):
+        asked.append(to.full_url)
+        raise OSError("no app")
+    monkeypatch.setattr(f._ur, "urlopen", out)
+    f.BASE, f.STILL[0] = "http://x.test", True
+    with pytest.raises(RuntimeError):
+        f._domvec_live({"look": True})
+    assert not asked
+    f.STILL[0] = False  # planted: while a cell runs the same ask goes out
+    with pytest.raises(OSError):
+        f._domvec_live({"look": True})
+    assert asked == ["http://x.test/live_ask"]

@@ -149,6 +149,19 @@ export function toolNamesOf(body: string): string[] {
   return [...new Set([...heads].flatMap((h) => [h, h[0].toUpperCase() + h.slice(1)]))];
 }
 
+/** Whether a note calls another one by its title, `ego.open("Title")` (324 e), or reads a name that one, a tool card, lists. */
+export function callsNote(text: string, other: string, otherText: string, tools = true): boolean {
+  const stem = other.replace(/\.md$/i, "").toLowerCase(), h1 = (/^# (.+)$/m.exec(otherText)?.[1] || "").trim().toLowerCase();
+  for (const m of text.matchAll(/\bego\.open\(\s*["']([^"'\n]+)["']/g)) {
+    const t = m[1].trim().toLowerCase().replace(/\.md$/, "");
+    if (stem === t || h1 === t || stem.slice(stem.lastIndexOf("/") + 1).includes(t)) return true;
+  }
+  const lists = tools ? findFences(otherText).filter((f) => f.lang.toLowerCase() === "pyi").flatMap((f) => toolNamesOf(f.body)) : [];
+  if (!lists.length) return false;
+  const reads = extractNotePyDefsRefs(text).refs;
+  return lists.some((n) => reads.has(n));
+}
+
 /** `tools`: a tool card defines the names it lists, so a note that reads one is linked to it. Never asked for by
  *  auto-run, which runs what a definition reaches. */
 export function extractNotePyDefsRefs(markdownText: string, tools = false): {

@@ -1,4 +1,5 @@
 """272: `world` and `ego` kernel objects, each searching its own side."""
+import pytest
 import domvec.fence_api as fa
 
 
@@ -48,3 +49,8 @@ def test_273_open_at_most_and_remembers(monkeypatch):
     assert b.open(["a", "b", "c", "d"], at_most=3) == ["c", "d"] and went == ["a", "b", "c"]   # c failed: still waiting
     assert b.open(["a", "b", "c", "d"], at_most=2) == ["c"] and went[-2:] == ["c", "d"]
     assert b.open(["held"]) == [] and "held" not in went          # already in the store: not re-scanned
+    # one address gives its page: [] read as a failure to the chat, which asked again (324 e)
+    monkeypatch.setattr(fa, "soup", lambda u: "page " + u)
+    assert b.open("held") == "page held" and b.open("d") == "page d"
+    with pytest.raises(RuntimeError, match="did not open"):
+        b.open("c")

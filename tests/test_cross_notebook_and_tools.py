@@ -7,36 +7,14 @@ import time
 from domvec import code_intel, dataflow, tool_cells
 
 
-def test_cross_notebook_dag_compilation_and_planted():
-    """G-451: direct variable references across notebooks compile in DAG order,
-    draw note/cell edges, keep intra-note shadowing local, and respect planted flag."""
-    notes = {
-        "domvec/graph/notebook 1.md": "# Rates\n\n```python\nbase_price = 200\ntax_rate = 0.15\n```\n",
-        "domvec/graph/notebook 2.md": "# Subtotal\n\n```python\nsubtotal = base_price * (1 + tax_rate)\n```\n",
-        "domvec/graph/notebook 3.md": "# Total\n\n```python\nshipping = 12\ngrand_total = subtotal + shipping\n```\n",
-    }
-    dataflow.PLANT_NO_CROSS_NOTE_VARS[0] = False
-    plan = dataflow.compile_plan(notes, "domvec/graph/notebook 3.md", open_line=2)
-    # Must order notebook 1 BEFORE notebook 2 BEFORE notebook 3!
-    up_notes = [u["note"] for u in plan["upstream"]]
-    assert up_notes == ["domvec/graph/notebook 1.md", "domvec/graph/notebook 2.md"]
-    assert plan["upstream"][0]["exports"] == ["base_price", "tax_rate"]
-    assert plan["upstream"][1]["exports"] == ["subtotal"]
-
-    # Downstream from notebook 1 must include notebook 2 then notebook 3 in order!
-    plan_from_1 = dataflow.compile_plan(notes, "domvec/graph/notebook 1.md", open_line=2)
-    down_notes = [d["note"] for d in plan_from_1["downstream"]]
-    assert down_notes == ["domvec/graph/notebook 2.md", "domvec/graph/notebook 3.md"]
-    assert len(plan_from_1["note_edges"]) == 2
-
-    # Planted arm (`PLANT_NO_CROSS_NOTE_VARS`): cross-notebook edges & upstream vanish!
-    dataflow.PLANT_NO_CROSS_NOTE_VARS[0] = True
-    try:
-        planted = dataflow.compile_plan(notes, "domvec/graph/notebook 3.md", open_line=2)
-        assert planted["upstream"] == []
-        assert planted["note_edges"] == []
-    finally:
-        dataflow.PLANT_NO_CROSS_NOTE_VARS[0] = False
+def test_a_notebook_calls_another_by_its_title():
+    """G-451 as 324 e has it: a notebook's names are its own; `ego.open("Title")` is the link between two."""
+    rates, total = "# Rates\n", "```python\nt = ego.open('Rates').base * 2\nbase = 1\n```\n"
+    assert dataflow.calls(total, "domvec/graph/notebook 1.md", rates)
+    assert dataflow.calls(total.replace("Rates", "notebook 1"), "domvec/graph/notebook 1.md", "")
+    # planted near-misses: the same name in both notes, and another title, are no link
+    assert not dataflow.calls("```python\nbase = 2\n```", "domvec/graph/notebook 1.md", rates + "```python\nbase = 1\n```")
+    assert not dataflow.calls(total, "domvec/graph/notebook 1.md", "# Prices\n")
 
 
 def test_vscode_helpers_dot_completion_clean_and_cached_fast():
@@ -56,16 +34,6 @@ def test_vscode_helpers_dot_completion_clean_and_cached_fast():
     labels2 = [it["label"] for it in items2]
     assert "sqrt" in labels2
     assert dt_ms < 15.0
-
-    # Top-level includes cross-notebook external_defs and auto-imports!
-    top = code_intel.complete(
-        ["subt"],
-        cell_index=0,
-        line=1,
-        col=4,
-        external_defs=[{"name": "subtotal", "note": "domvec/graph/notebook 2.md"}],
-    )
-    assert any(it["label"] == "subtotal" and "notebook 2.md" in it["detail"] for it in top)
 
     auto_imp = code_intel.complete(["Pat"], cell_index=0, line=1, col=3)
     assert any(it["label"] == "Path" and it.get("auto_import") == "from pathlib import Path" for it in auto_imp)
