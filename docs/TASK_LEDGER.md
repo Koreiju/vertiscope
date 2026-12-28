@@ -58,6 +58,7 @@
 | 52 | 321: "a much larger perspective on our plans for our own harness coding and tasks for our research agents" | corrected by the user: focus on auto-suggest, IDE helpers and snaps, specialized (coding) models, their unit and integration tests, and how models, helpers and people share one notebook; research agents are ACP and DeepSeek, used by the assistant; the small models in cells are separate. Second round (helpers, coding models, tests) sent to Hydrogen, Neon and DeepSeek; compared in `docs/CONSULT_PROTOCOL.md` C14 to C16 |
 | 53 | 321: the code models graded, then the corrected hint test, then five harmless wordings; the no-match hook meanwhile | code models graded again (Mistral 116, Qwen 125, DeepSeek-Coder 135 of 251 with the outline and closest word); hint test running; hook not built yet: first a fault of ours, a table's value cell is called a heading (`th`), so a right search finds nothing |
 | 54 | 321: the agents are research agents, not reviewers | role corrected in CONSULT_PROTOCOL (brief version 5); they can search but not open a page, which is still to be given to them; new research waits for the user's word |
+| 55 | 323: "add the startup hook and put the notebook first in CLAUDE.md" | done: the long prompts come back whole after a summary; still to be seen at the next real one. Next, with the user: the harness message (320), line by line |
 
 ## Rows
 

@@ -9333,6 +9333,14 @@ This revises 318: JEV does not write code, and does choose among suggestions whe
 
 (2026-12-27, on the ACP and DeepSeek reports. The briefs had given them the role "critical reviewer" and asked them to predict our scores. The brief for research is in CONSULT_PROTOCOL, version 5.)
 
+> please focus more time on a plan and thinking consistent and reflective of my own prompts.
+
+> stop telling me about what's wrong with you. give me something straightforward as if it were a direct extension of the sum total of your *full* review of my prompts.
+
+> you are still not making sense. analyse what in our entire context that you see is keeping you from focusing clearly on my own prompts.
+
+(Addendum 323, kept here beside what it answers. Found: of the 19 longest prompts, a summary had kept the words of one and part of another. Then, "yes, add the startup hook and put the notebook first in CLAUDE.md".)
+
 ### 322 (2026-12-27): a model for each job, chained with the code tools and the helpers
 
 > We can also consider expanding our model-set and harnessing to accompany specialized models to each task as well, so the harness is sort of this chained workflow that integrates with the code-tools, as well as our snapping/IDE and various helpers themselves:

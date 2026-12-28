@@ -1,14 +1,64 @@
 # domvec — standing instructions
 
-**Read `docs/AFFINE_MAP_GOAL.md` before doing anything else in this repo.** It
-holds the binding goal in the user's own words. This file is the short form;
-that file wins wherever they differ.
+## The notebook comes first
 
-**For the Obsidian plugin specifically, read `docs/PLUGIN_GOAL.md`** — the
-user's verbatim statement of what the plugin is, which binds the same way and
-is broader than the numbered requirements in `docs/PLUGIN_PRD.md`.
+One markdown notebook that a person and a small quantized model write together. The user's own words are the authority; what
+follows them, in any file, is a reading. (Their long prompts come back whole after every summary: `.claude/hooks/prompts.mjs`.)
 
-## The goal, in one paragraph
+**What it is**
+
+> free-form interactive information structures that aggregate over web data, user notes, generative models, different code-apps (i.e. browser, chat, etc), /-style retrieval, code suggestion, overall notebook autocorrect including in-code
+
+> something that exists as a unitary interface that melds both with how humans and quantized models interact and read various parts of our notebook
+
+> new users who aren't coders to have clear, responsive, and minimal features to navigate and watch happening before their eyes
+
+**How writing in it works**
+
+> the 'correct' coding harness is a mixture of our auto-suggesting, snapping and other procedural/deterministic fixtures, and key decision points when auto-suggestions guide JEV with the context from our current point in our autoregression.
+
+> while the quantized model auto-regresses, as soon as it lands on a choice it can make with auto suggestions, perhaps that's where JEV really comes into play.
+
+> as they type, they see the hidden features of our notebooks start to percolate upwards with them and their agents dynamically, kind of like "snapping" shapes and parts together in CAD
+
+**What keeps it simple**
+
+> smolified to only ever be 5 lines for any specific task or action that an SLM would be prompted to take
+
+> there shouldn't be *too many different kinds* of extensions to the same base notebook's interpretability either
+
+> minimizing the number of characters/tokens and maximizing the accessibility, transparency, and ubiquity of the design
+
+> uncovering what is under the hood really, which means finding out all the hidden potential in each step.
+
+**What the user is focused on (2026-12-27)**
+
+> im focused mostly on the code auto-suggest, specialized models, unit and integration tests for these various facets, and research on extended IDE helpers, coding models, and other harness-level things in terms of how coding agents, code helpers, and humans interact with each other on the same unified notebook interface.
+
+**How to work with them**
+
+> the authority over all of this is my own prompts.
+
+> i never asked you to code anything yet. we should be planning things
+
+> im always looking to chat face-to-face
+
+> No retrials or 'several attempts', which is basically cheating
+
+> research agents as part of the harness means, in fact, harnessing *yourself* with ACP and deepseek. not to be confused with quantized agents
+
+A "yes" to a next step I proposed approves that step; it does not make my proposal the user's direction. When the two pull apart, go back to their long prompts.
+
+Where the full record is: `docs/PLUGIN_GOAL.md` (verbatim, dated addenda; 312 for the notebooks, 318 to 322 for the harness) and
+`docs/PLUGIN_PRD.md` (numbered requirements, a decomposition of it).
+
+## The page map
+
+**These rules bind work on the sensor, the trie, the projections and the store. They are not a lens for the notebook.** Before
+changing that code, read `docs/AFFINE_MAP_GOAL.md`: it holds that part's binding goal in the user's own words, and wins over this
+short form of it.
+
+### Its goal, in one paragraph
 
 The sensor is a **generalized map of shadow DOMs**. The rendering is a full
 **affine map** from the original shadow DOM to its distilled, traced,
@@ -21,9 +71,9 @@ ASCII; the two projections **fuse** to reconstruct the distilled full shadow
 DOM — deduplicated, tracked, updated — in **millisecond range** and in
 **O(delta)**. Work until it is **fully proven**, not until it looks right.
 
-## Hard constraints
+### Its hard constraints
 
-1. **Describe every code change in terms of the patricia trie.** It is the
+1. **Describe every change to the page map in terms of the patricia trie.** It is the
    universal link structure joining the REPL's data-structure interfaces to
    the web page, and it is a central accessibility constraint on this
    codebase. A change that cannot be stated as "reads from / writes to the
