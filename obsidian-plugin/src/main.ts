@@ -543,6 +543,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         const mv = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === cm);
         return mv?.file?.path || "";
       },
+      uses: (text, line, was) => this.sidecar.uses(text, line, was),
       writeOn: (cm) => {
         const path = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === cm)?.file?.path, at = cm.state.doc.lineAt(cm.state.selection.main.head).number - 1;
         const f = findFences(cm.state.doc.toString()).find((x) => at > x.openLine && at < x.closeLine);

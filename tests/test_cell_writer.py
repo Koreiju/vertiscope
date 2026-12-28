@@ -179,3 +179,14 @@ def test_a_chats_cell_ends_at_its_fence_or_at_the_next_step():
     assert not w.ended("I look first:\n```python\n# find it\nfound = 1\n")
     assert w.ended("I look first:\n```python\n# find it\nfound = 1\n# open it\n") and w.ended("```python\nx\n```")
     assert not w.ended("no cell # here\n# nor here\n")
+
+
+def test_a_name_another_notebook_has_not_is_picked_by_the_wish(monkeypatch):
+    from domvec import fence_api as f
+    many = ["article", "cited", "entries", "entry", "first", "index", "jev", "keep", "kinds", "listed", "lists"]
+    monkeypatch.setattr(f._Notebook, "_ask", lambda self, name="", call=None: {"note": "research/Journals.md", "names": many})
+    ego = type("Notes", (), {"open": lambda self, t: f._Notebook(t), "pages": lambda self, c="": ["research/Journals.md"]})()
+    cell = '# open the notebook Journals and take its index\nrows = ego.open("Journals").papers\n'
+    at = w.look({"ego": ego}, cell, 0, "arguments")
+    assert w.look({"ego": ego}, cell.split(".papers")[0] + ".index", 0, "arguments") is None    # the wish itself says both words, and both are there
+    assert at["said"] == "papers" and "index" in at["options"] and at["what"].startswith("no such")

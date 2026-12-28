@@ -36,6 +36,13 @@ def test_jev_decides_over_options(tmp_path, monkeypatch):
     assert calls[0][1]["questions"]["q"]["criteria"] == {"follow": "", "skip": ""}
 
 
+def test_jev_reads_a_row_whose_cells_are_page_elements(tmp_path, monkeypatch):
+    lib, calls = _lib({"ok": True, "value": {"answers": {"q": {"a": 1.0}}}}, tmp_path, monkeypatch, file="OpenJev-Flash-9B-Q4_K_M.gguf")
+    cell = type("Tag", (), {"__str__": lambda self: "[DOAJ](https://doaj.org)"})()
+    lib.load("hermes").decide({"Journal": cell, "Seats": 3}, ["a"])
+    assert calls[0][1]["state"] == {"Journal": "[DOAJ](https://doaj.org)", "Seats": 3}
+
+
 def test_a_file_no_runtime_runs_says_so(tmp_path, monkeypatch):
     lib, _ = _lib({}, tmp_path, monkeypatch, file="unknown.gguf")
     with pytest.raises(NotImplementedError):

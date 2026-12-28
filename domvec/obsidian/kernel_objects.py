@@ -119,9 +119,14 @@ if "Vault" not in globals():
             """Files matching a pattern.
 
             Vault paths matching a glob pattern."""
-            return sorted(c.relative_to(self.root).as_posix() for c in self.root.rglob("*")
-                          if c.is_file() and _fn.fnmatch(c.relative_to(self.root).as_posix(), pattern)
-                          and c.relative_to(self.root).parts[0] not in self._GUARDED)
+            out, root = [], str(self.root)
+            for at, folders, files in _os.walk(root):   # names only: asking each file what it is took 5 s in 6,600
+                rel = _os.path.relpath(at, root).replace(_os.sep, "/")
+                pre = "" if rel == "." else rel + "/"
+                if not pre:
+                    folders[:], files = [f for f in folders if f not in self._GUARDED], [f for f in files if f not in self._GUARDED]
+                out += [pre + f for f in files if _fn.fnmatch(pre + f, pattern)]
+            return sorted(out)
 
         def __repr__(self):
             return "Vault(here=%%r)" %% self.here.relative_to(self.root).as_posix()

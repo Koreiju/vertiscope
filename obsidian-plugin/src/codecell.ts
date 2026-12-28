@@ -13,6 +13,7 @@
  */
 import { notebookBrowsers } from "./nbbrowser";
 import { tabStop } from "./stopped";
+import { dropRenamed, renamedExtension, tabRenamed } from "./renamed";
 import { dropGhost, ghostAt, ghostExtension, takeGhost } from "./ghost";
 import { writeCellExtension } from "./writecell";
 import {
@@ -33,6 +34,8 @@ export interface CodeCellHost {
   noteOfView?: (view: EditorView) => string;
   /** The cell the cursor stands in is written on from where it ends (324 d: the largest size of a snap). */
   writeOn?: (view: EditorView) => void;
+  /** Where the note still reads what a name was before it was renamed on that line (324 h). */
+  uses?: (text: string, line: number, was: string) => Promise<{ line: number; col: number }[]>;
   notesMap?: () => Promise<Record<string, string>>;
   applyNoteEdits?: (edits: Record<string, string>) => Promise<void>;
   codeIntel?: (body: {
@@ -282,7 +285,8 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
   // 324 e: how the line goes on, by the small code model; it reads the note above and the cell so far.
   const near = (view: EditorView, fc: FenceCursorContext): Promise<string> => !host.codeIntel ? Promise.resolve("") : host.codeIntel({
     op: "near", cells: fc.pyCells, cell_index: fc.pyCellIndex, line: fc.cellLine, col: fc.col, above: view.state.sliceDoc(0, view.state.doc.line(fc.fence.openLine + 1).from) }).then((r) => String(r?.near ?? ""));
-  const out: Extension[] = [fenceDiagField, ghostExtension(offers, near, fenceAt), writeCellExtension];
+  const out: Extension[] = [fenceDiagField, ghostExtension(offers, near, fenceAt), writeCellExtension,
+    ...(host.uses ? [renamedExtension(host.uses, (s, at) => !!fenceAt(s, at)?.isPython)] : [])];
 
   // 1. Fence-scoped auto-suggest (Jedi + kernel stubs + CPG + cell symbols).
   const fenceCompletionSource = async (ctx: any) => {
@@ -552,7 +556,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
       key: "Tab",
       run: (view: EditorView) => {
         if (ac.completionStatus?.(view.state) === "active" && ac.acceptCompletion?.(view)) return true;
-        if (takeGhost(view, host.writeOn) || tabStop(view)) return true;
+        if (takeGhost(view, host.writeOn) || tabStop(view) || tabRenamed(view)) return true;
         const sel = view.state.selection.main;
         const fc = fenceAt(view.state, sel.head);
         if (!fc) return false;
@@ -574,7 +578,7 @@ export function fenceCodeExtensions(host: CodeCellHost): Extension[] {
         return true;
       },
     },
-    { key: "Escape", run: (view: EditorView) => !!ghostAt(view.state) && dropGhost(view) },
+    { key: "Escape", run: (view: EditorView) => !!ghostAt(view.state) && dropGhost(view) || dropRenamed(view) },
     {
       key: "Shift-Tab",
       run: (view: EditorView) => {

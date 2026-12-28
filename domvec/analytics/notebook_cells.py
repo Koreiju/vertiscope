@@ -65,6 +65,8 @@ def _judge(cell, test, before, after):
     for r in names.get("places") or [] if "About" in test and "fresh" in test else []:
         r.pop("About", None), r.pop("Website", None)  # the real cell put them into the rows themselves
     had, was, out, last, wrong = dict(names), {k: repr(v) for k, v in names.items() if type(v) is list and not k.startswith("_")}, io.StringIO(), [], ""
+    writes = _dfa._Ego.note
+    _dfa._Ego.note = lambda self, path, title="", **fields: path  # a cell that is judged writes no note into the vault
     try:
         linecache.cache["cell"] = (len(cell), None, [l + "\\n" for l in cell.split("\\n")], "cell")  # a browser reads its name off its line
         tree = ast.parse(cell)
@@ -75,6 +77,8 @@ def _judge(cell, test, before, after):
                 last = [eval(compile(end, "cell", "eval"), names)]
     except Exception as e:
         wrong = "%s: %s" % (type(e).__name__, str(e).split("\\n")[0][:140])
+    finally:
+        _dfa._Ego.note = writes
     fresh = [v for k, v in names.items() if not k.startswith("_") and (k not in had or v is not had[k] or k in was and repr(v) != was[k])]
     _dfa._stand(after)
     ok = False
@@ -153,11 +157,11 @@ class Bench:
         (at / "domvec" / "ego.md").write_text("# ego\n\n## Cells that worked\n\n%s\n" % "\n\n".join(cells), encoding="utf-8")
         return str(at)
 
-    def write(self, title, begins, wish, where, worked=False):
+    def write(self, title, begins, wish, where, worked=False, writer=""):
         note, md, real = self.real(title, begins)
         self.until(title, real.line)
         above = "\n".join(md.split("\n")[:real.line - 1])
-        t0, last = time.time(), self.post("cell_write", note=note, above=above, cell="# " + wish, where=where, **({"vault_root": self.others(title)} if worked else {}))[-1]
+        t0, last = time.time(), self.post("cell_write", note=note, above=above, cell="# " + wish, where=where, **({"vault_root": self.others(title)} if worked else {}), **({"writer": writer} if writer else {}))[-1]
         if "cell" not in last:
             raise SystemExit("the writer: %s" % last)
         return note, md, real, last, time.time() - t0
@@ -187,6 +191,7 @@ def main() -> None:
     p.add_argument("--real", action="store_true", help="the real cells against the tests: each must pass")
     p.add_argument("--only", default="")
     p.add_argument("--worked", action="store_true", help="written with the other notebooks' cells kept as cells that worked")
+    p.add_argument("--writer", default="", help="the file of another model on this computer, to write in the chat model's place")
     a = p.parse_args()
     b, played, tally = Bench(a.vault, a.port), None, {}
     for n, (title, begins, wish, test) in enumerate(TASKS, 1):
@@ -204,7 +209,7 @@ def main() -> None:
         else:
             arms = {}
             for where, bare, snapped in (("none", "alone", "snaps"), ("arguments", "jev", "fused")):
-                note, md, real, last, s = b.write(title, begins, "the next step" if a.null else wish, where, a.worked)
+                note, md, real, last, s = b.write(title, begins, "the next step" if a.null else wish, where, a.worked, a.writer)
                 arms[bare] = (note, md, real, last["written"], s)
                 arms[snapped] = (note, md, real, last["cell"], s)
         b.until(title, real.line + 1)

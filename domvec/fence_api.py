@@ -313,9 +313,15 @@ class _Notebook:
         got = self._ask()
         self._note, self._names = got["note"], got["names"]
 
+    _seen = {}   # title: when, and the names it had: a cell being written looks at each word, and asks once
+
     def _ask(self, name="", call=None):
-        if STILL[0]:
-            raise AttributeError(name)
+        if STILL[0]:   # only looked at: which names it has is read from its text, nothing there runs
+            if name:
+                raise AttributeError(name)
+            when, had = self._seen.get(self._title, (0, None))
+            if _time.time() - when < 10:
+                return had
         root = getattr(getattr(__main__, "Vault", None), "root", "")
         req = _ur.Request(BASE + "/notebook", data=_json.dumps({"root": str(root), "title": self._title, "name": name, "call": call,
                                                                "by": vars(__main__).get("_domvec_note") or ""}).encode(),
@@ -323,6 +329,8 @@ class _Notebook:
         got = _json.load(_ur.urlopen(req, timeout=600))
         if got.get("error"):
             raise NameError(got["error"])
+        if not name:
+            self._seen[self._title] = (_time.time(), got)
         return got
 
     def _take(self, name, call=None):
@@ -413,7 +421,7 @@ class _Ego(_Scope):
         return path
 
     def open(self, title):
-        """Another notebook of yours, by its title.
+        """Another of your notebooks, by title.
 
         Its names are read with a dot: `ego.open("Journals").index`. A function of it runs there. Cells it has not run yet run first."""
         return _Notebook(title)

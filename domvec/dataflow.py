@@ -328,6 +328,37 @@ def maker(cells: List[Cell], reader: Cell, name: str) -> Optional[int]:
     return next((c.index for c in cells if c.kind == "slate" and name in c.defs), None)
 
 
+def uses(text: str, line: int, name: str) -> List[dict]:
+    """Where the note still reads what `name` was, now that the cell `line` stands in makes it no more (324 h): each {line, col},
+    0-based, in order. A name means what the nearest cell above made, so a cell that makes its own is left alone, and so is a
+    function that has one."""
+    cells = cells_of(text)
+    me = next((c for c in cells if c.kind == "python" and c.line <= line < c.line + c.source.count("\n") + 1), None)
+    if me is None or name in me.defs:
+        return []
+    me.defs = me.defs | {name}
+    out: List[dict] = []
+
+    def walk(node, c, rows):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            if any(isinstance(n, ast.arg) and n.arg == name or isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store) for n in ast.walk(node)):
+                return
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load):
+            out.append({"line": c.line + node.lineno - 1, "col": len(rows[node.lineno - 1].encode("utf-8")[:node.col_offset].decode("utf-8"))})
+        for n in ast.iter_child_nodes(node):
+            walk(n, c, rows)
+
+    for c in cells[me.index:]:
+        if c.kind != "python" or c is not me and maker(cells, c, name) != me.index:
+            continue
+        try:
+            tree = ast.parse(re.sub(r"(?m)^([%!?])", "#", c.source))
+        except SyntaxError:
+            continue
+        walk(tree, c, c.source.split("\n"))
+    return sorted((u for u in out if u["line"] > line), key=lambda u: (u["line"], u["col"]))
+
+
 @functools.lru_cache(maxsize=16)
 def _place(text: str, open_line: int) -> str:
     import json

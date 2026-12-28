@@ -4313,7 +4313,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if body.get("back"):                # its comment was changed: the cell itself is written again
                     talk.back(int(body["back"]["steps"]), said)
                 above = _cc.written_on(talk.sent, said)
-            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said, place, body.get("vault_root"))
+            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said, place, body.get("vault_root"), body.get("writer"))
             try:
                 for step in steps:
                     picks += "choice" in step
@@ -4355,7 +4355,10 @@ class _Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b"{}")
                 from .. import dataflow as _df
                 t0 = time.time()
-                out = _df.rerun_plan(str(body.get("markdown") or ""), int(body.get("line", -1)))
+                if body.get("name"):   # 324 h: where the name a cell made before is still read
+                    out = {"uses": _df.uses(str(body.get("markdown") or ""), int(body.get("line", -1)), str(body["name"]))}
+                else:
+                    out = _df.rerun_plan(str(body.get("markdown") or ""), int(body.get("line", -1)))
                 out["ms"] = round((time.time() - t0) * 1000, 2)
             except Exception as exc:                # noqa: BLE001
                 self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})

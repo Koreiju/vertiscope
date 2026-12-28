@@ -74,6 +74,8 @@ def _before(text: str) -> str:
 
 def _reads_only(tree) -> bool:
     for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == "ego.open":   # another notebook: its names are read, none is asked for
+            continue
         if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")) not in READS:
             return False
         if isinstance(n, (ast.Import, ast.ImportFrom, ast.While, ast.With, ast.Delete, ast.Lambda, ast.FunctionDef, ast.ClassDef)):
@@ -352,18 +354,22 @@ def _table_of(x):
     return x if isinstance(x, _f.Tag) and x.name == "table" else x.find_parent("table") if isinstance(x, _f.Tag) and x.name == "tr" else None
 
 
-def _slot(cell: str, start: int, names) -> Optional[Slot]:
-    """The place where a quoted string begins at `start`."""
+def _slot(cell: str, start: int, names, rest: str = "") -> Optional[Slot]:
+    """The place where a quoted string begins at `start`. `rest`: the line after it, where a list says what it goes through."""
     head = cell[:start]
     if head.rstrip().endswith("["):
         expr = _before(head.rstrip()[:-1])
         on = value(expr, head, names) if expr else None
+        over = on is None and expr and re.search(r"\bfor\s+%s\s+in\s+(.+?)(?:\bif\b|[\]}):]*$|\]|\))" % re.escape(expr), rest)
+        first = value(over[1].strip(), head, names) if over else None   # [row["..."] for row in rows]
+        if isinstance(first, (list, tuple)) and first:
+            on = first[0]
         if on is None and re.fullmatch(r"\w+", expr or "") and expr not in names:  # [row["..."] for row in: named before it is told what it is
             table = next((v for v in names.values() if isinstance(v, _f.Tag) and v.name == "table"), None)
             on = table.rows[0] if table is not None and table.rows else None
         if on is None:
             return None
-        return Slot("loop variable" if re.search(r"\bfor\s+%s\s+in\b" % re.escape(expr), cell) else "inside a bracket", on, "[", start=start)
+        return Slot("loop variable" if over or re.search(r"\bfor\s+%s\s+in\b" % re.escape(expr), cell) else "inside a bracket", on, "[", start=start)
     m = re.search(r"\((?P<args>[^()]*)$", head)
     call = _before(head[:m.start()]) if m else ""
     if "." not in call:
@@ -483,6 +489,8 @@ def _there(slot: Slot, said: str) -> bool:
 
 def _members(on, called: bool) -> Dict[str, Tuple[str, str]]:
     """What may follow a dot: its calls and values with their own first words, and the page's words as names."""
+    if isinstance(on, _f._Notebook):
+        return {n + "(" * called: (n.replace("_", " "), "a name of that notebook") for n in on._names}
     out: Dict[str, Tuple[str, str]] = {}
     kinds = [type(on)] + ([_f.Page] if isinstance(on, _f._NamedBrowser) else [])
     for n in dict.fromkeys(n for k in kinds for n in dir(k)):
@@ -547,7 +555,7 @@ def _arguments(cell: str, names) -> Dict[str, Tuple[str, str]]:
 
 def _dotted(on) -> bool:
     from . import parts
-    return isinstance(on, (_f.Tag, _f._NamedBrowser, parts.Column, parts.Parts))
+    return isinstance(on, (_f.Tag, _f._NamedBrowser, _f._Notebook, parts.Column, parts.Parts))
 
 
 def _name_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
@@ -563,7 +571,7 @@ def _name_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
             return None
         opts = {c: o for c, o in opts.items() if c.endswith("(")} if called else opts
         return Choice(start, end + called, said, "call" if called else "name", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
-    if hasattr(on, said):
+    if said in on._names if isinstance(on, _f._Notebook) else hasattr(on, said):
         return None
     opts = _members(on, called)
     if called and isinstance(on, _f._NamedBrowser):  # site.hide_tools(): what the page itself can do comes as its own button
@@ -588,7 +596,7 @@ def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
     said = cell[start + 1:end - 1]
     if not said.strip() or re.search(r"%[sd]|[{}]", said):  # still being put together
         return None
-    slot = _slot(cell[:end], start, names)
+    slot = _slot(cell[:end], start, names, cell[end:].split("\n", 1)[0])
     if slot is None or _there(slot, said):
         return None
     if slot.method == "fill" and not cell[end:].lstrip().startswith(","):  # site.fill("tides") types into the search box

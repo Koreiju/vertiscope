@@ -53,3 +53,21 @@ def test_the_route_answers_the_same_plan(tmp_path):
         finally:
             srv.shutdown(); srv.server_close()
     assert [x["open_line"] for x in got["rerun"]] == [6, 10]
+
+
+def test_a_renamed_name_is_found_where_it_is_still_read():
+    cell = lambda *s: "%spython\n%s\n%s\n" % (F, "\n".join(s), F)
+    text = "\n".join([cell("papers = [1]", "found"), cell("# found: words", "é = 'found'; n = len(found)", "print(f'{found}', x.found, dict(found=2))"),
+                      cell("def f(found):", "    return found", "[found for found in n]"), cell("found = found + [2]"), cell("found")])
+    at = [(u["line"], u["col"]) for u in df.uses(text, 1, "found")]
+    rows = text.split("\n")
+    assert [rows[l][c:c + 5] for l, c in at] == ["found"] * 4 and [l for l, _ in at] == [2, 7, 8, 18]
+    assert at[1][1] == rows[7].index("(found") + 1                       # a letter outside ASCII before it moves nothing
+    assert df.uses(text, 2, "found") and df.uses(text, 18, "found") == []  # that cell still makes it
+    assert df.uses(text, 0, "found") == []                               # not in a cell
+
+
+def test_a_chats_names_are_not_offered_to_the_note():
+    cell = lambda s: "%spython\n%s\n%s\n\n" % (F, s, F)
+    text = "> **You** one\n\n" + cell("papers = 1") + "# The note's own\n\n" + cell("found")
+    assert df.uses(text, 3, "found") == [] and len(df.uses(text.replace("# The note's own\n\n", ""), 3, "found")) == 1

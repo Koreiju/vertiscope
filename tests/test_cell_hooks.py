@@ -348,3 +348,29 @@ def test_a_model_and_a_notebook_are_picked_from_what_is_there():
     assert h.hook('coder = model.load("qwen2.5-coder")\n', names) is None  # planted the other way: what is there asks nothing
     assert '"Journals and Publications"' in h.hook('ego.open("journals list")\n', names).options
     assert h.offers('ego.open("', names)["options"] == {"Journals and Publications": "a notebook of yours"}
+
+
+def test_another_notebooks_names_are_picked_from_the_ones_it_has(monkeypatch):
+    from domvec import fence_api as f
+    asked = []
+    monkeypatch.setattr(f._Notebook, "_ask", lambda self, name="", call=None: asked.append(name) or {"note": "research/Journals.md", "names": ["index", "places"]})
+
+    class Notes:
+        def open(self, title): return f._Notebook(title)
+        def pages(self, contains=""): return ["research/Journals.md"]
+    names = {"ego": Notes()}
+    cell = 'there = ego.open("Journals")\n'
+    assert list(h.offers(cell + "there.", names)["options"]) == ["index", "places"]
+    miss = h.hook('rows = ego.open("Journals").papers\n', names)
+    assert (miss.said, list(miss.options)) == ("papers", ["index", "places"])
+    assert h.hook('rows = ego.open("Journals").index\n', names) is None     # planted the other way: it is there
+    assert set(asked) == {""}                                               # its names are read, none of them is run for
+
+
+def test_a_key_of_rows_gone_through_in_a_list_is_picked():
+    venues = {"venues": [{"Journal": "Nature", "Website": "https://nature.com"}]}
+    for line in ('[row["Name"] for row in venues]', '", ".join(row["Name"] for row in venues if row["Website"])', '{row["Name"]: 1 for row in venues}'):
+        miss = h.hook(line + "\n", venues)
+        assert miss.said == "Name" and list(miss.options) == ['"Journal"', '"Website"'], line
+    assert h.hook('[row["Journal"] for row in venues]\n', venues) is None
+    assert h.hook('[row["Name"] for row in unknown]\n', venues) is None

@@ -62,6 +62,7 @@ export const chatCellStats = {
   stopped: 0,
   programmatic: 0,
   tool_replies: 0,
+  asked: "",   // what a step of a turn was last asked, as the chat read it
   last: null as null | {
     prompt: string;
     context_chars: number;
@@ -111,6 +112,7 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
   for (let step = 0; ; step++) {
     const live = noteStream(app, f, hintLine, heard || null, host);
     let reply = "", failed = false;
+    chatCellStats.asked = ask;
     try {
       reply = await stream(ask, step ? [] : context, (t) => { on(); live.push(t); }, signal,
         step ? { session: meta.session, system: meta.system, oneCell, toolRound: true, ...(back ? { back } : {}) } : { ...meta, oneCell });

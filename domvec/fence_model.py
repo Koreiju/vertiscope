@@ -10,6 +10,7 @@ MODEL_LIBRARY_DESIGN §2).
 A class fixes its input and output types; a run that does not return them is
 an error, never coerced. Runs go through the sidecar's typed `/model_run`.
 """
+import json
 from pathlib import Path
 
 from . import gguf_card, models
@@ -76,7 +77,8 @@ class jev(_Model):
 
         {"choice": the option that fits `state` best, "options": each one's share}."""
         crit = options if isinstance(options, dict) else {str(o): "" for o in options}
-        state = state if isinstance(state, (dict, list)) else str(state)  # a page element reads as its markdown
+        # a page element reads as its markdown, in a table's row too
+        state = json.loads(json.dumps(state, default=str)) if isinstance(state, (dict, list)) else str(state)
         v = self._call(state=state, questions={"q": {"type": "choice", "instructions": question, "criteria": crit}})
         ans = (v or {}).get("answers", {}).get("q")
         if not isinstance(ans, dict):

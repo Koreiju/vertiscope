@@ -965,6 +965,12 @@ export class Sidecar {
     }
   }
 
+  /** 324 h: where the note still reads what the cell at `line` made as `name`. */
+  async uses(markdown: string, line: number, name: string): Promise<{ line: number; col: number }[]> {
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/dataflow`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markdown, line, name }) });
+    return (await r.json()).uses || [];
+  }
+
   /** 276 (stop): interrupt the cell running in a note's kernel; its state is kept. */
   async interruptKernel(note: string): Promise<boolean> {
     const base = this.base().trim().replace(/\/+$/, "");

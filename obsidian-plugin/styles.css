@@ -505,6 +505,23 @@ button.domvec-fence-more-toggle:hover {
   margin-left: 2ch;
   font-family: var(--font-text);
 }
+/* a renamed name over each later use of the old one: it has no room of its own, so no line moves */
+.domvec-renamed {
+  position: relative;
+  text-decoration: underline dotted var(--text-faint);
+}
+.domvec-renamed::before {
+  content: attr(data-to);
+  position: absolute;
+  bottom: 78%;
+  left: 0;
+  font-size: 0.8em;
+  line-height: 1;
+  white-space: pre;
+  color: var(--text-muted);
+  background: var(--code-background);
+  pointer-events: none;
+}
 .domvec-stopped-at {
   text-decoration: underline dotted var(--text-error);
 }

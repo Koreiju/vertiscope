@@ -221,7 +221,12 @@ PLANT_GPU_LOST = [False]
 
 
 def model(path: Optional[str] = None):
+    path = path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE)
     with _LOCK:
+        if _MODEL[0] is not None and getattr(_MODEL[0], "path", path) != path and _IN_USE[0] <= 1:   # another one is asked for: this one makes room
+            if _MODEL[0]._llm is not None:
+                _MODEL[0]._llm.close()
+            _MODEL[0] = None
         if _MODEL[0] is None:
             from . import at_cursor
             from .agent_model import LlamaCppModel
@@ -235,7 +240,7 @@ def model(path: Optional[str] = None):
             gpu = gpu_ok()
             if not gpu:
                 STATS["cpu_fallback"] = STATS.get("cpu_fallback", 0) + 1
-            _MODEL[0] = LlamaCppModel(path or str(_models.find(_chat.MODEL_FILE) or _models.MODEL_DIR / _chat.MODEL_FILE),
+            _MODEL[0] = LlamaCppModel(path,
                                       grammar=None, temperature=0.3, n_ctx=CHAT_CTX,
                                       **({} if gpu else {"n_gpu_layers": 0}))
             _t0 = __import__("time").time()
@@ -249,14 +254,15 @@ def model(path: Optional[str] = None):
 
 
 @contextmanager
-def typing():
+def typing(file: Optional[str] = None):
     """The loaded chat model itself, for text that is written on rather than answered (`cell_writer`): one copy serves the
-    chat cell and the writer. Held as `stream` holds it, so that the reaper waits."""
+    chat cell and the writer. Held as `stream` holds it, so that the reaper waits. `file`: another model of this computer
+    writes (324 h), and the chat's own is back the next time it is asked for."""
     import time
     with _LOCK:
         _IN_USE[0] += 1
     try:
-        yield model()._load()
+        yield model(str(_models.find(file)) if file and _models.find(file) else None)._load()
     finally:
         with _LOCK:
             _IN_USE[0] -= 1

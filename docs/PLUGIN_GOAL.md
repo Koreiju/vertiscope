@@ -9498,3 +9498,12 @@ Their questions, put to the user as eight (their choice, my words):
 - any cell of the chat that ran clean and was left unchanged may become an example for later cells, by itself;
 - steering both ways: a changed cell or comment has what follows written again from there; a line typed below is read before the next cell;
 - samples for the benchmark come from our own notebooks as they grow; until then small gains are reported as unclear.
+
+### 324 h (2026-12-28): small coding models up to 7B, a report the user pasted
+
+The user pasted a report on coding models of at most 7B parameters, their harnesses and their limits (the paste is in the
+transcript; its numbers are the report's own). Three questions put to the user, and the answers:
+
+- A next edit (rename a name in one cell, its later uses offered in grey, Tab for each): "Names first, no model".
+- Finer files than Q4: "Cursor model only" (Qwen2.5-Coder 1.5B, a Q8 file). The exact file, source and size are shown first.
+- A new writer to try on the same 25 cells, one pass each: "Qwen3.5-4B, Granite-4.2-3B". Asked again before any download.

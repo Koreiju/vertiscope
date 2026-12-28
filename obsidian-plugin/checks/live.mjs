@@ -13450,7 +13450,7 @@ export function makeChecks(env) {
             const ed = view.editor, got = {}, input = () => [...view.containerEl.querySelectorAll(".domvec-chat-cell-input")].find((t) => t.offsetParent !== null);
             const cells = () => ed.getValue().split(F + "python" + NL).slice(1).map((x) => x.split(NL + F)[0]);
             const key = (k, said) => { const i = input(); i.focus(); if (said) i.value = said; i.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); };
-            const waits = async () => { for (let i = 0; i < 150; i++) { await sleep(200); const x = input(); if (x && !x.disabled && x.placeholder.startsWith("Tab:")) return true; if (!x?.disabled && i > 3) return false; } return false; };
+            const waits = async () => { for (let i = 0; i < 150; i++) { await sleep(200); const x = input(); if (x && !x.disabled && x.placeholder.startsWith("Tab:")) return true; if (x && !x.disabled && i > 3) return false; } return false; };
             const t0 = S.turns;
             cell("squares, a list of the squares of 1 to 4"); key("Enter", "Add up some squares");
             got.waits = await waits(); await sleep(1500);
@@ -13469,11 +13469,17 @@ export function makeChecks(env) {
             got.replayed = text.includes("[100, 200]" + NL) && !text.includes("[1, 4, 9, 16]");
             got.shows = text.split("> **You** Give me")[1]?.includes("200");
             got.talk = (await (await fetch(base + "/chat_stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: path, inspect: true }) })).json()).turns;
-            words("The largest is 200."); key("Escape");
+            // only the comment of the last cell is changed: that cell is written again from it, and the turn waits again
+            const rows = ed.getValue().split(NL), last = rows.lastIndexOf(F + "python");
+            ed.replaceRange("# the smallest of squares" + NL, { line: last + 1, ch: 0 }); key("Tab");
+            await sleep(600); await waits(); got.again = cells()[1];
+            // a line typed in the note itself, under the last cell
+            const foot = ed.getValue().split(NL).lastIndexOf(F + "chat"); ed.replaceRange("Say it as a sentence." + NL + NL, { line: foot, ch: 0 });
+            words("The largest is 200."); key("Escape"); for (let i = 0; i < 30 && !S.asked.includes("Answer in words now."); i++) await sleep(100); got.read = S.asked.includes("Say it as a sentence.") && S.asked.includes("Answer in words now.");
             for (let i = 0; i < 50 && S.turns === t0; i++) await sleep(200);
             await sleep(500); got.answer = ed.getValue().trimEnd().endsWith("The largest is 200." + NL + NL + F + "chat" + NL + F); got.after = cells().length;
             got.free = !input().disabled && input().placeholder.startsWith("Ask");
-            const kept = (await app.vault.read(ego)).split("## Cells that worked")[1] || ""; got.kept = got.changed[1] && kept.includes(got.changed[1].trim()); got.not_kept = !kept.includes("squares = [100");
+            const kept = (await app.vault.read(ego)).split("## Cells that worked")[1] || ""; got.kept = got.again && kept.includes(got.again.trim()); got.not_kept = !kept.includes("squares = [100");
             return got;
           };
           try {
@@ -13494,9 +13500,57 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 240000 });
         const [clean, planted] = await arms(arm);
-        const good = (g) => !!g && g.waits && g.focus && g.first.length === 1 && g.ended === 0 && g.second.length === 2 && g.taken && g.changed.length === 2 && g.changed[0].startsWith("squares = [100") && g.heard && g.replayed && g.shows && g.talk === 2 && g.kept && g.not_kept && g.answer && g.after === 2 && g.free;
+        const good = (g) => !!g && g.waits && g.focus && g.first.length === 1 && g.ended === 0 && g.second.length === 2 && g.taken && g.changed.length === 2 && g.changed[0].startsWith("squares = [100") && g.heard && g.replayed && g.shows && g.talk === 2 && g.again.startsWith("# the smallest") && g.again.split("\n").length > 1 && !g.again.includes("max(") && g.read && g.kept && g.not_kept && g.answer && g.after === 2 && g.free;
         const ok = !!clean && good(clean.tab) && good(clean.card);
         return { pass: ok && !!planted && [planted.tab, planted.card].every((g) => g && !g.waits), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "RENAMED",
+      asks: "a name renamed where a cell makes it (PLUGIN_GOAL 324 h: 'names first, no model'; the later uses show the new name in grey, one Tab for each): found becomes papers in the first cell, and the two later uses show papers over them, not the word in a comment, nor the uses under a cell that makes its own found; no line moves; Tab writes the first, Tab the second, undo takes one back, Escape puts the rest away; in a tab and on a 2D card; planted (__domvecPlantNoRenamed): nothing is offered",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [];
+          window.__domvecPlantNoRenamed = ${planted};
+          const pl = app.plugins.getPlugin("domvec-bridge"), py = (...c) => [F + "python", ...c, F, ""];
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/renamed " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# r", "", ...py("found = [1, 2]"), ...py("# found: a comment", "many = len(found)"), ...py("found[:1]"), ...py("found = [3]"), ...py("found"), "end", ""].join(NL)); };
+          const look = async (view) => {
+            const ed = view.editor, cm = ed.cm, got = {}, key = (k, code) => cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: code, bubbles: true, cancelable: true }));
+            const marks = () => [...cm.dom.querySelectorAll(".domvec-renamed")].map((x) => x.dataset.to + " over " + x.textContent + " in " + x.closest(".cm-line").textContent);
+            const tops = () => [...cm.dom.querySelectorAll(".cm-line")].map((l) => Math.round(l.getBoundingClientRect().top));
+            const rename = async (to) => { const at = cm.state.doc.line(4).from, was = cm.state.doc.line(4).text.split(" ")[0].length; cm.focus(); cm.dispatch({ selection: { anchor: at, head: at + was } });
+              for (let i = 0; i < to.length; i++) { cm.dispatch({ changes: { from: at + (i ? i : 0), to: at + (i ? i : was), insert: to[i] }, selection: { anchor: at + i + 1 }, userEvent: "input.type" }); await sleep(40); }
+              for (let i = 0; i < 20 && !marks().length; i++) await sleep(150); };
+            cm.focus(); ed.setCursor({ line: 3, ch: 0 }); await sleep(300); const before = tops();
+            await rename("papers"); got.marks = marks(); got.moved = JSON.stringify(before) !== JSON.stringify(tops());
+            if (!got.marks.length) return got;
+            await sleep(400); key("Tab", 9); await sleep(150); got.one = ed.getValue().includes("len(papers)") && ed.getValue().includes("found[:1]"); got.left = marks().length;
+            key("Tab", 9); await sleep(150); got.two = ed.getValue().includes("papers[:1]") && !marks().length; got.own = ed.getValue().includes("found = [3]") && ed.getValue().includes(NL + "found" + NL) && ed.getValue().includes("# found: a comment");
+            ed.undo(); await sleep(150); got.back = ed.getValue().includes("found[:1]") && ed.getValue().includes("len(papers)");
+            ed.setCursor({ line: 1, ch: 0 }); await rename("few"); got.again = marks(); key("Escape", 27); await sleep(150); got.put_away = !marks().length && ed.getValue().includes("len(papers)");
+            return got;
+          };
+          try {
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path));
+            return out;
+          } finally {
+            window.__domvecPlantNoRenamed = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { const x = app.vault.getAbstractFileByPath(q); if (x) await app.vault.delete(x).catch(() => 0); }
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const good = (g) => !!g && g.marks.length === 2 && g.marks[0] === "papers over found in many = len(found)" && !g.moved && g.one && g.left === 1 && g.two && g.own && g.back && g.again.length === 1 && g.put_away;
+        const ok = !!clean && good(clean.tab) && good(clean.card);
+        return { pass: ok && !!planted && [planted.tab, planted.card].every((g) => g && !g.marks.length), evidence: { clean, planted } };
       },
     },
     {

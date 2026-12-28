@@ -61,7 +61,7 @@ def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[D
         return None
     miss = hooks.hook(cell, names, after)
     for at in _places(cell, after, where == "everywhere") if where != "misses" else ():
-        if miss and miss.start < at:
+        if miss and miss.start <= at:   # what is not there: the ones nearest to it and to the wish, not the first of the list
             break
         quote = cell[at - 1] if cell[at - 1] in "\"'" else ""
         said = re.match(r"[^%s\n]*" % quote if quote else r"\w*", cell[at:]).group(0)
@@ -73,6 +73,8 @@ def look(names: Dict[str, Any], cell: str, after: int, where: str) -> Optional[D
         if not got or not got["options"] or not said:
             continue
         options = {o.replace("\\", "").replace(quote, "") + quote if quote else o: d for o, d in got["options"].items()}
+        if own in options and len(said) > 3 and re.search(r"\b%s\b" % re.escape(said), comment(cell), re.I):
+            continue   # it is there, and the wish itself says it
         # JEV sees what the writer means, beside what the page has: asked before the word was typed, it chose blind (1 right of 11, alone 6)
         options = {own: ("%s; " % options[own] if own in options else "") + TYPED, **{o: d for o, d in options.items() if o != own}}
         if len(options) > 1:
@@ -108,7 +110,7 @@ def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, 
     if call:   # 324 e: a trace played again where several things match stops and picks
         page = hooks._page(names.get(call[1]))
         return page and {"line": n, "said": call[2], "ask": True, "options": {"%s, %d" % (call[3], i): where for i, (_, where) in enumerate(hooks._f._which(page, call[3][1:-1]), 1)}}
-    if not re.search(r"(?m)^(?:KeyError|AttributeError|LookupError|TypeError|ValueError)\b", error):
+    if not re.search(r"(?m)^(?:KeyError|AttributeError|LookupError|TypeError|ValueError)\b|^NameError: .* makes no `", error):
         return None
     miss = hooks.hook(cell, names, begin)
     if miss is None or miss.start >= begin + len(lines[n - 1]):
@@ -177,14 +179,14 @@ def worked(vault: Optional[str], wish: str, most: int = 2) -> str:
 
 
 def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None,
-            place: Optional[dict] = None, vault: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+            place: Optional[dict] = None, vault: Optional[str] = None, by: Optional[str] = None) -> Iterator[Dict[str, Any]]:
     """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
     chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
     from . import chat, chat_cuda, models
     side = Kernel(pool, note, place)
     if said is not None and side.facts("") == "" and pool.peek(note, "0") is None:
         pool.run(note, "0")
-    with chat.GEN_LOCK, chat_cuda.typing() as writer, models.JEV_LOCK:
+    with chat.GEN_LOCK, chat_cuda.typing(by) as writer, models.JEV_LOCK:
         jev = models._jev_llm()
         if said is None:
             yield from write(writer, jev, ego() + worked(vault, comment(cell)) + notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
