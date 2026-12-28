@@ -10,6 +10,7 @@ const put = (text, act) => { const c = addAct(text, 2, "site", act), l = text.sp
 
 test("an act is a line of code, in the words a cell uses", () => {
   assert.equal(actLine("site", { kind: "click", on: 'Say "Go"' }), 'site.click("Say \\"Go\\"")');
+  assert.equal(actLine("shop", { kind: "click", on: "Add to cart", value: 3 }), 'shop.click("Add to cart", 3)');   // the third that says so
   assert.equal(actLine("", { kind: "fill", on: "Search", value: "peru" }), 'browser.fill("Search", "peru")');
 });
 

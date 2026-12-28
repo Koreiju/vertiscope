@@ -13527,7 +13527,7 @@ export function makeChecks(env) {
     },
     {
       id: "TRACE",
-      asks: "what a person does in a notebook's browser stands in its cell as code (PLUGIN_GOAL 324 d: 'diffed into the same trace, with a record button ... they can erase irrelevant parts themselves, but also undo'; 324 e: never secrets): real key and pointer input types in a field, a password and a card number and presses a button: the field and the press are two lines of the browser's fence, the secrets are nowhere; a cross erases a line and the note's undo brings it back; a word marked is kept only while recording; on a tab and on a 2D card; planted (__domvecPlantNoTrace) the fence stays bare",
+      asks: "what a person does in a notebook's browser stands in its cell as code (PLUGIN_GOAL 324 d: 'diffed into the same trace, with a record button ... they can erase irrelevant parts themselves, but also undo'; 324 e: never secrets): real key and pointer input types in a field, a password and a card number and presses a button: the field and the press are two lines of the browser's fence, the secrets are nowhere; a cross erases a line and the note's undo brings it back; a word marked is kept only while recording; of two buttons that say the same the line has the number of the one pressed, a cell with that line presses it again, and a number that is gone stops with both to pick from, JEV's first (324 e); on a tab and on a 2D card; planted (__domvecPlantNoTrace) the fence stays bare",
       async run() {
         const fixtures = await T.serveFixtures();
         const page = fixtures.origin + "/trace_form.html?token=trace" + Date.now().toString(36);
@@ -13546,7 +13546,7 @@ export function makeChecks(env) {
             for (let i = 0; i < 80; i++) { await sleep(200); wv = box()?.view?.webview; try { if (wv && await wv.executeJavaScript("!!document.getElementById('q')")) break; } catch {} }
             await sleep(1500);   // its sensor is in
             const press = async (id, n = 1) => {
-              const r = await wv.executeJavaScript("(() => { const e = document." + (id === "button" ? "querySelector('button')" : "getElementById('" + id + "')") + "; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.left + Math.min(b.width / 2, 60), b.top + b.height / 2]; })()");
+              const r = await wv.executeJavaScript("(() => { const e = document." + (id === "button" ? "querySelector('button')" : id === "low" ? "querySelectorAll('button')[2]" : "getElementById('" + id + "')") + "; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return [b.left + Math.min(b.width / 2, 60), b.top + b.height / 2]; })()");
               const z = wv.getZoomFactor ? wv.getZoomFactor() : 1, x = Math.round(r[0] * z), y = Math.round(r[1] * z);
               for (let k = 1; k <= n; k++) { wv.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: k }); wv.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: k }); }
               await sleep(250);
@@ -13561,11 +13561,22 @@ export function makeChecks(env) {
             got.erased = lines(); ed.undo(); await sleep(200); got.undone = lines();
             await press("word", 2); got.unrecorded = lines().length;
             box().containerEl.querySelector(".domvec-trace-record")?.click(); await press("word", 2); got.recorded = lines().slice(-1)[0] || "";
+            await press("low"); got.numbered = lines().slice(-1)[0] || "";
             return got;
           };
           try {
             await leaf.openFile(await make("tab"), { state: { mode: "source" } }); await sleep(800);
             out.tab = await look(leaf.view);
+            if (!${planted}) {   // played again, by cells of their own
+              const ed = leaf.view.editor, pl = app.plugins.getPlugin("domvec-bridge"), path = leaf.view.file.path, at = ed.lastLine();
+              ed.replaceRange([F + "python", "site = web.browser(" + JSON.stringify(${JSON.stringify(page)}) + ")", F, "", F + "python", 'site.click("Keep", 2)', F, "", F + "python", 'site.click("Keep", 9)', F, ""].join(NL), { line: at, ch: 0 });
+              const run = async (w) => { const l = ed.getValue().split(NL), n = l.lastIndexOf(w); await pl.onRunFence({ lang: "python", code: w, line: n - 1, path, quiet: true }); };
+              const kept = () => [...window.__domvecNotebookBrowsers].filter((b) => leaf.view.editor.cm.dom.contains(b.containerEl) && b.name === "site").pop()?.view?.webview?.executeJavaScript("document.getElementById('kept').textContent");
+              await run("site = web.browser(" + JSON.stringify(${JSON.stringify(page)}) + ")"); out.before = await kept(); await run('site.click("Keep", 2)'); out.kept = await kept();
+              await run('site.click("Keep", 9)'); await sleep(300);
+              out.which = Array.from(ed.cm.dom.querySelectorAll(".domvec-stopped a")).map((a) => a.textContent);
+              out.said = (/LookupError.*/.exec(ed.getValue()) || [""])[0];
+            }
             leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
             const f = await make("card"); await d.open(f); await sleep(1200);
             out.card = await look(d.viewOf(f.path));
@@ -13581,8 +13592,9 @@ export function makeChecks(env) {
         try {
           const [clean, planted] = await arms(arm);
           const want = ['site.fill("Harbour", "Brest")', 'site.click("Look up")'], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-          const good = (v) => !!v && v.page === "found Brest" && same(v.trace, want) && same(v.strip, want) && !v.secrets && same(v.erased, want.slice(1)) && same(v.undone, want) && v.unrecorded === 2 && v.recorded === "# Springtide";
-          return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.page === "found Brest" && !planted.tab.trace.length && !planted.card.trace.length, evidence: { clean, planted } };
+          const good = (v) => !!v && v.page === "found Brest" && same(v.trace, want) && same(v.strip, want) && !v.secrets && same(v.erased, want.slice(1)) && same(v.undone, want) && v.unrecorded === 2 && v.recorded === "# Springtide" && v.numbered === 'site.click("Keep", 2)';
+          const again = !!clean?.kept && clean.kept === clean.before + " low" && clean.which?.length === 2 && clean.which[0].includes("JEV's pick") && clean.which.some((x) => /Low water/.test(x));
+          return { pass: !!clean && again && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.page === "found Brest" && !planted.tab.trace.length && !planted.card.trace.length, evidence: { clean, planted } };
         } finally { await fixtures.close?.(); }
       },
     },

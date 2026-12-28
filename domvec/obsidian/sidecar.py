@@ -604,6 +604,18 @@ def _plain(x: Any, most: int = 160) -> str:
     return " ".join(re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:most]
 
 
+def _jev_first(stop: Dict, above: str, code: str) -> Dict:
+    """A stopped line's options with JEV's pick first, and said to be JEV's; the person picks (324 e). As they were where JEV cannot run."""
+    from .. import models
+    try:
+        ask = "The cell stopped at %s: several things on the page say that. Which one does it mean?" % stop["said"]
+        got = models.run_jev("\n".join(re.findall(r"(?m)^#+ .*$|^#.*$", above)[-3:] + [code]), {"q": {"type": "choice", "instructions": ask, "criteria": stop["options"]}})
+        pick = got.value["answers"]["q"]["choice"]
+    except Exception:  # noqa: BLE001 - no JEV on this computer: the page's own order
+        return stop
+    return dict(stop, options={pick: "JEV's pick · " + stop["options"][pick], **{k: v for k, v in stop["options"].items() if k != pick}})
+
+
 def _asks(body: Dict) -> str:
     return _plain(next((body[k] for k in ("prompt", "state", "text", "cid") if body.get(k)), ""))
 
@@ -5211,7 +5223,7 @@ class _Handler(BaseHTTPRequestHandler):
                 from ..cell_writer import Kernel as _At
                 stop = _At(self.kernel_pool, note, place).stopped(code, reply["error"])
                 if stop and stop["options"]:
-                    reply = dict(reply, stop=stop)
+                    reply = dict(reply, stop=_jev_first(stop, md, code) if stop.pop("ask", None) else stop)
             # The rollout (256.3): the cells of other notebooks this code called.
             try:
                 if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \

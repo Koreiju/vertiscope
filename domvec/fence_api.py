@@ -1139,6 +1139,20 @@ def _bare(text):
     return " ".join(str(text).split()).lower()
 
 
+def _which(page, said):
+    """What can be pressed on a page and says exactly these words, in its order: [(address, where it stands)]. Links to one place are one."""
+    want, out, head = _bare(said), {}, ""
+    for t in page.descendants:
+        for l in t.lines:
+            text = str(l.get("text"))
+            if _bare(_plain(text)) == want and "[ ]" not in text and (l.get("control") or _LINK.search(text)):
+                to, near = _LINK.search(text), " ".join((t.parent.text if t.parent is not None else "").split())
+                out.setdefault(to[2] if to else str(l.get("key")), (str(l.get("key")), " · ".join(filter(None, [head and "under " + head, near[:60] if _bare(near) != want else "", to[2][:60] if to else ""]))))
+        if _gym_re.fullmatch("h[1-6]", t.name):
+            head = " ".join(t.text.split())[:40]
+    return list(out.values())
+
+
 #: The last find that found nothing: (where, name, string, attrs).
 _missed = []
 
@@ -2144,7 +2158,18 @@ class _NamedBrowser(_GymBrowser):
                 raise
             return self._step({"click": "Search", "value": str(value)})
 
-    press, type = _GymBrowser.click, fill
+    def click(self, target, which=None):
+        """Press a button or link.
+
+        By its words; where several different things say the same, by its number too: site.click("Download", 2)."""
+        if which is None:   # the likeliest: a page has three things called Search, and one button
+            return super().click(target)
+        same = _which(self.page, target)
+        if not 1 <= int(which) <= len(same):   # 324 e: a trace played again stops and picks
+            raise LookupError("%d things here say %r: there is no number %s" % (len(same), str(target), which))
+        return _ways().Did(self._live({"act": {"address": same[int(which) - 1][0], "value": None}}), self)
+
+    press, type = click, fill
 
     def _step(self, spec):
         got = _TOOLS.call({"browser": dict({"back": False, "forward": False, "chunks": False}, **spec)}, url=self.url)

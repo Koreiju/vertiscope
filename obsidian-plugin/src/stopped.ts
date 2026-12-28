@@ -26,6 +26,7 @@ class Picks extends WidgetType {
     for (const [name, words] of Object.entries(this.s.options)) {
       const a = el.appendChild(document.createElement("a"));
       a.textContent = name; a.title = words;
+      if (/, \d+$/.test(name)) { a.addClass("is-which"); a.createSpan({ text: words }); }   // several say the same: where each stands tells them apart
       a.addEventListener("mousedown", (e) => e.preventDefault());
       a.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); pickStop(view, name); });
     }

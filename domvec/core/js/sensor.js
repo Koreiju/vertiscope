@@ -3561,6 +3561,18 @@
     if (!SAY || (!on && kind !== 'submit')) return;
     try { SAY(SIGNAL + 'act ' + JSON.stringify({ kind: kind, on: on, value: value })); } catch (e) { stats.errors++; }
   }
+  var PRESSED = 'a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],input[type=submit],input[type=button],input[type=checkbox],input[type=radio]';
+  // Which one, where several things say the same: links to one place are one (`fence_api._which` counts them so too).
+  function actNth(el, name) {
+    var all = document.querySelectorAll(PRESSED), seen = [], n = 0, i, k;
+    for (i = 0; i < all.length; i++) {
+      if (actName(all[i]).toLowerCase() !== name.toLowerCase()) continue;
+      k = all[i].href || all[i];
+      if (seen.indexOf(k) < 0) seen.push(k);
+      if (all[i] === el) n = seen.indexOf(k) + 1;
+    }
+    return seen.length > 1 && n ? n : undefined;
+  }
   function onOwnAct(ev) {
     if (!SAY || !ev.isTrusted) return;
     try {
@@ -3569,8 +3581,8 @@
       if (ev.type === 'submit') { if (ev.timeStamp - lastPressAt > 600) tellAct('submit', ''); return; }
       if (ev.type === 'mouseup') { var s = String(window.getSelection() || '').trim(); if (s) tellAct('read', s.slice(0, 300)); return; }
       if (ev.type === 'click') {
-        el = el && el.closest && el.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],input[type=submit],input[type=button],input[type=checkbox],input[type=radio]');
-        if (el) { lastPressAt = ev.timeStamp; tellAct('click', actName(el)); }
+        el = el && el.closest && el.closest(PRESSED);
+        if (el) { lastPressAt = ev.timeStamp; tellAct('click', actName(el), actNth(el, actName(el))); }
         return;
       }
       if (!el || !/^(input|textarea|select)$/i.test(el.tagName) || /^(password|hidden|file|submit|button|checkbox|radio)$/i.test(el.type || '')) return;

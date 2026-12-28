@@ -95,6 +95,11 @@ def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, 
         there.update((k, there.get(k, "made in this cell")) for k in re.findall(r"(?m)^\s*(\w+)\s*=[^=]", cell[:begin]))
         near = difflib.get_close_matches(gone[1], there, FEW, 0.6)
         return {"line": n, "said": gone[1], "options": {k: there[k] if isinstance(there[k], str) and k not in names else type(there[k]).__name__ for k in near}} if near else None
+    many = re.search(r"LookupError: [1-9]\d* things here say .+: there is no number", error)
+    call = many and re.search(r"""\b(\w+)\.(?:click|press)\((("[^"\n]*"|'[^'\n]*'), *\d+)\)""", lines[n - 1])
+    if call:   # 324 e: a trace played again where several things match stops and picks
+        page = hooks._page(names.get(call[1]))
+        return page and {"line": n, "said": call[2], "ask": True, "options": {"%s, %d" % (call[3], i): where for i, (_, where) in enumerate(hooks._f._which(page, call[3][1:-1]), 1)}}
     if not re.search(r"(?m)^(?:KeyError|AttributeError|LookupError|TypeError|ValueError)\b", error):
         return None
     miss = hooks.hook(cell, names, begin)

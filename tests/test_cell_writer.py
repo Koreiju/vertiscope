@@ -96,6 +96,19 @@ def test_a_stopped_cell_says_what_is_there(world):
     assert w.stopped(names, cell, "line 1: x = 1\nKeyError: 'x'") is None                                 # another line's miss is not this one's
 
 
+def test_a_played_trace_stops_where_its_number_is_gone(world):
+    site = world.opened("s_shop")[2]["site"]
+    where = [w_ for _, w_ in w.hooks._f._which(site.page, "add to cart")]
+    assert len(where) == 5 and len(set(where)) == 5                       # each is told apart by where it stands
+    with pytest.raises(LookupError) as e:
+        site.click("Add to cart", 9)
+    assert world.did == []                                               # nothing was pressed
+    got = w.stopped({"site": site}, 'site.click("Add to cart", 9)', "line 1: x\nLookupError: %s" % e.value)
+    assert got["said"] == '"Add to cart", 9' and list(got["options"]) == ['"Add to cart", %d' % n for n in range(1, 6)] and got["ask"]
+    site.click("Add to cart", 2)
+    assert len(world.did) == 1
+
+
 def test_the_facts_name_what_is_open_and_where_the_comments_words_stand(world):
     said = w.facts(world.opened("scholar")[2], "the h5-median of Nature")
     ns = dict(world.opened("scholar")[2], other=world.opened("trie")[2]["page"])

@@ -494,6 +494,17 @@ button.domvec-fence-more-toggle:hover {
 .domvec-stopped a:first-child {
   color: var(--text-muted);
 }
+.domvec-stopped a.is-which {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.domvec-stopped a.is-which > span {
+  margin-left: 2ch;
+  font-family: var(--font-text);
+}
 .domvec-stopped-at {
   text-decoration: underline dotted var(--text-error);
 }

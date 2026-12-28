@@ -12,14 +12,14 @@
 import { browserFences, browserUnder } from "./outputs";
 
 /** As the sensor says it: a press, a field typed in, a form sent, a page opened, words marked. */
-export interface Act { kind: "click" | "fill" | "submit" | "go" | "read"; on: string; value?: string }
+export interface Act { kind: "click" | "fill" | "submit" | "go" | "read"; on: string; value?: string | number }
 
 const q = (s: string) => JSON.stringify(s);
 
 export function actLine(name: string, a: Act): string {
   const b = name || "browser";
-  return a.kind === "fill" ? `${b}.fill(${q(a.on)}, ${q(a.value || "")})` : a.kind === "submit" ? `${b}.submit()` : a.kind === "go" ? `${b}.go(${q(a.on)})`
-    : a.kind === "read" ? `# ${a.on.replace(/\s+/g, " ")}` : `${b}.click(${q(a.on)})`;
+  return a.kind === "fill" ? `${b}.fill(${q(a.on)}, ${q(String(a.value || ""))})` : a.kind === "submit" ? `${b}.submit()` : a.kind === "go" ? `${b}.go(${q(a.on)})`
+    : a.kind === "read" ? `# ${a.on.replace(/\s+/g, " ")}` : `${b}.click(${q(a.on)}${a.value ? ", " + a.value : ""})`;
 }
 
 /** Where a browser fence's trace stands: [first line, the closing line). */
