@@ -293,6 +293,11 @@ def stream(text_or_messages, max_tokens: int = 400, temperature: float = 0.3) ->
             _LAST_USE[0] = time.time()
 
 
+def written_on(messages, reply: str) -> str:
+    """A conversation as the model reads it, up to the middle of a reply: the writer goes on from there (324 b)."""
+    return "".join("<|im_start|>%s\n%s<|im_end|>\n" % (m["role"], m["content"]) for m in messages) + "<|im_start|>assistant\n" + reply
+
+
 def loaded_on() -> str:
     m = _MODEL[0]
     return "" if m is None else ("cuda" if m.n_gpu_layers != 0 else "cpu")

@@ -100,7 +100,7 @@ def test_a_kernel_answers_as_this_process_does(world):
     there, here = w.Kernel(Pool(), "n.md"), w.Here(ns)
     assert there.look(cell, 0, "arguments") == here.look(cell, 0, "arguments") is not None
     assert there.facts("the h5-median") == here.facts("the h5-median")
-    assert w.Kernel(type("None_", (), {"peek": lambda *a: None})(), "n.md").snapped("x = 1") == ["x = 1", []]
+    assert w.Kernel(type("None_", (), {"peek": lambda *a: None})(), "n.md").snapped("soup = soup(x)")[0] == "page = soup(x)\npage"  # no kernel yet: what the cell alone tells is still put right
 
 
 def test_jev_sees_the_comment_and_the_cell_not_the_notebook():

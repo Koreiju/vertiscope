@@ -65,7 +65,7 @@ def test_each_trigger_offers_what_it_says(world):
     assert loop["trigger"] == "loop variable" and list(loop["options"]) == ["Publication", "h5-index", "h5-median"]
     assert list(h.offers("table.publication.nat", table)["options"])[0].startswith("nat")  # one column's values, as names
     assert h.offers('print("', table) is None and h.offers("x = 1", table) is None and h.offers("# table.", table) is None
-    assert {t[0] for t in h.TRIGGERS} == {got["trigger"], "inside a bracket", first["trigger"], second["trigger"], loop["trigger"]}
+    assert {t[0] for t in h.TRIGGERS} == {got["trigger"], "an argument's name", "inside a bracket", first["trigger"], second["trigger"], loop["trigger"]}
 
 
 def test_a_call_that_is_not_there_offers_the_page_s_own_button(world):
@@ -272,3 +272,32 @@ def test_a_helper_never_asks_the_app(monkeypatch):
     assert asked == []
     site.page
     assert len(asked) == 1 and asked[0]["look"]
+
+
+LIBRARIES = [  # 324 b: any library, tool or thing; the cell, what is not there, one that must be among the few
+    ("import statistics\nstatistics.avg([1, 2])\n", "avg", "mean("),
+    ("import json\njson.parse('x')\n", "parse", "loads("),
+    ("from pathlib import Path\np = Path('x')\np.readtext()\n", "readtext", "read_text("),
+    ("import re\nm = re.search('a', 'b')\nm.grup(1)\n", "grup", "group("),
+    ('plain["titel"]\n', "titel", '"title"'),
+    ("some.push(1)\n", "push", "append("),
+    ("sorted(some, reversed=True)\n", "reversed=", "reverse="),
+]
+
+
+@pytest.mark.parametrize("cell,said,one", LIBRARIES)
+def test_the_same_rule_holds_for_any_library(monkeypatch, cell, said, one):
+    ns = {"plain": {"title": 1, "year": 2}, "some": [3, 1]}
+    got = h.hook(cell, ns)
+    assert got.said == said and one in got.options and all(got.options.values())
+    assert h.hook(cell.replace(said, one.rstrip("(").strip('"')), ns) is None  # the right one never fires
+    for part in ("_library", "_arguments"):  # planted: the editor's engine and the keys taken away, nothing is offered
+        monkeypatch.setattr(h, part, lambda *a: {})
+    monkeypatch.setattr(h, "_keys", lambda on: [])
+    assert h.hook(cell, ns) is None
+
+
+def test_the_person_and_the_model_get_one_list_for_a_library_too():
+    cell = "import statistics\nstatistics.me"
+    assert set(h.offers(cell, {})["options"]) <= set(h.hook("import statistics\nstatistics.me()\n", {}).options)
+    assert "median(" in h.offers(cell, {})["options"] and h.offers("nobody.knows", {}) is None

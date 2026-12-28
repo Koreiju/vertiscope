@@ -246,6 +246,7 @@ class StreamSession:
         self.sent_pins: Dict[str, str] = {}
         self.sent_blocks: Dict[str, str] = {}
         self.last_meta: Dict = {}
+        self.sent: List[Dict[str, str]] = []  # the last turn as the model read it
         self.lock = threading.Lock()
 
     def reset(self) -> None:
@@ -345,7 +346,7 @@ class StreamSession:
                     prior.append({"role": "user", "content": t["user"]})
                     prior.append({"role": "assistant", "content": t["assistant"]})
 
-            msgs = [{"role": "system", "content": sys_clean}, *prior, {"role": "user", "content": user_text}]
+            msgs = self.sent = [{"role": "system", "content": sys_clean}, *prior, {"role": "user", "content": user_text}]
             meta = {
                 "session": self.session,
                 "oneshot": oneshot,
@@ -381,6 +382,12 @@ class StreamSession:
                 **{k: v for k, v in meta.items() if not k.startswith("_")},
                 "stored_turns": len(self.turns),
             }
+
+    def wrote(self, cell: str) -> None:
+        """The cell its last reply opened, as it was written: the next step remembers it."""
+        with self.lock:
+            if self.turns:
+                self.turns[-1]["assistant"] += "\n" + cell.strip("\n") + "\n```"
 
     def to_json(self) -> Dict:
         with self.lock:

@@ -86,12 +86,13 @@ function between(was: string, now: string) {
 const LOOK = 260;   // ms a list stands before the pick is written: shorter is a flicker
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
-/** Write on in the cell whose fence opens at `line`. It ends early when the reader edits the cell: their words stay. */
-export async function writeCell(view: EditorView, line: number, steps: (above: string, cell: string, on: (s: Step) => Promise<void>, stop: AbortSignal) => Promise<void>): Promise<boolean> {
+/** Write on in the cell whose fence opens at `line`; what it holds then. It ends early when the reader edits the cell, whose words stay, or on `halt`: null. */
+export async function writeCell(view: EditorView, line: number, steps: (above: string, cell: string, on: (s: Step) => Promise<void>, stop: AbortSignal) => Promise<void>, halt?: AbortSignal): Promise<string | null> {
   const text = view.state.doc.toString(), fence = findFences(text).find((f) => f.openLine === line);
-  if (!fence) return false;
+  if (!fence) return null;
   writeStats.asked++;
   const t0 = performance.now(), stop = new AbortController(), log: any[] = [];
+  halt?.addEventListener("abort", () => stop.abort());
   let cur = fence.body.replace(/\n$/, ""), from = view.state.doc.line(line + 2).from, first = true;
   const put = (next: string, more: any = {}) => {
     if (view.state.sliceDoc(from, from + cur.length) !== cur) {   // moved by an edit above, or edited itself
@@ -134,5 +135,5 @@ export async function writeCell(view: EditorView, line: number, steps: (above: s
   try { await steps(text.split("\n").slice(0, line).join("\n"), cur, on, stop.signal); } catch (e) { if (!stop.signal.aborted) throw e; }
   if (stop.signal.aborted) writeStats.stopped++; else writeStats.written++;
   writeStats.last = { ms: Math.round(performance.now() - t0), cell: cur, choices: log };
-  return !stop.signal.aborted;
+  return stop.signal.aborted ? null : cur;
 }

@@ -1411,6 +1411,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       systemPrompt: () => this.cockpit.egoSystemPrompt(),
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
       snap: (note, code) => this.sidecar.snapCell(note, code),
+      shown: (path) => !!this.editorOf(path)?.editor?.cm,
+      write: (path, line, talk, halt) => writeCell(this.editorOf(path).editor.cm, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop, talk), halt),
       run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true } as any),
     };
   }
@@ -2079,13 +2081,18 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   pull: PullApart = new PullApart(this.app, () => this.desk || null);
+  /** The editor a note is open in: a tab, the focused one first, or its 2D card. */
+  editorOf(path: string): any {
+    const at = this.markdownLeaves().map((l: any) => l.view).filter((v: any) => v?.file?.path === path && v.getMode?.() === "source");
+    const card = this.desk?.viewOf(path) as any;
+    return at.find((v: any) => v.editor?.hasFocus?.()) || at[0] || (card?.getMode?.() === "source" ? card : null);
+  }
   /** 324, 2: the small model writes the cell its comment asks for, in the editor it is shown in (a tab or a 2D card). */
   async onWriteFence(req: RunRequest): Promise<boolean> {
-    const at = this.markdownLeaves().map((l: any) => l.view).filter((v: any) => v?.file?.path === req.path && v.getMode?.() === "source");
-    const card = this.desk?.viewOf(req.path) as any, view = at.find((v: any) => v.editor?.hasFocus?.()) || at[0] || (card?.getMode?.() === "source" ? card : null);
+    const view = this.editorOf(req.path);
     if (!view) { new Notice("Open the note for editing to have this cell written."); return false; }
     try {
-      return await writeCell(view.editor.cm, req.line, (above, cell, on, stop) => this.sidecar.writeCell(req.path, above, cell, on, stop));
+      return !!await writeCell(view.editor.cm, req.line, (above, cell, on, stop) => this.sidecar.writeCell(req.path, above, cell, on, stop));
     } catch (e: any) { new Notice("The cell could not be written: " + (e?.message || e)); return false; }
   }
   async onCompleteFence(req: RunRequest): Promise<void> {

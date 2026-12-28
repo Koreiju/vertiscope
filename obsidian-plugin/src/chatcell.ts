@@ -31,8 +31,8 @@ export interface ChatStreamMeta {
   pins?: { cid: string; url: string; title?: string; markdown: string }[];
   history?: { user: string; assistant: string }[];
   system?: string;
-  /** The reply ends with its first Python cell. */
-  oneCell?: boolean;
+  /** The reply ends with its first Python cell, or where it opens one, which the writer then writes. */
+  oneCell?: boolean | "open";
   /** A step within a turn: not searched for, not a tool call. */
   toolRound?: boolean;
 }
@@ -45,6 +45,10 @@ export interface ChatCellHost {
   /** 324: how a cell the chat writes is put right and run, as any cell of the note is. */
   snap?: (note: string, code: string) => Promise<string>;
   run?: (note: string, line: number, code: string) => Promise<any>;
+  /** 324 b: the cell the chat opened at `line`, written in place as any cell is (lists, JEV, snaps); what it holds, or null. */
+  write?: (note: string, line: number, talk: { session: string; said: string }, stop?: AbortSignal) => Promise<string | null>;
+  /** The note is open in an editor, so that a cell can be written in it. */
+  shown?: (note: string) => boolean;
 }
 
 export const chatCellStats = {
@@ -94,6 +98,8 @@ export const shortOutputs = (md: string, most = 400): string =>
 async function converse(app: App, f: TFile, hintLine: number | undefined, prompt: string, context: string[], meta: ChatStreamMeta,
                         stream: ChatStream, host: ChatCellHost | undefined, on: () => void, signal?: AbortSignal): Promise<string> {
   const acts = !!host?.run && !(window as any).__domvecPlantChatOneStep;
+  const open = acts && host!.write && host!.shown?.(f.path) && !(window as any).__domvecPlantChatFree;   // planted: it types its cells alone
+  const oneCell = open ? "open" as const : acts;
   let said = "", ask = prompt;
   const ran = new Set<string>();
   for (let step = 0; ; step++) {
@@ -101,9 +107,23 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
     let reply = "", failed = false;
     try {
       reply = await stream(ask, step ? [] : context, (t) => { on(); live.push(t); }, signal,
-        step ? { session: meta.session, system: meta.system, oneCell: acts, toolRound: true } : { ...meta, oneCell: acts });
+        step ? { session: meta.session, system: meta.system, oneCell, toolRound: true } : { ...meta, oneCell });
       if (signal?.aborted) { reply = reply.trimEnd() + " *(stopped)*"; chatCellStats.stopped++; }
     } catch (err) { failed = true; reply = "*the chat did not answer: " + String((err as Error).message || err) + "*"; }
+    const begun = open && !failed && !signal?.aborted ? /```(?:python|py)[ \t]*\n\s*$/.exec(reply) : null;
+    if (begun) {
+      await live.end(reply.slice(0, begun.index) + "```python" + NL + NL + "```");
+      const line = await lineOfCell(app, f, "", host);
+      const code = line < 0 ? null : await host!.write!(f.path, line, { session: meta.session || "default", said: reply }, signal);
+      said += (said ? NL + NL : "") + reply + (code || "") + NL + "```";
+      if (!code?.trim()) return said;   // stopped, or the reader's own words stand there
+      if (ran.has(code) || step + 1 >= STEPS) { await noteStream(app, f, hintLine, null, host).end("*(" + (ran.has(code) ? "the same cell again" : STEPS + " cells") + ": stopped here)*"); return said; }
+      ran.add(code);
+      const next = await shownBy(app, f, code, host!, signal);
+      if (next === null) return said;
+      ask = next;
+      continue;
+    }
     const cell = acts && !failed && !signal?.aborted ? cellIn(reply) : null;
     let code = cell?.code || "";
     if (cell) {   // nothing after the cell: what follows it would be guessed, not seen
@@ -114,14 +134,21 @@ async function converse(app: App, f: TFile, hintLine: number | undefined, prompt
     said += (said ? NL + NL : "") + reply;
     if (!cell || step + 1 >= STEPS || ran.has(code)) return said;   // the same cell again would show the same again
     ran.add(code);
-    const line = await lineOfCell(app, f, code, host);
-    if (line < 0) return said;   // the reader took it away
-    chatCellStats.cells++;
-    const got = await host!.run!(f.path, line, code);
-    if (signal?.aborted || !got) return said;
-    const shown = String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)).trim();
-    ask = (got.ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (shown ? shown.slice(0, SHOWN) + (shown.length > SHOWN ? " …" : "") : "nothing");
+    const next = await shownBy(app, f, code, host!, signal);
+    if (next === null) return said;
+    ask = next;
   }
+}
+
+/** Run the chat's cell where it stands; what it showed, as the chat reads it. Null when it is gone or was stopped. */
+async function shownBy(app: App, f: TFile, code: string, host: ChatCellHost, signal?: AbortSignal): Promise<string | null> {
+  const line = await lineOfCell(app, f, code, host);
+  if (line < 0) return null;   // the reader took it away
+  chatCellStats.cells++;
+  const got = await host.run!(f.path, line, code);
+  if (signal?.aborted || !got) return null;
+  const shown = String(got.ok ? got.markdown || [got.stdout, got.value].filter((x: any) => x != null && String(x) !== "None").join(NL) : String(got.error || "").trim().split(NL).slice(-3).join(NL)).trim();
+  return (got.ok ? "The cell showed:" : "The cell stopped:") + NL + NL + (shown ? shown.slice(0, SHOWN) + (shown.length > SHOWN ? " …" : "") : "nothing");
 }
 
 /** The line of the last cell with this code above the chat fence. */

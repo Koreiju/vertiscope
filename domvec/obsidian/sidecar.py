@@ -4221,7 +4221,7 @@ class _Handler(BaseHTTPRequestHandler):
                 note, cell = str(body["note"]), str(body["cell"])
                 if self.kernel_pool is None:
                     raise ValueError("start the sidecar with --kernel")
-                if not cell.strip():
+                if not cell.strip() and not body.get("session"):
                     raise ValueError("an empty cell says nothing to write from")
             except Exception as exc:                # noqa: BLE001
                 self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
@@ -4237,10 +4237,17 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", self._cors_origin())
             self.send_header("Connection", "close")
             self.end_headers()
-            t0, picks, steps = time.time(), 0, _cw.in_note(self.kernel_pool, note, str(body.get("above") or ""), cell, str(body.get("where") or "arguments"))
+            t0, picks, above, said, talk = time.time(), 0, str(body.get("above") or ""), None, None
+            if body.get("session"):                 # 324 b: a cell the chat opened, written on from its conversation
+                from .. import chat as _chat, chat_cuda as _cc
+                talk, said = _chat.stream_session(str(body["session"])), str(body.get("said") or "")
+                above = _cc.written_on(talk.sent, said)
+            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said)
             try:
                 for step in steps:
                     picks += "choice" in step
+                    if talk and step.get("done"):
+                        talk.wrote(step["cell"])
                     self.wfile.write((json.dumps(step) + "\n").encode("utf-8"))
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -4682,14 +4689,15 @@ class _Handler(BaseHTTPRequestHandler):
                             time.sleep(0.05)
                     elif engine == "cuda":
                         from .. import chat_cuda as _cc
-                        from ..cell_writer import ended as _ended
+                        from ..cell_writer import ended as _ended, opened as _opened
+                        done = _opened if body.get("one_cell") == "open" else _ended  # open: `/cell_write` writes the cell itself
                         for tok in _cc.stream(msgs, max_tokens=int(body.get("max_tokens") or 400)):
                             if not n:
                                 t_first = time.time()
                             reply_parts.append(tok)
                             self.wfile.write(tok.encode("utf-8")); self.wfile.flush(); n += 1
                             # 324: a chat that acts stops at its cell, and goes on when it has seen what the cell showed
-                            if body.get("one_cell") and ("`" in tok or "\n" in tok) and _ended("".join(reply_parts)):
+                            if body.get("one_cell") and ("`" in tok or "\n" in tok) and done("".join(reply_parts)):
                                 break
                     else:
                         m = be._load()

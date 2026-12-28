@@ -11,7 +11,9 @@ from __future__ import annotations
 import ast
 import difflib
 import functools
+import inspect
 import re
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
@@ -79,13 +81,19 @@ def _reads_only(tree) -> bool:
     return True
 
 
+def _loaded(line) -> bool:
+    """An import that starts nothing new: a module already in use, or one of Python's own."""
+    mods = [a.name for a in line.names] if isinstance(line, ast.Import) else [line.module or ""] if isinstance(line, ast.ImportFrom) and not line.level else []
+    return bool(mods) and all(m in sys.modules or m.split(".")[0] in sys.stdlib_module_names - {"antigravity", "this"} for m in mods)
+
+
 def value(expr: str, cell: str, names: Dict[str, Any]) -> Any:
     """What an expression of a half-written cell holds, by reading only; None when that cannot be told."""
     names = dict(names)
     for line in cell.split("\n")[:-1]:  # what the lines above it named
         try:
             tree = ast.parse(line)
-            if tree.body and isinstance(tree.body[0], ast.Assign) and _reads_only(tree):
+            if tree.body and (isinstance(tree.body[0], ast.Assign) and _reads_only(tree) or _loaded(tree.body[0])):
                 exec(compile(tree, "cell", "exec"), names)
         except Exception:  # noqa: BLE001 -- a half-written line names nothing yet
             continue
@@ -233,10 +241,11 @@ def said_line(comment: str, x: Any, name: str = "page", as_code: bool = False) -
 
 #: Every trigger: where the cursor stands, what it offers, and when it says nothing (320, 2). `offers` and `hook` follow it.
 TRIGGERS = [
-    ("after a dot", 'table.', "its calls, and the page's own words as names", "the object is not a page, a browser, a table or a column of one"),
+    ("after a dot", 'table.', "its calls, and the page's own words as names; for anything of any library, what the editor's engine knows it has", "what stands before the dot cannot be told without running it"),
     ("inside a bracket", 'table["', "the table's columns; a page's fields, buttons, headings and links", "the column is there, or the key is an attribute (href, src, alt)"),
     ("first argument", 'site.fill("', "fill: fields; click: buttons and links; open: links; section: headings; find: the elements that say it", "the page has it, or the words are an HTML tag"),
     ("second argument", 'site.fill("Search", "', "fill: what to type (a hint, no list); find: the words of that tag; where: a column's values", "the element is found, or the argument is free text"),
+    ("an argument's name", 'world.web("tides", limit=', "the arguments that call takes, with their types", "it takes any, or its signature cannot be read"),
     ("loop variable", 'for row in table.rows: row["', "what the first one of them has, as if it were named", "the loop is over something this cell only gets by acting"),
 ]
 #: What each argument is for, in a few words: shown beside the list, or instead of one.
@@ -377,6 +386,14 @@ def _slot(cell: str, start: int, names) -> Optional[Slot]:
     return slot
 
 
+def _keys(on) -> list:
+    """The words any other thing can be asked for in brackets: a dict's keys, a data frame's columns."""
+    try:
+        return [k for k in list(on.columns if hasattr(on, "columns") else on.keys() if hasattr(on, "keys") else ())[:200] if isinstance(k, str)]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _says(on, said: str, method: str = "find") -> Dict[str, Tuple[str, str]]:
     """Where else some words stand: find(tag, words) for the nearest element of each kind that says them."""
     out: Dict[str, Tuple[str, str]] = {}
@@ -394,6 +411,8 @@ def _options(slot: Slot, said: str = "") -> Dict[str, Tuple[str, str]]:
         table = _table_of(on)
         if table is not None:
             return {_quote(c): (c, "a column") for c in table.columns if c}
+        if not _dotted(on):
+            return {_quote(k): (k, "a column" if hasattr(on, "columns") else "a key") for k in _keys(on)}
         page = _page(on)
         if page is None or on is not page and not isinstance(on, _f._NamedBrowser):
             return {}
@@ -438,6 +457,8 @@ def _there(slot: Slot, said: str) -> bool:
     try:
         if method == "[":
             table = _table_of(on)
+            if not _dotted(on):
+                return said in _keys(on) or not _keys(on)
             if table is None:
                 return said in ("href", "src", "alt", "url", "text", "cid") or not isinstance(on, (_f.Page, _f._NamedBrowser)) or _page(on).__getitem__(said) is not None
             return table._column(said) is not None or on.name == "tr" and on.get(said) is not None or table is on and any(_f._bare(c.text) == want for r in table._head()[0] for c in r._cells())
@@ -487,6 +508,34 @@ def _members(on, called: bool) -> Dict[str, Tuple[str, str]]:
     return out
 
 
+def _library(cell: str, names, on: Any = None) -> Dict[str, Tuple[str, str]]:
+    """What may follow the dot that ends `cell`, for anything of any library (324 b): the editor's own engine reads the type of
+    what stands there and runs nothing. Empty when it cannot tell, or when names there are made up as they are asked for."""
+    import jedi
+    try:
+        got = jedi.Interpreter(cell, [names]).complete()
+    except Exception:  # noqa: BLE001 -- a half-written cell, or an object that does not like to be looked at
+        return {}
+    if on is None and any(c.name == "__getattr__" for c in got):
+        return {}
+    public = getattr(on, "__all__", None) if inspect.ismodule(on) else None  # not what the module itself imports
+    first = lambda c: next((l.strip().rstrip(".") for l in c.docstring(raw=True, fast=True).split("\n") if l.strip()), c.type)[:80]
+    return {c.name + "(" * (c.type in ("function", "class")): (c.name.replace("_", " "), first(c)) for c in got if not c.name.startswith("_") and (public is None or c.name in public)}
+
+
+def _arguments(cell: str, names) -> Dict[str, Tuple[str, str]]:
+    """The arguments the call left open at the end of `cell` takes by name, each with its type; empty when it takes any, or none can be told."""
+    import jedi
+    try:
+        got = jedi.Interpreter(cell, [names]).get_signatures()
+        params = [q for s in got[:1] for q in s.params]
+        if any(q.kind.name == "VAR_KEYWORD" for q in params):
+            return {}
+        return {q.name + "=": (q.name.replace("_", " "), q.to_string()[:80]) for q in params if q.kind.name in ("KEYWORD_ONLY", "POSITIONAL_OR_KEYWORD")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _dotted(on) -> bool:
     from . import parts
     return isinstance(on, (_f.Tag, _f._NamedBrowser, parts.Column, parts.Parts))
@@ -496,15 +545,33 @@ def _name_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
     """A name after a dot that its object does not have."""
     said, expr = cell[start:end], _before(cell[:start - 1])
     on = value(expr, cell[:start], names) if expr else None
-    if on is None or not _dotted(on) or hasattr(on, said):
-        return None
     called = cell[end:end + 1] == "("
+    if not _dotted(on):
+        if not expr or isinstance(on, (list, tuple)) and any(_dotted(x) for x in on):  # several elements asked as one: a snap
+            return None
+        opts = _library(cell[:start], names, on)
+        if not opts or said in opts or said + "(" in opts or on is not None and hasattr(on, said):
+            return None
+        opts = {c: o for c, o in opts.items() if c.endswith("(")} if called else opts
+        return Choice(start, end + called, said, "call" if called else "name", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
+    if hasattr(on, said):
+        return None
     opts = _members(on, called)
     if called and isinstance(on, _f._NamedBrowser):  # site.hide_tools(): what the page itself can do comes as its own button
         words = [w for w in said.lower().split("_") if len(w) > 2 and w not in ("click", "press", "button", "the")]
         press = {'click(%s' % _quote(w): (w, d) for w, d in _labels(_page(on), False).items() if any(re.search(r"\b" + re.escape(x), w, re.I) for x in words)}
         opts = {**press, **opts}
     return Choice(start, end + called, said, "call", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
+
+
+def _argument_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
+    """An argument by a name the call does not take: world.web("tides", limit=5)."""
+    said, opts = cell[start:end], _arguments(cell[:start], names)
+    if not opts or said in opts:
+        return None
+    given = set(re.findall(r"(\w+=)(?!=)", cell[cell.rfind("(", 0, start):start]))
+    opts = {c: o for c, o in opts.items() if c not in given}
+    return Choice(start, end, said, "argument", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
 
 
 def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
@@ -533,6 +600,8 @@ def hook(cell: str, names: Dict[str, Any], after: int = 0) -> Optional[Choice]:
         found = [(s, e, _label_choice) for s, e in spans]
         found += [(m.start(1), m.end(1), _name_choice) for m in re.finditer(r"\.([A-Za-z_]\w*)(?=\W)", line + ("\n" if at + len(line) < len(cell) else ""))
                   if not any(s <= m.start() < e for s, e in spans) and "#" not in line[:m.start()]]
+        found += [(m.start(1), m.end(1), _argument_choice) for m in re.finditer(r"[(,]\s*([a-z_]\w*=)(?!=)", line)
+                  if not any(s <= m.start() < e for s, e in spans) and "#" not in line[:m.start()]]
         for s, e, look in sorted(found, key=lambda x: x[1]):
             if at + s >= after:
                 got = look(cell, at + s, at + e, names)
@@ -560,10 +629,13 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
         hint = hint[min(len(hint) - 1, slot.kind == "second argument")]
     else:
         m = re.search(r"\.(\w*)$", line)
-        on = value(_before(line[:m.start()]), cell, names) if m and "#" not in line[:m.start()] else None
-        if on is None or not _dotted(on):
+        expr = _before(line[:m.start()]) if m and "#" not in line[:m.start()] else ""
+        if not expr:
             return None
-        opts, typed, hint, trigger, at = _members(on, False), m.group(1), "", "after a dot", base + m.start(1)
+        on = value(expr, cell, names)
+        opts, typed, hint, trigger, at = _members(on, False) if _dotted(on) else _library(cell[:base + m.start(1)], names, on), m.group(1), "", "after a dot", base + m.start(1)
+        if not opts:
+            return None
     want = _f._bare(typed).replace("_", " ")
     first = [c for c, (w, _) in opts.items() if _f._bare(w).startswith(want)]
     rest = [c for c, (w, _) in opts.items() if want in _f._bare(w) and c not in first]
@@ -621,7 +693,7 @@ def few(choice: Choice, task: str, k: int = FEW) -> Tuple[Dict[str, str], float]
     def near(code):
         bare = _f._bare(choice.words.get(code, code))
         return max(difflib.SequenceMatcher(None, said, bare).ratio(), 0.95 * bool(said in bare or len(bare) > 3 and bare in said))
-    score = {c: (near(c), len(words & set(re.findall(r"\w{3,}", choice.words.get(c, c).lower())))) for c in choice.options}
+    score = {c: (near(c), len(words & set(re.findall(r"\w{3,}", (choice.words.get(c, c) + " " + choice.options[c]).lower())))) for c in choice.options}
     by_said = sorted(score, key=lambda c: score[c], reverse=True)
     by_task = sorted(score, key=lambda c: (score[c][1], score[c][0]), reverse=True)
     out = list(dict.fromkeys(x for pair in zip(by_said, by_task) for x in pair))[:k]

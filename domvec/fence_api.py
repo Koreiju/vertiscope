@@ -2278,7 +2278,10 @@ def _as_md(x):
     """What a cell shows for page elements: one as its markdown, several as a numbered list, rows of them (dicts) as a
     table. None for anything else."""
     if not isinstance(x, Tag):
-        if isinstance(x, (list, tuple)) and x and all(isinstance(r, dict) for r in x) and any(isinstance(v, Tag) for r in x for v in r.values()):
+        if isinstance(x, dict):  # each thing it holds under its name (324 b); one of plain values stays as Python shows it
+            parts = [(k, _as_md(v)) for k, v in list(x.items())[:50]]
+            return "\n\n".join("**%s**\n\n%s" % (k, str(x[k]) if md is None else md) for k, md in parts) if any(md is not None for _, md in parts) else None
+        if isinstance(x, (list, tuple)) and x and all(isinstance(r, dict) and r for r in x):
             names = list(dict.fromkeys(k for r in x for k in r))
             cell = lambda v: "" if v is None else " ".join(str(v).split()).replace("|", "\\|")
             rows = [names, ["---"] * len(names)] + [[cell(r.get(k)) for k in names] for r in x[:500]]
@@ -2330,7 +2333,7 @@ def _show_markdown():
     """In a notebook kernel, a cell that ends in page elements shows them as the markdown they are."""
     ip = _ipython()
     if ip:
-        for t in (list, tuple, set, frozenset):
+        for t in (list, tuple, set, frozenset, dict):
             ip.display_formatter.formatters["text/markdown"].for_type(t, _as_md)
 
 

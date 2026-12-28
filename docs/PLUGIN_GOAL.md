@@ -9406,3 +9406,14 @@ Set by the user the same day, replacing the goal of 320:
 > remember to stay minimal and intuitive to the human, per the goal
 
 > we should also seek design philosophy iterations of my own base prompts, feedback from your own responses and examples/structures through today's transcripts, and general integration and domain-exper focused iterations, interpretations, and analyses of the base prompts from a design philosophy's expertise and aptitudes.
+
+#### 324 b (2026-12-27): two layers, the general harness and the chat that uses it
+
+> again, we need to engineer in two layers:
+>
+> 1. the design of the integrated code-tool-notebook harness with autoregression, hooks, simple principles that apply to the general case of different libraries, tools, tasks, topics, and tool usage
+> 2. the transformation of each of these cells to questions posed to the general case chat agent that can engage the quantized and harness-based extensions of IDE-based notebooking and app usage tracing.
+>
+> You can likely do this work quickly, immediately, and yourself to prove/integrate what we've built thus far, leaving the research questions to extensions, design interpretations, and improvements to integrating design to system will be left at our fullest throttle set of deepseek and acp agents. those are for research between you and me only, not for the plugin.
+
+(With a picture of the first cell of `research/an atlas that generates.md`: a search over a list of questions, its result printed as a plain Python dict.)

@@ -78,6 +78,9 @@
 | 59 | "see the chat agent be able to autonomously generate some of the code-as-tool examples" | open: a chat cell writes cells with `cell_writer`, runs them, reads the output, in the journals and atlas notebooks |
 | 60 | "loose on the 5-line only constraint, but update the system prompt heavily, as well as ego.md" | prompt rewritten (`domvec/ego_prompt.md`), ego.md no longer filled with the app's own notebooks; to be seen live |
 | 61 | "design philosophy iterations of my own base prompts, feedback from your own responses and examples ... domain-exper focused" | the three Hydrogen research agents start on it on the side; findings told in chat |
+| 62 | 324 b, layer 1: the harness (autoregression, hooks, snaps, what is shown) holds for any library, tool, task and topic | in work: helpers answered for web objects only |
+| 63 | 324 b, layer 2: each notebook cell as a question to the chat, which writes its cells through the same harness; app use traced | in work: starts with the atlas notebook |
+| 64 | 324 b: DeepSeek and ACP at full throttle on extensions, design readings, joining design to system; between the user and me, not in the plugin | next, beside 62 and 63 |
 
 ## Rows
 

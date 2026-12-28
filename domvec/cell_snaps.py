@@ -360,6 +360,8 @@ def show(cell, names, mean) -> Optional[Edit]:
     return None
 
 
+#: The snaps that need the cell alone, for a note whose kernel has not started.
+ALONE = (form, kept, case, show)
 SNAPS = (form, imports, kept, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
 
 _EMBED: List[Any] = [None]

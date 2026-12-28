@@ -112,12 +112,21 @@ def notebook(md: str, facts: str = "", most: int = 6000) -> str:
     return (out if len(out) <= most else out[-most:].split("\n", 1)[-1]) + "```python\n"
 
 
-def in_note(pool, note: str, above: str, cell: str, where: str = "misses") -> Iterator[Dict[str, Any]]:
-    """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects."""
+def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+    """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
+    chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
     from . import chat, chat_cuda, models
     side = Kernel(pool, note)
+    if said is not None and side.facts("") == "" and pool.peek(note, "0") is None:
+        pool.run(note, "0")
     with chat.GEN_LOCK, chat_cuda.typing() as writer, models.JEV_LOCK:
-        yield from write(writer, models._jev_llm(), notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
+        jev = models._jev_llm()
+        if said is None:
+            yield from write(writer, jev, notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
+        else:  # a cell with no comment of its own: the chat's last words are its wish
+            wish = next((" ".join(l.split()) for l in reversed(said.split("\n")) if l.strip() and "```" not in l), "")
+            yield from write(writer, jev, above, cell, side, where, choose=lambda before, at: pick(
+                jev, "```python\n" + ("" if comment(seen(before)) else "# %s\n" % wish) + seen(before), at))
 
 
 @hooks.still
@@ -164,7 +173,8 @@ class Kernel:
         return self._ask("facts", *a, timeout=8.0) or ""
 
     def snapped(self, cell):
-        return self._ask("snapped", cell, timeout=30.0) or [cell, []]
+        from . import cell_snaps
+        return self._ask("snapped", cell, timeout=30.0) or list(cell_snaps.snap(cell, {}, None, cell_snaps.ALONE))
 
 
 def seen(before: str) -> str:
@@ -199,6 +209,11 @@ def _over(cell: str, begun: int, lines: int) -> Optional[int]:
     return None
 
 
+def opened(reply: str) -> bool:
+    """Whether a chat's reply has just begun a cell, which the writer then writes."""
+    return re.search(r"```(?:python|py)[ \t]*\n\s*$", reply) is not None
+
+
 def ended(reply: str) -> bool:
     """Whether a chat's reply holds a cell that has come to its end: its fence closed, or a second comment, which is the next
     step and waits until this one has shown something."""
@@ -208,7 +223,7 @@ def ended(reply: str) -> bool:
 
 def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", lines: int = LINES, choose=None) -> Iterator[Dict[str, Any]]:
     """Write on from `cell` (a comment, or a cell half written) under `above`, the notebook up to it."""
-    cell = cell.rstrip() + "\n"
+    cell = cell.rstrip() + "\n" if cell.strip() else ""
     begun = after = len(cell)
     choose = choose or (lambda before, at: pick(jev, before, at))
     size = lambda: len(writer.tokenize(cell[begun:].encode(), add_bos=False))
