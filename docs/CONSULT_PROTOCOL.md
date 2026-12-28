@@ -79,6 +79,9 @@ One line per chat; the card holds the detail. States: ready, asked, answered, de
 | C11 | the web code tool for a person and a small model (321) | dossier v3, 5 models; deep research, 2 | 1 | building: a comment's own words shown where they stand; scored against a wrong line | `cell_hooks.said`, `fused_cells --told` |
 | C12 | five-line tasks, notebooks that call each other, memory, self-change (321) | dossier v3, 4 models; deep research, 2 | 1 | open: first test is a past solution of at most 5 lines shown as an example | - |
 | C13 | unit and integration tests of the harness, and what 66 tasks can show (321) | deep research, 2, then DeepSeek | 1 | open: order below | `soup_control --luck` |
+| C14 | editor helpers that serve a person and a small model at one place (321) | deep research, 2, and DeepSeek | 1 | open: facts in the output over the cell are queued | `fused_cells --told words-above` |
+| C15 | one small model for each job, under 8 GB (321, 322) | deep research, 2, and DeepSeek | 1 | open: the two code models are being scored | `DOMVEC_WRITER` |
+| C16 | tests for syntax, models, helpers, and all of them in one notebook (321) | deep research, 2, and DeepSeek | 1 | open: how much wording alone moves comes first | - |
 
 ### Templates, and how they did
 
@@ -396,3 +399,18 @@ Asked: Opus 5.5, Gemini Neon, Hydrogen and Helium over ACP, and DeepSeek; then N
   edits before accepting), kept in the run's log and never shown in the notebook. Corrected the other two: the "deterministic" build option of llama.cpp is an open proposal, not in the program.
   Dropped: "reject an answer that changes when the page changes" is backwards; it must change with the page.
 - **Done from this:** right answers tried again on thinned pages. Of 116, 34 could be told; 1 did not read the page.
+
+### C14 to C16. Helpers, small coding models, tests: round 2, 2026-12-27 (Addendum 321)
+
+Asked: Hydrogen and Neon at their highest effort, three briefs each, and DeepSeek. Each was given our result against their own advice (a comment's facts at the cursor: 106 right to 65), and asked to predict the code models before the scores were known.
+
+- **C14 helpers, agreed:** facts stand in the output over the cell or at the hook, never as text at the cursor. To build: facts in the output, hooks on an argument that matches nothing, a call's second argument narrowed by its first, snaps, the value of the current line in grey.
+  Not to build: lines over the cell (code lens), structure editors, next-edit prediction for a frozen 7B.
+  Undo: a snap is a step of its own, the model's whole cell another; what the person changed or undid is not touched again.
+  **They differ:** DeepSeek puts the facts in a variable first and the output last; and wants no helper to change a cell without a yes.
+- **C15 models, agreed:** a code model as the writer; Qwen2.5-Coder 1.5B (base, about 0.9 GB, Apache 2.0, checked on Hugging Face) for filling in at the cursor; plain programs for repair and for judging an answer; no grammar-bound writing; the 3B's licence is for research only (checked).
+- **C16 tests, agreed:** one wording cannot show a gain of 5 in 100: it takes about 520 tasks. With 251 tasks 6 to 11 wordings are needed (they differ), and the changes that leave the text above alone (snaps, hooks) need far fewer.
+  The 66 sealed tasks show a gain of about 11 in 100 with 5 to 8 wordings, 15 to 17 with one. New: a useless line of the same length as the baseline of every change to the text; the 251 split by page, a rule written on four parts and tried on the fifth.
+- **Wrong, checked:** DeepSeek takes the 42 answers moved by a useless line for the noise of every helper, and so calls the chooser's 10 unproved: task by task it is 10 to 0. Its table of tasks counts runs, not tasks (3 wordings: 398 tasks, not 1,195).
+  Hydrogen quotes a study of 20 students reading code with an AI beside them (2611.12019) as evidence against code lenses; it is about neither. The `--deterministic` switch of llama.cpp is named again; it is not in the program.
+- **Predictions against the score (no outline, Mistral 90):** Qwen2.5-Coder 7B is right on 113. Neon said 114 (106 to 122), Hydrogen 122 to 136, DeepSeek 146 (126 to 166).
