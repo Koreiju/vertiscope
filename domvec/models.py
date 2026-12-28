@@ -81,6 +81,7 @@ ROLES: Dict[str, Dict[str, Any]] = {
             # Runs through llama-cpp-python, NOT gpt4all: the answer is the
             # first output position's logits, which gpt4all does not expose.
             "runtime": "llama_cpp"},
+    "line": {"file": "Qwen2.5-Coder-1.5B.Q4_K_M.gguf", "inputs": {"text": "str"}, "outputs": {"rest": "str"}, "runtime": "llama_cpp"},
 }
 
 TRIPLEX_INSTRUCTION = (

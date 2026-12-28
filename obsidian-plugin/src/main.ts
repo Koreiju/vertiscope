@@ -541,6 +541,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
         const mv = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === cm);
         return mv?.file?.path || "";
       },
+      writeOn: (cm) => {
+        const path = this.markdownLeaves().map((l) => l.view as any).find((v) => v?.editor?.cm === cm)?.file?.path, at = cm.state.doc.lineAt(cm.state.selection.main.head).number - 1;
+        const f = findFences(cm.state.doc.toString()).find((x) => at > x.openLine && at < x.closeLine);
+        if (path && f) writeCell(cm, f.openLine, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop)).catch((e) => new Notice("The cell could not be written: " + (e?.message || e)));
+      },
       notesMap: () => this.collectWorkspaceNotes(this.activeView()?.file?.path || ""),
       applyNoteEdits: (edits) => this.applyWorkspaceNoteEdits(edits),
     }));
@@ -1851,7 +1856,9 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }
 
     // Its readers, run again (G-380): the cells below that read the names this one makes.
-    const reran = await this.dataflow.after({ ...req, path: note }, reply);
+    // Not while the whole notebook plays: they are played next anyway, and a slow one ran once for every cell above it.
+    const playing = this.runControls.get(note + "#all")?.state === "playing" && !(window as any).__domvecPlantPlayReruns;
+    const reran = playing ? "" : await this.dataflow.after({ ...req, path: note }, reply);
     if (reran) notes.push(reran);
 
     const last = (reply.error || "").trim().split("\n").pop();

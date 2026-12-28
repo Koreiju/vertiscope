@@ -11525,7 +11525,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-380",
-      asks: "marimo-style reactive runs (PLUGIN_GOAL 167 f): a note of cells x = 21 / y = x * 2 / print('Y', y) / z = 5, all run; x is edited to 5 and ONLY its cell is run -- the cells that read x and y re-run after it in order, so the print cell's output reads Y 10, and the z cell, which reads nothing of x, is not re-run; planted (plantNoRerun) the print cell still reads Y 42",
+      asks: "marimo-style reactive runs (PLUGIN_GOAL 167 f): a note of cells x = 21 / y = x * 2 / print('Y', y) / z = 5, all run; x is edited to 5 and ONLY its cell is run -- the cells that read x and y re-run after it in order, so the print cell's output reads Y 10, and the z cell, which reads nothing of x, is not re-run; played as a whole notebook no cell runs twice; planted (plantNoRerun) the print cell still reads Y 42, and (__domvecPlantPlayReruns) a play runs the readers after every cell too",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -11557,15 +11557,19 @@ export function makeChecks(env) {
             out.reran = plugin.dataflow.stats.reran - before.reran;
             out.z_rerun = zCount() !== z0;
             out.last = plugin.dataflow.stats.last;
+            plugin.dataflow.plantNoRerun = false; window.__domvecPlantPlayReruns = ${planted};
+            await sleep(300); const rc = plugin.runControl(path, null), again = plugin.dataflow.stats.reran;
+            await rc.play();
+            out.played_twice = plugin.dataflow.stats.reran - again;
             return out;
           } finally {
-            plugin.dataflow.plantNoRerun = false;
+            plugin.dataflow.plantNoRerun = false; window.__domvecPlantPlayReruns = false;
             try { await d.trash(path); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 180000 });
         const [clean, planted] = await arms(arm);
-        return { pass: !!clean && clean.first === "Y 42" && clean.after === "Y 10" && clean.reran === 2 && !clean.z_rerun
-                       && !!planted && planted.first === "Y 42" && planted.after === "Y 42" && planted.reran === 0,
+        return { pass: !!clean && clean.first === "Y 42" && clean.after === "Y 10" && clean.reran === 2 && !clean.z_rerun && clean.played_twice === 0
+                       && !!planted && planted.first === "Y 42" && planted.after === "Y 42" && planted.reran === 0 && planted.played_twice > 0,
                  evidence: { clean, planted } };
       },
     },
@@ -24615,7 +24619,7 @@ export function makeChecks(env) {
         const arm = (planted, surface) => env.evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), desk = window.__domvecPlane, pl = app.plugins.getPlugin("domvec-bridge");
-          window.__domvecPlantNoGhost = ${planted};
+          window.__domvecPlantNoGhost = ${planted}; window.__domvecPlantNoNear = true;
           const path = "domvec-checks/g518 ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
           const table = ["| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |", "| Botswana | 69 |"].join(NL);
           const f = await app.vault.create(path, "# seats" + NL + NL + table + NL + NL + F + "python" + NL + "page = soup('" + path + "')" + NL + F + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
@@ -24650,7 +24654,7 @@ export function makeChecks(env) {
             key("Escape"); await sleep(400); out.after_escape = { ...now(), text: text() };
             out.still_open = "${surface}" === "plane" ? !!desk.panelOf(path) : !!leaf.view.file;
           } catch (e) { out.error = String(e && e.stack || e).slice(0, 300); } finally {
-            window.__domvecPlantNoGhost = false; window.__domvecShot = null;
+            window.__domvecPlantNoGhost = false; window.__domvecPlantNoNear = false; window.__domvecShot = null;
             try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
             await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
           }
@@ -24661,6 +24665,61 @@ export function makeChecks(env) {
         const ok = (s) => { const c = ev[s].clean, p = ev[s].planted; return !c.error && c.after_dot.grey === "peru" && c.after_dot.more.split(String.fromCharCode(10)).join(" ") === ".romania .botswana" && !c.moved && !c.popup && !c.gutter_numbers
           && c.narrowed.grey === "mania" && c.taken === "rows = page.table.country.romania" && !c.after_tab.grey && c.second.grey && !c.after_escape.grey && c.after_escape.text === "rows = page.table." && c.still_open
           && !p.error && !p.after_dot.grey && !p.second.grey && p.popup > 0; };
+        return { pass: ok("plane") && ok("tab"), evidence: ev };
+      },
+    },
+    {
+      id: "NEAR",
+      asks: "how the line goes on, in grey, by the small code model (PLUGIN_GOAL 324 d, e: 'always, as fast as it can'; 'a tab with up/down arrows'), on the 2D card AND a tab: after `romania =` the line of the cell above comes back with Romania in it; Tab takes its first name, Tab again the rest, and then Tab offers the cell; after a dot the down key puts the next of the list first; in a comment nothing is guessed, only the cell offered; no line moves; planted __domvecPlantNoNear: no grey text after `romania =`",
+      async run() {
+        const arm = (planted, surface) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), desk = window.__domvecPlane, pl = app.plugins.getPlugin("domvec-bridge");
+          window.__domvecPlantNoNear = ${planted}; window.__domvecPlantNoPlayOnClose = true;
+          const path = "domvec-checks/near ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md";
+          const table = ["| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |"].join(NL), first = "page = soup('" + path + "')" + NL + 'peru = page.table.where(Country="Peru")';
+          const f = await app.vault.create(path, "# Seats" + NL + NL + table + NL + NL + F + "python" + NL + first + NL + F + NL + NL + F + "python" + NL + "x = 1" + NL + F + NL);
+          const graph = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = graph.parent.children[graph.parent.currentTab];
+          let leaf = null; const out = { surface: "${surface}" };
+          try {
+            const ran = await pl.sidecar.runCell(path, first); out.ran = ran && (ran.error || true);
+            let root = null;
+            if ("${surface}" === "plane") { app.workspace.setActiveLeaf(graph, { focus: true }); await sleep(600); await desk.open(f); await sleep(900); root = desk.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); app.workspace.setActiveLeaf(leaf, { focus: true }); await sleep(900); root = leaf.view.containerEl; }
+            const view = "${surface}" === "plane" ? desk.viewOf(path) : leaf.view, cm = view.editor.cm, G = window.__domvecGhost;
+            const line = view.editor.getValue().split(NL).findIndex((l) => l === "x = 1"), text = () => view.editor.getLine(line);
+            const type = async (s) => { for (const ch of s) {
+              if (!cm.contentDOM.contains(document.activeElement)) throw new Error("the cursor is not in this check's note");
+              document.execCommand("insertText", false, ch); await sleep(25); } };
+            const over = async (s) => { view.editor.setSelection({ line, ch: 0 }, { line, ch: text().length }); await sleep(60); await type(s); };
+            const key = (k) => cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true }));
+            const grey = () => root.querySelector(".domvec-ghost")?.textContent || "", more = () => root.querySelector(".domvec-ghost-more")?.textContent || "";
+            const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await sleep(50); };
+            const tops = () => JSON.stringify(Array.from(root.querySelectorAll(".cm-line")).map((l) => Math.round(l.getBoundingClientRect().top * 10) / 10));
+            view.editor.focus(); await until(() => cm.contentDOM.contains(document.activeElement)); await over("romania ="); const was = tops(), wide = () => cm.scrollDOM.scrollWidth - cm.scrollDOM.clientWidth, w0 = wide();
+            await until(() => grey()); out.line = grey(); out.moved = was !== tops(); out.ms = G.near_ms; out.sideways = [w0, wide()];
+            window.__domvecShot = ${planted} ? null : "near ${surface}"; await sleep(${planted} ? 0 : 1000);
+            if (!${planted}) {
+              key("Tab"); await sleep(120); out.tab1 = [text(), grey()];
+              key("Tab"); await sleep(120); out.tab2 = [text(), grey()];
+              key("Escape"); await sleep(120); out.after_escape = grey();
+              await over("rows = page.table.country."); await until(() => grey()); await sleep(100); out.dot = [grey(), more()];
+              key("ArrowDown"); await sleep(120); out.down = [grey(), more()]; key("Tab"); await sleep(120); out.taken = text();
+              await over("# the seats of"); await until(() => grey()); out.wish = grey();
+            }
+          } catch (e) { out.error = String(e && e.stack || e).slice(0, 300); } finally {
+            window.__domvecPlantNoNear = false; window.__domvecPlantNoPlayOnClose = false; window.__domvecShot = null;
+            try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
+            await app.workspace.revealLeaf(front);
+            await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+          return out;
+        })()`, { timeout: 60000 });
+        const ev = {};
+        for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted, whole = 'romania = page.table.where(Country="Romania")';
+          return !c.error && ("romania =" + c.line) === whole && !c.moved && c.sideways[1] <= c.sideways[0] && c.tab1[0] === "romania = page" && c.tab1[1] && c.tab2[0] === whole && /write the cell/.test(c.tab2[1]) && !c.after_escape
+            && c.dot[0] !== c.down[0] && c.taken === "rows = page.table.country." + c.down[0] && /write the cell/.test(c.wish) && !p.error && !p.line; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
       },
     },

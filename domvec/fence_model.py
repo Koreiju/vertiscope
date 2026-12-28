@@ -86,7 +86,15 @@ class kg(_Model):
         return v
 
 
-REGISTRY = {"chat": chat, "jev": jev, "kg": kg, "embedder": embedder, "text": _Model}
+class line(_Model):
+    """code model at the cursor: m("rows = page.") -> how the line goes on."""
+    kind = "line"
+
+    def __call__(self, text):
+        return self._call(text=str(text))["rest"]
+
+
+REGISTRY = {"chat": chat, "jev": jev, "line": line, "kg": kg, "embedder": embedder, "text": _Model}
 
 
 class _Library:
@@ -101,7 +109,7 @@ class _Library:
             self._cards = [c for c in gguf_card.cards(_dirs()) if c["kind"] not in ("projector", "draft")]
             for c in self._cards:  # JEV and Triplex read as chat from the header; the file says what they are
                 low = Path(c["path"]).name.lower()
-                c["kind"] = "jev" if "jev" in low else "kg" if "triplex" in low else c["kind"]
+                c["kind"] = "line" if low == models.ROLES["line"]["file"].lower() else "jev" if "jev" in low else "kg" if "triplex" in low else c["kind"]
         return self._cards
 
     def find(self, q=""):

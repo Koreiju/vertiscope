@@ -617,6 +617,9 @@ def _model_job(workspace, jid: str, body: Dict) -> None:
             job["source"] = {"cid": cid, "url": rows[0][1] if rows else ""}
         elif job["role"] == "jev":
             res = models.run_jev(body.get("state") or "", body.get("questions") or {})
+        elif job["role"] == "line":
+            from .. import at_cursor
+            res = models.TypedResult("line", value={"rest": at_cursor.rest("", str(body.get("text") or ""))})
         else:
             res = models.run_chat(str(body.get("prompt") or ""), role=job["role"])
         job.update(state="done" if res.ok else "error", result=res.to_json(), error=res.error,

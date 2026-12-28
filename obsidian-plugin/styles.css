@@ -477,6 +477,16 @@ button.domvec-fence-more-toggle:hover {
   pointer-events: none;
   user-select: none;
 }
+/* a grey line longer than the card is cut at its edge: wrapped, it pushed the lines below */
+.domvec-ghost-line {
+  position: absolute;
+  white-space: pre;
+}
+.cm-line:has(> .domvec-ghost-line) {
+  position: relative;
+  overflow-x: clip;
+  overflow-y: visible;
+}
 .domvec-ghost-more {
   position: relative;
   display: inline-block;

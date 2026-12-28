@@ -439,6 +439,20 @@ def offers(cells: List[str], cell_index: int, line: int, col: int, kernel_pool: 
     return None
 
 
+def near(cells: List[str], cell_index: int, line: int, col: int, above: str) -> str:
+    """The rest of the line at the cursor (`at_cursor.rest`); nothing in a comment, whose words are the person's."""
+    if PLANT_NO_CODE_INTEL[0] or not 0 <= cell_index < len(cells):
+        return ""
+    rows = cells[cell_index].replace("\r\n", "\n").split("\n")
+    if not 0 < line <= len(rows):
+        return ""
+    now = rows[line - 1][:col]
+    if "#" in re.sub(r"([\"'])(?:(?!\1).)*(?:\1|$)", "", now):
+        return ""
+    from . import at_cursor
+    return at_cursor.rest(above, "\n".join(rows[:line - 1] + [now]), only_newest=True)
+
+
 def signature(cells: List[str], cell_index: int = 0, line: int = 1, col: int = 0) -> List[Dict[str, Any]]:
     if PLANT_NO_CODE_INTEL[0] or not cells:
         return []
@@ -636,6 +650,8 @@ def handle(
         }
     if op == "offers":
         return {"offers": offers(cells, cell_index, line, col, kernel_pool, note, str(body.get("above") or ""))}
+    if op == "near":
+        return {"near": near(cells, cell_index, line, col, str(body.get("above") or ""))}
     if op == "signature":
         return {"signatures": signature(cells, cell_index, line, col)}
     if op == "hover":

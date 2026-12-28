@@ -83,7 +83,7 @@
 | 64 | 324 b: DeepSeek and ACP at full throttle on extensions, design readings, joining design to system; between the user and me, not in the plugin | next, beside 62 and 63 |
 | 65 | 324 c: agents' suggestions are judged by the user and me first, in 5 to 20 questions posed with the question tool, before anything is built from them | standing rule; first pit-stop: the three design readings of 2026-12-27 |
 | 66 | 324 c, d: evaluations on small samples: the notebooks' own cells, each a question to the chat, one pass | in work |
-| 67 | 324 d: snapping as one feature at three sizes (name, line, cell): Tab with up and down, a quick hook on the writing model by where the cursor stands, both fused; for person and model | decided; small version next |
+| 67 | 324 d: snapping as one feature at three sizes (name, line, cell): Tab with up and down, a quick hook on the writing model by where the cursor stands, both fused; for person and model | built: Tab takes the name, Tab again the rest of the line, a third Tab has the cell written; up and down go through the list; live check NEAR on a card and a tab |
 | 68 | 324 d: no cell button in sight, all still there; a cell plays when its fence closes; hooks pause, tracebacks stop | decided; next |
 | 69 | 324 d: a browser cell holds its trace as code; acts always, everything else with a record button; erase, undo | decided; after 67 and 68 |
 | 70 | 324 d: a stopped cell: plain words, then a pick from what exists | decided |
@@ -91,7 +91,7 @@
 | 72 | 324 e: the chat's names are private to its question: they override locally and inherit what the notebook has | built: `tests/test_names.py`; seen in the atlas notebook, the chat's `papers` held only its own finds |
 | 73 | 324 e: a changed name runs again only the cells below that read it, never one above; each notebook its own names, another is called by title | built and seen: live checks G-380, G-451, G-463, G-428 |
 | 74 | 324 e: the live linter: a standard engine joined with established permissive Python and editor tools, as assists and hooks for person and model | after 72 and 73 |
-| 75 | 324 e: a small code model at the cursor: download approved (0.99 GB), grey text always and as fast as it can, tested against the plain lists | downloaded and its SHA-256 checked; trial running next |
+| 75 | 324 e: a small code model at the cursor: download approved (0.99 GB), grey text always and as fast as it can, tested against the plain lists | kept: names after a dot right 40 of 63 (the plain list's first: 4 of 38), the rest of a begun line 11 of 74, a whole line from nothing 10 of 94; 0.12 s; `analytics/at_cursor.py` |
 | 76 | 324 e: a trace played again stops and picks; JEV's pick, the person's pick and every helper stay in the code as ghost text; no secrets or autofill kept | with 69 |
 | 77 | 324 f: one browser per name in a notebook, placed directly below the active cell (running, else cursor), no sliding; one line with its page stays behind | built and seen on a tab and a 2D card: live check PLACE, planted copies caught |
 | 78 | 324 f: the same move for every interface a cell calls (chat, model, a called notebook or tool), code cells never move | next, same mechanism |

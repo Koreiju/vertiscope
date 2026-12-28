@@ -103,11 +103,13 @@ def release_if_idle(now: Optional[float] = None) -> bool:
 
 def _reap() -> None:
     import time
+    from . import at_cursor
     while True:
         time.sleep(15)
         try:
             release_if_idle()
             _models.release_jev()
+            at_cursor.release()
         except Exception:                         # noqa: BLE001
             pass
 
@@ -221,8 +223,10 @@ PLANT_GPU_LOST = [False]
 def model(path: Optional[str] = None):
     with _LOCK:
         if _MODEL[0] is None:
+            from . import at_cursor
             from .agent_model import LlamaCppModel
             _free_gpt4all()
+            at_cursor.release(0)   # the small model at the cursor makes room, and reads on from ordinary memory
             if acquire_lease()["mode"] == "denied":
                 raise RuntimeError("the GPU arbiter did not grant the chat model memory (render or a waiting job holds it)")
             # A GPU the driver has lost ("Unable to determine the device handle", 2026-12-12)
