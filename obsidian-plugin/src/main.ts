@@ -1470,16 +1470,6 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (!a || typeof a !== "object") return "";
     const said = await this.editor.carry(a);
     if (said) return said;
-    if (typeof a.web === "string" && a.web.trim()) {
-      this.askStats.web++;
-      this.askStats.last = a.web;
-      const browser = this.activeBrowser() as BrowserView | undefined;
-      if (browser && typeof browser.searchWeb === "function") {
-        void browser.searchWeb(a.web);
-        return `web: "${a.web}" asked of the browser cell`;
-      }
-      return `web: no browser cell open for "${a.web}"`;
-    }
     if (typeof a.go === "string" && a.go.trim()) {
       this.askStats.go = (this.askStats.go || 0) + 1;
       this.askStats.last = a.go;
@@ -1593,7 +1583,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
           const carry = it.ask?.look ? Promise.resolve("") : this.carryAnyAsk(it.ask);
           const said = (window as any).__domvecPlantLiveAskUnbounded ? await carry
             : await Promise.race([carry, new Promise((_, j) => window.setTimeout(() => j(new Error("ask timed out after 60 s")), 60000))]);
-          if (!it.ask?.look) await sleep(it.ask && (it.ask.go || it.ask.web) ? 1500 : 700);   // the page's next drain
+          if (!it.ask?.look) await sleep(it.ask && it.ask.go ? 1500 : 700);   // the page's next drain
           let url = "";
           try { const b: any = this.activeBrowser(); url = String((it.ask?.browser && b?.currentPage?.()) || b?.webview?.getURL?.() || ""); } catch { /* no pane */ }
           if (named && !this.runNow?.elsewhere) this.runNow!.pages.push({ url, name: named });
@@ -1614,7 +1604,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   /** A code card's typed rows as fields on its plane card (G-378). */
   codeRows: CodeRows = new CodeRows(this as any);
   /** A cell's asks of the app, carried out (G-288). */
-  askStats: { web: number; go?: number; scanned?: number; last: string } = { web: 0, last: "" };
+  askStats: { go?: number; scanned?: number; last: string } = { last: "" };
   /** Planted (G-279): the kernel's `WebBrowser.go` asks are not carried out. */
   plantNoBrowserAsk = false;
 

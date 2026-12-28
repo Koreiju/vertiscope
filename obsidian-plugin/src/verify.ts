@@ -293,7 +293,7 @@ export class Verifier {
       await this.runChecks(chosen, wakeProjector);
     } finally {
       this.state.swept = await this.sweepCopies(this.state.startedAt);
-      await this.graphUnit("chunk");
+      this.readersSwitches();
       this.state.running = false;
       this.state.current = "";
       this.state.finishedAt = Date.now();
@@ -1096,6 +1096,7 @@ export class Verifier {
       try { await fetch(testUrl + "/health", { signal: AbortSignal.timeout(2000) }); }
       catch { stopped = true; }
       this.state.teardown = { sidecar: working, test_sidecar_stopped: stopped };
+      this.readersSwitches();
       await this.redrawGraphs();
       this.state.running = false;
       this.state.current = "";
@@ -1159,6 +1160,11 @@ export class Verifier {
     await this.graphUnit("");   // the checks are written from the pages view; the graph itself starts on chunks (2026-12-26)
     this.restoreLive();
     return out;
+  }
+
+  /** The graph's switches as the reader left them. */
+  readersSwitches(): void {
+    for (const l of this.app.workspace.getLeavesOfType("domvec-graph-view")) (l.view as any).readersSwitches?.();
   }
 
   /** The graph's pages/chunks button, pressed if the view is on the other one. */

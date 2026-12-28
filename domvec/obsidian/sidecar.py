@@ -271,8 +271,6 @@ PLANT_NO_SLATE_CHECK = [False]
 _SLATE_KNOWN = ("Database", "WebBrowser", "Agent", "search", "Vault", "keys")
 #: Planted (item 59): a filtered search page is truncated, not refilled.
 PLANT_NO_REFILL = [False]
-#: Planted (G-288): a cell's asks of the app are dropped.
-PLANT_NO_ASKS = [False]
 #: Planted (G-13, 2026-10-30): a re-cluster re-queues EVERY chunk of the page
 #: for re-projection, as before, instead of the ones whose group changed.
 PLANT_PROJECT_WHOLE_PAGE = [False]
@@ -1102,7 +1100,6 @@ _PLANTABLE = {
     "no-ref-binding": ("domvec.obsidian.sidecar", "PLANT_NO_REF_BINDING"),     # G-279
     "no-base-objects": ("domvec.obsidian.sidecar", "PLANT_NO_BASE_OBJECTS"),   # G-279
     "no-run-feed": ("domvec.obsidian.sidecar", "PLANT_NO_RUN_FEED"),           # 264
-    "no-asks": ("domvec.obsidian.sidecar", "PLANT_NO_ASKS"),                   # G-288
     "project-whole-page": ("domvec.obsidian.sidecar", "PLANT_PROJECT_WHOLE_PAGE"),  # G-13
     "chat-resend": ("domvec.chat", "PLANT_RESEND"),                               # G-43
     "chat-oneshot": ("domvec.chat", "PLANT_CHAT_ONESHOT"),                        # G-444
@@ -5288,10 +5285,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # directory cannot be removed on Windows, so a kernel parked
                 # there would block deleting or renaming the folder (EBUSY).
                 self.kernel_pool.run(note, _ko.VAULT_DONE)
-            # What the cell's calls asked of the APP (a web search through the
-            # browser cell, `search(..., duckduckgo=True)`): drained from the
-            # kernel and handed back, for the plugin to carry out.
-            if not PLANT_NO_BASE_OBJECTS[0] and not PLANT_NO_ASKS[0] and isinstance(reply, dict):
+            # What the cell's calls asked of the APP (a card, a link, a pin): drained
+            # from the kernel and handed back, for the plugin to carry out.
+            if not PLANT_NO_BASE_OBJECTS[0] and isinstance(reply, dict):
                 asks = _ko.parse_asks(self.kernel_pool.run(note, _ko.DRAIN))
                 if asks:
                     reply = dict(reply, asks=asks)

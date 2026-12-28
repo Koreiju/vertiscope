@@ -169,6 +169,7 @@ export class SessionSwitch {
     }
     this.set({ kind: "reader", url: plugin.settings.sidecar, workspace: "", startedAt: 0, pid: null, saved: "", phase: "" });
     this.verifier.resetGraphs("back on the reader's workspace");
+    this.verifier.readersSwitches();
     await this.verifier.redrawGraphs();
     return this.state();
   }

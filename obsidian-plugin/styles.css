@@ -165,6 +165,10 @@
 .domvec-graph-bar:not(.domvec-plant-clipped-graphbar) .domvec-graph-status {
   flex: 1 1 9em;
 }
+/* A switch keeps the room of its longer word: "panels: right-click" pushed the bar's last button onto a second line, and the
+   next click at the same place met a neighbour. */
+.domvec-graph-bar button[data-wide] { flex-direction: column; }
+.domvec-graph-bar button[data-wide]::after { content: attr(data-wide); height: 0; visibility: hidden; overflow: hidden; }
 
 /* Which spaces produced the picture, said on the bar rather than left
    implicit: a layout fitted on frequency alone and one fitted on both are

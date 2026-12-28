@@ -15,7 +15,7 @@ from domvec import tool_surface as ts
 from domvec.obsidian import purge_prefix as pp
 from domvec.obsidian import sidecar as sc
 
-PANELS = ("world", "ego", "web", "soup", "model")  # 316: the names a cell is shown
+PANELS = ("search", "world", "ego", "web", "soup", "model")  # 316, 328: the names a cell is shown
 
 
 def test_every_panel_line_is_a_call_the_kernel_has():

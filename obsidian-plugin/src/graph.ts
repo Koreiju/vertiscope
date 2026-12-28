@@ -16,6 +16,7 @@
  */
 
 import { padStop, padTo, padStats, isMuted, setMuted } from "./projsound";
+import { chosen, type Switches } from "./switches";
 import { callsNote } from "./fencecode";
 import { UserAgent } from "./useragent";
 import { Craft } from "./craft";
@@ -583,7 +584,7 @@ export class GraphView extends ItemView {
   private space = "";
   /** Which unit the fit draws: "" for the server's default, which is pages
    *  (`G-53`), or "chunk" for every chunk. */
-  private level = "chunk";  // 2026-12-26: starts on chunks; "" is pages
+  private level = chosen().chunks ? "chunk" : "";
   /** Watches the canvas's box so the controls are recalibrated whenever
    *  it actually changes. Disconnected in `onClose`: an observer left on a
    *  detached canvas keeps the view, its WebGL context and its 5,337 node
@@ -647,28 +648,31 @@ export class GraphView extends ItemView {
     // one a reader can hold and the expanded one is where the detail is, and
     // neither is a setting you choose once.
     // 261: the activation atlas, toggled against the UMAP view.
-    // the mute switch stands where the atlas/umap toggle stood (user, 2026-12-17)
-    const muteBtn = bar.createEl("button", { text: isMuted() ? "sound off" : "sound on" });
-    muteBtn.onclick = () => { setMuted(!isMuted()); muteBtn.setText(isMuted() ? "sound off" : "sound on"); };
-    if (!ATLAS_PARKED) {
-      const atlasBtn = bar.createEl("button", { text: this.atlasOn ? "atlas" : "umap" });
-      this.atlasBtn = atlasBtn;
-      atlasBtn.onclick = () => this.setAtlasOn(!this.atlasOn);
-    }
-    const unit = bar.createEl("button", { text: this.level === "chunk" ? "chunks" : "pages" });
-    unit.onclick = () => {
-      this.level = this.level === "chunk" ? "" : "chunk";
-      unit.setText(this.level === "chunk" ? "chunks" : "pages");
-      void load();
+    // A click keeps no focus: Space or Enter, meant for something else, pressed the button again. Tab still reaches it.
+    bar.addEventListener("click", (e) => {
+      if (e.detail && (window as any).__domvecPlantSwitch !== "focus") (e.target as HTMLElement).closest("button")?.blur();
+    });
+    // `data-wide` holds the room of the longer word, so that the next click meets the same button.
+    const flip = (key: keyof Switches, off: string, on: string, get: () => boolean, set: (to: boolean) => void) => {
+      const b = bar.createEl("button", { attr: { "data-wide": on.length > off.length ? on : off } });
+      b.onclick = (e) => {
+        const to = !get();
+        if (e.isTrusted && (window as any).__domvecPlantSwitch !== "forget") chosen()[key] = to;   // a check's click is not the reader's choice
+        set(to);
+        this.showSwitches();
+      };
+      this.switches.push({ key, b, off, on, get, set });
     };
+    // the mute switch stands where the atlas/umap toggle stood (user, 2026-12-17)
+    setMuted(!chosen().sound);
+    this.switches = [];
+    flip("sound", "sound off", "sound on", () => !isMuted(), (to) => setMuted(!to));
+    if (!ATLAS_PARKED) flip("atlas", "umap", "atlas", () => this.atlasOn, (to) => this.setAtlasOn(to));
+    flip("chunks", "pages", "chunks", () => this.level === "chunk", (to) => { this.level = to ? "chunk" : ""; void load(); });
     // G-196 (2026-10-17: "a toggle to switch on and off the panels always
     // opening on fly-to nodes and instead opening when a right-click action
-    // is made"). Remembered per viewer; the fly itself is unchanged.
-    const panels = bar.createEl("button", { text: this.panelsOn === "rightclick" ? "panels: right-click" : "panels: fly-to" });
-    panels.onclick = () => {
-      this.setPanelsOn(this.panelsOn === "rightclick" ? "flyto" : "rightclick");
-      panels.setText(this.panelsOn === "rightclick" ? "panels: right-click" : "panels: fly-to");
-    };
+    // is made"). The fly itself is unchanged.
+    flip("rightclick", "panels: fly-to", "panels: right-click", () => this.panelsOn === "rightclick", (to) => this.setPanelsOn(to ? "rightclick" : "flyto"));
     // G-241: the code graph's edges, drawn between the chunks of an open
     // code page -- each kind its own colour and its own switch.
     // Shown only while a code page is open: on web pages they switch nothing
@@ -712,10 +716,11 @@ export class GraphView extends ItemView {
       helpButton(bar, "? tools", "The cell-level tools (README, first table)", () => readmeTools(this.app));
     }
     // The ego graph as the 2D plane or in 3D (158).
-    const egoView = bar.createEl("button", { text: "ego 3D" });
+    flip("ego2d", "ego 3D", "ego 2D", () => (this.craft ? !this.craft.spatial : chosen().ego2d), (to) => { if (this.craft) { this.craft.spatial = !to; (this.craft as any).key = ""; } });
+    const egoView = this.switches[this.switches.length - 1].b;
     egoView.addClass("domvec-ego-view-toggle");
     egoView.setAttr("aria-label", "Ego graph: the flat 2D plane facing you, or its 3D layout");
-    egoView.onclick = () => { if (!this.craft) return; this.craft.spatial = !this.craft.spatial; (this.craft as any).key = ""; egoView.setText(this.craft.spatial ? "ego 3D" : "ego 2D"); };
+    this.showSwitches();
     const side = bar.createEl("button", { text: "sidecar ○" });
     side.addClass("domvec-sidecar-trigger");
     side.setAttr("title", "Click: verify or start the sidecar · Right-click: start / restart / stop menu");
@@ -1158,6 +1163,8 @@ export class GraphView extends ItemView {
       const asking = this.level;
       const layout = (await this.sidecar.layout(3, asked, asking)) as
         Layout | null;
+      // Switched while it was on its way: an answer for the other view is not drawn.
+      if ((this.level !== asking || this.space !== asked) && (window as any).__domvecPlantSwitch !== "late") { loadAgain = true; return; }
       if (!layout) {
         status.setText("no sidecar — start it to see the graph");
         return;
@@ -3795,10 +3802,15 @@ export class GraphView extends ItemView {
   }
 
   /** G-196: billboards open on a fly-to ("flyto", the default) or only on a right-click. */
-  panelsOn: "flyto" | "rightclick" = (() => {
-    try { return window.localStorage.getItem("domvec.panelsOn") === "rightclick" ? "rightclick" : "flyto"; }
-    catch { return "flyto"; }
-  })();
+  panelsOn: "flyto" | "rightclick" = chosen().rightclick ? "rightclick" : "flyto";
+  switches: { key: keyof Switches; b: HTMLElement; off: string; on: string; get: () => boolean; set: (to: boolean) => void }[] = [];
+  /** The bar's words, from what stands: whoever changed it. */
+  showSwitches(): void { for (const s of this.switches) s.b.setText(s.get() ? s.on : s.off); }
+  /** The switches as the reader left them: called when a check or a test workspace ends. */
+  readersSwitches(): void {
+    for (const s of this.switches) if (s.get() !== chosen()[s.key]) s.set(chosen()[s.key]);
+    this.showSwitches();
+  }
   panelModeStats = { hover_skipped: 0, right_opened: 0, strip_flown: 0, strip_right: 0 };
   /** A right-click over the browser on a hovered chunk (G-215): in
    *  right-click mode its panel opens, as a hover's would in fly-to mode. */
@@ -3831,7 +3843,7 @@ export class GraphView extends ItemView {
       this.zoomState = { zoomedFor: "", zoomedAt: -1e9 };
       this.ensureFlytoReady();
     }
-    try { window.localStorage.setItem("domvec.panelsOn", mode); } catch { /* a convenience only */ }
+    this.showSwitches();
   }
 
   /** The hover region glows (2026-12-11): a point light at the hovered node, in its
@@ -9092,11 +9104,10 @@ export class GraphView extends ItemView {
   /** The atlas patches, drawn over the world's extent (the largest |coordinate| drawn). */
   /** 261: the atlas rock or the UMAP chunk view -- one at a time, like pages vs chunks. */
   tileAtlas: TileAtlas | null = null;
-  atlasOn = false;  // 2026-12-26: starts on the umap view; the button turns the atlas on
-  atlasBtn: HTMLElement | null = null;
+  atlasOn = !ATLAS_PARKED && chosen().atlas;
   setAtlasOn(on: boolean): void {
     this.atlasOn = on;
-    this.atlasBtn?.setText(on ? "atlas" : "umap");
+    this.showSwitches();
     this.atlasLayer?.setVisible(on && !this.tileAtlas?.stats.tiles);
     this.tileAtlas?.setVisible(on);
     // The load at view open can meet a sidecar still starting: an empty atlas reloads when shown.

@@ -9561,3 +9561,27 @@ dark within a white frame.)
 (The three research questions on editor helpers, shortest library calls and harness parts for small models.)
 
 > also, we must test on an assortment of *real* webpages, not test shims.
+
+### 328 (2026-12-28): one search over world, web and ego; the hundred tasks run by the full harness; answers to eight questions
+
+Asked which practical task should first prove the notebook reservoir harness ("Papers for the atlas", "Journals and Publications", "A model
+from the web"), the user wrote instead:
+
+> this is where we can now evaluate how to tailor our 100 or so tasks with the small language models always driving code usage and essentially the full-harness (helpers, decisions, snapping, autoregression, triggering new quantized models with system prompts and instructions, searching throughout the integrated db-web that I think some design docs have touched on but were ignored incorrectly, since 'searches' should truly encompass the full search space by default; world, web, ego. code retrieval and helpers are 'forged' within the cell's harnesses and IDE helpers and triggers themselves. since we'll assume the readout of the computation graph's reservoir is local to the ego's projector, including pinned chunks and code-based tooling over chunk elements and so on, we can ensure that these readout artifacts diff-stream as the chain of notebook computation graphs to the ego's projector, while web scans pure reside and are still diff-streamed to the 'world', where the generalized 'search' feature comes from. since we're assuming markdown works for all intents and purposes because they inherently extend our notebook harness features, it mean that searchs on the web and db can technically, as an object model and practically, be designed for the same purpose. we have markdown complements to rendered chunks from web scans, we can navigate the browser-db as a singular engine with the same layouts since our web chunks are what inherently structure the graph database, and I think most of our 'search' and navigation/scraping with code-tool features can be unified on db and web browser(s) as well as searches on the ego. simple toggles for each can be boolean vars on code-tool calls. making the most of the design and the IDE code helpers in-harness for autoregression and decisions is important to link because they balance each other out, and we must use these to make the most of what can be possibly be done with each single line and distinct module within the code-as-tool gym.
+
+Which missing editor helpers (offered: values beside lines, quick fixes, endings after a dot), all three chosen, and:
+
+> all others ever experienced or listed and applicable or something we can decide upon now to include throughout our transcript and research with agents
+
+The other answers, by the option chosen: JEV "Silent when unsure (Recommended)"; the spectrum as a surface texture "Later (Recommended)"; the 3D
+switch "Keep one 3D view (Recommended)"; the store "Trial SQLite (Recommended)"; a long scan of a search page "Keep the longer scan
+(Recommended)"; the test pages "Delete the 11 chunks".
+
+### 329 (2026-12-28): the switches on the 3D graph's bar
+
+With a picture of the bar ("sound off", "umap", "pages", and the next one cut off):
+
+> default settings adherence has broken in the toggles. toggling these buttons sometimes re-switches them unintentionally.
+
+Read with 312 d ("let's keep these as default settings": sound off, umap, chunks, panels: fly-to). *Mine:* the graph starts on those four; a click
+of the reader's holds, through a reload of the plugin too; a new start of the app begins with the defaults; no test's click counts as the reader's.

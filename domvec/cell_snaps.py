@@ -150,12 +150,12 @@ def imports(cell, names, mean) -> Optional[Edit]:
     return (0, 0, known[lost] + "\n", "%s was not %s" % (lost, "loaded" if lost in _MODELS else "imported")) if lost else None
 
 
-#: What a cell that gives one of the five names away most likely made.
-_INSTEAD = {"soup": "page", "web": "site", "world": "found", "ego": "notes", "model": "loaded"}
+#: What a cell that gives one of the shown names away most likely made.
+_INSTEAD = {"search": "found", "soup": "page", "web": "site", "world": "found", "ego": "notes", "model": "loaded"}
 
 
 def kept(cell, names, mean) -> Optional[Edit]:
-    """One of the five names given to something else (soup = soup(link)): every later cell of the note would lose the tool."""
+    """One of the shown names given to something else (soup = soup(link)): every later cell of the note would lose the tool."""
     tree = _tree(cell)
     for st in tree.body:
         said = getattr(st.targets[0], "id", None) if isinstance(st, ast.Assign) and len(st.targets) == 1 else None

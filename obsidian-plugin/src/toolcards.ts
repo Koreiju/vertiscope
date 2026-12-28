@@ -15,7 +15,7 @@ import type { PlaneDesk } from "./planepanels";
 export const TOOLS_FOLDER = "domvec/tools";
 const NL = "\n", F = "`".repeat(3);
 
-/** Tool name -> its note's text: one card for each name a cell is shown (316: world, ego, web, soup, model). */
+/** Tool name -> its note's text: one card for each name a cell is shown (316, 328: search, world, ego, web, soup, model). */
 export function toolCardTexts(panels: Record<string, string>): Map<string, string> {
   const out = new Map<string, string>();
   for (const [name, text] of Object.entries(panels)) {

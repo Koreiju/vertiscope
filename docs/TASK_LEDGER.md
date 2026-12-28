@@ -128,6 +128,16 @@
 | 109 | 327: "make sure the lag tests include chunk views and continuously track everything (i.e. 3D positions, previews, each state-diagram element ...) determinism and persistence between UI elements" | built: `chains.mjs --lag`, `--lag --busy`, `--twice`, `--lag-plants` over a copy of the store, each gesture followed frame by frame (`src/track.ts`). Faults found and fixed: `docs/INTERACTION_HARNESS.md`, 6. The busy, twice and planted runs are still to be made on this version |
 | 110 | 327: "missing 3D world graph when you ran the throwaway gesture test", "(was lag)" | cause: the test shows a copy of the store in the user's own window, ran a second server beside theirs, and left the atlas view on. It puts view, level and panels back now, and closes its previews. While it runs the world is still away: say so first |
 | 111 | 327: "we must test on an assortment of *real* webpages, not test shims" | `chains.mjs` browses twelve real pages; its own page is left only for planted faults. Found within minutes what the test page never showed: chunks stored with other text than the page has, fixed. 15 visits after it: no lasting fault |
+| 112 | 328: one search over world, web and ego by default, each a true/false on the call; browser and store navigated as one, same objects, same layouts | open: the ignored design docs first, then a proposal in chat with five-line examples |
+| 113 | 328: the hundred or so tasks tailored to the full harness, small models driving (helpers, decisions, snapping, writing, calling other models) | open, with 103 |
+| 114 | 328: what notebooks read out streams to the ego's projector; web scans to the world | open: what of it exists already is to be checked |
+| 115 | 328: values beside lines, quick fixes, endings after a dot, "all others ever ... applicable" | open: the whole list, each measured with and without |
+| 116 | 328: JEV silent when unsure, the certainty measured once on our tasks | open |
+| 117 | 328: one 3D view kept, only its nodes change (also 107) | open |
+| 118 | 328: SQLite trial on a copy of the store, nothing switched | open |
+| 119 | 328: a longer scan of a search page is kept when the page is opened again, until a new scan replaces it | open |
+| 120 | 328: "Delete the 11 chunks" of old test pages | open: after the run under way |
+| 121 | 329: "default settings adherence has broken in the toggles. toggling these buttons sometimes re-switches them unintentionally" | causes: my lag test pressed these buttons in the reader's window and, stopped, left "pages"; every check run switched to pages and then to chunks whatever the reader had; an answer for the view just left was drawn; a changed word moved the buttons under the pointer; the button kept the keyboard. Fixed in one place (`src/switches.ts`), check SWITCHES with four planted faults: running |
 
 ## Rows
 

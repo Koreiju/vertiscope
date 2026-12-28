@@ -154,11 +154,11 @@ def notebook(md: str, facts: str = "", most: int = 6000) -> str:
 
 
 def ego() -> str:
-    """What a notebook starts from (`ego.md`, shared with the chat): the five names and a cell for each. Without it the writer
+    """What a notebook starts from (`ego.md`, shared with the chat): the names it has and a cell for each. Without it the writer
     of a new note reaches for the libraries it knows: requests, transformers, open('x.ipynb') (324, 2026-12-28)."""
     from . import tool_cells
     # shortcut: the text as shipped; the vault's own ego.md, once a reader has changed it and the writer should follow
-    return "# ego\n\nFive names" + tool_cells.DEFAULT_EGO_SYSTEM_PROMPT.partition("Five names")[2] + "\n\n"
+    return "# ego\n\nSix names" + tool_cells.DEFAULT_EGO_SYSTEM_PROMPT.partition("Six names")[2] + "\n\n"
 
 
 WORKED = "## Cells that worked"

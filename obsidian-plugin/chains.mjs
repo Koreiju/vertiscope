@@ -137,9 +137,22 @@ function pairWalk() {
 const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 
 const kind = (p) => p.replace(/\b[0-9a-f]{12,16}\b|https?:\S+|\d+/g, "").replace(/, e\.g.*|: .*/, "");   // a problem without its numbers and names
+/** The hand on the mouse: this runner's own presses never move the machine's pointer. */
+const HAND = `(() => { const { screen, getCurrentWindow } = require("@electron/remote"), p = screen.getCursorScreenPoint(), b = getCurrentWindow().getBounds();
+  return getCurrentWindow().isFocused() && p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height ? p.x + "," + p.y : ""; })()`;
+let hand = await evaluate(HAND);
+/** The reader is using the app: the run waits until their pointer has rested for a minute, then goes on. */
+async function handsOff() {
+  let now = await evaluate(HAND);
+  if (!now || now === hand) return;
+  console.log("  waiting: the reader is using the window");
+  for (let rest = 0; rest < 12;) { hand = now; await new Promise((r) => setTimeout(r, 5000)); now = await evaluate(HAND); rest = !now || now === hand ? rest + 1 : 0; }
+  hand = now || hand;
+}
 async function run(label, chain, stopAtFault = null) {
   const steps = [];
   for (const name of chain) {
+    await handsOff();
     const s = await step(name);
     steps.push(s);
     if (s.problems.length) console.log(`  ${label} step ${steps.length} ${steps.at(-2)?.name || "-"} > ${name}: ${s.problems.slice(0, 3).join(" | ")}`);
@@ -166,7 +179,10 @@ async function phases() {
 }
 const pins = () => evaluate(`(app.workspace.getLeavesOfType("domvec-browser-view").map((l) => l.view).find((v) => v?.pinnedState)?.pinnedState() || []).length`);
 if (await pins()) { console.log("the reader has pins open: unpin them first, a throwaway workspace would lose them"); process.exit(2); }
-/** Where the reader's graph stood: put back at the end (2026-12-28: a run left it in the atlas view, the world gone). */
+/** The browser cell blank, and its last page forgotten: a page of this run came back at every reload. */
+const FORGET = `(async () => { await window.__domvec.act("navigate", "about:blank"); const KEY = "domvec-browser-tab-urls", m = JSON.parse(localStorage.getItem(KEY) || "{}");
+  for (const l of app.workspace.getLeavesOfType("domvec-browser-view")) { l.view.ownUrl = ""; delete m[l.id]; } localStorage.setItem(KEY, JSON.stringify(m)); app.saveLocalStorage("domvec-browser-last", ""); app.workspace.requestSaveLayout(); return true; })()`;
+/** What the reader's graph showed when the run began. */
 const STOOD = await evaluate(`window.__domvec.track.state()`);
 const READER = await evaluate(`(() => { try { return app.workspace.getLeavesOfType("domvec-browser-view")[0]?.view?.webview?.getURL() || ""; } catch { return ""; } })()`);
 /** The reader's own store, by its pages: no page of this runner may ever be in it (8 were, from its first versions). */
@@ -247,13 +263,11 @@ try {
   }
 } finally {
   await evaluate(`window.__domvecChainBusy = false; window.__domvec.act("unpin", "all")`).catch(() => 0);
-  await evaluate(`window.__domvec.act("navigate", "about:blank")`, { timeout: 30000 }).catch(() => 0);   // left open, the page would be stored again in the reader's own
+  await evaluate(FORGET, { timeout: 30000 }).catch(() => 0);   // left open, the page would be stored again in the reader's own
   await evaluate(`window.__domvec.session.reader()`, { timeout: 120000 }).catch((e) => console.log("back to the reader's workspace FAILED: " + e));
   if (/^https?:/.test(READER) && !READER.startsWith("http://127.") && !PAGES.some((p) => READER.startsWith(p))) await evaluate(`window.__domvec.act("navigate", ${JSON.stringify(READER)})`).catch(() => 0);
   await evaluate(`(async () => { const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, D = window.__domvec, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    if ((v.atlasOn ? "atlas" : "map") !== ${JSON.stringify(STOOD.view)}) await D.act("view", ${JSON.stringify(STOOD.view)});
     for (const [k, e] of [...v.billboards]) if (${JSON.stringify(PAGES)}.some((p) => String(e.node?.url || "").startsWith(p)) && !${JSON.stringify(STOOD.panels)}.includes(String(k).split("|")[0])) v.closeBillboard(k); v.hoverPopover?.hide?.(); v.hoverPopover = null; v.previewCid = "";
-    for (let i = 0; i < 3 && v.level !== ${JSON.stringify(STOOD.level)}; i++) { [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()))?.click(); await sleep(6000); }
     if (v.searchField?.input) v.searchField.input.value = ""; })()`, { timeout: 60000 }).catch((e) => console.log("the reader's graph was not put back: " + e));
   await new Promise((r) => setTimeout(r, 4000));   // a late capture lands before the count
   out.leaked = await leaked().catch((e) => ["not checked: " + e]);

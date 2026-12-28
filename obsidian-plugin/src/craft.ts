@@ -34,6 +34,7 @@
  * back into the node; a node with an open panel is ringed (item 65: "2D
  * "sticked" panels and 3D nodes depending on selection and view").
  */
+import { chosen } from "./switches";
 import * as THREE from "three";
 import { App, TFile } from "obsidian";
 import { findFences } from "./fences";
@@ -176,7 +177,7 @@ export class Craft {
    *  that also rotate in their own 3D"): the camera-focused craft keeps its
    *  ego-UMAP depth; the flat layout only when the reader asks for "ego 2D".
    *  Planted `__domvecPlantCraftFlat`: flat whenever inset, as before. */
-  spatial = true;
+  spatial = !chosen().ego2d;
   /** The 2D plane's own zoom (158: "pinching and unpinching actions or shift
    *  scroll should zoom in and out on the 2D graph plane"): positions, nodes
    *  and labels together; the 3D view's scroll zoom is untouched. */

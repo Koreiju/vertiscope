@@ -30,7 +30,7 @@ const BT3 = "`".repeat(3);
 export const EGO_NOTEBOOK_TEXT = [
   "# ego",
   "",
-  "What every cell and every model in this vault starts from. Five names are ready: `world` (the web), `ego` (your notes), `web` (browsers), `soup` (pages) and `model`. Say in a comment what a cell should do and leave the cell: it is written and run. Grey text ahead of the cursor is taken with Tab. Ask in a chat cell to have the steps written and run.",
+  "What every cell and every model in this vault starts from. Six names are ready: `search` (everywhere at once), `world` (the web), `ego` (your notes), `web` (browsers), `soup` (pages) and `model`. Say in a comment what a cell should do and leave the cell: it is written and run. Grey text ahead of the cursor is taken with Tab. Ask in a chat cell to have the steps written and run.",
   "",
   `${BT3}python`,
   "ego.pages()",

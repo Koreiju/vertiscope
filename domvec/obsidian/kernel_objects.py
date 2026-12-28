@@ -9,15 +9,10 @@ and cannot write the store behind the lifecycle's back.
 `BOOT` runs in the kernel before each cell (idempotent: it defines the
 objects once). WebBrowser waits on the browser cell; Agent on the local model.
 
-`search(query, db=True, duckduckgo=False, k=8)` is the first computation-graph
-artifact's Python (RESERVOIR_DESIGN §6b; PLUGIN_GOAL item 32: "the minimal most
-python code representation for calling a "search" function either in the db or
-also in duckduckgo or just duckduckgo"). `db` is `Database.search`. DuckDuckGo
-is the BROWSER CELL's web search, never a scraper of the kernel's own: the
-kernel cannot reach the plugin, so it records an ASK, the sidecar drains the
-asks after the cell (`DRAIN`, `asks`) and returns them in the reply, and the
-plugin hands the query to the browser cell -- whose captured results reach
-the store, and so `db`, like any page.
+`search(query, world=True, web=True, ego=True, k=8)` is one search over the pages
+read, the internet and the notes (PLUGIN_GOAL 328; 240: "three toggles, each
+independent; ego, web, and world"). The web is searched in the BROWSER CELL,
+never by a scraper of the kernel's own, so its results reach the store like any page.
 """
 
 import ast

@@ -47,7 +47,7 @@ def test_tool_cells_slim_dict_stack_navigation_and_planted():
     assert "```tool" not in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT  # ec7a3e5 retired tool fences from the prompt
     assert "```python" in tool_cells.DEFAULT_EGO_SYSTEM_PROMPT
 
-    # G-421 compatibility: bare `world` (one of the five shown names, 316) renders `app_tool` mode.
+    # G-421 compatibility: bare `world` (one of the shown names, 316) renders `app_tool` mode.
     app_res = tool_cells.execute({"source": "world", "session": "t-app"})
     assert app_res["ok"] is True
     assert app_res["mode"] == "app_tool"

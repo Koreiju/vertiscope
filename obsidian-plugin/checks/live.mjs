@@ -8530,7 +8530,7 @@ export function makeChecks(env) {
           const driver = "domvec/graph/g377 driver " + tag + ".md";
           const code = [
             "import json",
-            "h = search('trie', k=1)[0]",
+            "h = search('trie', web=False, k=1)[0]",
             "cid, url = h['cid'], h['url']",
             "c = chunk(cid)",
             "xp = c['lines'][0]['key'].split('|')[1] if c['lines'] else ''",
@@ -9004,7 +9004,7 @@ export function makeChecks(env) {
           if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
           const stamp = Date.now();
           const nb = await app.vault.create(folder + "/pn7 research " + stamp + ".md", "# research" + NL + NL + F + "python" + NL
-            + "hits = search('radix tree', db=True, k=3)" + NL + "print('hits', len(hits), hits[0]['url'] if hits else '')" + NL + F + NL);
+            + "hits = search('radix tree', web=False, k=3)" + NL + "print('hits', len(hits), hits[0]['url'] if hits else '')" + NL + F + NL);
           const other = await app.vault.create(folder + "/pn7 other " + stamp + ".md", "# other" + NL + NL + F + "python" + NL + "print(2)" + NL + F + NL);
           const turnsOf = async (path) => ((await (await fetch(SIDE + "/chat?session=" + encodeURIComponent("note:" + path))).json()).turns || []);
           const leafO = window.__domvecPlane.leaf();
@@ -9245,7 +9245,7 @@ export function makeChecks(env) {
           const folder = "domvec-checks";
           if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
           const cell1 = ["shell = type(get_ipython()).__name__", "print('shell', shell)", "%time y = sum(range(1000))"].join(NL);
-          const cell2 = ["print('state', y)", "hits = search('radix tree', db=True, k=2)", "print('hits', len(hits))", "print('vault', Vault.here.name)"].join(NL);
+          const cell2 = ["print('state', y)", "hits = search('radix tree', web=False, k=2)", "print('hits', len(hits))", "print('vault', Vault.here.name)"].join(NL);
           const file = await app.vault.create(folder + "/pn1 jupyter " + Date.now() + (${planted} ? "p" : "c") + ".md",
             "# jupyter" + NL + NL + F + "python" + NL + cell1 + NL + F + NL + NL + F + "python" + NL + cell2 + NL + F + NL);
           const leaf = window.__domvecPlane.leaf();
@@ -10840,7 +10840,7 @@ export function makeChecks(env) {
           return { before, stored: (r.panels || []).filter((x) => String(x.url).startsWith("tool://kernel/")).length, drawn: [...new Set(after)].sort(), found: found.slice(0, 3), nonsense_top: nonsense[0] || null, ms: r.ms };
         })()`);
         // One panel per name a cell is shown (`fence_api.SHOWN`, 316), and each is drawn.
-        const five = ["world", "ego", "web", "soup", "model"].map((n) => "tool://kernel/" + n);
+        const five = ["search", "world", "ego", "web", "soup", "model"].map((n) => "tool://kernel/" + n);
         return { pass: got.stored === 5 && five.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/ego")
                        && !String(got.nonsense_top || "").startsWith("tool://"), evidence: got };
       },
@@ -13367,6 +13367,48 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && !clean.graph_visible && clean.tethers === 0 && clean.body_shown && clean.body_orbs > 0;
         return { pass: ok && !!planted && !planted.error && planted.graph_visible, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "SWITCHES",
+      asks: "the 3D bar's switches (PLUGIN_GOAL 329: 'default settings adherence has broken in the toggles. toggling these buttons sometimes re-switches them unintentionally'; 312 d: 'let's keep these as default settings'), with real mouse and key presses: a click switches once, Space and Enter after it do not press it again, no button moves under the pointer, a second click while the graph loads never draws the view that was left, a check's own click is undone at the end of a run, and a rebuilt view stands as the reader left it. Planted (__domvecPlantSwitch), one each: focus, narrow, late, forget",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const wc = require("@electron/remote").getCurrentWebContents(), leaf = () => app.workspace.getLeavesOfType("domvec-graph-view")[0], V = () => leaf().view;
+          const sw = (key) => V().switches.find((s) => s.key === key), out = { planted: "${planted}" }, zoom = wc.getZoomFactor();
+          const chose = { ...window.__domvecSwitches };
+          const mine = async (send, ms) => { const at = window.__domvecReaderAt; send(); await sleep(ms); window.__domvecReaderAt = at; };   // these presses are not the reader's
+          const press = async (key, ms = 250) => { const r = sw(key).b.getBoundingClientRect(), at = { x: Math.round((r.left + 8) * zoom), y: Math.round((r.top + r.height / 2) * zoom) };
+            await mine(() => { wc.sendInputEvent({ type: "mouseMove", ...at }); wc.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...at }); wc.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...at }); }, ms); };
+          const key = async (k) => { await mine(() => { wc.sendInputEvent({ type: "keyDown", keyCode: k }); if (k === "Space") wc.sendInputEvent({ type: "char", keyCode: " " }); wc.sendInputEvent({ type: "keyUp", keyCode: k }); }, 120); };
+          const lefts = () => V().switches.map((s) => { const r = s.b.getBoundingClientRect(); return Math.round(r.left) + "," + Math.round(r.top); }).join(" ");
+          const nodes = () => V().graph?.graphData().nodes || [], settled = async () => { for (let i = 0, same = 0, was = null; i < 240 && same < 6; i++) { const n = nodes(); same = n.length && n[0] === was ? same + 1 : 0; was = n[0]; await sleep(250); } };
+          window.__domvecPlantSwitch = "${planted}";
+          if ("${planted}" === "narrow") for (const s of V().switches) s.b.removeAttribute("data-wide");
+          try {
+            await settled();
+            // once, and only once: panels and ego, then the two keys
+            const stood = { right: V().panelsOn, ego: V().craft.spatial }, at0 = lefts();
+            await press("rightclick"); out.once = V().panelsOn !== stood.right; out.moved = lefts() !== at0;
+            await key("Space"); await key("Enter"); out.held = V().panelsOn !== stood.right;
+            if (V().panelsOn !== stood.right) await press("rightclick");
+            await press("ego2d"); out.ego = V().craft.spatial !== stood.ego;
+            // two clicks while the graph loads: what is drawn is never the view that was left
+            const kind = () => { const n = nodes(); return n.length ? (n.filter((x) => x.level === "chunk" && !x.force).length > n.length / 2 ? "chunks" : "pages") : ""; };
+            const seen = []; let had = kind(); const watch = setInterval(() => { const k = kind(); if (k && k !== had) { had = k; seen.push(k + (k === (V().level === "chunk" ? "chunks" : "pages") ? "" : " while the switch says the other")); } }, 16);
+            await press("chunks", 40); await press("chunks", 40); await sleep(500); await settled(); clearInterval(watch);
+            out.drawn = seen.join(", "); out.stale = seen.some((x) => x.includes("while"));
+            // a check's click is undone; the view rebuilt stands as the reader left it (ego 2D pressed above)
+            const was = V().level; sw("chunks").b.click(); await sleep(100); out.pressed = V().level !== was; V().readersSwitches(); out.undone = V().level === was; await settled();
+            await leaf().rebuildView(); for (let i = 0; i < 80 && !V()?.craft; i++) await sleep(250);
+            out.kept = V().craft.spatial !== stood.ego && sw("ego2d").b.textContent === (stood.ego ? "ego 2D" : "ego 3D"); await settled();
+          } finally { window.__domvecPlantSwitch = ""; Object.assign(window.__domvecSwitches, chose); if ("${planted}" === "narrow") for (const s of V().switches) s.b.setAttribute("data-wide", s.on.length > s.off.length ? s.on : s.off); V().readersSwitches(); }
+          return out;
+        })()`, { timeout: 200000 });
+        const got = {}; for (const p of ["", "focus", "narrow", "late", "forget"]) got[p || "clean"] = await arm(p);
+        const c = got.clean, ok = c && c.once && !c.moved && c.held && c.ego && !c.stale && c.pressed && c.undone && c.kept;
+        return { pass: !!ok && got.focus?.held === false && got.narrow?.moved === true && got.late?.stale === true && got.forget?.kept === false, evidence: got };
       },
     },
     {
@@ -20586,62 +20628,36 @@ export function makeChecks(env) {
     },
     {
       id: "G-288",
-      asks: "search is a function in every cell's kernel (item 32): a cell running search('radix tree', db=True, duckduckgo=True, k=3) gets the database's ranked hits and a pending web row, and the run's reply carries ONE web ask that the plugin hands to the browser cell's own searchWeb (stubbed here, so the reader's page is not navigated); planted (/plant no-asks) the ask is dropped and the browser cell is asked nothing",
+      asks: "one search over everything (PLUGIN_GOAL 328: 'searches should truly encompass the full search space by default; world, web, ego ... simple toggles for each can be boolean vars'; 240: three toggles, each independent): search('radix tree', k=6) in a cell gives page elements, the pages read and the internet by turns, and the browser cell shows the search; with web=False nothing from outside and the browser stays; world=False, web=False gives notes alone; planted PLANT_WEB_LAST: the internet after everything held, so none of it is in the list",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 250) await sleep(250); return ok(); };
-          const plugin = app.plugins.getPlugin("domvec-bridge");
-          const SIDE = String(plugin.settings.sidecar).replace(/[/]+$/, "");
-          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
-          const folder = "domvec-checks";
+          const NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), folder = "domvec-checks";
           if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-          const stamp = Date.now();
-          const bl = app.workspace.getLeavesOfType("domvec-browser-view")[0];
-          const browser = bl && bl.view;
-          if (!browser || typeof browser.searchWeb !== "function") return { error: "no browser cell" };
-          const realSearch = browser.searchWeb;
-          const plant = (on) => fetch(SIDE + "/plant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "no-asks", on }) });
-          const arm = async (planted) => {
-            await plant(planted);
-            const asked = [];
-            browser.searchWeb = async (q) => { asked.push(q); };
-            const path = folder + "/g288-" + (planted ? "p" : "c") + stamp + ".md";
-            const code = ["r = search('radix tree', db=True, duckduckgo=True, k=3)",
-                          "print(sum(1 for h in r if h['source'] == 'db'), sum(1 for h in r if h.get('pending')))"].join(NL);
-            const f = await app.vault.create(path, "# search" + NL + NL + F + "python" + NL + code + NL + F + NL);
-            const leaf = window.__domvecPlane.leaf();
-            const out = { planted };
-            const web0 = plugin.askStats.web;
-            try {
-              await leaf.openFile(f, { state: { mode: "source", source: false } });
-              const view = leaf.view;
-              await until(() => !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
-              view.containerEl.querySelector(".domvec-run-fence").click();
-              await until(() => view.editor.getValue().includes("nb-output"), 30000);
-              await sleep(300);
-              const text = view.editor.getValue();
-              const m = /([0-9]+) ([0-9]+)/.exec(text.split("nb-output")[1] || "");
-              out.db_hits = m ? Number(m[1]) : null;
-              out.pending = m ? Number(m[2]) : null;
-              out.asked = asked.slice();
-              out.ask_stats = plugin.askStats.web - web0;
-              out.undefined = /NameError/.test(text);
-            } finally {
-              browser.searchWeb = realSearch;
-              await plant(false);
-              try { leaf.detach(); } catch (e) {}
-              try { await window.__domvecPlane.trash(f); } catch (e) {}
-            }
-            return out;
-          };
-          return { clean: await arm(false), planted: await arm(true) };
-        })()`, { timeout: 120000 });
+          const cell = ["import domvec.fence_api as f", "kind = lambda r: 'web' if not r.hit else 'ego' if r.page.url.startswith('vault://') else 'results' if 'duckduckgo.com' in r.page.url else 'world'",
+                        "both = [kind(r) for r in search('radix tree', k=6)]", "held = [kind(r) for r in search('radix tree', web=False, k=6)]", "mine = [kind(r) for r in search('journals', world=False, web=False, k=6)]",
+                        "f.PLANT_WEB_LAST[0] = True", "last = [kind(r) for r in search('radix tree', k=6)]", "f.PLANT_WEB_LAST[0] = False", "print('GOT', ' '.join(both), '/', ' '.join(held), '/', ' '.join(mine), '/', ' '.join(last), 'END')"].join(NL);
+          const f = await app.vault.create(folder + "/g288 " + Date.now() + ".md", "# search" + NL + NL + F + "python" + NL + cell + NL + F + NL), leaf = window.__domvecPlane.leaf(), out = {};
+          try {
+            await leaf.openFile(f, { state: { mode: "source", source: false } });
+            const view = leaf.view;
+            await until(() => !!view.containerEl.querySelector(".domvec-run-fence"), 8000);
+            view.containerEl.querySelector(".domvec-run-fence").click();
+            await until(() => /GOT .* END|Error/.test(view.editor.getValue().split("nb-output")[1] || ""), 150000);
+            const said = view.editor.getValue().split("nb-output")[1] || "", m = said.split("GOT ")[1]?.split(" END")[0];
+            if (!m) return { error: said.slice(0, 500) };
+            [out.both, out.held, out.mine, out.last] = m.split("/").map((x) => x.trim().split(" ").filter(Boolean));
+          } finally {
+            try { leaf.detach(); } catch (e) {}
+            try { await window.__domvecPlane.trash(f); } catch (e) {}
+          }
+          return out;
+        })()`, { timeout: 200000 });
         if (!got || got.error) return { pass: false, evidence: got };
-        const c = got.clean, p = got.planted;
-        return { pass: c.db_hits >= 1 && c.pending === 1 && c.asked.length === 1 && c.asked[0] === "radix tree"
-                   && p.pending === 1 && p.asked.length === 0,
-                 evidence: got };
+        const has = (l, w) => l.includes(w);
+        return { pass: got.both.length === 6 && has(got.both, "web") && has(got.both, "world") && !has(got.both, "results") && got.both[1] === "web" && got.held.length === 6 && !has(got.held, "web")
+                   && got.mine.length > 0 && got.mine.every((x) => x === "ego") && !has(got.last, "web"), evidence: got };
       },
     },
     {
@@ -25202,7 +25218,7 @@ export function makeChecks(env) {
         for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
         const ok = (s) => { const c = ev[s].clean, p = ev[s].planted, whole = 'romania = page.table.where(Country="Romania")';
           return !c.error && ("romania =" + c.line) === whole && !c.moved && c.sideways[1] <= c.sideways[0] && c.tab1[0] === "romania = page" && c.tab1[1] && c.tab2[0] === whole && /write the cell/.test(c.tab2[1]) && !c.after_escape
-            && c.dot[0] !== c.down[0] && c.taken === "rows = page.table.country." + c.down[0] && /write the cell/.test(c.wish) && c.starts?.length === 6 && /^world.web/.test(c.starts[0]) && !c.starts_moved && !c.starts_gone && !p.error && !p.line; };
+            && c.dot[0] !== c.down[0] && c.taken === "rows = page.table.country." + c.down[0] && /write the cell/.test(c.wish) && c.starts?.length === 6 && /^search/.test(c.starts[0]) && !c.starts_moved && !c.starts_gone && !p.error && !p.line; };
         return { pass: ok("plane") && ok("tab"), evidence: ev };
       },
     },
@@ -27394,8 +27410,8 @@ export function makeChecks(env) {
           const nodes = (gv.graph?.graphData()?.nodes || []).filter((n) => n.level === "chunk" && Array.isArray(n.hsv) && n.hsv.length >= 6);
           const a = nodes[0], b = nodes.find((n) => Math.abs(((n.hsv[0] - (a?.hsv[0] || 0) + 540) % 360) - 180) > 60);
           if (!a || !b) return { error: "no two chunk nodes of different hue", n: nodes.length };
-          const was = { atlas: gv.atlasOn, muted: localStorage.getItem("domvec-muted"), pinned: gv.hoverBbPending };
-          gv.atlasOn = false; localStorage.setItem("domvec-muted", "");
+          const was = { atlas: gv.atlasOn, sound: gv.switches.find((s) => s.key === "sound"), pinned: gv.hoverBbPending };
+          gv.atlasOn = false; was.on = was.sound.get(); was.sound.set(true);
           window.__domvecPlantPadFixedChord = ${planted};
           const s0 = { ...gv.padStats }, roots = [];
           try {
@@ -27409,7 +27425,7 @@ export function makeChecks(env) {
                      hues: [Math.round(a.hsv[0]), Math.round(b.hsv[0])] };
           } finally {
             window.__domvecPlantPadFixedChord = false;
-            gv.atlasOn = was.atlas; if (was.muted === null) localStorage.removeItem("domvec-muted"); else localStorage.setItem("domvec-muted", was.muted);
+            gv.atlasOn = was.atlas; was.sound.set(was.on);
             if (gv.hoverBb) gv.closeBillboard?.(gv.hoverBb);
           }
         })()`, { timeout: 25000 });

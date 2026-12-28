@@ -1,14 +1,16 @@
 /** PLUGIN_GOAL 268: sound as a UMAP projector dimension. A chunk node's tone is read off
  *  the same projector channels as its colour and material (`hsv`, six values in [0, 1]):
  *  hue picks the pitch, the other five are its harmonic amplitudes -- a spectrum per node. */
+import { chosen } from "./switches.ts";
 let ac: AudioContext | null = null;
 let lastAt = -1e9, voices = 0;
 export let skipped = 0;
-/** Mute (user, 2026-12-17: "add a mute button for sound"). Remembered across reloads; suspends the
- *  context so a held pad stops too. Every voice in the plugin checks this one switch. */
-export const isMuted = (): boolean => localStorage.getItem("domvec-muted") !== "";  // off until the reader turns it on (2026-12-26)
+/** Mute (user, 2026-12-17: "add a mute button for sound"). Suspends the context so a held pad stops too. Every voice in the
+ *  plugin checks this one switch. */
+let muted = !chosen().sound;
+export const isMuted = (): boolean => muted;
 export function setMuted(on: boolean): void {
-  localStorage.setItem("domvec-muted", on ? "1" : "");
+  muted = on;
   if (ac) void (on ? ac.suspend() : ac.resume());
 }
 

@@ -16,6 +16,7 @@ import __main__
 
 BASE = ""
 
+from itertools import zip_longest as _zip_longest
 import json as _json, time as _time, urllib.error as _ue, urllib.parse as _up, urllib.request as _ur
 
 class _Database:
@@ -27,13 +28,13 @@ class _Database:
     def search(self, query, k=5, where=""):
         """Ranked chunks from the store.
 
-        Ranked chunks from the store: [{cid, url, text}]."""
+        Ranked chunks from the store: [{cid, url, text, score}]."""
         url = self._base + "/search?q=" + _up.quote(str(query)) + "&k=" + str(int(k))
         if where:
             url += "&where=" + _up.quote(str(where))
         with _ur.urlopen(url, timeout=120) as r:
             got = _json.load(r)
-        return [{"cid": h.get("cid"), "url": h.get("url"), "text": h.get("preview") or ""}
+        return [{"cid": h.get("cid"), "url": h.get("url"), "text": h.get("preview") or "", "score": h.get("score") or 0}
                 for h in (got.get("hits") or [])]
 
     def cypher(self, query):
@@ -57,22 +58,31 @@ class _Database:
 
 _domvec_asks = []
 
-def search(query, db=True, duckduckgo=False, k=8, where=""):
-    """Search the store or the web.
+PLANT_WEB_LAST = [False]
 
-    search(query, db=True, duckduckgo=False, k=8, where=""): the database's ranking, the web's
-    (through the browser cell), or both. `where` is "ego" (the computation graph's own artifacts
-    and the chunks tagged into the ego), "web" (the world without them), or "" (everything).
-    The web's results arrive in the store as the cell captures them."""
-    out = []
-    if db:
-        out += [dict(h, source="db") for h in Database.search(query, k, where)]
-    if duckduckgo:
-        _domvec_asks.append({"web": str(query)})
-        out.append({"cid": None, "source": "duckduckgo", "pending": True,
-                    "url": "https://duckduckgo.com/?q=" + _up.quote(str(query)),
-                    "text": "asked of the browser cell; its results reach the store as it captures them"})
-    return out[:max(int(k), 1) + (1 if duckduckgo else 0)]
+def search(query, world=True, web=True, ego=True, k=8):
+    """Search everything, as page elements.
+
+    One list from three places: `world`, the pages already read; `web`, the internet; `ego`, your notes. `web=False` (or
+    the others) leaves one out. What is held is ranked together; held passages and web results take turns, best first.
+    Each is an element of its page: r.text, r.md, r.find("a"), r["url"]; `soup(r)` reads the whole page or note."""
+    # a saved page of search results gives way to the fresh ones, and stands in for them where the web is left out
+    held = {h["cid"]: h for on, where in ((world, "pages"), (ego, "ego")) if on for h in Database.search(query, k, where)
+            if not (web and _up.urlparse(str(h["url"])).netloc.endswith("duckduckgo.com"))}
+    held = [_passage(h) for h in sorted(held.values(), key=lambda h: -h.get("score", 0))[:int(k)]]
+    beyond = []
+    if web and not STILL[0]:   # only looked at while a cell is written: the browser stays where it is
+        try:
+            beyond = _World().web(query, k)
+        except Exception as e:
+            if not held:
+                raise
+            print("the web was not searched: %s" % e)
+    have = {_url(r) for r in held}
+    beyond = [r for r in beyond if _url(r) not in have]
+    if PLANT_WEB_LAST[0]:
+        return (held + beyond)[:int(k)]
+    return [r for pair in _zip_longest(held, beyond) for r in pair if r is not None][:int(k)]
 
 def _domvec_drain_asks():
     got = list(_domvec_asks)
@@ -2541,7 +2551,7 @@ def gym():
 
 
 #: 316: the names a reader and a model are shown, in suggestions, tool panels and cards. The rest go on working.
-SHOWN = ("world", "ego", "web", "soup", "model")
+SHOWN = ("search", "world", "ego", "web", "soup", "model")  # 328: one search over all three places
 
 # Browser and browser come from gym() alone: handed out here, a second connect kept the first one's address
 _OWN = {"connect", "gym", "EXPORTS", "BASE", "_OWN", "SHOWN", "Browser", "browser"}

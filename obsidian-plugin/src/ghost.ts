@@ -20,7 +20,7 @@ interface Offer { trigger: string; start: number; typed: string; hint: string; o
 export interface Ghost { from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean; rest?: string; cell?: boolean; starts?: boolean }
 
 /** What an empty cell may start from: the names of `ego_prompt.md`, which the writer reads, one call each. */
-export const STARTS = [["world.web(\"words\")", "search the web"], ["soup(\"https://…\")", "read a page"], ["web.browser(\"https://…\")", "open a browser"],
+export const STARTS = [["search(\"words\")", "pages read, the web and your notes"], ["soup(\"https://…\")", "read a page"], ["web.browser(\"https://…\")", "open a browser"],
   ["ego.open(\"Title\")", "open a notebook"], ["model.load(\"chat\")", "ask a small model"], ["# in plain words", "have it written"]] as const;
 const startsText = STARTS.map(([call, does]) => call.padEnd(26) + does).join("\n");
 

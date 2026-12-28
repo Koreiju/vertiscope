@@ -26,17 +26,17 @@ def _suggested(text):
     return {i["label"] for i in ci.complete([text], 0, text.count("\n") + 1, len(text.split("\n")[-1]), limit=2000)}
 
 
-def test_the_five_names_are_suggested_and_the_older_ones_go_on_working(tmp_path, monkeypatch):
-    """316: "yes, go in that order, and keep those six names"; Vault is the ego's notes, so five."""
+def test_the_shown_names_are_suggested_and_the_older_ones_go_on_working(tmp_path, monkeypatch):
+    """316: "yes, go in that order, and keep those six names"; Vault is the ego's notes; 328 added `search`, over all three places."""
     real = _cell_names(tmp_path, monkeypatch) - {"print"}  # Python's own name
     got = _suggested("x = 1\n")
     assert {"browser", "search", "notes", "invoke", "commit", "Vault", *fence_api.SHOWN} <= real
     assert real & got == set(fence_api.SHOWN), sorted(real & got)
     assert not {"Tools", "connect", "gym", "Tag", "Page"} & got
-    assert {i["label"] for i in ci.complete(["x = 1\n"], 0, 2, 0)[:5]} == set(fence_api.SHOWN)
+    assert {i["label"] for i in ci.complete(["x = 1\n"], 0, 2, 0)[:6]} == set(fence_api.SHOWN)
     assert "browser" in _suggested("browser = web.browser()\nbro")   # a name of the reader's own is theirs
     monkeypatch.setattr(ci, "_UNSHOWN", set())                       # planted: nothing held back
-    assert {"browser", "search"} <= _suggested("x = 1\n")
+    assert {"browser", "notes"} <= _suggested("x = 1\n")
 
 
 def test_methods_and_chains_complete():
