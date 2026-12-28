@@ -9417,3 +9417,38 @@ Set by the user the same day, replacing the goal of 320:
 > You can likely do this work quickly, immediately, and yourself to prove/integrate what we've built thus far, leaving the research questions to extensions, design interpretations, and improvements to integrating design to system will be left at our fullest throttle set of deepseek and acp agents. those are for research between you and me only, not for the plugin.
 
 (With a picture of the first cell of `research/an atlas that generates.md`: a search over a list of questions, its result printed as a plain Python dict.)
+
+#### 324 c (2026-12-27): what the harness is, and a pit-stop on every suggestion before it is built
+
+> the harness includes snapping, suggestion-choices, auto-suggestion, and similar various IDE (python + code) based cells, as well as very careful and easy-to-generate yet ubiquitously designed high-density toolsets that can make the most of the context they're given in simple to understand format and code-as-tool (as well as auto-triggering helpers inlaid seamlessly to the notebook plugin's UI design and mechanics that works with the various system harness unit designs, hence unit and integration tests and *evaluations/benchmarks*, like how we were doing our various design trials on a hundred or so simple samples. same idea, but the structures and concepts are improved and evolved from the findings and our own two judgements of how well each agent's suggestion suits our own work before we ever act to move on or start coding. we clearly pit-stop and decide on the feedback in a set of 5-20 questions you can pose with the associated tool.
+
+#### 324 d (2026-12-27): the first pit-stop, twelve questions and the user's answers
+
+Picked from my options (their choice, my words): a snap may change what either of us wrote, listed, with undo; the chat's cells are ordinary cells; a stopped cell is
+met with plain words, then a pick; what is done in a browser stands inside the browser cell; the next benchmark is made of the notebooks' own cells.
+
+In the user's own words, on the trace of clicks:
+
+> a and b, diffed into the same trace, with a record button, for acts and all other 'things' in a trace, so that if the user wants, they can erase irrelevant parts themselves, but also undo to integrate their own edits and reversing through the history.
+
+On one name given twice:
+
+> this sounds like why we'd need a linter as part of an IDE helper. standard full-suite might work well. snapping as default would make the most sense for isolated cells. renaming can happen by the user with help from the chat agent on suggestions. there shouldn't, though, be any 'silent overrides' unless truly allowed by notebook executions. when tracebacks happen, tracking duplicative names would be more important. since it's a shared namespace, i'd err on the side caution to the recommendation overall and advise more careful analysis with regards to IDE helpers, namespace conflict colliders, or any real and functional proper standard of practice for these sorts of problems, not just in its instance.
+
+On the buttons of a cell, first and then finally:
+
+> i seriously do not trust anything supporting this line of thinking, the features that are suggested, and any and all things that aren't purely either code-as-tools or an interactive fence app-thing.
+
+> never mind. those are essential features. we won't keep any in sight but all still in the notebook for a human. plays are automatic as soon as the fence closes, pauses/stops are from hooks and tracebacks, respectively, and the others are purely human mechanical that should integrate seamlessly with the general computation, but work more within the UI-frame-of-reference.
+
+On how far a grey suggestion reaches (a: to the end of the line, b: the next word or name, c: the whole cell):
+
+> a) feels like a weird unsweet middle to ghost-suggestions, listed choices, and chosen-snapping. awkward-middle but might work. b) seems a little closer to something like streaming, i'd be interested to see a) and b) and how well auto-snap from suggestions would work. c) is more-so macro-snap. each of these are a part of a larger snapping feature that is being overlooked.
+
+On the sizes of a snap (a: Tab again grows it, b: by where you stand, c: try both on samples):
+
+> a) should be there as a tab with up/down arrows, b) can be done with a quick-hook on a on-line autoregressive model that could also help with snap-to-complete at different levels, and c) should more so be a fusion
+
+On the research (all four subjects: names in a shared namespace, snapping as one feature, dense and simple toolsets, traces of app use), and:
+
+> more question-answering discussions with the same way you've raised and posed questions on the relevant topics as just now

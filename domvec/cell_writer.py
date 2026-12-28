@@ -209,6 +209,15 @@ def _over(cell: str, begun: int, lines: int) -> Optional[int]:
     return None
 
 
+def reads(cell: str) -> bool:
+    """Whether a cell can be read as code at all; one still being typed is not run. A notebook's own marks (%, !, ?) are let through."""
+    try:
+        compile(re.sub(r"(?m)^([ \t]*)[%!?].*$", r"\1pass", cell), "cell", "exec", flags=0x2000)  # await on the top line is allowed there
+        return True
+    except (SyntaxError, ValueError):
+        return False
+
+
 def opened(reply: str) -> bool:
     """Whether a chat's reply has just begun a cell, which the writer then writes."""
     return re.search(r"```(?:python|py)[ \t]*\n\s*$", reply) is not None

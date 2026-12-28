@@ -2329,12 +2329,23 @@ def _print(*args, sep=" ", end="\n", file=None, flush=False):
         builtins.print(*line, sep=sep, end=end, file=file, flush=flush)
 
 
+def _said_nothing(result):
+    """After a cell whose answer is empty: what was looked through, in one line."""
+    got = result.result
+    if result.success and isinstance(got, (list, tuple, dict, set)) and not got:
+        from domvec.cell_hooks import nothing
+        print(nothing(result.info.raw_cell, __main__.__dict__) or "Nothing: an empty %s." % type(got).__name__)
+
+
 def _show_markdown():
     """In a notebook kernel, a cell that ends in page elements shows them as the markdown they are."""
     ip = _ipython()
     if ip:
         for t in (list, tuple, set, frozenset, dict):
             ip.display_formatter.formatters["text/markdown"].for_type(t, _as_md)
+        for old in [f for f in ip.events.callbacks["post_run_cell"] if getattr(f, "__name__", "") == "_said_nothing"]:
+            ip.events.unregister("post_run_cell", old)  # connected again: once is enough
+        ip.events.register("post_run_cell", _said_nothing)
 
 
 def connect(base):

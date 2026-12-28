@@ -83,6 +83,21 @@ function between(was: string, now: string) {
   return { from: a, to: was.length - z, insert: now.slice(a, now.length - z) };
 }
 
+/** Put `changes` into the cell `body` that begins at `from`; what it holds then. Each snap stands alone in the undo history, last first, and in the list behind the cell. */
+export function snapIn(view: EditorView, from: number, body: string, changes: Change[]): string {
+  const list: Mended[] = [];
+  for (const c of changes) {
+    const at = from + c.at;
+    for (const m of list) if (m.from >= at + c.was.length) { m.from += c.now.length - c.was.length; m.to += c.now.length - c.was.length; }
+    view.dispatch({ changes: { from: at, to: at + c.was.length, insert: c.now }, annotations: isolateHistory.of("full"), userEvent: "input.snap" });
+    list.push({ from: at, to: at + c.now.length, was: c.was, now: c.now, why: c.why });
+    body = body.slice(0, c.at) + c.now + body.slice(c.at + c.was.length);
+  }
+  writeStats.changed += list.length;
+  if (list.length) view.dispatch({ effects: setMended.of(list.sort((a, b) => a.from - b.from)) });
+  return body;
+}
+
 const LOOK = 260;   // ms a list stands before the pick is written: shorter is a flicker
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
@@ -119,18 +134,7 @@ export async function writeCell(view: EditorView, line: number, steps: (above: s
       return;
     }
     if (!put(s.written || s.cell)) return;
-    // Each snap stands alone in the undo history, last first, and in the list behind the cell.
-    let body = cur; const list: Mended[] = [];
-    for (const c of s.changes || []) {
-      const at = from + c.at;
-      for (const m of list) if (m.from >= at + c.was.length) { m.from += c.now.length - c.was.length; m.to += c.now.length - c.was.length; }
-      view.dispatch({ changes: { from: at, to: at + c.was.length, insert: c.now }, annotations: isolateHistory.of("full"), userEvent: "input.snap" });
-      list.push({ from: at, to: at + c.now.length, was: c.was, now: c.now, why: c.why });
-      body = body.slice(0, c.at) + c.now + body.slice(c.at + c.was.length);
-    }
-    cur = body;
-    writeStats.changed += list.length;
-    if (list.length) view.dispatch({ effects: setMended.of(list.sort((a, b) => a.from - b.from)) });
+    cur = snapIn(view, from, cur, s.changes || []);
   };
   try { await steps(text.split("\n").slice(0, line).join("\n"), cur, on, stop.signal); } catch (e) { if (!stop.signal.aborted) throw e; }
   if (stop.signal.aborted) writeStats.stopped++; else writeStats.written++;

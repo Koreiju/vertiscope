@@ -682,6 +682,29 @@ def asked(cell: str, names: Dict[str, Any]) -> Optional[str]:
     return "\n".join([outline(on), *calls]).strip()
 
 
+@still
+def nothing(cell: str, names: Dict[str, Any]) -> Optional[str]:
+    """What an empty answer looked through (324 d, "plain words"): the list its last filter went over, how long it is, and what one
+    of it is, which is nearly always why nothing fitted. None where the cell filtered nothing that can be told."""
+    try:
+        tree = ast.parse(cell)
+    except (SyntaxError, ValueError):
+        return None
+    for n in sorted((n for n in ast.walk(tree) if isinstance(n, ast.comprehension)), key=lambda n: (n.iter.lineno, n.iter.col_offset), reverse=True):
+        over = ast.unparse(n.iter)
+        got = value(over, "", names)
+        try:
+            some = list(got)[:1] if got is not None else None
+        except TypeError:
+            some = None
+        if some == []:
+            return "Nothing to look through: `%s` is empty." % over
+        if some and n.ifs:
+            one = " ".join(str(some[0]).split())
+            return "None of the %d in `%s` fits %s. The first is: %s" % (len(got) if hasattr(got, "__len__") else 1, over, " and ".join("`%s`" % ast.unparse(i) for i in n.ifs), one[:160] + ("…" if len(one) > 160 else ""))
+    return None
+
+
 #: The calls help() lists first: enough to read, follow and act; help(x.call) tells the rest.
 USED = ("find", "find_all", "section", "open", "where", "rows", "columns", "text", "links", "click", "fill", "search")
 

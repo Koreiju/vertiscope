@@ -301,3 +301,11 @@ def test_the_person_and_the_model_get_one_list_for_a_library_too():
     cell = "import statistics\nstatistics.me"
     assert set(h.offers(cell, {})["options"]) <= set(h.hook("import statistics\nstatistics.me()\n", {}).options)
     assert "median(" in h.offers(cell, {})["options"] and h.offers("nobody.knows", {}) is None
+
+
+def test_an_empty_answer_says_what_was_looked_through():
+    ns = {"papers": ["https://arxiv.org/abs/2602.06964", "https://arxiv.org/abs/2604.19018"], "none": []}
+    said = h.nothing('hits = [p for p in papers if "generative" in p.lower()]\nhits', ns)
+    assert said == "None of the 2 in `papers` fits `'generative' in p.lower()`. The first is: https://arxiv.org/abs/2602.06964"
+    assert h.nothing("[x for x in none]", ns) == "Nothing to look through: `none` is empty."
+    assert h.nothing("none", ns) is None and h.nothing("[p for p in papers]", ns) is None  # planted: no filter, nothing to tell

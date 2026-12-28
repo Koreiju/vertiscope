@@ -4229,7 +4229,7 @@ class _Handler(BaseHTTPRequestHandler):
             from .. import cell_writer as _cw
             if body.get("only") == "snap":          # a cell written elsewhere (the chat): only put right
                 fixed, changes = _cw.Kernel(self.kernel_pool, note).snapped(cell)
-                self._send(200, {"cell": fixed, "changes": changes})
+                self._send(200, {"cell": fixed, "changes": changes, "reads": _cw.reads(fixed)})
                 return
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")

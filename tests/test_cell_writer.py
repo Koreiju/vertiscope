@@ -115,6 +115,11 @@ def test_the_writer_reads_the_note_with_its_outputs_cut_short_and_the_facts_last
     assert w.notebook("") == "```python\n" and len(w.notebook("line\n" * 9000)) < 6020
 
 
+def test_a_cell_still_being_typed_is_not_run():
+    assert all(map(w.reads, ["x = 1", "%timeit x", "!dir\nx", "await f()", "for r in rows:\n    %time r"]))
+    assert not any(map(w.reads, ["x = (1,", "for r in rows:", "rows where x"]))
+
+
 def test_a_chats_cell_ends_at_its_fence_or_at_the_next_step():
     assert not w.ended("I look first:\n```python\n# find it\nfound = 1\n")
     assert w.ended("I look first:\n```python\n# find it\nfound = 1\n# open it\n") and w.ended("```python\nx\n```")

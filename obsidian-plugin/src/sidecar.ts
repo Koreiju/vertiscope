@@ -938,9 +938,9 @@ export class Sidecar {
   }
 
   /** 324, 4: a finished cell put right, from what the note holds. */
-  async snapCell(note: string, cell: string): Promise<string> {
+  async snapCell(note: string, cell: string): Promise<{ cell: string; changes: any[]; reads: boolean }> {
     const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, only: "snap" }) });
-    return r.ok ? (await r.json()).cell : cell;
+    return r.ok ? await r.json() : { cell, changes: [], reads: true };
   }
 
   /** 324, 2: the steps of a cell being written, one JSON line each, handed on in order. */

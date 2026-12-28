@@ -365,6 +365,29 @@ export async function mouse(actions) {
 }
 
 /**
+ * Real key presses into whatever has the focus, one at a time as a person types:
+ *
+ *   node cdp.mjs --type "# the titles{Enter}x = 1{Down}"
+ *
+ * Words in braces are keys (Enter, Tab, Escape, Backspace, arrows; Ctrl+z).
+ */
+export async function type(text, pause = 25) {
+  const s = await session(), codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Left: 37, Up: 38, Right: 39, Down: 40, End: 35, Home: 36 };
+  try {
+    for (const m of text.matchAll(/\{((?:Ctrl\+)?\w+)\}|[\s\S]/g)) {
+      const ctrl = !!m[1]?.startsWith("Ctrl+"), name = (m[1] || "").replace("Ctrl+", "");
+      const key = m[1] ? (/^(Left|Up|Right|Down)$/.test(name) ? "Arrow" + name : name) : m[0];
+      const code = codes[name] ?? (/^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0), chars = ctrl ? "" : name === "Enter" ? "\r" : m[1] ? "" : m[0];
+      const ev = { key, code: key.length === 1 && /[a-z]/i.test(key) ? "Key" + key.toUpperCase() : key, windowsVirtualKeyCode: code, modifiers: ctrl ? 2 : 0 };
+      await s.send("Input.dispatchKeyEvent", { ...ev, type: chars ? "keyDown" : "rawKeyDown", ...(chars ? { text: chars } : {}) });
+      await s.send("Input.dispatchKeyEvent", { ...ev, type: "keyUp" });
+      await new Promise((r) => setTimeout(r, pause));
+    }
+    return "ok";
+  } finally { s.close(); }
+}
+
+/**
  * A TRUSTED hover sweep over the 3D graph's picture nodes (G-145).
  *
  *   node cdp.mjs --hover-sweep [count] [dwellMs] [--off] [--profile]
@@ -741,6 +764,10 @@ if (process.argv[1] &&
   }
   if (args[0] === "--stack") {
     console.log(JSON.stringify(await stack(Number(args[1]) || 8000, Number(args[2]) || 3), null, 1));
+    process.exit(0);
+  }
+  if (args[0] === "--type") {
+    console.log(await type(args[1], Number(args[2]) || 25));
     process.exit(0);
   }
   if (args[0] === "--click" || args[0] === "--drag") {

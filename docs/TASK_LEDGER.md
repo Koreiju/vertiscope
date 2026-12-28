@@ -81,6 +81,13 @@
 | 62 | 324 b, layer 1: the harness (autoregression, hooks, snaps, what is shown) holds for any library, tool, task and topic | in work: helpers answered for web objects only |
 | 63 | 324 b, layer 2: each notebook cell as a question to the chat, which writes its cells through the same harness; app use traced | in work: starts with the atlas notebook |
 | 64 | 324 b: DeepSeek and ACP at full throttle on extensions, design readings, joining design to system; between the user and me, not in the plugin | next, beside 62 and 63 |
+| 65 | 324 c: agents' suggestions are judged by the user and me first, in 5 to 20 questions posed with the question tool, before anything is built from them | standing rule; first pit-stop: the three design readings of 2026-12-27 |
+| 66 | 324 c, d: evaluations on small samples: the notebooks' own cells, each a question to the chat, one pass | in work |
+| 67 | 324 d: snapping as one feature at three sizes (name, line, cell): Tab with up and down, a quick hook on the writing model by where the cursor stands, both fused; for person and model | decided; small version next |
+| 68 | 324 d: no cell button in sight, all still there; a cell plays when its fence closes; hooks pause, tracebacks stop | decided; next |
+| 69 | 324 d: a browser cell holds its trace as code; acts always, everything else with a record button; erase, undo | decided; after 67 and 68 |
+| 70 | 324 d: a stopped cell: plain words, then a pick from what exists | decided |
+| 71 | 324 d: one name twice: a linter standard, no silent overrides, duplicates named in tracebacks | research first (64), then a pit-stop |
 
 ## Rows
 

@@ -76,7 +76,8 @@ import { Slots, registerDecorator, registerCellControl } from "./slots";
 import { pullButton, completeButton, writeButton } from "./runbutton";
 import { isWireframe } from "./wiredefs";
 import { completeCell } from "./complete";
-import { isWish, writeCell } from "./writecell";
+import { isWish, snapIn, writeCell } from "./writecell";
+import { playOnClose, quietInCells } from "./playcell";
 import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
 import { markProblems, problemExtension } from "./dfproblems";
@@ -686,6 +687,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     }));
 
     this.registerMarkdownPostProcessor(readingViewRunButtons(this));
+    this.register(quietInCells(this.app));
+    this.registerEditorExtension(playOnClose((view, line) => { const path = (view.state as any).field(editorInfoField, false)?.file?.path; if (path) void this.playFence(view, path, line); }));
     this.registerEditorExtension(
       // The note is the EDITOR's own, never the workspace's active file: a
       // panel on the plane is never the active leaf (PLUGIN_GOAL 65), and its
@@ -1410,7 +1413,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       extra: (path) => this.desk.chatContext(path),
       systemPrompt: () => this.cockpit.egoSystemPrompt(),
       markdownViews: () => this.markdownLeaves().map((l) => l.view),
-      snap: (note, code) => this.sidecar.snapCell(note, code),
+      snap: async (note, code) => (await this.sidecar.snapCell(note, code)).cell,
       shown: (path) => !!this.editorOf(path)?.editor?.cm,
       write: (path, line, talk, halt) => writeCell(this.editorOf(path).editor.cm, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop, talk), halt),
       run: (path, line, code) => this.onRunFence({ lang: "python", code, line, path, quiet: true } as any),
@@ -2086,6 +2089,21 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const at = this.markdownLeaves().map((l: any) => l.view).filter((v: any) => v?.file?.path === path && v.getMode?.() === "source");
     const card = this.desk?.viewOf(path) as any;
     return at.find((v: any) => v.editor?.hasFocus?.()) || at[0] || (card?.getMode?.() === "source" ? card : null);
+  }
+  /** 324 d: a cell whose fence has closed. A wish is written first; near-misses are put right, each listed; then it runs. */
+  async playFence(view: any, path: string, line: number): Promise<any> {
+    const f = findFences(view.state.doc.toString()).find((x) => x.openLine === line);
+    if (!f || !f.body.trim()) return;
+    let code: string | null = f.body;
+    try {
+      if (isWish(code)) code = await writeCell(view, line, (above, cell, on, stop) => this.sidecar.writeCell(path, above, cell, on, stop));
+      else {
+        const got = await this.sidecar.snapCell(path, code), now = findFences(view.state.doc.toString()).find((x) => x.openLine === line);
+        if (!got.reads || now?.body !== code) return;   // half a cell, or typed in again meanwhile
+        code = snapIn(view, view.state.doc.line(line + 2).from, code, got.changes);
+      }
+    } catch (e: any) { new Notice("The cell could not be played: " + (e?.message || e)); return; }
+    if (code?.trim()) return await this.onRunFence({ lang: "python", code: cellSource(code), line, path, quiet: true } as any);
   }
   /** 324, 2: the small model writes the cell its comment asks for, in the editor it is shown in (a tab or a 2D card). */
   async onWriteFence(req: RunRequest): Promise<boolean> {

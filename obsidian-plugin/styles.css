@@ -408,6 +408,9 @@ button.domvec-fence-more-toggle:hover {
 .domvec-reading-fence-bar {
   position: relative;
 }
+/* 324 d: no button in sight; the row shows where the pointer is on the top of its cell, or a button of it has the focus. */
+.cm-line .domvec-run-fence-wrap { opacity: 0; pointer-events: none; transition: opacity 90ms ease-in; }
+.cm-line:is(:hover, :has(+ .cm-line:hover), :has(+ .cm-line + .cm-line:hover), :has(+ .cm-line + .cm-line + .cm-line:hover), :focus-within) .domvec-run-fence-wrap { opacity: 1; pointer-events: auto; }
 .domvec-fence-more { display: contents; }
 .domvec-fence-more-toggle {
   display: none;
