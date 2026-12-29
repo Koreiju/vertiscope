@@ -664,7 +664,7 @@ def _model_job(workspace, jid: str, body: Dict) -> None:
             from .. import at_cursor
             res = models.TypedResult("line", value={"rest": at_cursor.rest("", str(body.get("text") or ""))})
         else:
-            res = models.run_chat(str(body.get("prompt") or ""), role=job["role"])
+            res = models.run_chat(str(body.get("prompt") or ""), role=job["role"], system=str(body.get("system") or ""))
         job.update(state="done" if res.ok else "error", result=res.to_json(), error=res.error,
                    s=round(time.time() - t0, 1))
     except Exception as exc:                        # noqa: BLE001
@@ -4358,7 +4358,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if body.get("back"):                # its comment was changed: the cell itself is written again
                     talk.back(int(body["back"]["steps"]), said)
                 above = _cc.written_on(talk.sent, said)
-            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "arguments"), said, place, body.get("vault_root"), body.get("writer"))
+            steps = _cw.in_note(self.kernel_pool, note, above, cell, str(body.get("where") or "misses"), said, place, body.get("vault_root"), body.get("writer"), bool(body.get("values", _cw.VALUES)))
             try:
                 for step in steps:
                     picks += "choice" in step
@@ -5101,7 +5101,7 @@ class _Handler(BaseHTTPRequestHandler):
         text = (Path(root) / note).read_text(encoding="utf-8").replace("\r\n", "\n")
         own = _df.place(text + "\n# \n")["seen"]        # a heading ends its questions: only the notebook's own names
         if not name:
-            return {"note": note, "names": sorted(own)}
+            return {"note": note, "names": sorted(own), "calls": {n: takes for n, takes in re.findall(r"(?m)^def (\w+)\(([^)\n]*)\)", text) if n in own}}
         if name not in own:
             near = __import__("difflib").get_close_matches(name, own, 3, 0.5) or sorted(own)[:8]
             raise ValueError("%s makes no `%s`. It has: %s" % (title, name, ", ".join(near) or "nothing yet"))
@@ -5280,10 +5280,13 @@ class _Handler(BaseHTTPRequestHandler):
             if isinstance(reply, dict) and place and "Interrupt" not in error and (
                     error or chat and not str(reply.get("stdout") or "").strip() and str(reply.get("value")) in ("None", "[]", "{}", "''")):
                 from ..cell_writer import Kernel as _At
-                stop = _At(self.kernel_pool, note, place).stopped(code, error)
+                stop = _At(self.kernel_pool, note, _df_up.below(place)).stopped(code, error)   # with what it made before it stopped
                 if stop and stop["options"]:
                     several = bool(stop.pop("ask", None))
                     reply = dict(reply, stop=_jev_first(stop, md, code, several) if several or chat else stop)
+            if isinstance(reply, dict) and place and reply.get("ok") and re.search(r"(?m)^\w[\w, ]*[+*/-]?=[^=]", code):
+                from ..cell_writer import Kernel as _At
+                reply = dict(reply, beside=_At(self.kernel_pool, note, _df_up.below(place)).beside(code))   # 328: values beside lines
             # The rollout (256.3): the cells of other notebooks this code called.
             try:
                 if int(body.get("line", -1)) >= 0 and isinstance(reply, dict) and reply.get("ok") \
@@ -7049,12 +7052,13 @@ class _Handler(BaseHTTPRequestHandler):
             threading.Thread(target=_warm, name="domvec-warm-controls", daemon=True).start()
             _t0 = time.perf_counter()
             rows = self.workspace.store._rows(
-                "MATCH (c:Chunk)-[:Anchors]->(a:Address) WHERE c.url = $u "
-                "RETURN c.cid, a.xpath", {"u": url})
+                "MATCH (c:Chunk)-[r:Anchors]->(a:Address) WHERE c.url = $u "
+                "RETURN c.cid, a.xpath, r.ord", {"u": url})
             chunks: Dict[str, List[str]] = {}
-            for cid, xpath in rows:
+            for cid, xpath, at in rows:
                 if cid and xpath:
-                    chunks.setdefault(cid, []).append(xpath)
+                    chunks.setdefault(cid, []).append((at or 0, xpath))
+            chunks = {c: [x for _, x in sorted(xs, key=lambda p: p[0])] for c, xs in chunks.items()}  # in line order
             # **And where the projector already has them** (S-1). Landing on
             # a stored page used to draw nothing for 3-4 s: its chunks came
             # through the placement queue, behind the page's first capture

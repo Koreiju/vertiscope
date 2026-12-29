@@ -52,6 +52,39 @@ def test_jev_reads_a_row_whose_cells_are_page_elements(tmp_path, monkeypatch):
     assert calls[0][1]["state"] == {"Journal": "[DOAJ](https://doaj.org)", "Seats": 3}
 
 
+def test_jev_given_the_list_first_picks_from_it(tmp_path, monkeypatch):
+    """328: of five wishes to pick from a list, a small model wrote the list first and what it wanted second in three."""
+    lib, calls = _lib({"ok": True, "value": {"answers": {"q": {"choice": "a"}}}}, tmp_path, monkeypatch, file="OpenJev-Flash-9B-Q4_K_M.gguf")
+    j = lib.load("hermes")
+    asked = lambda: (calls[-1][1]["state"], list(calls[-1][1]["questions"]["q"]["criteria"]))
+    for want in ("about health", ["about health", "something else"]):
+        j.decide(["a", "b", "c"], want)
+        assert asked() == ("about health", ["a", "b", "c"])
+    j.decide("a paper", ["about health", "something else"])   # one thing and its kinds: as it was
+    assert asked() == ("a paper", ["about health", "something else"])
+    j.decide(["a", "b"], ["fruit", "tools"])                   # planted: two real kinds are not turned round
+    assert asked() == (["a", "b"], ["fruit", "tools"])
+
+
+def test_jevs_choice_among_a_pages_elements_is_said_by_their_words(tmp_path, monkeypatch):
+    lib, calls = _lib({"ok": True, "value": {"answers": {"q": {"choice": "Ham", "options": {"Ham": 1.0}}}}}, tmp_path, monkeypatch, file="OpenJev-Flash-9B-Q4_K_M.gguf")
+    head = lambda w: type("Tag", (), {"name": "h2", "text": w, "__str__": lambda s: "## " + w})()
+    lib.load("hermes").decide("dinner", [head("Ham"), head("Beans")])
+    assert list(calls[-1][1]["questions"]["q"]["criteria"]) == ["Ham", "Beans"]                 # planted: "## Ham", which section() does not find
+
+
+def test_a_chat_model_is_given_a_part_of_a_page_beside_its_prompt(tmp_path, monkeypatch):
+    lib, calls = _lib({"ok": True, "value": {"prose": "ok"}}, tmp_path, monkeypatch, file="Qwen3.5-4B-Q6_K.gguf")
+    part = type("Tag", (), {"name": "p", "text": "Words.", "md": "**Words.**"})()
+    table = type("Tag", (), {"name": "table", "text": "A 1", "md": "| A | 1 |"})()
+    m = fence_model.chat({"path": "x.gguf"}, lib._run)
+    m.role = "chat"
+    m("Sum up:", part, [part, {"n": table}])
+    assert calls[-1][1]["prompt"] == "Sum up:\n\nWords.\n\nWords.\nn: | A | 1 |"
+    m("Only this")
+    assert calls[-1][1]["prompt"] == "Only this"
+
+
 def test_a_file_no_runtime_runs_says_so(tmp_path, monkeypatch):
     lib, _ = _lib({}, tmp_path, monkeypatch, file="unknown.gguf")
     with pytest.raises(NotImplementedError):

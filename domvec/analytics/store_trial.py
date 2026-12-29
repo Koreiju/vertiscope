@@ -135,6 +135,8 @@ def killed(kind, path, url, source, times, rng):
 
 
 def main() -> int:
+    from ..qos import full_speed
+    full_speed()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", required=True)
     ap.add_argument("--kills", type=int, default=12)

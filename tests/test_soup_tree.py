@@ -1,4 +1,7 @@
 """280: a captured page reads as a BeautifulSoup tree built from trie addresses."""
+import json
+
+from domvec.address import page_order, split_steps
 import domvec.fence_api as f
 
 U = "https://x.test/r"
@@ -114,7 +117,29 @@ def test_the_page_reads_in_its_own_order(monkeypatch):
     rows = [(b + "h2", "## One"), (b + "p", "a"), (b + "p[2]", "b"), (b + "h2[2]", "## Two"), (b + "p[3]", "c"), (b + "blockquote", "d")]
     store(monkeypatch, U, {"c": rows})
     assert f.Page(U).text.split("\n") == ["One", "a", "b", "Two", "c", "d"]
-    assert [x for x, _ in sorted(rows, key=lambda r: f._order(r[0]))] != [x for x, _ in rows]  # planted: the old order
+    assert [x for x, _ in sorted(rows, key=lambda r: split_steps(r[0]))] != [x for x, _ in rows]  # planted: the old order
+
+
+def test_pieces_that_share_a_parent_come_in_the_pages_order(monkeypatch):
+    """328: on a museum page every box came before every heading, so nothing stood under "Pest Treatment". Numbers count per
+    tag name; what stands between two tags is said by the pieces, whatever order they are given in."""
+    b = "/html/body/main/"
+    one, two, three = (["h2", "p"], ["h2[2]", "div"], ["div/p[2]", "div/p[3]"])
+    last = ["h2[3]", "p[2]", "div[2]"]
+    asked = {"4": last, "2": two, "3": three, "1": one}   # as a store may give them
+    page = {c: [(b + x, "## H" if "h2" in x and x.startswith("h2") else x) for x in xs] for c, xs in asked.items()}
+    store(monkeypatch, U, page)
+    assert f._top_down({c: [x for x, _ in ls] for c, ls in page.items()}) == ["1", "2", "3", "4"]
+    got = f.Page(U)
+    assert [x.name for x in got.find("main").children] == ["h2", "p", "h2", "div", "h2", "p", "div"]
+    assert [x.text for x in got.find_all("h2")[2].parent.children][-2:] == ["p[2]", "div[2]"]
+    by_number = sorted(page, key=lambda c: min(split_steps(x) for x, _ in page[c]))
+    assert by_number != ["1", "2", "3", "4"]  # planted: by the steps' names and numbers, as before
+
+
+def test_pieces_that_contradict_each_other_still_all_come():
+    assert sorted(page_order([["/a", "/b"], ["/b", "/a"], ["/c"]])) == ["/a", "/b", "/c"]
+    assert page_order([["/m/p[2]"], ["/m/p[1]"]]) == {"/m": 0, "/m/p[1]": 1, "/m/p[2]": 2}
 
 
 def test_a_note_with_words_above_its_first_heading_is_read_whole(monkeypatch):
@@ -509,3 +534,105 @@ def test_a_table_and_a_list_of_its_rows_show_as_tables(monkeypatch):
     assert f._as_md([one.rows[1]]).split("\n") == ["| Title | Year |", "| --- | --- |", "| Science | 1880 |"]
     assert f._as_md([one.rows[0], two.rows[0]]).startswith("1. ")
     assert f._ruled(["words", "| a |", "| --- |", "| b |"]) == "words\n\n| a |\n| --- |\n| b |"
+
+
+# -- 328: found by writing right answers to wishes somebody else wrote
+
+def test_a_section_has_the_words_beside_its_heading_and_ends_with_its_article(monkeypatch):
+    """arXiv's "Submission history" is words of the box its heading stands in; the last section of a page took the foot in too."""
+    b = "/html/body/main/div"
+    store(monkeypatch, U, {"c": [(b + "/h2", "## Before"), (b + "/p", "not this"), (b + "[2]/h2", "## History"), (b + "[2]/text()[2]", "From: Ann, 2016"),
+                                 (b + "[3]/p", "still under it"), (b + "[4]/p", "Links: ## Access"), (b + "[5]/p", "past it"), ("/html/body/footer/p", "the foot")]})
+    page = f.Page(U)
+    assert page.section("History").text.split("\n") == ["From: Ann, 2016", "still under it"]
+    assert "not this" not in page.section("History").text and page.section("Before").text == "not this"
+    store(monkeypatch, U, {"c": [(b + "/h2", "## Last"), (b + "/p", "a"), ("/html/body/footer/p", "the foot")]})
+    last = f.Page(U).section("Last")
+    assert last.text == "a" and "the foot" in f.Page(U).text   # planted: the foot is on the page, and was in the section
+
+
+def test_a_menus_small_print_is_no_paragraph_and_a_lists_mark_no_text(monkeypatch):
+    """Wikipedia's first paragraph was "This page always uses small font size."; an item in italics read "- Communications Biology"."""
+    store(monkeypatch, U, {"c": [("/html/body/header/nav/p", "small font size"), ("/html/body/main/p", "A trie is a tree."), ("/html/body/main/ul/li/i", "  - Biology"), ("/html/body/main/ul/li[2]", "-5 degrees")]})
+    page = f.Page(U)
+    assert page.find("p").text == "A trie is a tree." and [p.text for p in page.find("nav").find_all("p")] == ["small font size"]
+    assert [x.text for x in page.find_all("li")] == ["Biology", "-5 degrees"] and "small font size" in page.text
+    store(monkeypatch, U, {"c": [("/html/body/nav/p", "all there is")]})
+    assert f.Page(U).find("p").text == "all there is"
+
+
+def test_a_saved_table_row_and_paragraph_keep_their_words(monkeypatch):
+    """A table could not be saved (KeyError 'href'); a paragraph was kept as the address of its page."""
+    t = "/html/body/table/tbody/tr"
+    store(monkeypatch, U, {"c": [("/html/body/p", "Words with a [link](/a)."), (t + "/th", "| Registry | Area |"), (t + "[2]/td", "| [ARIN](https://arin.test/) | Canada |")]})
+    page = f.Page(U)
+    kept = lambda x: json.loads(json.dumps(x, default=f._kept))
+    assert kept(page.find("table")) == [{"Registry": "ARIN", "Area": "Canada"}] == kept(page.find("table").rows)
+    assert kept(page.find("p")) == "Words with a link." and kept(page.find("p").find("a")) == "https://x.test/a"
+    with pytest.raises(KeyError):
+        f._url(page.find("table"))   # planted: what the note asked before
+
+
+def test_a_list_that_says_its_headings_word_is_still_under_it(monkeypatch):
+    """328: journals of semiotics under "Semiotics" were taken for the heading's own edit link, and the section was empty."""
+    b = "/html/body/main/"
+    store(monkeypatch, U, {"c": [(b + "h2", "## Semiotics"), (b + "span/a", "[Edit section: Semiotics](/e)"), (b + "ul/li/a", "[The American Journal of Semiotics](/s)"), (b + "ul/li[2]/a", "[Sign Systems](/t)")]})
+    under = f.Page(U).section("Semiotics")
+    assert [x.text for x in under.find_all("li")] == ["The American Journal of Semiotics", "Sign Systems"] and "Edit" not in under.text   # planted: the edit link stays out
+
+
+def test_cells_with_no_number_do_not_stop_a_comparison(monkeypatch):
+    t = "/html/body/table/tbody/tr"
+    store(monkeypatch, U, {"c": [(t + "/th", "| City | Accepted |"), (t + "[2]/td", "| Rio |  |"), (t + "[3]/td", "| Seoul | 6,352 |"), (t + "[4]/td", "| Lille | \u2014 |"), (t + "[5]/td", "| Bonn | 270 |")]})
+    rows = f.Page(U).find("table").rows
+    assert max(rows, key=lambda r: r["Accepted"])["City"].text == "Seoul"                       # planted: ValueError: no number in ''
+    assert [r["City"].text for r in rows if r["Accepted"] < 1000] == ["Bonn"] == [r["City"].text for r in rows if not r["Accepted"] > 1000 and r["Accepted"] >= 270]
+    assert [r["City"].text for r in sorted(rows, key=lambda r: r["City"])] == ["Bonn", "Lille", "Rio", "Seoul"]
+
+
+def test_a_line_two_pieces_hold_is_said_once(monkeypatch):
+    b = "/html/body/main/"
+    store(monkeypatch, U, {"a": [(b + "h2", "## History"), (b + "p", "One.")], "b": [(b + "h2", "## History"), (b + "p", "One."), (b + "p[2]", "One.")]})
+    page = f.Page(U)
+    assert page.find("h2").text == "History" and [p.text for p in page.find_all("p")] == ["One.", "One."]   # planted: "History\\nHistory"
+
+
+def test_a_heading_whose_words_are_in_a_box_of_their_own_has_its_section(monkeypatch):
+    """328: "## Slow Cooker Ham" stood in a p inside the h2, which was read as the next heading: every section was empty."""
+    b = "/html/body/main/div/"
+    store(monkeypatch, U, {"c": [(b + "h2/p", "## Ham"), (b + "div/p", "Let the slow cooker do the work."), (b + "div/p[2]", "Get the recipe."), (b + "h2[2]/p", "## Beans"), (b + "div[2]/p", "Fry them.")]})
+    page = f.Page(U)
+    assert [p.text for p in page.section("Ham").find_all("p")] == ["Let the slow cooker do the work.", "Get the recipe."]
+    assert page.section("Beans").find("p").text == "Fry them."
+
+
+def test_a_pages_headings_are_asked_by_their_words(monkeypatch):
+    b = "/html/body/main/"
+    store(monkeypatch, U, {"c": [(b + "h2", "## Panettone"), (b + "h3", "### Vegan stollen"), (b + "h3[2]", "### Stollen bites"), (b + "div/p", "In a box."), (b + "p", "Outside.")]})
+    page = f.Page(U)
+    assert [h.text for h in page.headings("stollen")] == ["Vegan stollen", "Stollen bites"] and page.headings("pie") == []
+    assert [p.text for p in page.find("main").find_all("p", recursive=False)] == ["Outside."]   # planted: bs4's word was looked for among the attributes
+
+
+def test_an_empty_cell_counts_as_nothing(monkeypatch):
+    t = "/html/body/table/tbody/tr"
+    store(monkeypatch, U, {"c": [(t + "/th", "| City | Accepted |"), (t + "[2]/td", "| Rio |  |"), (t + "[3]/td", "| Seoul | 6,352 |")]})
+    rows = f.Page(U).find("table").rows
+    assert [r["City"].text for r in rows if r["Accepted"]] == ["Seoul"]                         # planted: both
+    assert bool(rows[0]) and bool(rows[0].find_parent("table"))
+
+
+def test_a_page_read_under_two_addresses_says_each_line_once(monkeypatch):
+    """328: PNAS was stored by its short address and by its long one; its headings and rows came twice."""
+    b = "/html/body/main/"
+    held = {"a": [(b + "h2", "## History"), (b + "p", "One.")], "b": [(b + "h2", "## History"), (b + "p", "One."), (b + "p[2]", "Two.")]}
+    store(monkeypatch, U, held)
+    got = f._domvec_get
+    def other(path, **k):  # what "b" holds was first read under another address
+        said = got(path, **k)
+        for l in said["lines"] if path == "/chunk/b" else ():
+            l["key"] = "https://x.test/long|" + l["key"].partition("|")[2]
+        return said
+    monkeypatch.setattr(f, "_domvec_get", other)
+    page = f.Page(U)
+    assert page.find("h2").text == "History" and [p.text for p in page.find_all("p")] == ["One.", "Two."]

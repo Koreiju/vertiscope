@@ -37,7 +37,7 @@ TASKS = [
     ("Journals and Publications", "lists = world.web", "search the web for directories of peer-reviewed journals", "any(isinstance(v, list) and len(v) > 2 and any('journal' in text(u).lower() for u in v) for v in all_)"),
     ("Journals and Publications", "jev = model.load", "keep the pages in lists that are a directory of many publishers, let jev decide", "any(isinstance(v, list) and 'decide(' in cell and ' for ' in cell and v and all(any(x is l or x == l for l in lists) for x in v) for v in all_)"),
     ("Journals and Publications", "scholar = web.browser", "open %s in a browser and take its table" % OPENED, "any(getattr(v, 'name', '') == 'table' and len(v.find_all('tr')) > 90 for v in all_)"),
-    ("Journals and Publications", "median_500 =", "the publications whose h5-median is over 500", "any(isinstance(v, list) and [text(r) for r in v] == [text(r) for r in median_500] for v in all_)"),
+    ("Journals and Publications", "median_500 =", "the publications whose h5-median is over 500", "any(isinstance(v, list) and [text(r) for r in v] in ([text(r) for r in median_500], [text(r['Publication']) for r in median_500]) for v in all_)"),
     ("Journals and Publications", "cited = []", "the names in the second column of ranking, as a list", "any(isinstance(v, list) and [text(x) for x in v][-len(cited):] == cited for v in all_)"),
     ("Journals and Publications", "def short(name)", "a function short(name) that takes The, IEEE/CVF and Conference on off the front of a name", "any(callable(v) and [v(n) for n in ('The Lancet', 'IEEE/CVF Conference on Vision', 'Nature')] == ['Lancet', 'Vision', 'Nature'] for v in all_)"),
     ("Journals and Publications", "listed = {}", "a dictionary of the entries, each under the short form of its text", "any(isinstance(v, dict) and set(v) == set(listed) for v in all_)"),
@@ -110,6 +110,16 @@ class Bench:
             raise SystemExit("the app: " + (got.stderr or got.stdout).strip()[-300:])
         return json.loads(got.stdout or "null")
 
+    def up(self):
+        """The server, once it answers again after a crash of the store."""
+        for _ in range(60):
+            try:
+                with urllib.request.urlopen(self.at + "health", timeout=5):
+                    return
+            except OSError:
+                time.sleep(2)
+        raise SystemExit("the server did not come back")
+
     def run(self, note, code, line):
         """A cell run as the plugin runs it, with its browsers."""
         return self.app("const g = await pl.onRunFence({ lang: 'python', code: %s, line: %d, path: %s, quiet: true }); return { ok: g?.ok, stdout: g?.stdout, error: g?.error };"
@@ -137,7 +147,9 @@ class Bench:
         while self.left and self.left[0].line < line:
             c = self.left.pop(0)
             got = self.run(note, c.source, self.stands(note, c))
-            if got and "NameError" in str(got.get("error")) and self.played:  # the kernel was lost with the store: from the top again
+            why = str((got or {}).get("error") or "")
+            if not (got or {}).get("ok") and (not why or "NameError" in why and self.played):  # the server died, under this cell or before it: from the top again
+                self.up()
                 for d in self.played + [c]:
                     got = self.run(note, d.source, self.stands(note, d))
             self.played.append(c)
@@ -157,11 +169,11 @@ class Bench:
         (at / "domvec" / "ego.md").write_text("# ego\n\n## Cells that worked\n\n%s\n" % "\n\n".join(cells), encoding="utf-8")
         return str(at)
 
-    def write(self, title, begins, wish, where, worked=False, writer=""):
+    def write(self, title, begins, wish, where, worked=False, writer="", values=None):
         note, md, real = self.real(title, begins)
         self.until(title, real.line)
         above = "\n".join(md.split("\n")[:real.line - 1])
-        t0, last = time.time(), self.post("cell_write", note=note, above=above, cell="# " + wish, where=where, **({"vault_root": self.others(title)} if worked else {}), **({"writer": writer} if writer else {}))[-1]
+        t0, last = time.time(), self.post("cell_write", note=note, above=above, cell="# " + wish, where=where, **({"vault_root": self.others(title)} if worked else {}), **({"writer": writer} if writer else {}), **({"values": values} if values is not None else {}))[-1]
         if "cell" not in last:
             raise SystemExit("the writer: %s" % last)
         return note, md, real, last, time.time() - t0
@@ -172,7 +184,7 @@ class Bench:
 
     def judge(self, note, md, real, cell, test):
         at = dataflow.place(md, real.line - 1)
-        before, after = at["seen"], {**at["seen"], **{n: [at["key"], at["under"]] for n in at["defs"]}}
+        before, after = at["seen"], dataflow.below(at)["seen"]
         code = JUDGE.strip() + "\n_judge(%r, %r, %r, %r)" % (cell, test, before, after)
         # a browser opens below a cell that stands in the note: this one does, at its foot, while it runs
         foot = "const ed = app.workspace.getLeavesOfType('markdown').find((l) => l.view.file?.path === %s).view.editor; const end = () => ({ line: ed.lastLine(), ch: ed.getLine(ed.lastLine()).length });" % json.dumps(note)
@@ -192,6 +204,7 @@ def main() -> None:
     p.add_argument("--only", default="")
     p.add_argument("--worked", action="store_true", help="written with the other notebooks' cells kept as cells that worked")
     p.add_argument("--writer", default="", help="the file of another model on this computer, to write in the chat model's place")
+    p.add_argument("--values", choices=("on", "off"), help="each name's value beside the line that made it, or not; as the app has it when left out")
     a = p.parse_args()
     b, played, tally = Bench(a.vault, a.port), None, {}
     for n, (title, begins, wish, test) in enumerate(TASKS, 1):
@@ -208,8 +221,8 @@ def main() -> None:
             arms = {"real": (note, md, real, '", ".join(r["Journal"] for r in venues)' if "ego.note(" in real.source and n > 4 else real.source.split("\nego.note(")[0], 0)}
         else:
             arms = {}
-            for where, bare, snapped in (("none", "alone", "snaps"), ("arguments", "jev", "fused")):
-                note, md, real, last, s = b.write(title, begins, "the next step" if a.null else wish, where, a.worked, a.writer)
+            for where, bare, snapped in (("none", "alone", "snaps"), ("misses", "jev", "fused")):
+                note, md, real, last, s = b.write(title, begins, "the next step" if a.null else wish, where, a.worked, a.writer, a.values and a.values == "on")
                 arms[bare] = (note, md, real, last["written"], s)
                 arms[snapped] = (note, md, real, last["cell"], s)
         b.until(title, real.line + 1)

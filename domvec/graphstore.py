@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-from .address import ContentAddress
+from .address import ContentAddress, page_order
 from .markdown import MarkdownChunk
 from .privacy import redact_url
 
@@ -679,6 +679,12 @@ PLANT_EDGE_TWO_MATCH = [False]
 #: at two (capture_value). The live crash rate was 1.00/h while the store was
 #: grown against 0.01/h clean.
 PLANT_ADDRESS_FULL_SET = [False]
+
+def in_page_order(chunks: Sequence["StoredChunk"]) -> List["StoredChunk"]:
+    """A page's chunks from the top down. By the address as text, div[10] came before div[2] and every h2 after every div."""
+    place = page_order([c.xpath] for c in chunks)
+    return sorted(chunks, key=lambda c: (place.get("/" + c.xpath.strip("/"), 0), c.part))
+
 
 class GraphStore:
     """Kuzu-backed unified store. Use as ``with GraphStore(path) as gs:``."""
@@ -1756,9 +1762,10 @@ class GraphStore:
     #: Measured write costs (moving averages): a COPY's whole cost in ms --
     #: mostly the checkpoint it forces, so one figure for the store -- and a
     #: statement-written edge's ms, per rel table. Seeded with this store's
-    #: measurements (Contains ~10 ms, Anchors ~23 ms an edge); a COPY is tried
-    #: first, so the store measures its own.
-    _REL_COST_SEED = {"copy_ms": None, "row_ms": {"Contains": 10.0, "Anchors": 23.0}}
+    #: measurements (Contains ~10 ms, Anchors ~23 ms an edge; a COPY 374 ms,
+    #: 2026-12-28). A COPY tried first, to measure it, made each start's first
+    #: small page force a checkpoint, and the file grew by some 40 MB each time.
+    _REL_COST_SEED = {"copy_ms": 400.0, "row_ms": {"Contains": 10.0, "Anchors": 23.0}}
     #: Planted: every rel write of 8+ rows by COPY, as before 2026-10-24.
     PLANT_ALWAYS_COPY = [False]
 
@@ -1774,9 +1781,7 @@ class GraphStore:
         if self.PLANT_ALWAYS_COPY[0]:
             return True
         c, r = self._rel_cost["copy_ms"], self._rel_cost["row_ms"].get(table)
-        if c is None or r is None:
-            return True                             # not measured yet: measure it
-        return c < r * n
+        return r is None or c < r * n
 
     def _note_rel_cost(self, table: str, kind: str, ms: float, n: int) -> None:
         ema = lambda old, val: round(val if old is None else 0.7 * old + 0.3 * val, 2)  # noqa: E731
@@ -2626,7 +2631,7 @@ class GraphStore:
     def group_members(self, lead: str) -> List[StoredChunk]:
         """A merge group's chunks, in document order.
 
-        Ordered by `(xpath, part)` rather than by insertion: a merged chunk
+        Ordered by address (`in_page_order`), not by insertion alone: a merged chunk
         that reads out of order is not the page, and the store is the only
         place that still knows what the page's order was.
         """
@@ -2636,8 +2641,7 @@ class GraphStore:
             "c.group_of, c.group_n", {"lead": lead})
         out = [StoredChunk(*r[:8], r[8] or "", r[9] or 1,
                            r[10] or "", r[11] or 1) for r in rows]
-        out.sort(key=lambda c: (c.xpath, c.part))
-        return out
+        return in_page_order(out)
 
     def chunks(self, url: str = "") -> List[StoredChunk]:
         """A page's chunks, matched on the CHUNK's url.

@@ -2596,8 +2596,8 @@ export function makeChecks(env) {
             const at = await b.webview.executeJavaScript(
               "(function(){var r=document.querySelector('article[data-testid=\\\"result\\\"] [data-result=\\\"snippet\\\"] b').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()");
             b.lastGesture = "";
-            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview)); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
+            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+            { const z = b.webview.getZoomFactor(); at[0] = Math.round(at[0] * z); at[1] = Math.round(at[1] * z); }
             const said = []; { const o = b.say.bind(b); b.say = (m) => { said.push(String(m).slice(0, 120)); return o(m); }; setTimeout(() => { b.say = o; }, 30000); }
             // Pointed at first and re-tried until it pins: after a load or a scroll the
             // sensor ignores input for a moment (G-80-hover, 2026-11-29); one try read 0 pins.
@@ -3671,7 +3671,7 @@ export function makeChecks(env) {
             // CSS px -> the pane's px (the cell is zoomed to fit): sent
             // unscaled, (30,70) landed at CSS (105,245) at zoom 0.286 -- the
             // "#1 named while the pointer was in #2" of run 61 was this.
-            const zf = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+            const zf = b.webview.getZoomFactor();
             out.zoom = Math.round(zf * 1000) / 1000;
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * zf), y: Math.round(pick.y * zf) });
             await sleep(40);
@@ -3835,7 +3835,7 @@ export function makeChecks(env) {
               // CSS px -> the pane's px: the cell is zoomed to fit (0.286 on a
               // 366 px pane showing a 1,280 px layout), and sendInputEvent
               // takes the pane's (run 93: (300,284) hovered only <html>).
-              const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              const z = b.webview.getZoomFactor();
               out.zoom = Math.round(z * 1000) / 1000;
               pick.sx = Math.round(pick.x * z); pick.sy = Math.round(pick.y * z);
               wc2.sendInputEvent({ type: "mouseMove", x: pick.sx, y: pick.sy });
@@ -3972,8 +3972,8 @@ export function makeChecks(env) {
               wc.sendInputEvent({ type: "mouseLeave", x: -8, y: -8 });
               await sleep(400);
               b.pipebox.hover = null;
-              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const gz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+              const gz = b.webview.getZoomFactor();
               wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz), y: Math.round(geo.cy * gz) });
               await sleep(40);
               wc.sendInputEvent({ type: "mouseMove", x: Math.round(geo.cx * gz) + 1, y: Math.round(geo.cy * gz) });
@@ -4252,8 +4252,8 @@ export function makeChecks(env) {
             out.pick = pick;
             pb.plantNoStructure = ${planted};
             pb.plantHoverById = ${!!byId};
-            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            const pz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+            const pz = b.webview.getZoomFactor();
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz), y: Math.round(pick.y * pz) });
             await sleep(40);
             wc.sendInputEvent({ type: "mouseMove", x: Math.round(pick.x * pz) + 1, y: Math.round(pick.y * pz) + 1 });
@@ -5378,8 +5378,8 @@ export function makeChecks(env) {
               // hovered element's own address (P-B7, 2026-10-11) -- finer than the
               // in-page chunk's, so it is read from the hover, not predicted from
               // the id. B is the first point whose hover resolves elsewhere.
-              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const hz = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+              const hz = b.webview.getZoomFactor();
               const hoverAt = async (q) => { wc.sendInputEvent({ type: "mouseMove", x: Math.round(q.x * hz), y: Math.round(q.y * hz) }); await sleep(30); wc.sendInputEvent({ type: "mouseMove", x: Math.round(q.x * hz) + 1, y: Math.round(q.y * hz) }); await sleep(250);
                                              return (b.pipebox.hover && b.pipebox.hover.stored) || q.st; };
               A = { ...A, st: await hoverAt(A) };
@@ -5461,8 +5461,8 @@ export function makeChecks(env) {
                 while (performance.now() - t0 < ms) { await sleep(150); const d = dNode(); if (Number.isFinite(d) && Math.abs(d - last) < 0.5) { if (++still >= 4) break; } else still = 0; last = d; }
                 return dNode(); };
               const f0 = { ...v.focusStats }, z0 = ag.stats.zoomed_in || 0;
-              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-              const az = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+              // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+              const az = b.webview.getZoomFactor();
               try {
                 // Far out first, so a zoom-in is visible as one.
                 const c00 = g.camera().position, t00 = g.controls().target;
@@ -6430,8 +6430,8 @@ export function makeChecks(env) {
           // Two arms (2026-09-26: a DOUBLE right-click pins; a single one is
           // the browser's own menu). The single arm must open the menu with
           // the link's items and pin nothing.
-          // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-          const z39 = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(b.webview));
+          // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+          const z39 = b.webview.getZoomFactor();
           const rclick = () => {
             const X = Math.round(at.x * z39), Y = Math.round(at.y * z39);
             b.webview.sendInputEvent({ type: "mouseDown", x: X, y: Y, button: "right", clickCount: 1 });
@@ -6520,7 +6520,7 @@ export function makeChecks(env) {
             plane_panel: pe ? { stuck: !!pe.pinned, cls_stuck: pe.el.classList.contains("is-stuck"), chars: panelText(pe.el),
                                 elements: pe.el.querySelectorAll("*").length, form: pe.form || null } : null,
             // Relative targets resolved against the PAGE, in the panel's own links.
-            links: pe ? Array.from(pe.el.querySelectorAll("a[href], img[src]")).map((x) => x.getAttribute("href") || x.getAttribute("src")).slice(0, 6) : [],
+            links: pe ? [pe.el, ...Array.from(pe.el.querySelectorAll("iframe")).map((f) => f.contentDocument).filter(Boolean)].flatMap((d) => Array.from(d.querySelectorAll("a[href], img[src]"))).map((x) => x.getAttribute("href") || x.getAttribute("src")).slice(0, 6) : [],
             side_ms: sideMs,
             // The old side card: hidden since 133 ("instead of showing in the clipboard").
             side: { shown: b.markdownWrap.offsetWidth > 0, children: [...b.markdownWrap.children].map((c) => c.className).slice(0, 6), pinned: b.pinnedState().length },
@@ -22650,8 +22650,8 @@ export function makeChecks(env) {
           for (let i = 0; i < 60 && !hover; i++) { // up to 15 s: a fresh load's sensor is not ready when the old map (same url) already reads as ready
             // Across the page, as G-38 moves: the first moves after a page
             // lands are not always pushed (seen: 2 of 3 points silent).
-            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is the pane's width over the page's innerWidth -- NOT getZoomFactor, which read 0.177 on DuckDuckGo drawn at 0.25 (227 / 909).
-            { const z = (await (async (w) => { try { /* an unscaled page (native width, Item 216) is 1:1 -- the width ratio read 422/385 = 1.096 there and missed the link (2026-11-29) */ if (Math.abs(w.getZoomFactor() - 1) < 0.01) return 1; const iw = await w.executeJavaScript("innerWidth"); return iw > 0 ? w.getBoundingClientRect().width / iw : 1; } catch (e) { return 1; } })(view.webview)); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 37) % 150) * z), y: Math.round((at.y + (i % 4) * 12) * z) }); }
+            // CSS px -> the pane's px: sendInputEvent takes the pane's. The scale is getZoomFactor: the page's own times the window's (0.592 = 0.711 x 0.833, measured 2026-12-28); the pane's width over innerWidth leaves the window's out.
+            { const z = view.webview.getZoomFactor(); view.webview.sendInputEvent({ type: "mouseMove", x: Math.round((at.x + (i * 37) % 150) * z), y: Math.round((at.y + (i % 4) * 12) * z) }); }
             await sleep(250);
             hover = view.lastHovered;
           }
@@ -25209,6 +25209,65 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "BESIDE",
+      asks: "three helpers the reader chose (PLUGIN_GOAL 328: 'values beside lines', quick fixes, 'endings after a dot'), on the 2D card AND a tab: after a cell runs, what its names hold stands in grey after the lines that made them, moves no line, and goes when that line is changed; rows.fo and Tab write the loop, rows.each a list with the cursor on its row; a cell that stops at a list asked for .text offers the line put right, one press and it plays; planted (__domvecPlantNoBeside, NoEndings, NoStopPick) none of the three",
+      async run() {
+        const arm = (planted, surface) => env.evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), desk = window.__domvecPlane, pl = app.plugins.getPlugin("domvec-bridge");
+          window.__domvecPlantNoBeside = window.__domvecPlantNoEndings = window.__domvecPlantNoStopPick = ${planted}; window.__domvecPlantNoPlayOnClose = true;
+          const path = "domvec-checks/beside ${surface} " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md", py = (...c) => [F + "python", ...c, F, ""];
+          const f = await app.vault.create(path, ["# Seats", "", "| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |", "", ...py("page = soup('" + path + "')", "rows = page.table.rows", "most = 3", "print(most)"), ...py("x = 1"), ...py("def take():", "    return rows", "got = take()", "got.text"), "end", ""].join(NL));
+          const graph = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = graph.parent.children[graph.parent.currentTab];
+          let leaf = null; const out = { surface: "${surface}" };
+          try {
+            let root = null;
+            if ("${surface}" === "plane") { app.workspace.setActiveLeaf(graph, { focus: true }); await sleep(600); await desk.open(f); await sleep(900); root = desk.panelOf(path)?.card; }
+            else { leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f, { state: { mode: "source", source: false } }); app.workspace.setActiveLeaf(leaf, { focus: true }); await sleep(900); root = leaf.view.containerEl; }
+            const view = "${surface}" === "plane" ? desk.viewOf(path) : leaf.view, ed = view.editor, cm = ed.cm, lineOf = (w) => ed.getValue().split(NL).findIndex((l) => l.startsWith(w));
+            const run = async (w) => { const ls = ed.getValue().split(NL), o = lineOf(w) - 1, body = []; for (let j = o + 1; !ls[j].startsWith(F); j++) body.push(ls[j]); await pl.onRunFence({ lang: "python", code: body.join(NL), line: o, path, quiet: true }); await sleep(400); };
+            const beside = () => Object.fromEntries(Array.from(root.querySelectorAll(".domvec-beside")).map((e) => [e.closest(".cm-line").textContent.split(" ")[0], e.textContent]));
+            const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await sleep(50); };
+            const tops = () => JSON.stringify(Array.from(root.querySelectorAll(".cm-line")).slice(0, lineOf("print(most)") - 6).map((l) => Math.round(l.getBoundingClientRect().height * 10) / 10)), wide = () => cm.scrollDOM.scrollWidth - cm.scrollDOM.clientWidth;
+            const was = tops(), w0 = wide();
+            await run("page ="); out.beside = beside(); out.moved = was !== tops(); out.sideways = [w0, wide()];
+            window.__domvecShot = ${planted} ? null : "beside ${surface}"; await sleep(${planted} ? 0 : 1000);
+            const n = lineOf("rows ="), end = (l) => ({ line: l, ch: ed.getLine(l).length });
+            ed.focus(); await until(() => cm.contentDOM.contains(document.activeElement));
+            const type = async (t) => { for (const ch of t) { if (!cm.contentDOM.contains(document.activeElement)) throw new Error("the cursor is not in this check's note"); document.execCommand("insertText", false, ch); await sleep(25); } };
+            const key = (k) => cm.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true, cancelable: true })), grey = () => root.querySelector(".domvec-ghost")?.textContent || "";
+            ed.setCursor(end(n)); await type(" "); await sleep(100); out.after_typing = beside(); ed.undo?.(); key("Escape");
+            const over = async (t) => { const l = lineOf("x = 1") >= 0 ? lineOf("x = 1") : out.at; out.at = l; ed.setSelection({ line: l, ch: 0 }, end(l)); await sleep(60); await type(t); };
+            await over("rows.fo"); await until(() => /for row/.test(grey())); out.grey = grey();
+            if (!${planted}) { window.__domvecShot = "endings ${surface}"; await sleep(1000); }
+            key("Tab"); await sleep(150); out.loop = [ed.getLine(out.at), ed.getLine(out.at + 1)];
+            if (!${planted}) {
+              await type("print(row.te"); key("Escape"); ed.replaceRange("x = 1", { line: out.at, ch: 0 }, end(out.at + 1));
+              await over("x = rows.each"); await until(() => /\\[row for/.test(grey())); key("Tab"); await sleep(150); out.each = ed.getLine(out.at); await type(".text"); out.typed_on = ed.getLine(out.at); key("Escape");
+            }
+            await run("def take"); const picks = () => Array.from(root.querySelectorAll(".domvec-stopped a")).map((a) => a.textContent); out.fix = picks(); out.stopped = /AttributeError/.test(ed.getValue());
+            if (!${planted}) { window.__domvecShot = "fix ${surface}"; await sleep(1000); }
+            root.querySelector(".domvec-stopped a")?.click(); await until(() => !/AttributeError/.test(ed.getValue())); await sleep(500);
+            out.fixed = ed.getLine(lineOf("got = take()") + 1); out.answer = /Romania [|] 331/.test(ed.getValue().split("got = take()")[1] || "");
+          } catch (e) { out.error = String(e && e.stack || e).slice(0, 300); } finally {
+            window.__domvecPlantNoBeside = window.__domvecPlantNoEndings = window.__domvecPlantNoStopPick = window.__domvecPlantNoPlayOnClose = false; window.__domvecShot = null;
+            try { desk.closePath(path); } catch (e) {} if (leaf) { try { leaf.detach(); } catch (e) {} }
+            await app.workspace.revealLeaf(front);
+            await sleep(200); const x = app.vault.getAbstractFileByPath(path); if (x) await app.vault.delete(x).catch(() => 0);
+          }
+          return out;
+        })()`, { timeout: 90000 });
+        const ev = {};
+        for (const s of ["plane", "tab"]) ev[s] = { clean: await arm(false, s), planted: await arm(true, s) };
+        const ok = (s) => { const c = ev[s].clean, p = ev[s].planted;
+          return !c.error && /Seats/.test(c.beside.page) && /^2: .*Peru/.test(c.beside.rows) && !c.beside.most && !c.moved && c.sideways[1] <= c.sideways[0] && c.after_typing.page && !c.after_typing.rows
+            && /for row in rows:/.test(c.grey) && c.loop[0] === "for row in rows:" && c.loop[1] === "    " && c.each === "x = [row for row in rows]" && c.typed_on === "x = [row.text for row in rows]"
+            && c.stopped && c.fix[0] === "[x.text for x in got]" && c.fixed === "[x.text for x in got]" && c.answer
+            && !p.error && !Object.keys(p.beside).length && !/for row in rows:/.test(p.grey) && p.stopped && !p.fix.length && !p.answer; };
+        return { pass: ok("plane") && ok("tab"), evidence: ev };
+      },
+    },
+    {
       id: "B-235a",
       asks: "a page that reloads itself when its viewport resizes (richardmille.com under our desktop-width zoom) settles: after the guard trips, no self-reloads in the next 4 s (235 a: 'reloading is still happening'); planted no-reload-guard it keeps reloading",
       async run() {
@@ -25328,14 +25387,15 @@ export function makeChecks(env) {
     },
     {
       id: "B-237",
-      asks: "hovering a craft note orb previews the note RENDERED, as its billboard draws it (237: 'hovering craft nodes should preview their regular cell billboards'); planted __domvecPlantEgoPreviewRaw it is raw markdown in a monospace box",
+      asks: "hovering a craft note orb previews the note RENDERED, as its billboard draws it (237: 'hovering craft nodes should preview their regular cell billboards'), in the one preview every node has since 255 and 326; planted (__domvecPlantEgoBoard, __domvecPlantEgoPreviewRaw) it is our old board, raw markdown in a monospace box",
       async run() {
         const got = await evaluate(`(async () => {
           const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
           const c = v.craft, el = v.graph.renderer().domElement, r = el.getBoundingClientRect(), cam = v.graph.camera();
           const out = {};
           for (const plant of [false, true]) {
-            window.__domvecPlantEgoPreviewRaw = plant; v.clearEgoBoard();
+            window.__domvecPlantEgoPreviewRaw = window.__domvecPlantEgoBoard = plant; v.clearEgoBoard();
+            document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
             let hit = null;
             for (const s of (c && c.body ? c.body.children : [])) {
               const o = s.__orbOf; if (!o || o.kind !== "note") continue;
@@ -25346,16 +25406,17 @@ export function makeChecks(env) {
             }
             const k = plant ? "planted" : "clean";
             if (!hit) { out[k] = { error: "no note orb on screen" }; continue; }
-            v.egoHover(hit.x, hit.y); await new Promise((res) => setTimeout(res, 1200));
-            const b = document.querySelector(".domvec-ego-billboard");
+            v.egoHover(hit.x, hit.y);
+            let b = null;
+            for (let i = 0; i < 60 && !b?.textContent.trim(); i++) { await new Promise((res) => setTimeout(res, 50)); b = document.querySelector(".domvec-ego-billboard") || i > 20 && [...document.querySelectorAll(".hover-popover")].find((p) => p.offsetWidth > 0) || null; }
             const raw = (b && b.textContent || "").includes(String.fromCharCode(96, 96, 96));
-            out[k] = { note: hit.o.path, board: !!b, rendered: !!(b && b.querySelector(".markdown-rendered")), raw_fences: raw };
-            v.clearEgoBoard();
+            out[k] = { note: hit.o.path, board: !!b, rendered: !!(b && b.querySelector(".markdown-rendered, .cm-content")), raw_fences: raw, own_board: !!(b && b.matches(".domvec-ego-billboard")) };
+            v.clearEgoBoard(); document.querySelectorAll(".hover-popover").forEach((p) => p.remove());
           }
-          window.__domvecPlantEgoPreviewRaw = false;
+          window.__domvecPlantEgoPreviewRaw = window.__domvecPlantEgoBoard = false;
           return out;
         })()`, { timeout: 30000 });
-        const ok = got && got.clean && got.clean.board && got.clean.rendered && got.planted && got.planted.board && !got.planted.rendered;
+        const ok = got && got.clean && got.clean.board && got.clean.rendered && !got.clean.own_board && !got.clean.raw_fences && got.planted && got.planted.own_board && !got.planted.rendered;
         return { pass: !!ok, evidence: got };
       },
     },
@@ -27470,7 +27531,8 @@ export function makeChecks(env) {
           try {
             for (const n of [a, b]) {
               gv.hoverBbPending = false;
-              await gv.hoverPanel(n);
+              gv.hoverStats.lastHz = null; await gv.hoverPanel(n);
+              for (let i = 0; i < 40 && gv.hoverStats.lastHz == null; i++) await sleep(50);   // the first sound waits for the sound card to wake
               roots.push(gv.hoverStats.lastHz);
               await sleep(300);
             }

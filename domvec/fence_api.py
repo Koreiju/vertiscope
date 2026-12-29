@@ -13,6 +13,7 @@ patricia trie is reached by address (`resolve`, `chunk`, `Browser.chunks`),
 never held here.
 """
 import __main__
+from domvec.address import page_order
 
 BASE = ""
 
@@ -321,7 +322,7 @@ class _Notebook:
     def __init__(self, title):
         self._title = str(title)
         got = self._ask()
-        self._note, self._names = got["note"], got["names"]
+        self._note, self._names, self._calls = got["note"], got["names"], got.get("calls") or {}   # its functions, each with what it takes
 
     _seen = {}   # title: when, and the names it had: a cell being written looks at each word, and asks once
 
@@ -398,9 +399,10 @@ class _Ego(_Scope):
     def pages(self, contains=""):
         """Paths of your notes.
 
-        Every note in the vault, or those whose path contains a string. `soup(path)` reads one. The saved texts of
-        web pages (domvec/chunks) belong to the world and are left out."""
-        return [p for p in __main__.Vault.glob("*.md") if str(contains).lower() in p.lower()
+        Every note in the vault, or those whose path contains a string, else all of its words. `soup(path)` reads one. The
+        saved texts of web pages (domvec/chunks) belong to the world and are left out."""
+        said, words = str(contains).lower(), _gym_re.findall(r"\w{3,}", str(contains).lower())
+        return [p for p in __main__.Vault.glob("*.md") if (said in p.lower() or words and all(w in p.lower() for w in words))
                 and not p.startswith("domvec/chunks/") and "/." not in "/" + p]
 
     def note(self, path, title, **fields):
@@ -412,7 +414,7 @@ class _Ego(_Scope):
         import hashlib
         a_model = lambda v: hasattr(v, "said") and hasattr(v, "card")
         code = lambda k, v: "%s = %s%s" % (k, v.said, "\nexample = %s%s\nexample" % (k, v.example) if v.example and v.role else "") if a_model(v) else (
-            "%s = %s" % (k, repr(_json.loads(_json.dumps(v, default=_url)))))
+            "%s = %s" % (k, repr(_json.loads(_json.dumps(v, default=_kept)))))
         path = str(path).lstrip("/")
         path += "" if path.endswith(".md") else ".md"
         shown = ["## %s\n\n%s" % (k.replace("_", " ").capitalize(), md) for k, md in ((k, v._repr_markdown_() if a_model(v) else _as_md(v)) for k, v in fields.items()) if md]
@@ -1008,6 +1010,17 @@ def _href(base, u):
     return _up.parse_qs(_up.urlparse(u).query).get("uddg", [u])[0]
 
 
+def _kept(x):
+    """What a saved note's cell keeps of an element: a table as its rows, a row under its columns' names, a piece of text as
+    its words, anything else as its address."""
+    if isinstance(x, Tag) and x.name == "table":
+        return list(x.rows)
+    if isinstance(x, Tag) and x.name == "tr":
+        cells, names = [" ".join(c.text.split()) for c in x._cells()], (x.find_parent("table") or x).columns
+        return dict(zip(names, cells)) if any(names) and len(names) >= len(cells) else cells
+    return x.text if isinstance(x, Tag) and x.name in ("p", "pre", "blockquote", "section", *_HEADS) else _url(x)
+
+
 def _url(x):
     """The address a call was given: a page, an element (where its link leads; a searched passage, its page),
     a note's path, or the text of an address."""
@@ -1094,7 +1107,7 @@ def _plain(t):
     """A trie line as a reader sees it: link and image syntax, heading marks, button parens gone."""
     t = _IMG.sub(lambda m: m.group(1), str(t or ""))
     t = _LINK.sub(_words, t)
-    t = _gym_re.sub(r"^#{1,6}\s+|^\[[ xX]?\]\s*", "", t.strip())
+    t = _gym_re.sub(r"^(?:- )?(?:#{1,6}\s+|\[[ xX]?\]\s*)?", "", t.strip())
     m = _gym_re.match(r"^\(\s*(.*?)\s*\)$", t)
     t = m.group(1) if m else t
     # a path, url or srcset line is markup a page leaked, not text a reader reads (283)
@@ -1214,6 +1227,18 @@ def _number(x):
     return int(n) if n == int(n) else n
 
 
+def _against(a, b):
+    """-1, 0 or 1 as a is under, at or over b: by number, two cells of words by their words. A cell with no number is under one
+    that has it (an empty cell stopped max()), and nowhere beside a plain number."""
+    says = [x if isinstance(x, (int, float)) else x.text if isinstance(x, Tag) else str(x) for x in (a, b)]
+    m, n = [x if isinstance(x, (int, float)) else _number(x) if _gym_re.search(r"\d", x) else None for x in says]
+    if m is None and n is None:
+        m, n = says[0].lower(), says[1].lower()
+    elif m is None or n is None:
+        return (m is not None) - (n is not None) if not any(isinstance(x, (int, float)) for x in says) else None
+    return (m > n) - (m < n)
+
+
 class Tag:
     """One element of a captured page. Read it like BeautifulSoup (name, text, ["href"],
     find, find_all, parent, children); act on it with click() and fill(value). Where a call wants
@@ -1302,6 +1327,16 @@ class Tag:
         trs, at = self._head()
         return [] if at is None else [" ".join(c.text.split()) for c in trs[at]._cells()]
 
+    @property
+    def _row_names(self):
+        """The names of its rows, where its columns have none.
+
+        The first words of each: a box of names and values, a list of scores. table["Publisher"] gives that row's value."""
+        if "_named" not in self.__dict__:   # read once, as `_head`
+            cells = [r._cells() for r in self.rows] if not any(self.columns) else []
+            self._named = list(dict.fromkeys(w for w in (" ".join(c[0].text.split()) for c in cells if len(c) > 1) if 0 < len(w) <= 60))
+        return self._named
+
     def _column(self, name):
         have, want = [_bare(c) for c in self.columns], _bare(name)
         if want in have:
@@ -1331,11 +1366,13 @@ class Tag:
 
     __int__ = lambda self: int(_number(self))
     __float__ = lambda self: float(_number(self))
-    __lt__ = lambda self, x: _number(self) < _number(x)
-    __gt__ = lambda self, x: _number(self) > _number(x)
-    __le__ = lambda self, x: _number(self) <= _number(x)
-    __ge__ = lambda self, x: _number(self) >= _number(x)
-    __add__ = __radd__ = lambda self, x: _number(self) + _number(x)
+    __lt__ = lambda self, x: _against(self, x) == -1
+    __gt__ = lambda self, x: _against(self, x) == 1
+    __le__ = lambda self, x: _against(self, x) in (-1, 0)
+    __ge__ = lambda self, x: _against(self, x) in (0, 1)
+    # beside words an element is its words ("One sentence: " + heading), else its number
+    __add__ = lambda self, x: self.text + x if isinstance(x, str) else _number(self) + _number(x)
+    __radd__ = lambda self, x: x + self.text if isinstance(x, str) else _number(x) + _number(self)
 
     def get(self, k, default=None):
         """One attribute.
@@ -1368,6 +1405,9 @@ class Tag:
 
     def __hash__(self):
         return hash(self.get("href") or self.address)
+
+    def __bool__(self):  # an empty cell of a table counts as nothing: [r for r in rows if r["Accepted"]]
+        return self.name not in ("td", "th") or bool(self.text.strip())
 
     @property
     def md(self):
@@ -1408,7 +1448,7 @@ class Tag:
     @property
     def children(self):
         """Elements directly inside it."""
-        return list(self._in) if self._up else [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])] + self.page._links.get(self.xpath, [])
+        return list(self._in) if self._up is not None else [self.page._tags[x] for x in self.page._kids.get(self.xpath, [])] + self.page._links.get(self.xpath, [])
 
     @property
     def _every(self):
@@ -1420,9 +1460,9 @@ class Tag:
     def parent(self):
         """The element around it."""
         up, p = self.xpath.rsplit("/", 1)[0], self.page
-        if p._part is not None and not self._up and not (up + "/").startswith(p._part + "/"):
+        if p._part is not None and self._up is None and not (up + "/").startswith(p._part + "/"):
             p._rest = p = p._rest or Page(p.url)  # out of a searched passage: the rest of its page
-        return self._up or p._tags.get(up)
+        return self._up if self._up is not None else p._tags.get(up)
 
     def find_all(self, name=None, string=None, limit=None, **attrs):
         """All elements that match.
@@ -1434,6 +1474,9 @@ class Tag:
             if not got:
                 _missed[:] = [(self, attrs.get("css") or attrs.get("xpath") or name, None, {})]
             return got[:limit]
+        if self is self.page and name == "p":   # a menu's small print is not a paragraph of the page; the menu itself has it
+            text = [t for t in self.descendants if "/nav" not in t.xpath]
+            return self._pick(text, name, string, limit, attrs) or self._pick(self.descendants, name, string, limit, attrs)
         return self._pick(self.descendants, name, string, limit, attrs)
 
     def _pick(self, tags, name, string, limit, attrs):
@@ -1443,6 +1486,7 @@ class Tag:
             string, attrs = None, {**string, **attrs}
         attrs = {**(attrs.pop("attrs", None) or {}), **attrs}
         old = attrs.pop("text", None)  # bs4's older word for string
+        tags = self.children if attrs.pop("recursive", None) is False else tags
         string = old if string is None else string
         out = []
         for t in tags:
@@ -1467,7 +1511,7 @@ class Tag:
 
     # The rarer BeautifulSoup calls: they work, and a panel does not list them.
     def _beside(self, name=None, string=None, limit=None, **attrs):
-        return self._pick(self._later(self.parent.children if self.parent else []), name, string, limit, attrs)
+        return self._pick(self._later(self.parent.children if self.parent is not None else []), name, string, limit, attrs)
 
     def _around(self, name=None):
         up = self.parent
@@ -1507,6 +1551,8 @@ class Tag:
                     return got
             elif self.name == "table" and _ways().at(self.columns, name, True) is not None:
                 return self[name]
+            elif self.name == "table" and (row := _ways().at(self._row_names, name, True)) is not None:   # 328: table.publisher
+                return self[self._row_names[row]]
             elif self.name == "tr":
                 table = self.find_parent("table")
                 if table is not None and _ways().at(table.columns, name, True) is not None:
@@ -1584,7 +1630,7 @@ class Tag:
         """Press this element.
 
         Press this element (or the first control inside it) on the live page."""
-        if self._up and not any(l.get("control") for l in self.lines):
+        if self._up is not None and not any(l.get("control") for l in self.lines):
             return (self.page.browser or Browser).go(self["href"])  # a later link in a line of text: the trie holds the line's address only
         return _domvec_live({"act": {"address": self._control(), "value": None}}, browser=self.page.browser)
 
@@ -1598,7 +1644,7 @@ class Tag:
         return _domvec_live({"act": {"address": self._control(), "value": str(value)}}, browser=self.page.browser)
 
     def _extent(self):
-        if not self.page._src or self._up:
+        if not self.page._src or self._up is not None:
             return None
         return (0, len(self.page._src) - 1) if self.page is self else _extent(self.page._src, self.page._at, self.xpath)
 
@@ -1614,19 +1660,29 @@ class _Section(Tag):
         from domvec.markdown import _FURNITURE
         Tag.__init__(self, head.page, head.xpath, "section", [])
         size, seen, self._parts, self._under = int(head.name[1]), set(), [], head
-        ends = lambda t: _gym_re.fullmatch("h[1-6]", t.name) and int(t.name[1]) <= size
-        for t in head._later(head.page.descendants):
+        said = _gym_re.compile(r"(?:^|\s)#{1,%d} \S" % size)   # "Full-text links: ## Access Paper:", a heading in a line of its box
+        ends = lambda t: _gym_re.fullmatch("h[1-6]", t.name) and int(t.name[1]) <= size or t.name not in ("pre", "code") and any(said.search(str(l.get("text"))) for l in t.lines)
+        around = []
+        while (up := around[-1].parent if around else head.parent) is not None and up is not head.page and (not around or around[-1].name not in ("main", "article")):
+            around.append(up)
+        nth, stop = (lambda t: min((head.page._nth.get(l.get("key"), 0) for x in [t, *t.descendants] for l in x.lines), default=0)), float("inf")
+        own = set(map(id, head.descendants))
+        for t in head._later((around[-1] if around else head.page).descendants):
+            if id(t) in own:
+                continue
             if ends(t):
+                stop = nth(t)
                 break
-            if id(t) in seen or t.parent is head:
+            if id(t) in seen:
                 continue
             below = list(t.descendants)
             if any(map(ends, below)):
                 continue  # it goes on past the section: its parts come next, one by one
             seen.update(map(id, below))
-            if not self._parts and _bare(head.text) in _bare(t.text) and all(_FURNITURE.match(str(l["text"])) for x in [t, *below] for l in x.lines):
+            if not self._parts and _bare(head.text) in _bare(t.text) and len(_bare(t.text)) < len(_bare(head.text)) + 25 and all(_FURNITURE.match(str(l["text"])) for x in [t, *below] for l in x.lines):
                 continue  # hung on the heading, not under it: "[Edit section: History]" (137, 3)
             self._parts.append(t)
+        self._lines = [l for a in around for l in a.lines if nth(head) < head.page._nth.get(l.get("key"), 0) < stop]
 
     children = property(lambda self: self._parts)
     _later = lambda self, tags: self._under._later(tags)  # what comes next in a section is its first element
@@ -1635,15 +1691,12 @@ class _Section(Tag):
         return None
 
 
-def _order(xpath):
-    # shortcut: xpath indices count per tag name, so siblings of different tags sort by name, not document order.
-    # `_siblings` puts them right from the lines' order in a chunk; two chunks that split one parent may still swap.
-    return [(s.split("[")[0], int(s.split("[")[1][:-1]) if "[" in s else 1) for s in xpath.strip("/").split("/")]
-
-
-def _top_down(chunks):
-    """{cid: [xpath, ...]} -> its cids from the top of the page down. By id, a search's first result came anywhere (312 b)."""
-    return sorted(chunks, key=lambda c: (min(map(_order, chunks[c]), default=[]), c))
+def _top_down(chunks, lines=None):
+    """{cid: [xpath, ...]}, and their lines where they are at hand -> its cids from the top of the page down. By id, a
+    search's first result came anywhere (312 b)."""
+    at = {c: [str(l.get("key") or "").split("|")[1] for l in (lines or {}).get(c) or () if "|/" in str(l.get("key"))] or xs for c, xs in chunks.items()}
+    place = page_order(at.values())
+    return sorted(at, key=lambda c: min((place.get("/" + x.strip("/"), 0) for x in at[c]), default=0))
 
 
 #: A cell's address: its row, its table, its name.
@@ -1681,16 +1734,6 @@ def _cells(text, names):
     return row
 
 
-def _siblings(kids, first):
-    """Children in page order: by index within a tag name, by where their first line came between names."""
-    last, at = {}, {}
-    kids = sorted(kids, key=_order)
-    for x in kids:
-        n = _STEP.sub("", x.rsplit("/", 1)[-1])
-        at[x] = last[n] = max(last.get(n, 0), first[x])
-    return sorted(kids, key=at.get)
-
-
 def _row_heads(cells):
     """The rows whose first cell is the row's own heading, from {row: (first cell's tag, its line, the cells)}. The page says
     so itself where the cell holds text (rowheader, columnheader); a cell that is a link is read from the rest of its table."""
@@ -1723,7 +1766,7 @@ class Page(Tag):
             return self._note_rows(sorted(rows, key=lambda r: start(r["key"].split("|")[1])))
         got = _domvec_get("/page_map?lines=1&url=" + _up.quote(self.url, safe=""), missing={}) or {}
         had = got.get("lines") or {}
-        return [dict(l, cid=cid) for cid in _top_down(got.get("chunks") or {})
+        return [dict(l, cid=cid) for cid in _top_down(got.get("chunks") or {}, had)
                 for l in had.get(cid) or (_domvec_get("/chunk/" + _up.quote(cid, safe="")) or {}).get("lines") or []]
 
     def _note_rows(self, rows):
@@ -1747,8 +1790,10 @@ class Page(Tag):
         self.url = url = _url(url)
         self._src, self._at = [], {}
         self._own, self._kids, self._tags, self._links, self._nth = {}, {}, {}, {}, {}
-        first, n = {}, 0  # xpath -> when its first line (or one inside it) came
+        pieces, n = {}, 0  # chunk -> the elements its lines belong to, in line order
         lines, cells, heads = self._read() if lines is None else lines, {}, {}
+        # two pieces of one page may hold the same line (a page read again, or under a second address that leads to it): it is said once
+        lines = list({(str(l.get("key") or "").partition("|")[2] or i, l.get("text")): l for i, l in reversed(list(enumerate(lines)))}.values())[::-1]
         for l in lines:
             m = _ROW.match(str(l.get("key") or "").partition("|")[2])
             if m and str(l.get("text") or "").startswith("| "):
@@ -1767,16 +1812,16 @@ class Page(Tag):
                 self._own.setdefault(x, []).append(l)
                 n += 1
                 self._nth.setdefault(l.get("key"), n)
-                while x and first.setdefault(x, n) == n:
-                    x = x.rsplit("/", 1)[0]
+                pieces.setdefault("" if self._src else l.get("cid"), []).append(x)  # a note's lines come in its file's order
         for x in self._own:
             while x and x not in self._tags:
                 self._tags[x] = None
                 up = x.rsplit("/", 1)[0]
                 self._kids.setdefault(up, []).append(x)
                 x = up
-        for k in self._kids:
-            self._kids[k] = _siblings(self._kids[k], first)
+        place = page_order(pieces.values())
+        for kids in self._kids.values():
+            kids.sort(key=place.get)
         tops = self._kids.get("", [])  # a note with words above its first heading has several, and "" holds them all
         root = "/html" if "/html" in tops or not tops else tops[0] if len(tops) == 1 else ""
         self._tags[root] = None

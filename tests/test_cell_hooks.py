@@ -154,7 +154,7 @@ def test_a_bare_name_says_what_can_be_used_in_few_words(world):
     table, page = names(world, "scholar")["table"], names(world, "trie")["page"]
     head = table._repr_markdown_().split("\n")[0]  # its own first row says it
     assert all(c in head for c in ("Publication", "h5-index", "h5-median"))
-    assert page._repr_markdown_().startswith("*headings: ") and "*fields: Search Wikipedia" in page._repr_markdown_()
+    assert page._repr_markdown_().startswith("*headings (1 h1, ") and "*fields: Search Wikipedia" in page._repr_markdown_()
     assert not page.find("p")._repr_markdown_().startswith("*headings")  # a part of a page is shown as itself
 
 
@@ -198,11 +198,11 @@ def test_the_last_test_is_run_once(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(fc, "run", lambda *a, **k: ran.append(a) or (_ for _ in ()).throw(RuntimeError("ran")))
     with pytest.raises(RuntimeError):  # planted: with no result there it runs
-        fc.final("parts", "jev", range(sc.THIRD, len(sc.TASKS)))
+        fc.final("parts", "jev", range(sc.THIRD, sc.FOURTH))
     (tmp_path / "fused_cells").mkdir()
     (tmp_path / "fused_cells" / "final.json").write_text("{}")
     with pytest.raises(SystemExit):
-        fc.final("parts", "jev", range(sc.THIRD, len(sc.TASKS)))
+        fc.final("parts", "jev", range(sc.THIRD, sc.FOURTH))
     assert len(ran) == 1
 
 
@@ -223,11 +223,11 @@ def test_a_comments_own_words_are_shown_where_they_stand(world):
     page, table, site = names(world, "zones")["page"], names(world, "medical")["table"], names(world, "s_radix")["site"]
     assert h.said_line("open the Release History", page) == '# "Release History": in a'
     assert h.said_line("open the Release History", page, as_code=True) == '# page.open("Release History")'
-    assert h.said_line("the heading Release History", page) == '# "Release History": in h3'  # the kind it asks for comes first
+    assert h.said_line("the heading Release History", page) .startswith('# "Release History": in h3; page.section("Release History") has ')  # the kind it asks for comes first
     assert h.said("journals whose specialty is Oncology", table)["specialty"] == [("column", "Specialty")]
     assert h.said_line("search wikipedia for tries", site, "site", True).startswith('# site.fill("Search Wikipedia", ...)')
     assert h.said("type trie in the search box", site) == {} and h.said("open the page about Trie", site)  # what is to be typed is not a place
-    for comment in ("the second paragraph", "the text about zzyzx", "how many links are there?"):
+    for comment in ("the paragraphs", "the text about zzyzx", "how many links are there?"):
         assert h.said_line(comment, page) == ""
 
 
@@ -374,3 +374,104 @@ def test_a_key_of_rows_gone_through_in_a_list_is_picked():
         assert miss.said == "Name" and list(miss.options) == ['"Journal"', '"Website"'], line
     assert h.hook('[row["Journal"] for row in venues]\n', venues) is None
     assert h.hook('[row["Name"] for row in unknown]\n', venues) is None
+
+
+def test_an_ending_after_a_dot_stands_around_the_value(world):
+    rows, cities, word = [1, 2], {"Lima": 1}, "x"
+    names = {"rows": rows, "cities": cities, "word": word}
+    ends = lambda cell: {k: e[0] for k, e in ((h.offers(cell, names) or {}).get("endings") or {}).items()}
+    assert ends("rows.") == {"for": "for row in rows:\n    ", "each": "[row for row in rows]", "if": "if rows:\n    ", "len": "len(rows)", "print": "print(rows)"}
+    assert ends("cities.f") == {"for": "for city in cities:\n    "}
+    assert set(ends("n = rows.")) == {"each", "len", "print"}      # a line that has begun cannot turn into a loop
+    assert set(ends("word.")) == {"if", "len", "print"}
+    assert ends("gone.") == {} and ends("# rows.") == {}
+    got = h.offers("rows.pr", names)
+    assert (got["over"], got["many"], "print" in got["options"]) == (5, False, False)      # beside the list the model chooses from, not in it
+    assert h.offers("rows.", names)["many"] and not h.offers("table.publication.", world.opened("scholar")[2])["many"]      # .nature / .science come before them
+
+
+def test_a_box_of_names_and_values_says_its_names(world):
+    names = world.opened("scibox")[2]
+    table = names["table"]
+    assert not any(table.columns) and '["Publisher"]' in h.outline(table) and "none" not in h.outline(table)      # it said "columns: none"
+    assert table.publisher == table["Publisher"] and "Advancement" in table.publisher.text
+    for cell, name in (("table.publi", "publisher"), ('table["Publi', "Publisher")):      # what is offered is there
+        assert name in h.offers(cell, names)["options"]
+    for name in table._row_names:
+        assert table[name] is not None
+    named = world.opened("scholar")[2]["table"]
+    assert named._row_names == [] and "columns: Publication" in h.outline(named)      # a table with column names is as it was
+
+
+def test_a_name_made_in_a_function_is_not_the_note_s(world):
+    names = world.opened("trie")[2]
+    assert h.value("page", "page.title\n", names) is names["page"]
+    assert h.value("page", "def first(link):\n    page = soup(link)\n    page", names) is None      # it was read as the page open above
+    assert h.hook('def first(link):\n    page = soup(link)\n    page.find_all("h6")\n', names) is None
+
+
+def test_what_a_list_goes_through_may_stand_on_a_later_line():
+    names = {"places": [{"Journal": "Nature", "Page": "x"}], "other": [{"Name": 1}]}
+    miss = h.hook('index = [\n    {"Journal": p["Publication"]}\n    for p in places\n]\n', names)
+    assert miss.said == "Publication" and list(miss.options) == ['"Journal"', '"Page"']
+    assert h.hook('x = p["Publication"]\nfor p in places:\n    p\n', names) is None      # another line's loop, not these brackets'
+
+
+@pytest.mark.parametrize("said, switches", [
+    ("search the web for moths", "world=False, ego=False"), ("search only my own notes for moths", "world=False, web=False"),
+    ("look in the pages already read for moths", "web=False, ego=False"), ("search my notes and the saved pages for moths", "web=False"),
+    ("search for moths, not on the internet", "web=False"), ("search everywhere for moths", ""), ("find moths on this web page", ""), ("read the first page", ""),
+    ("search the web, my notes and the pages already read", "")])
+def test_the_places_a_comment_names_are_the_call_s_switches(said, switches):
+    assert h.places(said) == switches
+
+
+def test_another_notebook_s_name_is_reached_however_it_is_asked(world):
+    names = dict(world.opened("trie")[2])
+    miss = h.hook('nb = ego.open("Journals and Publications")\nnb.section("Index")\n', names)
+    assert list(miss.options) == ["index"]
+    assert "index" in h.hook('nb = ego.open("Journals and Publications")\nnb.papers\n', names).options
+    assert h.hook('nb = ego.open("Journals and Publications")\nnb.index\n', names) is None
+
+
+def test_an_element_beside_words_is_its_words(world):
+    head = world.opened("trie")[2]["page"].find("h2")
+    assert "One: " + head == "One: " + head.text and head + "!" == head.text + "!"
+    assert sum(world.opened("scholar")[2]["table"].rows[0].find_all("td")[2:]) == 490 + 784      # and a number beside numbers
+
+
+def test_a_heading_the_comment_names_says_what_stands_under_it(world):
+    """328: told only "in h2", the small model asked find_all("h2") for the subheadings, and find_all("p") where there is none."""
+    page = world.opened("lancet")[2]["page"]
+    line = h.said_line("every subheading under the scientific controversies heading", page)
+    assert 'in h2; page.section("Scientific controversies") has 7 h3, 13 p' in line
+    assert page.section("Scientific controversies").find_all("h2") == []   # planted: what it wrote
+    arxiv = world.opened("arxiv")[2]["page"]
+    assert h.under(arxiv, "Submission history") == "words of its own, 1 a" and "Stratis" in arxiv.section("Submission history").text
+
+
+def test_a_number_said_as_a_word_is_found_as_the_page_has_it(world):
+    table = world.opened("botany")[2]["table"]
+    assert h.said_line("the rows published four issues per year", table, "table") == '# "4 issues per year": in column "Publication Frequency"'
+    assert "seventy" not in h.said_line("the rows published seventy issues per year", table, "table")
+
+
+def test_an_outline_says_the_pages_own_links_before_its_menus(world):
+    page = world.opened("trie")[2]["page"]
+    links = next(l for l in h.outline(page).split("\n") if l.startswith("links"))
+    assert "Tree (abstract data type)" in links and "Arabic" not in links   # planted: the first four were other languages' names for the page
+
+
+def test_a_box_of_names_and_values_is_told_by_its_rows(world):
+    """328: "tables: 9; columns: none" and "publisher: in th": asked for the publisher, the model counted rows and cells."""
+    page = world.opened("reports")[2]["page"]
+    assert "rows by name: Discipline, Language" in h.outline(page) and "[ 1 ]" not in h.outline(page)
+    line = h.said_line("Get the publisher and the license from the table", page)
+    assert 'page.find("table")["Publisher"]' in line and page.find("table")["Publisher"].text == "Nature Portfolio"
+    assert "according to" not in h.said_line("what PubMed did, according to the third paragraph", page)
+
+
+def test_the_third_paragraph_is_counted_for_the_writer(world):
+    page = world.opened("reports")[2]["page"]
+    assert '# the third paragraph: page.find_all("p")[2]' in h.said_line("what PubMed did in 2026, in the third paragraph", page)
+    assert "find_all" not in h.said_line("the third paragraph under Reviewing policy", page)   # counted from its heading, not from the top

@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 def held(store) -> Dict:
     """The pages of a store, each with its chunks' ids and texts, and the rows of what a person made."""
-    ask = lambda q: store.conn.execute(q).get_all()
+    ask = store._rows
     pages: Dict[str, Dict[str, str]] = {r[0]: {} for r in ask("MATCH (p:Page) RETURN p.url")}
     for url, cid, md in ask("MATCH (p:Page)-[:HasChunk]->(c:Chunk) RETURN p.url, c.cid, c.md"):
         pages[url][cid] = str(md or "")

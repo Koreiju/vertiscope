@@ -74,6 +74,7 @@ def test_the_cheaper_path_as_measured(tmp_path):
     `PLANT_ALWAYS_COPY`, both by COPY.
     """
     store = GraphStore(tmp_path / "c.kuzu")
+    assert not store._bulk_cheaper("Contains", 12) and store._bulk_cheaper("Contains", 60)   # a start's first small page forces no checkpoint (2026-12-28)
     store._rel_cost["copy_ms"] = 5000.0
     assert not store._bulk_cheaper("Contains", 240)
     assert store._bulk_cheaper("Contains", 1000)

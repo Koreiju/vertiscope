@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
 from ..address import ContentAddress
+from ..graphstore import in_page_order
 from ..markdown import (_RENDER_FORM, _looks_like_url,
                         MarkdownChunk, read_jsonl)
 from .model import (
@@ -159,7 +160,7 @@ class Repl:
         if not stored:
             return False
         chunks = []
-        for row in sorted(stored, key=lambda c: (c.xpath, c.part)):
+        for row in in_page_order(stored):
             addresses = self.store.addresses_of(row.cid)
             texts = row.md.split("\n")
             if len(addresses) != len(texts):

@@ -64,6 +64,29 @@ def test_a_miss_is_put_right_midway_and_left_alone_when_nothing_fits(world):
     assert len(asked) == 1 and done["cell"].count("h5") >= 2
 
 
+def test_a_declined_choice_is_not_asked_again(world):
+    last, asked, _ = go(world, "scibox", "# who edits it?", ['table.find("td", string="Editor-in-Chief").text'], [None] * 6, where="misses")
+    assert len(asked) == 1 and "Editor-in-Chief" in last["written"]      # it was asked six times (2026-12-28)
+
+
+def test_a_name_is_looked_at_once_however_long_the_line_grows(world, monkeypatch):
+    asked = []
+    monkeypatch.setattr(w.hooks, "_library", lambda cell, *a: asked.append(cell) or {})
+    says = "somebody" + ".parent" * 60 + ".text"
+    last, _, _ = go(world, "textiles", "# the email address", [says], [], where="misses")
+    assert last["written"].endswith(says) and len(asked) <= 2 * 62          # at every letter each earlier name: 1,900 and more (2026-12-28)
+    asked.clear()
+    monkeypatch.setattr(w.hooks, "open_at", lambda cell: 0)                 # planted: as it was
+    go(world, "textiles", "# the email address", [says], [], where="misses")
+    assert len(asked) > 1000
+
+
+def test_a_miss_is_still_seen_when_its_name_ends_later(world):
+    for says in ("def f(limit=1):\n    return limit\nf(limi=3)", 'page.section("No such heading").text', "page.no_such_name.text"):
+        _, asked, _ = go(world, "radix", "# x", [says], [], where="misses")
+        assert asked, says
+
+
 def test_after_a_dot_only_when_asked_for(world):
     for where, n in (("everywhere", 1), ("arguments", 0)):
         _, asked, _ = go(world, "scholar", "# how many rows", ["len(table.columns", ")\n"] if n else ["len(table.columns)\n"], ["rows"], where=where)
@@ -99,6 +122,57 @@ def test_a_stopped_cell_says_what_is_there(world):
     assert w.stopped(names, cell, "line 1: x = 1\nKeyError: 'x'") is None                                 # another line's miss is not this one's
     assert w.stopped(names, cell, "") == got                                                              # it showed nothing: the same pick
     assert w.stopped(names, 'seen = [row["Country"] for row in table.rows]', "") is None                  # everything it asked for is there
+
+
+def test_a_name_no_cell_made_is_offered_what_can_do_the_same(world):
+    page, seats = world.opened("radix")[2]["page"], [3, 4]
+    error = "line 1: wiki.find(...)\n\nNameError: name 'wiki' is not defined"
+    got = w.stopped({"seats": seats, "page": page}, 'wiki.find("h2").text', error)
+    assert (got["said"], list(got["options"])) == ("wiki", ["page"]) and "adix tree" in got["options"]["page"]    # seats has no find
+    assert w.stopped({"seats": seats}, 'wiki.find("h2").text', error) is None
+    assert w.stopped({"page": page, "_domvec_boot": {"page": id(page)}}, 'wiki.find("h2").text', error) is None  # the kernel's own, not the note's
+    # another cell makes it: play that one, not another name
+    assert w.stopped({"page": page}, 'wiki.find("h2").text', "line 1: x\nwiki is made by the cell above on line 3\nopen: %tb\n" + error.split("\n")[-1]) is None
+
+
+def test_a_stopped_line_is_mended_by_what_the_run_made(world):
+    page = world.opened("radix")[2]["page"]
+    cell, error = "links = grab()\nlinks.text", "line 2: links.text\n\nAttributeError: 'list' object has no attribute 'text'"
+    links = page.find_all("a")[:3]
+    assert w.snapped({"page": page}, cell) == [cell, []]                     # before the run nobody knows what grab gives
+    assert w.stopped({"page": page, "links": list(links)}, cell, error) == {
+        "line": 2, "said": "links.text", "options": {"[x.text for x in links]": "a list has no text; each of them does"}}
+    assert w.stopped({"page": page, "links": list(links)}, cell, error.replace("line 2", "line 1")) is None        # not the line it stopped at
+    rows = world.opened("scholar")[2]["table"].rows
+    with pytest.raises(AttributeError) as e:                                                                       # a table's rows say it in their own words
+        rows.text
+    assert list(w.stopped({"rows": rows}, "rows.text", "line 1: rows.text\n\nAttributeError: %s" % e.value)["options"]) == ["[x.text for x in rows]"]
+
+
+def test_values_stand_beside_the_lines_that_made_them(world):
+    assert w.hooks.short(world.opened("scholar")[2]["table"].rows[0]) == '"1., Nature, 490, 784"'      # a row without its bars
+    page = world.opened("radix")[2]["page"]
+    names = {"page": page, "n": 5, "rows": [{"Country": "Peru", "Seats": 3}] * 12, "none": page.find("h2", "no such words"), "a": 1.5, "b": "two  words", "links": list(page.find_all("a")[:2])}
+    cell = "# the rows\nn = 5\nrows = [\n  1]\nnone = page.find('x')\na, b = pair()\nlinks = page.find_all('a')\nlinks"
+    assert w.beside(names, cell) == {4: "12 rows: Country, Seats", 5: "nothing", 6: '1.5; "two words"'}      # n says itself; links is shown under the cell
+    assert w.beside(names, "rows = [\n") == {} and w.beside({}, "rows = [1]") == {}
+    md = "Words = kept\n\n```python\nrows = first()\n```\n\nmore\n\n```python\nrows = second()\nb = 'x'.join(rows)\n```\n"
+    assert w.valued(names, md) == md.replace("second()", "second()  # 12 rows: Country, Seats").replace("join(rows)", 'join(rows)  # "two words"')   # the first rows are gone
+
+
+def test_the_writer_reads_the_values_only_when_told_to(monkeypatch):
+    seen = []
+
+    class Side:
+        facts = staticmethod(lambda *a: "")
+        valued = staticmethod(lambda md: md + "VALUED")
+    import contextlib
+    from domvec import chat, chat_cuda, models
+    monkeypatch.setattr(w, "Kernel", lambda *a: Side), monkeypatch.setattr(models, "_jev_llm", lambda: None)
+    monkeypatch.setattr(chat_cuda, "typing", lambda by: contextlib.nullcontext(None))
+    monkeypatch.setattr(w, "write", lambda writer, jev, above, *a, **k: iter([seen.append("VALUED" in above)]))
+    list(w.in_note(None, "n", "above", "# x", values=True)), list(w.in_note(None, "n", "above", "# x", values=False))
+    assert seen == [True, False]
 
 
 def test_a_cell_that_worked_is_written_from(tmp_path):
@@ -155,11 +229,35 @@ def test_a_kernel_answers_as_this_process_does(world):
     there, here = w.Kernel(Pool(), "n.md"), w.Here(ns)
     assert there.look(cell, 0, "arguments") == here.look(cell, 0, "arguments") is not None
     assert there.facts("the h5-median") == here.facts("the h5-median")
+    from domvec import dataflow
+    note, asked = "```python\nrows = [1, 2]\nn = 7\n```\n", []
+    at = dataflow.place(note, 0)
+    pool = type("P", (), {"peek": lambda self, note, code, timeout, place=None: asked.append(place) or {"stdout": "{}"}})()
+    w.Kernel(pool, "n.md", dataflow.below(at)).beside("rows = [1, 2]")
+    assert "rows" not in at["seen"] and asked[0]["seen"]["rows"] == [at["key"], at["under"]]                       # what a cell made is seen from under it, not from its own place
     assert w.Kernel(type("None_", (), {"peek": lambda *a: None})(), "n.md").snapped("soup = soup(x)")[0] == "page = soup(x)\npage"  # no kernel yet: what the cell alone tells is still put right
 
 
 def test_jev_sees_the_comment_and_the_cell_not_the_notebook():
     assert w.seen("```python\nold()\n```\nold output\n\n```python\n# the wish\nx = 1\n") == "# the wish\nx = 1\n"
+
+
+def test_jev_is_silent_when_unsure_and_may_decline_a_word_that_is_not_there(monkeypatch):
+    from types import SimpleNamespace
+    from domvec import models
+    says = lambda choice, sure: monkeypatch.setattr(models, "run_jev", lambda *a, **k: SimpleNamespace(value={"answers": {"q": {"choice": choice, "confidence": sure}}}))
+    there, gone = {"said": "links", "what": "after a dot", "options": {"links": "", "find(": ""}}, {"said": "lnks", "what": "no such name", "options": {"links": ""}}
+    says("find(", 0.84)
+    assert w.pick(None, "```python\nx", there) is None and there["meant"] == "find("     # the writer's word stays, and what JEV meant is kept
+    monkeypatch.setattr(w, "SURE", 0.0)                                                # planted: as it was, 90 of 386 spoiled
+    assert w.pick(None, "```python\nx", there) == "find("
+    monkeypatch.undo()
+    says("find(", 0.86)
+    assert w.pick(None, "```python\nx", there) == "find("
+    says("links", 0.3)
+    assert w.pick(None, "```python\nx", gone) == "links"
+    says("none", 0.9)
+    assert w.pick(None, "```python\nx", gone) is None
 
 
 def test_the_writer_reads_the_note_with_its_outputs_cut_short_and_the_facts_last():
@@ -190,3 +288,16 @@ def test_a_name_another_notebook_has_not_is_picked_by_the_wish(monkeypatch):
     at = w.look({"ego": ego}, cell, 0, "arguments")
     assert w.look({"ego": ego}, cell.split(".papers")[0] + ".index", 0, "arguments") is None    # the wish itself says both words, and both are there
     assert at["said"] == "papers" and "index" in at["options"] and at["what"].startswith("no such")
+    from domvec import cell_snaps as s
+    took = lambda text, names: s.snap(text, names, None, (s.named,))[0]
+    assert took(cell, {"ego": ego}) == cell.replace(".papers", ".index")                # the comment names one of them: that one
+    assert took(cell.replace("its index", "its index and its entries"), {"ego": ego}).endswith(".papers\n")   # planted: it names two
+    joined = '# the names of the journals in venues, one string with commas\n", ".join(row["Name"] for row in venues)'
+    assert took(joined, {"venues": [{"Journal": "Nature", "Page": "https://nature.com"}]}) == joined.replace("Name", "Journal")
+
+
+def test_the_writer_is_told_of_the_notebook_and_the_places_its_comment_names(world):
+    names = dict(world.opened("trie")[2])
+    assert 'Journals and Publications is a notebook: ego.open("Journals and Publications") has index, short(name)' in w.facts(names, "the index of the notebook Journals and Publications")
+    assert "is a notebook" not in w.facts(names, "the headings of the page")
+    assert w.facts(names, "search the web for moths").endswith('to look there: search("...", world=False, ego=False)')

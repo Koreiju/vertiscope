@@ -54,6 +54,10 @@ def _value(cell, node, names):
     return h.value(_code(cell, node), cell[:a] if "\n" in cell[:a] else cell, names)
 
 
+def _comment(cell: str) -> str:
+    return " ".join(m.strip() for m in re.findall(r"(?m)^[ \t]*#(.*)$", cell))
+
+
 def _tag_said(call) -> str:
     """The tag a find() names, or ''."""
     first = call.args[0] if call.args else None
@@ -147,7 +151,8 @@ def imports(cell, names, mean) -> Optional[Edit]:
     given = set(names) | set(dir(builtins)) | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
     given |= {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     lost = next((n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in known and n.id not in given), None)
-    return (0, 0, known[lost] + "\n", "%s was not %s" % (lost, "loaded" if lost in _MODELS else "imported")) if lost else None
+    top = re.match(r"(?:[ \t]*#.*\n)*", cell).end()   # the comment stays the cell's first line
+    return (top, top, known[lost] + "\n", "%s was not %s" % (lost, "loaded" if lost in _MODELS else "imported")) if lost else None
 
 
 #: What a cell that gives one of the shown names away most likely made.
@@ -155,18 +160,73 @@ _INSTEAD = {"search": "found", "soup": "page", "web": "site", "world": "found", 
 
 
 def kept(cell, names, mean) -> Optional[Edit]:
-    """One of the shown names given to something else (soup = soup(link)): every later cell of the note would lose the tool."""
+    """One of the shown names given to something else (soup = soup(link)): every later cell of the note would lose the tool, and in
+    a function its own right side would."""
     tree = _tree(cell)
-    for st in tree.body:
+    for scope, st in [(s, st) for s in [tree] + [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)] for st in s.body]:
         said = getattr(st.targets[0], "id", None) if isinstance(st, ast.Assign) and len(st.targets) == 1 else None
-        if said in _INSTEAD:
+        if said in _INSTEAD and (scope is tree or any(getattr(n, "id", "") == said for n in ast.walk(st.value))):
             new, a = _INSTEAD[said], _span(cell, st)[0]
             own = {id(n) for n in ast.walk(st.value)}  # its right side still means the tool
-            at = [_span(cell, n) for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == said and id(n) not in own]
+            at = [_span(cell, n) for n in ast.walk(scope) if isinstance(n, ast.Name) and n.id == said and id(n) not in own]
             out = cell
             for x, z in sorted((p for p in at if p[0] >= a), reverse=True):
                 out = out[:x] + new + out[z:]
             return a, len(cell), out[a:], "%s stays the notebook's own name" % said
+    return None
+
+
+def called(cell, names, mean) -> Optional[Edit]:
+    """A function under another name than its comment gives it: "a function short(name)" is what other cells will call."""
+    said = re.search(r"\bfunction (?:called |named )?`?([A-Za-z_]\w*)\(", _comment(cell)) or re.search(r"\bfunction (?:called|named) `?([A-Za-z_]\w*)", _comment(cell))
+    made = [n for n in _tree(cell).body if isinstance(n, ast.FunctionDef)]
+    if not said or len(made) != 1 or said[1] == made[0].name or re.search(r"\b%s\b" % said[1], re.sub(r"#.*", "", cell)):
+        return None
+    a = _span(cell, made[0])[0]
+    return a, len(cell), re.sub(r"\b%s\b" % made[0].name, said[1], cell[a:]), "the comment calls it %s" % said[1]
+
+
+def switches(cell, names, mean) -> Optional[Edit]:
+    """A search in other places than its comment names: "search the web for ..." leaves the notes and the pages read out."""
+    want = h.places(_comment(cell))
+    calls = [n for n in ast.walk(_tree(cell)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "search" and n.args]
+    if not want or "search" not in names:
+        return None
+    if not calls:   # ego.pages("Nature") where the pages read are to be searched
+        for n in ast.walk(_tree(cell)):
+            if _is(n, "pages", "search", "web") and getattr(n.func.value, "id", "") in ("ego", "world") and len(n.args) == 1 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+                place = "web" if n.func.attr == "web" else n.func.value.id
+                if place + "=False" in want or n.func.attr == "pages" and re.search(r"(?i)\b(?:mention\w*|about|say|says|wrote)\b", _comment(cell)):
+                    return (*_span(cell, n), "search(%s, %s)" % (_code(cell, n.args[0]), want), "the comment names where to search")
+    if len(calls) != 1:
+        return None
+    n = calls[0]
+    others = [_code(cell, k) if k.arg is None else "%s=%s" % (k.arg, _code(cell, k.value)) for k in n.keywords if k.arg not in ("world", "web", "ego")]
+    if {k.arg for k in n.keywords if k.arg in ("world", "web", "ego") and getattr(k.value, "value", None) is False} == set(re.findall(r"(\w+)=", want)):
+        return None
+    return (*_span(cell, n), "search(%s)" % ", ".join([_code(cell, a) for a in n.args] + [want] + others), "the comment names where to search")
+
+
+def looks(cell, names, mean) -> Optional[Edit]:
+    """Asked to look in one place, and the cell writes an empty note or opens an address made up from memory instead."""
+    want, tree = h.places(_comment(cell)), _tree(cell)
+    if not want or "search" not in names or re.search(r"(?i)\b(?:save|keep|put|write (?!about)|store|make|create|add|new)\b", _comment(cell)) or re.search(r"\bsearch\(", re.sub(r"(?m)^\s*#.*", "", cell)):
+        return None
+    made = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+    for n in ast.walk(tree):
+        if _is(n, "note") and getattr(n.func.value, "id", "") == "ego" and "ego=False" not in want and all(ast.unparse(k.value) in ("[]", "{}") or isinstance(k.value, ast.Name) and k.value.id not in names and k.value.id not in made for k in n.keywords):
+            words = [a.value for a in n.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if words:
+                return (*_span(cell, n), "search(%s, %s)" % (h._quote(re.sub(r"^.*/|\.md$", "", words[-1])), want), "the comment asks to look in the notes, not to write one")
+    if "web=False" in want or not tree.body or not isinstance(tree.body[0], (ast.Expr, ast.Assign)) or not all(isinstance(st, ast.Expr) and h._reads_only(st.value) for st in tree.body[1:]):
+        return None
+    n = tree.body[0].value
+    if isinstance(n, ast.Call) and len(n.args) == 1 and str(getattr(n.args[0], "value", "")).startswith("http") and (getattr(n.func, "id", "") == "soup" or _is(n, "browser")):
+        url = n.args[0].value
+        known = {p.url for p in map(h._page, [v for v in names.values() if isinstance(v, (_f.Page, _f._NamedBrowser))]) if p is not None}
+        words = re.sub(r"[_\W]+", " ", _f._up.unquote(re.sub(r"[?#].*$|\.html?$", "", url).rstrip("/").rsplit("/", 1)[-1])).strip()
+        if words and url.count("/") > 2 and url not in known and url not in _comment(cell):
+            return _span(cell, tree.body[0])[0], len(cell), "search(%s, %s)" % (h._quote(words), want), "the comment asks to look there; this address was made up"
     return None
 
 
@@ -199,6 +259,9 @@ def address(cell, names, mean) -> Optional[Edit]:
         same = next((k for k, p in pages.items() if p is not None and bare(p.url) == bare(url)), None)
         browses = _is(n, "browser", "open", "go")
         if same and browses == isinstance(names[same], _f._NamedBrowser):
+            again = re.search(r"(?m)^%s *= *$" % re.escape(same), cell[:_span(cell, n)[0]])   # opened again under its own name: the line goes
+            if again and re.match(r" *\n", cell[_span(cell, n)[1]:]):
+                return again.start(), cell.index("\n", _span(cell, n)[1]) + 1, "", "that page is open as %s" % same
             return (*_span(cell, n), same, "that page is open as %s" % same)
         last = lambda u: re.sub(r"\W+", " ", re.sub(r"\([^)]*\)|\.html?$", "", _f._up.unquote(bare(u).rsplit("/", 1)[-1]))).replace("_", " ").strip()
         for k, p in pages.items():
@@ -237,6 +300,14 @@ def _clear(choice, mean: Optional[Callable]) -> Tuple[Optional[str], str]:
     return None, ""
 
 
+def _told(choice, cell: str) -> Tuple[Optional[str], str]:
+    """The one name or value among the options that the comment says in so many words, a journal for journals; two said are no answer."""
+    note = _f._bare(_comment(cell))
+    word = lambda c: re.sub(r"s$", "", _f._bare(choice.words.get(c, c)).replace("_", " "))
+    said = [c for c in choice.options if not c.endswith("(") and len(word(c)) > 2 and re.search(r"(?<!\w)%s(?:e?s)?(?!\w)" % re.escape(word(c)), note)]
+    return (said[0], "the comment says it") if len(said) == 1 else (None, "")
+
+
 def named(cell, names, mean) -> Optional[Edit]:
     """A call, a column, a heading, a control or an element that is not there, and one that clearly is meant."""
     after = 0
@@ -245,6 +316,7 @@ def named(cell, names, mean) -> Optional[Edit]:
         if got is None:
             return None
         pick, how = _clear(got, mean)
+        pick, how = (pick, how) if pick else _told(got, cell)
         if pick:
             return got.start, min(got.end, len(cell)), pick, "no %s %r here (%s)" % (got.what, got.said, how)
         after = got.end
@@ -252,8 +324,13 @@ def named(cell, names, mean) -> Optional[Edit]:
 
 
 def filters(cell, names, mean) -> Optional[Edit]:
-    """A column asked for as if it were an attribute of the row: find("tr", {"Year": "2013"})."""
+    """A column asked for as if it were an attribute of the row: find("tr", {"Year": "2013"}); and pandas' way, table[table["Year"] > 2015]."""
     for n in ast.walk(_tree(cell)):
+        if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Compare) and isinstance(n.slice.left, ast.Subscript) and _code(cell, n.slice.left.value) == _code(cell, n.value) and getattr(_value(cell, n.value, names), "name", "") == "table":
+            on, asked = _code(cell, n.value), _code(cell, n.slice)
+            return (*_span(cell, n), "[row for row in %s.rows if row%s]" % (on, asked[len(on):]), "a table's rows are gone through one by one")
+        if _is(n, "to_dict") and isinstance(n.func.value, ast.Name) and re.search(r"(?m)^%s = \[" % re.escape(n.func.value.id), cell):
+            return (*_span(cell, n), n.func.value.id, "they are rows already")
         if _is(n, "find", "find_all") and _tag_said(n) == "tr" and len(n.args) == 2 and isinstance(n.args[1], ast.Dict) and n.args[1].keys:
             table = h._table_of(_value(cell, n.func.value, names))
             keys = [getattr(k, "value", None) for k in n.args[1].keys]
@@ -264,11 +341,18 @@ def filters(cell, names, mean) -> Optional[Edit]:
 
 
 def invented(cell, names, mean) -> Optional[Edit]:
-    """A class or an id, which our pages do not keep (only href, src and alt), so that nothing can match; and the tag alone says
-    what is meant: every heading, or the one table. A real class is dropped too: the answer may be wider than was asked."""
-    for n in ast.walk(_tree(cell)):
+    """A class or an id, which our pages do not keep (only href, src and alt), so that nothing can match; and the comment's own words
+    stand in such an element, or the tag alone says what is meant: every heading, or the one table. A real class is dropped too: the
+    answer may be wider than was asked. And the <title>, which a page has as page.title."""
+    tree = _tree(cell)
+    under = {id(n.value): n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in ("text", "string")}
+    for n in ast.walk(tree):
         tag = _tag_said(n) if _is(n, "find", "find_all") else ""
-        if not tag or tag in (_HOLDS - {"table"}) | {"a", "li", "span"}:  # every link, or every box, is not what was meant
+        if tag == "title" and n.func.attr == "find" and len(n.args) == 1 and not n.keywords:
+            on = _value(cell, n.func.value, names)
+            if on is None or isinstance(on, (_f.Page, _f._NamedBrowser)) and not h._page(on).find_all("title"):
+                return (*_span(cell, under.get(id(n), n)), _code(cell, n.func.value) + ".title", "a page has its title by that name")
+        if not tag or tag in _HOLDS - {"table"}:
             continue
         some = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], ast.Dict) else None
         asked = [(k.arg, k.value) for k in n.keywords] + [(getattr(k, "value", None), v) for k, v in (zip(some.keys, some.values) if some else ())]
@@ -277,9 +361,34 @@ def invented(cell, names, mean) -> Optional[Edit]:
         on, (key, said) = _value(cell, n.func.value, names), asked[0]
         if not isinstance(on, _f.Tag) or any(_f._hit(said.value, t.attrs.get(key.rstrip("_"))) for t in on.page.descendants):
             continue
+        words = next((w for w, at in h.said(_comment(cell), on).items() if any(k == tag for k, _ in at)), None)
+        if words:
+            return (*_span(cell, n), "%s(%s, %s)" % (_code(cell, n.func), _code(cell, n.args[0]), h._quote(words)), "the page as kept has no %s %r; %r stands in a %s" % (key.rstrip("_"), said.value, words, tag))
+        if tag in ("a", "li", "span"):  # every link is not what was meant
+            continue
         left = on.find_all(tag)
         if left and (n.func.attr == "find_all" or len(left) == 1):
             return (*_span(cell, n), "%s(%s)" % (_code(cell, n.func), _code(cell, n.args[0])), "the page as kept has no %s %r; every %s is given" % (key.rstrip("_"), said.value, tag))
+    return None
+
+
+def level(cell, names, mean) -> Optional[Edit]:
+    """Headings asked for by a size that has none that fit, and by two sizes at once, find_all("h1", "h6")."""
+    head = lambda a: isinstance(a, ast.Constant) and re.fullmatch("h[1-6]", str(a.value))
+    for n in ast.walk(_tree(cell)):
+        if not _is(n, "find", "find_all") or not n.args or not head(n.args[0]):
+            continue
+        on, two = _value(cell, n.func.value, names), len(n.args) > 1 and all(map(head, n.args))
+        if not isinstance(on, _f.Tag) or not two and _value(cell, n, names) not in (None, []):
+            continue
+        a, b = _span(cell, n.args[0])[0], _span(cell, n.args[-1] if two else n.args[0])[1]
+        sized = lambda k: h.value(cell[_span(cell, n)[0]:a] + '"%s"' % k + cell[b:_span(cell, n)[1]], cell[:_span(cell, n)[0]], names)
+        have = [k for k in _f._HEADS if sized(k) not in (None, [])]
+        if not have or have == [n.args[0].value]:
+            continue
+        if isinstance(on, _f.Page) and n.func.attr == "find_all" and b + 1 == _span(cell, n)[1]:
+            return (*_span(cell, n), _code(cell, n.func.value) + ".headings", "the headings here are %s" % ", ".join(have))
+        return a, b, '"%s"' % have[0] if len(have) == 1 else "[%s]" % ", ".join('"%s"' % k for k in have), "%s here: %s" % ("the headings" if two else "no such %s; it stands in" % n.args[0].value, ", ".join(have))
     return None
 
 
@@ -298,6 +407,13 @@ def many(cell, names, mean) -> Optional[Edit]:
             return plural(n.args[0])
         if isinstance(n, (ast.For, ast.comprehension)) and single(n.iter):
             return plural(n.iter)
+    last = tree.body[-1].value if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    one = last.value if isinstance(last, ast.Attribute) and last.attr == "text" else last
+    asked = re.search(r"(?i)\b(?:all|every|each)\b(?: \w+){0,2} (paragraph|bullet|item|link|image|picture|row)|\bthe (?:\w+ )?(paragraph|bullet|item|link|image|picture|row)s\b", _comment(cell))
+    if asked and single(one) and _tag_said(one) == {"paragraph": "p", "link": "a", "image": "img", "picture": "img", "row": "tr"}.get((asked[1] or asked[2]).lower(), "li"):
+        a, b, new, why = plural(one)
+        x, y = _span(cell, last)
+        return (a, b, new, why) if one is last else (x, y, "[x.text for x in %s]" % (cell[x:a] + new + cell[b:_span(cell, one)[1]]), why)
     calls = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     for n in ast.walk(tree):
         if isinstance(n, ast.Attribute) and n.attr in _VALUES and id(n) not in calls:
@@ -333,6 +449,31 @@ def case(cell, names, mean) -> Optional[Edit]:
                     want = getattr(a.value, b.func.attr)()
                     if want != a.value:
                         return (*_span(cell, a), repr(want).replace("'", '"') if '"' not in want else repr(want), "compared with words made %s-case" % b.func.attr)
+    return None
+
+
+def holds(cell, names, mean) -> Optional[Edit]:
+    """A column's cells held against a value that none of them is, and that some of them hold: "eap-noob.arpa Deprecated" is marked
+    as deprecated."""
+    for n in ast.walk(_tree(cell)):
+        if not isinstance(n, ast.Compare) or len(n.ops) != 1 or not isinstance(n.ops[0], (ast.Eq, ast.In)):
+            continue
+        on, want = n.left, n.comparators[0]
+        while _is(on, "lower", "strip", "upper") or isinstance(on, ast.Attribute) and on.attr == "text":
+            on = on.func.value if isinstance(on, ast.Call) else on.value
+        several = isinstance(n.ops[0], ast.In)
+        said = [e.value for e in want.elts if isinstance(e, ast.Constant)] if several and isinstance(want, (ast.List, ast.Tuple, ast.Set)) else [want.value] if not several and isinstance(want, ast.Constant) else []
+        if not said or not all(isinstance(w, str) and len(w) > 2 for w in said) or not isinstance(on, ast.Subscript) or not isinstance(getattr(on.slice, "value", None), str):
+            continue
+        one = _value(cell, on, names)
+        table = one.find_parent("table") if isinstance(one, _f.Tag) and one.name in ("td", "th") else None
+        if table is None or table._column(on.slice.value) is None:
+            continue
+        cells = [_f._bare(c.text) for c in table[on.slice.value]]
+        if any(_f._bare(w) in cells for w in said) or not any(_f._bare(w) in c for w in said for c in cells):
+            continue
+        text = _code(cell, on) + ".text.lower()"
+        return (*_span(cell, n), "any(x in %s for x in [%s])" % (text, ", ".join(h._quote(w.lower()) for w in said)) if several else "%s in %s" % (h._quote(said[0].lower()), text), "no cell there is just that; some hold it")
     return None
 
 
@@ -384,9 +525,50 @@ def saving(cell, names, mean) -> Optional[Edit]:
     return None
 
 
-def show(cell, names, mean) -> Optional[Edit]:
-    """A cell that ends without showing what it found."""
+def given(cell, names, mean) -> Optional[Edit]:
+    """A chat model asked about a part of the page that its prompt does not hold: it sees nothing else."""
     tree = _tree(cell)
+    chat = lambda c: _is(c, "load") and c.args and getattr(c.args[0], "value", "") == "chat"
+    chats = {t.id for n in tree.body if isinstance(n, ast.Assign) and chat(n.value) for t in n.targets if isinstance(t, ast.Name)} | {k for k, v in names.items() if type(v).__name__ == "chat"}   # its class only: a browser asked for anything goes to its page
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and (chat(n.func) or getattr(n.func, "id", "") in chats) and len(n.args) == 1 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+            a, b = _span(cell, n.args[0])
+            read = {x.id for x in ast.walk(tree) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)}
+            made = [t.id for x in tree.body if isinstance(x, ast.Assign) and _span(cell, x)[1] < a for t in x.targets if isinstance(t, ast.Name) and t.id not in read | chats]
+            if made:
+                return b, b, ", " + made[-1], "a chat model sees only what it is given, and %s was made for it" % made[-1]
+            for k, x in reversed([(k, v) for k, v in names.items() if (isinstance(v, _f.Page) or getattr(v, "name", "") == "table" if isinstance(v, _f.Tag) else False) and not k.startswith("_")]):
+                table = x.name == "table"
+                head = None if table else next((label for at in h.said(_comment(cell), x).values() for kind, label in at if re.fullmatch("h[1-6]", kind)), None)
+                part = "%s.section(%s)" % (k, h._quote(head)) if head else '%s.find("p")' % k if not table and re.search(r"(?i)\b(?:first|opening)\b[^.]*\bparagraph", _comment(cell)) else (
+                    k if table and re.search(r"(?i)\btable\b", _comment(cell)) and len(x.text) < 6000 else "")
+                if part:
+                    return b, b, ", " + part, "a chat model sees only what it is given, and the comment names this"
+    return None
+
+
+def stored(cell, names, mean) -> Optional[Edit]:
+    """The comment says in which note the result is to be kept, and nothing in the cell keeps it."""
+    to = re.search(r"\b(?:save|keep|put|write|store)\b.*?(?<![\w./-])([\w./-]+\.md)\b", _comment(cell), re.I)
+    tree = _tree(cell)
+    if not to or "ego" not in names or not tree.body or to[1] in re.sub(r"(?m)^\s*#.*", "", cell) or any(_is(n, "note", "write") for n in ast.walk(tree)):
+        return None
+    last, title = tree.body[-1], to[1].rsplit("/", 1)[-1][:-3].replace("_", " ").replace("-", " ").capitalize()
+    held = last.value if isinstance(last, ast.Expr) else last.targets[0] if isinstance(last, ast.Assign) else None
+    if held is None:
+        return None
+    name = held.id if isinstance(held, ast.Name) else "result"
+    a = _span(cell, last)[0] if name == "result" and isinstance(last, ast.Expr) else len(cell.rstrip())
+    return a, len(cell), ("result = " + _code(cell, last) if name == "result" and isinstance(last, ast.Expr) else "") + '\nego.note(%s, %s, %s=%s)' % (
+        h._quote(to[1]), h._quote(title), name, name), "the comment says where to keep it"
+
+
+def show(cell, names, mean) -> Optional[Edit]:
+    """A cell that ends without showing what it found, or shows only the last of several."""
+    tree = _tree(cell)
+    ends = tree.body[next((i + 1 for i in range(len(tree.body) - 1, -1, -1) if not (isinstance(tree.body[i], ast.Expr) and h._reads_only(tree.body[i].value) and isinstance(tree.body[i].value, (ast.Call, ast.Attribute, ast.Subscript, ast.ListComp)))), 0):]
+    if len(ends) > 1 and _span(cell, ends[-1])[1] == len(cell.rstrip()):
+        return _span(cell, ends[0])[0], len(cell.rstrip()), "[%s]" % ",\n ".join(_code(cell, n) for n in ends), "only the last of these lines was shown"
     if not tree.body or any(isinstance(n, ast.Call) and (getattr(n.func, "id", "") in ("print", "display") or _is(n, "write", "click", "fill", "submit", "search", "note")) for n in ast.walk(tree)):
         return None
     last = tree.body[-1]
@@ -404,7 +586,7 @@ def show(cell, names, mean) -> Optional[Edit]:
 
 #: The snaps that need the cell alone, for a note whose kernel has not started.
 ALONE = (form, kept, case, show)
-SNAPS = (form, ours, imports, kept, spelling, address, filters, named, invented, many, brackets, case, number, saving, show)
+SNAPS = (form, ours, imports, kept, called, switches, looks, spelling, address, filters, named, invented, level, many, brackets, case, holds, number, given, saving, stored, show)
 
 _EMBED: List[Any] = [None]
 

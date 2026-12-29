@@ -1,11 +1,12 @@
-"""A small model writes a notebook cell, and JEV chooses for it wherever a list exists (PLUGIN_GOAL 318, 324 item 2).
+"""A small model writes a notebook cell, and JEV chooses for it where a name is not there (PLUGIN_GOAL 318, 324 item 2).
 
     for step in write(writer, jev, above, "# the publishers in this table", side):
         ...   # {"cell": all of it so far}, "asks" or "choice" with it where a list stood; then {"cell", "written", "changes", "done": True}
 
-The writer types. As soon as it has typed a name in a place where the notebook's helpers offer a list (after a dot, inside a bracket or
-a quote; `cell_hooks.offers`, the list the person sees too), or names something that is not there (`cell_hooks.hook`), JEV
-picks: the writer's own word, or one of the few nearest to the comment. The pick is written in place and the writer goes on:
+The writer types. As soon as it names something that is not there (`cell_hooks.hook`), JEV picks one of the few nearest to the comment,
+or none. It can be asked wherever the notebook's helpers offer a list (`where`: at a quote, a bracket, a dot; `cell_hooks.offers`, the
+list the person sees too), and is not: with Qwen3.5-4B, in 386 choices where the writer's word was there, JEV's change spoiled 90 and
+put 3 right (2026-12-28). On 84 tasks not looked at before: 55 right so, 54 with nobody picking, 38 with JEV at quotes and brackets. The pick is written in place and the writer goes on:
 its cache holds everything before it. A wish answered with another comment is held to code: that line is taken back and the writer
 goes on with no `#` to begin it. At the end the cell is snapped (`cell_snaps`). One pass: never run, begun again or
 compared with another.
@@ -15,6 +16,7 @@ process (the test bench), `Kernel` for a note."""
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from collections import Counter
@@ -30,6 +32,8 @@ FEW = 6  # options in one choice
 SHOWN = 600  # characters of each output that the writer reads
 #: Where a choice is made: only at a name that is not there; also at a quote or a bracket; also after a dot.
 WHERE = ("none", "misses", "arguments", "everywhere")
+#: Whether the writer reads each name's value beside the line that made it.
+VALUES = False
 LEAVE = "none of these: the writer goes on by itself"
 TYPED = "what the writer typed"
 
@@ -101,9 +105,14 @@ def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, 
     gone = re.search(r"NameError: name '(\w+)' is not defined\s*$", error)
     if gone:
         import difflib
+        own = lambda k, v: isinstance(v, (hooks._f.Tag, hooks._f._NamedBrowser, list, dict, str, int, float)) and names.get("_domvec_boot", {}).get(k) != id(v)
         there = {k: v for k, v in names.items() if not k.startswith("_") and k not in ("In", "Out", "exit", "quit", "get_ipython")}
         there.update((k, there.get(k, "made in this cell")) for k in re.findall(r"(?m)^\s*(\w+)\s*=[^=]", cell[:begin]))
         near = difflib.get_close_matches(gone[1], there, FEW, 0.6)
+        used = set(re.findall(r"\b%s\.(\w+)" % gone[1], cell))
+        if not near and used and "open: %tb" not in error:   # spelled like none: those that can do what is asked of it, newest first
+            near = [k for k in reversed(list(there)) if k in names and own(k, names[k]) and all(hasattr(names[k], u) for u in used)][:FEW]
+            return {"line": n, "said": gone[1], "options": {k: hooks.short(names[k]) for k in near}} if near else None
         return {"line": n, "said": gone[1], "options": {k: there[k] if isinstance(there[k], str) and k not in names else type(there[k]).__name__ for k in near}} if near else None
     many = re.search(r"LookupError: [1-9]\d* things here say .+: there is no number", error)
     call = many and re.search(r"""\b(\w+)\.(?:click|press)\((("[^"\n]*"|'[^'\n]*'), *\d+)\)""", lines[n - 1])
@@ -114,9 +123,75 @@ def stopped(names: Dict[str, Any], cell: str, error: str) -> Optional[Dict[str, 
         return None
     miss = hooks.hook(cell, names, begin)
     if miss is None or miss.start >= begin + len(lines[n - 1]):
-        return None
+        return mended(names, cell, n)
     options, _ = hooks.few(miss, comment(cell) or cell)
     return {"line": n, "said": cell[miss.start:miss.end], "options": {o: d for o, d in options.items() if o != cell[miss.start:miss.end]}}
+
+
+def mended(names: Dict[str, Any], cell: str, line: int) -> Optional[Dict[str, Any]]:
+    """The quick fix at a stopped line (328): the slips that snapping knows, looked for again now that the values made before the
+    stop are there. {line, said, options}, as `stopped`; None when the line holds none of them."""
+    from . import cell_snaps
+    for c in cell_snaps.snap(cell, names, None, [s for s in cell_snaps.SNAPS if s is not cell_snaps.show])[1][:1]:
+        if c["was"].strip() and "\n" not in c["was"] + c["now"] and cell.count("\n", 0, c["at"]) + 1 == line:
+            return {"line": line, "said": c["was"], "options": {c["now"]: c["why"]}}
+    return None
+
+
+@hooks.still
+def beside(names: Dict[str, Any], cell: str, seen: Any = ()) -> Dict[int, str]:
+    """{line: what the name it makes holds, in a few words}, for the names a cell's own lines make: the person sees it in grey at
+    the end of the line, the writer as a comment there (328, "values beside lines"). Not where the line says it itself (n = 5), nor
+    where the cell's last line shows it. `seen`: names a later cell makes anew, whose value is that cell's."""
+    try:
+        tree = ast.parse(re.sub(r"(?m)^([ \t]*)[%!?].*$", r"\1pass", cell))
+    except (SyntaxError, ValueError):
+        return {}
+    made: Dict[str, int] = {}
+    for st in tree.body:
+        for t in st.targets if isinstance(st, ast.Assign) else [st.target] if isinstance(st, (ast.AugAssign, ast.AnnAssign)) else []:
+            for n in t.elts if isinstance(t, ast.Tuple) else [t]:
+                if isinstance(n, ast.Name):
+                    made[n.id] = 0 if isinstance(st.value, ast.Constant) else st.end_lineno
+    last = tree.body[-1].value if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    lines: Dict[int, list] = {}
+    for name, at in made.items():
+        said = hooks.short(names[name]) if at and name in names and name not in seen and getattr(last, "id", None) != name else ""
+        if said:
+            lines.setdefault(at, []).append(said)
+    return {at: "; ".join(s) for at, s in lines.items()}
+
+
+@hooks.still
+def valued(names: Dict[str, Any], md: str) -> str:
+    """The note above a cell with what each name holds beside the line that made it, as a comment."""
+    seen, out = set(), []
+    for part in re.split(r"(?ms)(^```py\w*[^\n]*\n.*?^```)", md)[::-1]:
+        head = re.match(r"```py\w*[^\n]*\n", part)
+        if head:
+            code = part[head.end():-3].split("\n")
+            for at, said in beside(names, "\n".join(code), seen).items():
+                code[at - 1] += "  # " + said
+            seen |= set(made(part))
+            part = part[:head.end()] + "\n".join(code) + "```"
+        out.append(part)
+    return "".join(out[::-1])
+
+
+def noted(names: Dict[str, Any], task: str) -> str:
+    """What a comment names that is no page: another notebook, with the names it has, and the places to search in as switches."""
+    out, ego, where = [], names.get("ego"), hooks.places(task)
+    for path in ego.pages() if ego is not None and re.search(r"(?i)\bnote(?:book)?s?\b", task) else ():
+        title = path.rsplit("/", 1)[-1].removesuffix(".md")
+        if len(title) > 3 and re.search(r"(?<!\w)%s(?!\w)" % re.escape(title), task, re.I):
+            try:
+                has = ego.open(title)
+                out.append("%s is a notebook: ego.open(%s) has %s" % (title, hooks._quote(title), ", ".join("%s(%s)" % (n, has._calls[n]) if n in has._calls else n for n in has._names[:12]) or "nothing yet"))
+            except Exception:  # noqa: BLE001 -- a note that cannot be read says nothing
+                continue
+    if where and "search" in names:
+        out.append('to look there: search("...", %s)' % where)
+    return "\n".join(out)
 
 
 @hooks.still
@@ -126,13 +201,14 @@ def facts(names: Dict[str, Any], task: str, made: Optional[list] = None) -> str:
     above make, in order; what a later cell made is not known yet. Meant is one the comment names, else the newest that says
     its words, else the newest."""
     f = hooks._f
+    more = noted(names, task)
     of = [(k, names[k]) for k in (list(names) if made is None else made) if k in names and not k.startswith("_")]
     of = [(k, v) for k, v in of if isinstance(v, f._NamedBrowser) and hooks._page(v) is not None or isinstance(v, f.Page) or getattr(v, "name", "") == "table"][::-1][:4]
     if not of:
-        return ""
+        return more
     asked = [(k, v) for k, v in of if re.search(r"\b%s\b" % re.escape(k), task)]
     name, x = next(iter(asked), None) or next(((k, v) for k, v in of if hooks.said(task, v)), of[0])
-    return "\n".join(s for s in ("%s: %s" % (name, hooks.outline(x)), hooks.said_line(task, x, name).replace("# ", "")) if s.strip())
+    return "\n".join(s for s in ("%s: %s" % (name, hooks.outline(x)), hooks.said_line(task, x, name).replace("# ", ""), more) if s.strip())
 
 
 def made(md: str) -> list:
@@ -179,7 +255,7 @@ def worked(vault: Optional[str], wish: str, most: int = 2) -> str:
 
 
 def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None,
-            place: Optional[dict] = None, vault: Optional[str] = None, by: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+            place: Optional[dict] = None, vault: Optional[str] = None, by: Optional[str] = None, values: bool = VALUES) -> Iterator[Dict[str, Any]]:
     """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
     chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
     from . import chat, chat_cuda, models
@@ -189,7 +265,7 @@ def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said:
     with chat.GEN_LOCK, chat_cuda.typing(by) as writer, models.JEV_LOCK:
         jev = models._jev_llm()
         if said is None:
-            yield from write(writer, jev, ego() + worked(vault, comment(cell)) + notebook(above, side.facts(comment(cell), made(above))), cell, side, where)
+            yield from write(writer, jev, ego() + worked(vault, comment(cell)) + notebook(side.valued(above) if values else above, side.facts(comment(cell), made(above))), cell, side, where)
         else:  # a cell with no comment of its own: the chat's last words are its wish
             wish = next((" ".join(l.split()) for l in reversed(said.split("\n")) if l.strip() and "```" not in l), "")
             yield from write(writer, jev, above, cell, side, where, choose=lambda before, at: pick(
@@ -240,6 +316,12 @@ class Kernel:
     def facts(self, *a):
         return self._ask("facts", *a, timeout=8.0) or ""
 
+    def valued(self, md):
+        return self._ask("valued", md, timeout=8.0) or md
+
+    def beside(self, *a):
+        return self._ask("beside", *a) or {}
+
     def stopped(self, *a):
         return self._ask("stopped", *a)
 
@@ -254,8 +336,9 @@ def seen(before: str) -> str:
     return before.rpartition("```python\n")[2]
 
 
-#: How certain JEV must be for its choice to be written in (328: "Silent when unsure"); below it the writer's own words stay.
-SURE = 0.0
+#: How certain JEV must be for its choice to be written over a word that is there (328: "Silent when unsure"); below it the writer's
+#: own stays. Where the word is not there, JEV may say "none of these".
+SURE = 0.85
 
 
 def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
@@ -268,7 +351,7 @@ def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
     got = models.run_jev(before, {"q": {"type": "choice", "instructions": ask, "criteria": {**at["options"], **({"none": LEAVE} if miss else {})}}}, llm=jev)
     got = got.value["answers"]["q"]
     at.update(meant=got["choice"], sure=got["confidence"])
-    return None if got["choice"] == "none" or got["confidence"] < SURE else got["choice"]
+    return None if got["choice"] == "none" or not miss and got["confidence"] < SURE else got["choice"]
 
 
 def _over(cell: str, begun: int, lines: int) -> Optional[int]:
@@ -326,7 +409,7 @@ def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", l
             text = piece["choices"][0]["text"]
             cell += text
             if barred is None and begun and not coded() and re.search(r"(?m)^[ \t]*#", cell[begun:]):
-                cell, barred, ended = cell[:begun], _marks(writer), False
+                cell, after, barred, ended = cell[:begun], begun, _marks(writer), False
                 break
             if barred and "\n" in text and coded():
                 barred, ended = {}, False   # code has begun: a comment is the writer's own again, and ends the cell
@@ -334,11 +417,13 @@ def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", l
             if (over := _over(cell, begun, lines)) is not None:
                 cell = cell[:over]
                 break
-            if chosen < MOST and re.search(r"\W", text) and (at := side.look(cell, after, where)):
-                break
+            if chosen < MOST and re.search(r"\W", text):
+                if at := side.look(cell, after, where):
+                    break
+                after = max(after, hooks.open_at(cell))   # not asked again at every letter: .parent.parent.parent... took minutes
             yield {"cell": cell}
         if ended and barred is None and begun and not coded():  # a wish answered by nothing: the cell stays open until code has begun
-            cell, barred, ended = cell[:begun], _marks(writer), False
+            cell, after, barred, ended = cell[:begun], begun, _marks(writer), False
             continue
         if at is None and chosen < MOST:
             at = side.look(cell.rstrip("\n") + "\n", after, where)  # a name that ended the cell
@@ -346,7 +431,7 @@ def write(writer, jev, above: str, cell: str, side, where: str = "everywhere", l
             yield {"cell": cell, "asks": at}  # the list stands there while it is picked from
             took = choose(above + cell[:at["start"]], at)
             chosen, ended = chosen + 1, False
-            after = at["start"] + (len(took) if took else 1)
+            after = at["start"] + len(took) if took else at["end"]   # declined: not asked again for the same word
             if took:
                 cell = cell[:at["start"]] + took + cell[at["end"]:]
             yield {"cell": cell, "choice": {**at, "took": took}}

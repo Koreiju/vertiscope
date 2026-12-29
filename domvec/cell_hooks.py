@@ -16,7 +16,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import fence_api as _f
 
@@ -51,6 +51,19 @@ def _strings(line: str):
     return out, bool(quote)
 
 
+def open_at(cell: str) -> int:
+    """Where the string or the name still being typed begins; the end of the cell if none is. All before it has been looked at."""
+    line = cell.rsplit("\n", 1)[-1]
+    spans, unclosed = _strings(line)
+    if unclosed:
+        end = spans[-1][1] if spans else 0
+        return len(cell) - len(line) + end + min(i for i in (line[end:].find(q) for q in "\"'") if i >= 0)
+    if spans and spans[-1][1] == len(line):  # just closed: what comes next may tell what it was
+        return len(cell) - len(line) + spans[-1][0]
+    m = re.search(r"(?:\.|[(,]\s*)\w*$", line)
+    return len(cell) - len(line) + m.start() if m else len(cell)
+
+
 def _before(text: str) -> str:
     """The expression that ends `text`: names, dots, and balanced brackets, read backwards."""
     i, depth, quote = len(text), 0, ""
@@ -78,7 +91,7 @@ def _reads_only(tree) -> bool:
             continue
         if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")) not in READS:
             return False
-        if isinstance(n, (ast.Import, ast.ImportFrom, ast.While, ast.With, ast.Delete, ast.Lambda, ast.FunctionDef, ast.ClassDef)):
+        if isinstance(n, (ast.Import, ast.ImportFrom, ast.While, ast.With, ast.Delete, ast.FunctionDef, ast.ClassDef)):
             return False
     return True
 
@@ -91,8 +104,12 @@ def _loaded(line) -> bool:
 
 def value(expr: str, cell: str, names: Dict[str, Any]) -> Any:
     """What an expression of a half-written cell holds, by reading only; None when that cannot be told."""
-    names = dict(names)
+    names, inside = dict(names), False
     for line in cell.split("\n")[:-1]:  # what the lines above it named
+        inside = line.startswith("def ") or inside and not line[:1].strip()
+        own = re.match(r"\s+(\w+)\s*=[^=]", line) if inside else None
+        if own:   # a function's own name is not the note's, though what it holds cannot be told: page = soup(address)
+            names.pop(own[1], None)
         try:
             tree = ast.parse(line)
             if tree.body and (isinstance(tree.body[0], ast.Assign) and _reads_only(tree) or _loaded(tree.body[0])):
@@ -115,7 +132,9 @@ def outline(x, budget: int = 150) -> str:
     """What a page, a browser or a table holds, by the names a cell can use: what a name alone on a line shows."""
     from . import tokens
     if isinstance(x, _f.Tag) and x.name == "table":
-        return "%d rows; columns: %s" % (len(x.rows), ", ".join(c for c in x.columns if c) or "none") if x.rows else ""
+        named = x._row_names   # said to be asked for in brackets: "20 rows; columns: none" hid what table["Publisher"] gives (328)
+        return "" if not x.rows else '%d rows, each by its name in brackets: %s' % (len(x.rows), ", ".join('["%s"]' % w for w in named[:12]) + (", … %d in all" % len(named) if len(named) > 12 else "")) if named else (
+            "%d rows; columns: %s" % (len(x.rows), ", ".join(c for c in x.columns if c) or "none"))
     page = _page(x) if isinstance(x, (_f.Page, _f._NamedBrowser)) else None
     if page is None:
         return ""
@@ -123,7 +142,8 @@ def outline(x, budget: int = 150) -> str:
     title = next((t.text for t in page.find_all("h1")), "")
     names = lambda tags: list(dict.fromkeys(w for w in (" ".join(t.text.split()) for t in tags) if len(w) > 2))
     pressed = _labels(page, False)
-    parts = [("headings", names(root_heads(page))), ("fields", [w for w in _labels(page, True) if len(w) > 2 and not w.startswith("=")]),
+    sizes = [t.name for t in page.descendants if re.fullmatch(_HEAD, t.name)]   # which size they are cannot be guessed: 69 recipes were h3
+    parts = [("headings (%s)" % ", ".join("%d %s" % (sizes.count(k), k) for k in sorted(set(sizes))), names(root_heads(page))), ("fields", [w for w in _labels(page, True) if len(w) > 2 and not w.startswith("=")]),
              ("buttons", [w for w, d in pressed.items() if d == "a button" and len(w) > 2]),
              ("links", _content_links(page, title, own))]
     tables = page.find_all("table")
@@ -132,23 +152,71 @@ def outline(x, budget: int = 150) -> str:
         some = lambda have: ", ".join(map(cut, have[:most])) + (", … %d in all" % len(have) if len(have) > most else "")
         lines = ["%s: %s" % (k, some(v)) for k, v in parts if v]
         if tables:
-            lines.append("tables: %d; columns: %s" % (len(tables), " | ".join(some([c for c in t.columns if c]) or "none" for t in tables[:3])))
+            # a box of names and values has no columns: "columns: none" hid what page.find("table")["Publisher"] gives
+            lines.append("tables: %d; %s" % (len(tables), " | ".join("columns: " + some([c for c in t.columns if c]) if any(t.columns) else "rows by name: " + some(t._row_names) if t._row_names else "columns: none" for i, t in enumerate(tables[:3]) if not i or any(t.columns))))
         out = "\n".join(lines)
         if tokens.count(out) <= budget:
             break
     return out
 
 
+def short(x, most: int = 60) -> str:
+    """What a name holds, in a few words, to stand beside the line that made it (328). "" for what its line says already: a
+    function, a model, a module."""
+    cut = lambda s, n=most: s if len(s) <= n else s[:n - 1].rstrip() + "…"
+    words = lambda s, n=most: '"%s"' % cut(" ".join(str(s).split()), n)
+    if x is None:
+        return "nothing"
+    if isinstance(x, (bool, int, float)):
+        return repr(x)
+    if isinstance(x, str):
+        return words(x) if x.strip() else "no words"
+    if isinstance(x, _f._NamedBrowser):
+        page = _page(x)
+        return "open at " + words(page.title) if page is not None else "nothing open yet"
+    if isinstance(x, _f.Page):
+        return words(x.title or x.url)
+    if isinstance(x, _f.Tag):
+        return cut("%d rows: %s" % (len(x.rows), ", ".join(filter(None, x.columns)) or ", ".join(x._row_names[:8]))).rstrip(": ") if x.name == "table" and x.rows else words(x.text.strip("| ").replace(" | ", ", ") if x.name == "tr" else x.text) if x.text.strip() else "a %s without words" % x.name
+    if isinstance(x, dict):
+        return cut("%d: %s" % (len(x), ", ".join(map(str, list(x)[:8])))) if x else "empty"
+    if isinstance(x, (list, tuple, set)):
+        some = list(x)[:4]
+        if some and all(isinstance(r, dict) for r in some):
+            return cut("%d rows: %s" % (len(x), ", ".join(map(str, some[0]))))
+        return cut("%d: %s" % (len(x), ", ".join(filter(None, (short(r, 24) for r in some))))).rstrip(": ") if some else "empty"
+    return ""
+
+
+#: What may be typed after a dot and then stands around the value (328, "endings after a dot"): the line it makes, a few words on
+#: it. {x}: the value, {one}: a name for one of them. For the person's hands: in 3,980 stored cells the small models needed one 6 times.
+ENDINGS = {"for": ("for {one} in {x}:\n    ", "go through them"), "each": ("[{one} for {one} in {x}]", "a list, one thing from each"),
+           "if": ("if {x}:\n    ", "only when there is something"), "len": ("len({x})", "how many"), "print": ("print({x})", "show it")}
+
+
+def endings(before: str, expr: str, on: Any) -> Dict[str, List[str]]:
+    """The endings that fit `expr` after `before`, the line up to it: ending -> [the code, a few words]."""
+    from . import parts
+    many = isinstance(on, (list, tuple, set, dict, parts.Column, parts.Parts))
+    fits = [k for k in ENDINGS if (many or k in ("if", "print") or k == "len" and isinstance(on, str)) and (k not in ("for", "if") or not before.strip())]
+    last = (re.findall(r"[A-Za-z_]\w*", expr) or [""])[-1]
+    one = last[:-3] + "y" if last.endswith("ies") else last[:-2] if re.search(r"([xz]|ch|sh|ss)es$", last) else last[:-1] if re.search(r"..[^s]s$", last) else "one"
+    return {k: [ENDINGS[k][0].replace("{one}", one).replace("{x}", expr), ENDINGS[k][1]] for k in fits}
+
+
 def _content_links(page, title, own):
-    """Its links, those that stand after its title first: a site's menu comes before it, and says little about the page."""
+    """Its links, those that stand after its title first: a site's menu comes before it, and says little about the page. Where the
+    menus are named as such (nav, header), theirs come last wherever they stand."""
     out, past = {}, not title
+    named = lambda l: bool(re.search(r"/(?:nav|header|footer)\b", str(l.get("key") or "").partition("|")[2]))
+    some = any(not named(l) and _f._LINK.search(str(l.get("text") or "")) for l in own)
     for l in own:
         text = str(l.get("text") or "")
         past = past or bool(title) and _f._bare(_f._plain(text)) == _f._bare(title)
         for w, _ in _f._LINK.findall(text):
             w = " ".join(w.split())
-            if len(w) > 2:
-                out[w] = out.get(w, False) or past
+            if len(w) > 2 and not re.fullmatch(r"\[? ?\w{1,3} ?\]?|https?://\S+", w):   # a footnote's mark, a picture's address
+                out[w] = out.get(w, False) or past and not (some and named(l))
     return sorted(out, key=lambda w: not out[w])
 
 
@@ -158,8 +226,10 @@ when where how many much does do did has have had not no all any each every some
 over under above below after before between about page pages site website web heading headings section sections paragraph paragraphs link links address addresses table tables row rows column
 columns cell cells list lists item items text texts word words name names named title titles picture pictures image images button buttons field fields box boxes result results number numbers
 show shows print get give find count read open go follow press click type search put write save keep note say says said mention mentions mentioned call calls called tell tells
-h1 h2 h3 h4 h5 h6 out up only own small large article articles right left after word contains""".split())
+h1 h2 h3 h4 h5 h6 out up only own small large article articles right left after word contains according ask asks check see use let pick choose send pass look grab pull gather collect""".split())
 _KINDS = ("p", "li", "a", "td", "th")
+_NUMBERS = "two three four five six seven eight nine ten eleven twelve".split()
+_NUMBER = re.compile(r"\b(?:%s)\b" % "|".join(_NUMBERS), re.I)
 #: What a comment calls a thing, and the elements that are one: those come first.
 _CALLED = [(r"paragraphs?|text about", ("p",)), (r"list items?", ("li",)), (r"links?|address(es)?|go to|open|follow", ("a", "button")), (r"headings?|h[1-6]", ("h1", "h2", "h3", "h4", "h5", "h6")),
            (r"under|section", ("h1", "h2", "h3", "h4", "h5", "h6")), (r"buttons?|press|click|show|hide", ("button", "a")), (r"type|box|field|search", ("field",))]
@@ -206,6 +276,9 @@ def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
             if not telling and not (n > 1 and whole):
                 continue
             hit = whole or [s for s in spots if find.search(s[2])]
+            if not hit and phrase != (digits := _NUMBER.sub(lambda m: str(_NUMBERS.index(m[0].lower()) + 2), phrase)):
+                phrase, find = digits, re.compile(r"(?<!\w)%s(?!\w)" % re.escape(_f._bare(digits)))
+                hit = [s for s in spots if find.search(s[2])]
             if not hit or n == 1 and not whole and phrase.islower() and len(hit) > max(2, min(12, (len(table.rows) if table is not None else len(spots)) / 8)):  # an everyday word, all over the page
                 continue
             used |= set(range(i, i + n))
@@ -222,6 +295,29 @@ def said(comment: str, x: Any, most: int = 2) -> Dict[str, list]:
     return out
 
 
+#: The places a search looks in, as a reader names them (328: "simple toggles for each can be boolean vars on code-tool calls").
+_WHERE = {"world": r"\b(?:already|saved|pages?)\b[^.]*?\bread\b|\bread (?:already|before)\b|\bsaved (?:web )?pages?\b|\bworld\b", "web": r"\b(?:web|internet|online)\b(?! ?(?:page|site))",
+          "ego": r"\b(?:my|our|your)(?: own)? (?:notes?|notebooks?|vault)\b|\bego\b"}
+
+
+def places(comment: str) -> str:
+    """The places a comment names for its search, as that call's switches: "the web" is world=False, ego=False. Empty when it names
+    none, or all."""
+    yes, *no = re.split(r"\b(?:not|without|except|but no)\b", comment, maxsplit=1, flags=re.I)
+    on = [k for k, says in _WHERE.items() if re.search(says, yes, re.I)]
+    off = [k for k, says in _WHERE.items() if k not in on and (on or no and re.search(says, no[0], re.I))]
+    return ", ".join(k + "=False" for k in ("world", "web", "ego") if k in off) if re.search(r"(?i)\b(?:search|find|look|results?|check|see|which)\b", comment) and len(off) < 3 else ""
+
+
+def under(page, heading: str) -> str:
+    """What stands under a heading, by kind and number: "6 h3, 34 p". Told only that the words are in an h2, a small model asked
+    for the subheadings there wrote find_all("h2") (328)."""
+    part = page.section(heading)
+    count = [t.name for t in part.descendants]
+    kinds = ["%d %s" % (count.count(k), k) for k in ("h2", "h3", "h4", "h5", "p", "li", "table", "img", "a") if k in count]
+    return ", ".join(["words of its own"] * bool(part.lines or not kinds and part.text) + kinds)
+
+
 def said_line(comment: str, x: Any, name: str = "page", as_code: bool = False) -> str:
     """`said` in one comment line for each phrase: in words, or as the call that reaches it. Empty when nothing stands there."""
     calls = {"column": lambda w, l: '%s[%s]' % (name, _quote(l)), "field": lambda w, l: "%s.fill(%s, ...)" % (name, _quote(l)), "button": lambda w, l: "%s.click(%s)" % (name, _quote(l)),
@@ -230,8 +326,19 @@ def said_line(comment: str, x: Any, name: str = "page", as_code: bool = False) -
     goes = re.search(r"\b(open|go to|follow|click|press)\b", comment, re.I)
     if goes:
         calls["a"] = lambda w, l: "%s.%s(%s)" % (name, "click" if isinstance(x, _f._NamedBrowser) else "open", _quote(w))
-    out = []
-    for words, places in said(comment, x).items():
+    out, page = [], _page(x) if not getattr(x, "name", "") == "table" else None
+    for h in ("h1", "h2", "h3", "h4", "h5", "h6") if page is not None else ():
+        told[h] = lambda w, l, h=h: "in %s; %s.section(%s) has %s" % (h, name, _quote(l), under(page, l) or "nothing")
+    stands = said(comment, x)
+    def in_box(w, l):
+        """A name in a box of names and values, by the call that gives its value."""
+        at = next(((i, k) for i, t in enumerate(page.find_all("table")) for k in t._row_names if _f._bare(w) in _f._bare(k)), None) if page is not None else None
+        return "in th" if at is None else "a row; %s.%s[%s]" % (name, 'find("table")' if not at[0] else 'find_all("table")[%d]' % at[0], _quote(at[1]))
+    told["th"] = in_box
+    nth = re.search(r"(?i)\b(second|third|fourth|fifth|last) (paragraph|table|list|picture|image)\b", comment) if page is not None and not any(re.fullmatch(_HEAD, k) for at in stands.values() for k, _ in at) else None
+    if nth and not as_code:   # counting is not left to a small model: "the third paragraph" was looked for by its words
+        out.append('# the %s %s: %s.find_all("%s")[%d]' % (nth[1].lower(), nth[2].lower(), name, {"paragraph": "p", "table": "table", "list": "ul"}.get(nth[2].lower(), "img"), {"second": 1, "third": 2, "fourth": 3, "fifth": 4, "last": -1}[nth[1].lower()]))
+    for words, places in stands.items():
         if as_code:
             out.append("# " + "   ".join((calls.get(k) or (lambda w, l, k=k: '%s.find("%s", %s)' % (name, k, _quote(w))))(words, l) for k, l in places[:2]))
         else:
@@ -423,7 +530,7 @@ def _options(slot: Slot, said: str = "") -> Dict[str, Tuple[str, str]]:
     if method == "[":
         table = _table_of(on)
         if table is not None:
-            return {_quote(c): (c, "a column") for c in table.columns if c}
+            return {_quote(c): (c, "a column") for c in table.columns if c} or {_quote(w): (w, "a row") for w in (table._row_names if table is on else ())}
         if not _dotted(on):
             return {_quote(k): (k, "a column" if hasattr(on, "columns") else "a key") for k in _keys(on)}
         page = _page(on)
@@ -490,7 +597,7 @@ def _there(slot: Slot, said: str) -> bool:
 def _members(on, called: bool) -> Dict[str, Tuple[str, str]]:
     """What may follow a dot: its calls and values with their own first words, and the page's words as names."""
     if isinstance(on, _f._Notebook):
-        return {n + "(" * called: (n.replace("_", " "), "a name of that notebook") for n in on._names}
+        return {n + "(" * (n in on._calls): (n.replace("_", " "), "a function of that notebook" if n in on._calls else "a name of that notebook") for n in on._names}
     out: Dict[str, Tuple[str, str]] = {}
     kinds = [type(on)] + ([_f.Page] if isinstance(on, _f._NamedBrowser) else [])
     for n in dict.fromkeys(n for k in kinds for n in dir(k)):
@@ -515,6 +622,8 @@ def _members(on, called: bool) -> Dict[str, Tuple[str, str]]:
         for c in _table_of(on).columns:
             if c:
                 out.setdefault(parts.slug(c), (c, "a column"))
+        for w in _table_of(on)._row_names if _table_of(on) is on else ():
+            out.setdefault(parts.slug(w), (w, "a row"))
     elif isinstance(on, parts.Column):
         for c in on:
             out.setdefault(parts.slug(c.text), (" ".join(c.text.split())[:60], "a value there"))
@@ -573,6 +682,12 @@ def _name_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
         return Choice(start, end + called, said, "call" if called else "name", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
     if said in on._names if isinstance(on, _f._Notebook) else hasattr(on, said):
         return None
+    asked = isinstance(on, _f._Notebook) and re.match(r"""\(\s*["']([^"'\n]+)["']\s*\)""", cell[end:])
+    if asked:   # note.section("Example"): the name itself
+        from . import parts
+        its = next((n for n in on._names if parts.slug(n) == parts.slug(asked[1])), None)
+        if its:
+            return Choice(start, end + asked.end(), its, "call", {its: "a name of that notebook"}, {its: its})
     opts = _members(on, called)
     if called and isinstance(on, _f._NamedBrowser):  # site.hide_tools(): what the page itself can do comes as its own button
         words = [w for w in said.lower().split("_") if len(w) > 2 and w not in ("click", "press", "button", "the")]
@@ -591,12 +706,25 @@ def _argument_choice(cell: str, start: int, end: int, names) -> Optional[Choice]
     return Choice(start, end, said, "argument", {c: d for c, (_, d) in opts.items()}, {c: w for c, (w, _) in opts.items()})
 
 
+def _open_rest(cell: str, start: int, end: int) -> str:
+    """What follows `end` up to where the brackets open at `start` are closed, on however many lines."""
+    bare = re.sub(r"\"[^\"\n]*\"|'[^'\n]*'|#.*", lambda m: " " * len(m[0]), cell)
+    depth = 0
+    for c in bare[:start]:
+        depth = depth + 1 if c in "([{" else max(0, depth - 1) if c in ")]}" else depth
+    for i, c in enumerate(bare[end:], end):
+        depth += (c in "([{") - (c in ")]}")
+        if depth <= 0:
+            return cell[end:i + 1].replace("\n", " ")
+    return cell[end:].split("\n", 1)[0]
+
+
 def _label_choice(cell: str, start: int, end: int, names) -> Optional[Choice]:
     """Quoted words: None if the page has them, or if nothing can be told."""
     said = cell[start + 1:end - 1]
     if not said.strip() or re.search(r"%[sd]|[{}]", said):  # still being put together
         return None
-    slot = _slot(cell[:end], start, names, cell[end:].split("\n", 1)[0])
+    slot = _slot(cell[:end], start, names, _open_rest(cell, start, end))
     if slot is None or _there(slot, said):
         return None
     if slot.method == "fill" and not cell[end:].lstrip().startswith(","):  # site.fill("tides") types into the search box
@@ -651,7 +779,8 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
             return None
         on = value(expr, cell, names)
         opts, typed, hint, trigger, at = _members(on, False) if _dotted(on) else _library(cell[:base + m.start(1)], names, on), m.group(1), "", "after a dot", base + m.start(1)
-        if not opts:
+        ends = {k: e for k, e in endings(line[:m.start() - len(expr)], expr, on).items() if k.startswith(typed)} if on is not None else {}
+        if not opts and not ends:
             return None
     want = _f._bare(typed).replace("_", " ")
     first = [c for c, (w, _) in opts.items() if _f._bare(w).startswith(want)]
@@ -666,10 +795,13 @@ def offers(cell: str, names: Dict[str, Any], most: int = 12) -> Optional[Dict[st
         calls = sorted((c for c in first if c not in own and c.rstrip("(") in USED), key=lambda c: USED.index(c.rstrip("(")))
         own = own[:max(most - len(calls), most // 2)]
         first = own + calls + [c for c in first if c not in own and c not in calls]
-    return {"trigger": trigger, "start": at, "typed": typed, "hint": hint, "options": {c: opts[c][1] for c in (first + rest)[:most]}}
+    # the endings go beside the list, not in it: a choice in it is written after the dot, an ending takes the value's place. `many`: they come
+    # first, unless the page's own words stand there (.peru / .romania)
+    ends = {"endings": ends, "over": len(expr) + 1, "many": ("for" in ends or "each" in ends) and not own} if not unclosed and ends else {}
+    return {"trigger": trigger, "start": at, "typed": typed, "hint": hint, "options": {c: opts[c][1] for c in (first + rest)[:most]}, **ends}
 
 
-_OWN = ("a value there", "a column", "a section", "a link", "a field", "a button")
+_OWN = ("a value there", "a column", "a row", "a section", "a link", "a field", "a button")
 
 
 def _telling(words: str) -> set:

@@ -8,16 +8,16 @@ from domvec.analytics import soup_control as c
 
 def test_at_least_a_hundred_different_tasks_and_no_hint_of_the_calls():
     assert len(c.TASKS) >= 100 and len({t[2] for t in c.TASKS}) == len(c.TASKS)
-    for family, opening, comment, gold in c.TASKS:
+    for i, (family, opening, comment, gold) in enumerate(c.TASKS):
         assert opening in c.OPENINGS and not c.unsafe(gold)
-        assert not any(call in comment for call in ("find", "soup(", "[\"href\"]", ".text", "find_all", ".click", ".fill")) or comment.startswith("find tiramisu")
+        assert i >= c.FIFTH or not any(call in comment for call in ("find", "soup(", "[\"href\"]", ".text", "find_all", ".click", ".fill")) or comment.startswith(("find tiramisu", "find ricotta"))
 
 
 def test_the_last_test_opens_only_pages_nothing_before_it_opened():
     """320, 11. Planted: the page of the note above every task would be caught."""
     pages = lambda tasks: {c.OPENINGS[t[1]][1] for t in tasks}
     before = pages(c.TASKS[:c.THIRD]) | set(re.findall(r"https?://[^\s\"]+", " ".join(x for cells in c.EARLIER.values() for x in cells)))
-    assert len(c.TASKS) - c.THIRD >= 60 and not pages(c.TASKS[c.THIRD:]) & before
+    assert c.FOURTH - c.THIRD >= 60 and not pages(c.TASKS[c.THIRD:c.FOURTH]) & before
     assert c.ECCV in before and c.OPENINGS["trie"][1] in before
 
 

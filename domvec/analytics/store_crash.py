@@ -27,6 +27,9 @@ process dying. Arms:
   capture, capture_shared -- the same, plus a re-capture's Address MERGE ... SET
               of every string column on one page's addresses per batch (the
               statement 55 of the 115 logged crashes were in)
+  newpage, newpage_rows -- a page stored for the first time, as `ingest` writes it: its containment links by COPY, which
+              forces a checkpoint, then two hyperlinks merged (the statement of all four crashes of 2026-12-28 20:25 to
+              22:46, each on the first new page after a start); the control: the same links by statement
   planted  -- the child dereferences a null pointer: the harness must call
               THIS a native crash, or it cannot see one (non-vacuity)
 
@@ -86,6 +89,21 @@ def _child(store_path: str, seconds: float, arm: str, seed: int) -> None:
     chunk_arm = arm in ("chunk", "chunk_md")
     counts["address_rows"] = 0
     counts["chunk_rows"] = 0
+    while arm.startswith("newpage") and time.time() < t_end:
+        n = counts["writes"]
+        u = "https://new.test/%d/%d" % (seed, n)
+        new = [{"cid": "%016x" % (int(rng.integers(1 << 62))), "url": u, "xp": "/html/body/div[%d]" % k, "part": 0, "md": "words %d of page %d" % (k, n)} for k in range(12)]
+        gs._execute("MERGE (p:Page {url: $url}) SET p.title = $t", {"url": u, "t": "a new page"})
+        gs._batch("UNWIND $rows AS r MERGE (c:Chunk {cid: r.cid}) SET c.url = r.url, c.xpath = r.xp, c.part = r.part, c.md = r.md", new)
+        gs._batch("UNWIND $rows AS r MATCH (p:Page {url: r.url}), (c:Chunk {cid: r.cid}) MERGE (p)-[:HasChunk]->(c)", new)
+        pairs = [{"a": new[0]["cid"], "b": c["cid"]} for c in new[1:]]
+        if arm == "newpage_rows" or not gs._copy_rel("Contains", {"from": [x["a"] for x in pairs], "to": [x["b"] for x in pairs]}, pairs):
+            gs._batch("UNWIND $rows AS r MATCH (a:Chunk {cid: r.a}), (b:Chunk {cid: r.b}) CREATE (a)-[:Contains]->(b)", pairs)
+        gs._batch("UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid}), (p:Page {url: r.url}) MERGE (c)-[:LinksTo]->(p)",
+                  [{"cid": c["cid"], "url": urls[int(rng.integers(len(urls)))]} for c in new[:2]])
+        gs._batch("UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid}) SET c.embedding = r.emb", [{"cid": c["cid"], "emb": rng.normal(size=EMBED_DIM).astype("float32").tolist()} for c in new])
+        counts["writes"] += 1
+        print(json.dumps({"event": "checkpoint", "before_mb": 0, "after_mb": 0, "copy_errors": gs.copy_errors[-1:], **counts}), flush=True)
     while time.time() < t_end:
         if capture:
             # A re-capture: one page's addresses MERGEd again with every

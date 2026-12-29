@@ -390,6 +390,11 @@ def place(text: str, open_line: int = -1) -> Optional[dict]:
     return json.loads(got) if got else None
 
 
+def below(at: dict) -> dict:
+    """The place right under the cell that `at` is the place of: what that cell made is seen too."""
+    return {**at, "seen": {**at["seen"], **{n: [at["key"], at["under"]] for n in at["defs"]}}}
+
+
 def unmade(text: str, open_line: int, name: str) -> Optional[str]:
     """Why a name of this note is not there, in plain words: which cell makes it. None when no cell does."""
     cells = cells_of(text.replace("\r\n", "\n"))

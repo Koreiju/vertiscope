@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
+from ..graphstore import in_page_order
+
 #: Bound text is capped: a kernel variable is not the place for a corpus.
 MAX_CHARS = 200_000
 
@@ -55,8 +57,7 @@ def _note_text(url: str):
 
 
 def _page_text(store, url: str):
-    chunks = [c for c in store.chunks(url) if not c.redundant]
-    chunks.sort(key=lambda c: (c.xpath, c.part))
+    chunks = in_page_order([c for c in store.chunks(url) if not c.redundant])
     return "\n\n".join(c.md or "" for c in chunks)[:MAX_CHARS], [c.cid for c in chunks[:50]]
 
 

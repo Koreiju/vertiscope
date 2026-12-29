@@ -51,10 +51,11 @@ carrying two different values. See ``scripts/audit_addressing.py``.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 from .aam import RENDER_CLASS as _AAM_RENDER_CLASS
@@ -124,6 +125,77 @@ def split_steps(xpath: str) -> Tuple[Tuple[str, int], ...]:
         label, idx = m.group(1), m.group(2)
         out.append((label, int(idx) if idx else 1))
     return tuple(out)
+
+
+def page_order(pieces: Iterable[Sequence[str]]) -> Dict[str, int]:
+    """Every address in the pieces, and every one above it -> its place from the top of the page down.
+
+    A step's number counts per tag name, so numbers alone cannot say whether h2[2] stands before p[3]. What followed what
+    inside one piece does; where both leave it open, the order the pieces are given in stands (the store's: as the scan
+    wrote them). ``pieces``: each chunk's line addresses, in line order."""
+    first: Dict[str, int] = {}
+    kids: Dict[str, List[str]] = {}
+    after: Dict[str, List[str]] = {}  # a child -> the siblings a piece went on to from it
+    for lines in pieces:
+        now: Dict[str, str] = {}
+        seen = set()
+        for x in lines:
+            up = ""
+            for step in filter(None, x.split("/")):
+                me = up + "/" + step
+                if me not in first:
+                    first[me] = len(first)
+                    kids.setdefault(up, []).append(me)
+                if me not in seen:
+                    seen.add(me)
+                    if up in now:
+                        after.setdefault(now[up], []).append(me)
+                now[up] = up = me
+    place: Dict[str, int] = {}
+    todo = [""]
+    while todo:
+        up = todo.pop()
+        if up:
+            place[up] = len(place)
+        todo += reversed(_in_line(kids.get(up, []), after, first))
+    return place
+
+
+def _in_line(kids: List[str], after: Dict[str, List[str]], first: Dict[str, int]) -> List[str]:
+    """One element's children in the page's order; see `page_order`."""
+    if len(kids) < 2:
+        return kids
+    of = {k: split_steps(k.rsplit("/", 1)[-1])[0] for k in kids}
+    waits: Dict[str, int] = dict.fromkeys(kids, 0)
+    then: Dict[str, List[str]] = {k: [b for b in after.get(k, ()) if of[b][0] != of[k][0]] for k in kids}
+    chains: Dict[str, List[str]] = {}
+    for k in sorted(kids, key=lambda k: of[k][1]):
+        chains.setdefault(of[k][0], []).append(k)
+    for chain in chains.values():
+        for a, b in zip(chain, chain[1:]):
+            then[a].append(b)
+    for bs in then.values():
+        for b in bs:
+            waits[b] += 1
+    free = [(first[k], k) for k in kids if not waits[k]]
+    heapq.heapify(free)
+    out: List[str] = []
+    done = set()
+    left = iter(sorted(kids, key=first.get))
+    while len(out) < len(kids):
+        on = next((b for b in then[out[-1]] if b not in done and not waits[b]), None) if out else None
+        while on is None and free:
+            k = heapq.heappop(free)[1]
+            on = None if k in done else k
+        if on is None:  # the pieces contradict each other: the store's order decides
+            on = next(k for k in left if k not in done)
+        out.append(on)
+        done.add(on)
+        for b in then[on]:
+            waits[b] -= 1
+            if not waits[b]:
+                heapq.heappush(free, (first[b], b))
+    return out
 
 
 def _join_steps(steps: Sequence[Tuple[str, int]]) -> str:

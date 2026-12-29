@@ -237,7 +237,7 @@ def run_triplex(text: str, entity_types: List[str], predicates: List[str], devic
     return parse_triplex(raw, predicates)
 
 
-def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, role: str = "chat") -> TypedResult:
+def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, role: str = "chat", system: str = "") -> TypedResult:
     """A prompt -> prose + code role (chat, coder, code, plan, long), parsed to its type."""
     if ROLES.get(role, {}).get("outputs", {}).get("code") is None:
         return TypedResult(role, error="%s is not a prompt -> prose + code role" % role)
@@ -247,13 +247,13 @@ def run_chat(prompt: str, device: Optional[str] = None, max_tokens: int = 800, r
         from . import chat, chat_cuda
         try:
             with chat.GEN_LOCK:
-                raw = "".join(chat_cuda.stream([{"role": "user", "content": prompt}], max_tokens, temperature=0.0))
+                raw = "".join(chat_cuda.stream([{"role": "system", "content": system}] * bool(system) + [{"role": "user", "content": prompt}], max_tokens, temperature=0.0))
         except (RuntimeError, ValueError):  # no GPU memory granted, or the load failed: slow, but it answers
             device = "cpu"
     if raw is None:
         from .gpu_gate import cuda_turn
         with cuda_turn():  # a load and a generate never overlap another thread's gpt4all CUDA work
-            raw = _model("mistral" if role == "chat" else role, device).generate(ROLES[role]["template"].format(msg=prompt), max_tokens=max_tokens, temp=0.0)
+            raw = _model("mistral" if role == "chat" else role, device).generate(ROLES[role]["template"].format(msg="\n\n".join(filter(None, (system, prompt)))), max_tokens=max_tokens, temp=0.0)
     res = parse_chat(raw)
     res.role = role                                 # the role RUN, not the parser's name
     return res

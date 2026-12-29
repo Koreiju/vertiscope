@@ -30,6 +30,7 @@ PLANT_NO_GYM_API = [False]
 BOOT = r'''
 import domvec.fence_api as _domvec_fa
 if "Database" not in globals():
+    __import__("domvec.qos", fromlist=["qos"]).full_speed()   # a kernel is a background process: three times slower without
     globals().update(_domvec_fa.connect(%(base)r))
 if not %(plant_no_gym)r:
     if "Browser" not in globals():

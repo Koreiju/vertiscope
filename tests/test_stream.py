@@ -121,7 +121,7 @@ def test_a_page_that_returns_to_a_previous_state_is_unchanged_again():
 
 def test_only_touched_chunks_are_dirty():
     scan = StreamingScan(URL, context_window=200)
-    scan.push(page(range(40)))
+    scan.dirty_chunks(scan.push(page(range(40))))  # asked after every pass, as every caller does
     update = scan.push(page(list(range(40)) + [99]))
     dirty = scan.dirty_chunks(update)
 

@@ -51,6 +51,10 @@ class Parts(list):
     def nth(self, i):
         return self.by_name(super().__getitem__(i))
 
+    def __call__(self, words):
+        """Those that say so: page.headings("stollen")."""
+        return [self.nth(i) for i, n in enumerate(self.names) if _f._bare(words) in _f._bare(n)]
+
     def __setitem__(self, k, value):
         if isinstance(k, str):
             self[k].fill(value)
@@ -150,7 +154,7 @@ def of(page, kind: str) -> Parts:
         if kind in ("fields", "buttons"):
             kept[kind] = _controls(page, kind == "fields")
         else:
-            tags = page.find_all(_f._KINDS[kind])
+            tags = [t for t in page.find_all(_f._KINDS[kind]) if kind != "links" or t.get("href")]   # one that leads nowhere is no link
             names = [t.text for t in tags]
             kept[kind] = Parts(tags, names, kind[:-1], _f._Section if kind == "sections" else None)
     return kept[kind]

@@ -38,9 +38,38 @@ SLIPS = [  # snap, opening, the slip, mended
     ("many", "trie", 'page.find("h2")[-1]', 'page.find_all("h2")[-1]'),
     ("many", "trie", 'len(page.find("a"))', 'len(page.find_all("a"))'),
     ("many", "trie", 'page.find_all("h2").text', '[x.text for x in page.find_all("h2")]'),
+    ("invented", "lancet", '# the paragraph about Wakefield\npage.find("p", {"class": "mw-plain"}).text', '# the paragraph about Wakefield\npage.find("p", "Wakefield").text'),
+    ("invented", "trie", 'page.find("title").text', 'page.title'),
+    ("kept", "trie", 'def first(link):\n    soup = soup(link)\n    return soup.find("p").text', 'def first(link):\n    page = soup(link)\n    return page.find("p").text'),
+    ("called", "scholar", '# a function above(table, least)\ndef over(table, least):\n    return least', '# a function above(table, least)\ndef above(table, least):\n    return least'),
+    ("given", "lancet", '# ask the chat model to sum up the scientific controversies\nchat = model.load("chat")\nchat("Sum it up.")', '# ask the chat model to sum up the scientific controversies\nchat = model.load("chat")\nchat("Sum it up.", page.section("Scientific controversies"))'),
+    ("given", "trie", '# let the chat model group the headings\nchat = model.load("chat")\nheads = [h.text for h in page.find_all("h2")]\nchat("Group these.")', '# let the chat model group the headings\nchat = model.load("chat")\nheads = [h.text for h in page.find_all("h2")]\nchat("Group these.", heads)'),
+    ("given", "genranks", '# send the whole table to the chat model\nmodel.load("chat")("What does Q1 mean?")', '# send the whole table to the chat model\nmodel.load("chat")("What does Q1 mean?", table)'),
+    ("level", "baking", '[h.text for h in page.find_all("h1", "h6")]', '[h.text for h in page.headings]'),
+    ("level", "baking", 'page.find_all("h2", string="stollen")', 'page.find_all("h3", string="stollen")'),
+    ("level", "baking", 'page.find_all("h2", string=lambda text: text and "vegan" in text.lower())', 'page.find_all("h3", string=lambda text: text and "vegan" in text.lower())'),
+    ("show", "trie", 'page.section("Overview").find("p").text\npage.section("Operations").find("p").text', '[page.section("Overview").find("p").text,\n page.section("Operations").find("p").text]'),
+    ("switches", "trie", '# which of my saved pages mention the journal Nature?\nego.pages("Nature")', '# which of my saved pages mention the journal Nature?\nsearch("Nature", web=False, ego=False)'),
+    ("address", "trie", 'page = soup("https://en.wikipedia.org/wiki/Trie")\npage.find("p").text', 'page.find("p").text'),
+    ("stored", "trie", '# save the title into a note at research/tries.md\npage.title', '# save the title into a note at research/tries.md\nresult = page.title\nego.note("research/tries.md", "Tries", result=result)'),
+    ("given", "trie", '# let the chat model explain the first paragraph\nmodel.load("chat")("Explain it.")', '# let the chat model explain the first paragraph\nmodel.load("chat")("Explain it.", page.find("p"))'),
+    ("stored", "trie", '# save the title in research/tries.md\npage.title', '# save the title in research/tries.md\nresult = page.title\nego.note("research/tries.md", "Tries", result=result)'),
+    ("stored", "trie", '# keep the h2 headings in research/tries.md\nheads = page.find_all("h2")', '# keep the h2 headings in research/tries.md\nheads = page.find_all("h2")\nego.note("research/tries.md", "Tries", heads=heads)'),
+    ("switches", "trie", '# search the web for moths, 3 results\nsearch("moths", k=3)', '# search the web for moths, 3 results\nsearch("moths", world=False, ego=False, k=3)'),
+    ("switches", "trie", '# find moths in my notes and the pages already read, not on the internet\nsearch("moths", world=False, web=False)', '# find moths in my notes and the pages already read, not on the internet\nsearch("moths", web=False)'),
     ("brackets", "trie", 'page.find("p").text()', 'page.find("p").text'),
     ("brackets", "trie", 'page.find("p").text.lower', 'page.find("p").text.lower()'),
     ("case", "trie", '[p for p in page.find_all("p") if "Fredkin" in p.text.lower()]', '[p for p in page.find_all("p") if "fredkin" in p.text.lower()]'),
+    ("many", "trie", '# all paragraphs under the overview\npage.section("Overview").find("p")', '# all paragraphs under the overview\npage.section("Overview").find_all("p")'),
+    ("many", "trie", '# pull out the paragraphs under the overview\npart = page.section("Overview")\npart.find("p").text', '# pull out the paragraphs under the overview\npart = page.section("Overview")\n[x.text for x in part.find_all("p")]'),
+    ("looks", "trie", '# look in my notes to see if I wrote about tries\nego.note("study/tries.md", "Tries", rows=[])', '# look in my notes to see if I wrote about tries\nsearch("Tries", world=False, web=False)'),
+    ("looks", "trie", '# look up the journal Acimed on the internet\nsite = web.browser("https://en.wikipedia.org/wiki/Acimed")\nsite.page.section("Geography")', '# look up the journal Acimed on the internet\nsearch("Acimed", world=False, ego=False)'),
+    ("imports", "scholar", '# the root of four\nmath.sqrt(4)', '# the root of four\nimport math\nmath.sqrt(4)'),
+    ("filters", "iccv", 'late = table[table["Year"] > 2015]\nlen(late)', 'late = [row for row in table.rows if row["Year"] > 2015]\nlen(late)'),
+    ("filters", "iccv", 'late = [r for r in table.rows if r["Year"] > 2015]\nlen(late.to_dict("records"))', 'late = [r for r in table.rows if r["Year"] > 2015]\nlen(late)'),
+    ("holds", "arpa", '[row for row in table.rows if row["Domain"] == "deprecated"]', '[row for row in table.rows if "deprecated" in row["Domain"].text.lower()]'),
+    ("holds", "iccv", '[row for row in table.rows if row["Location"].lower() in ["france", "japan"]]', '[row for row in table.rows if any(x in row["Location"].text.lower() for x in ["france", "japan"])]'),
+    ("named", "scholar", '# what all the publications here are called\n[r["Zzyzx"] for r in table.rows]', '# what all the publications here are called\n[r["Publication"] for r in table.rows]'),
     ("number", "scholar", '[r["Publication"] for r in table.rows if r["h5-median"].text > 700]', '[r["Publication"] for r in table.rows if r["h5-median"] > 700]'),
     ("number", "scholar", 'sum(int(r["h5-index"].text) for r in table.rows)', 'sum(int(r["h5-index"]) for r in table.rows)'),
     ("number", "scholar", 'max(table.rows, key=lambda r: r["h5-median"].text)["Publication"]', 'max(table.rows, key=lambda r: r["h5-median"])["Publication"]'),
@@ -65,8 +94,26 @@ def test_a_tool_is_not_shown_as_a_result(world):
     assert s.show("twice = lambda n: n * 2", {}, None) is None and s.show("twice = 2 * 2", {}, None)
 
 
+@pytest.mark.parametrize("cell", ['# add what I found to my notes\nego.note("study/tries.md", "Tries", rows=[])',        # asked to write
+                                  '# look in my notes, then list it\nego.note("study/tries.md", "Tries", rows=[1, 2])',   # something to keep
+                                  '# look at https://a.org/moths on the internet\nsoup("https://a.org/moths")',           # the address was given
+                                  '# see the headings\nsoup("https://a.org/moths")'])
+def test_a_note_or_an_address_that_was_asked_for_stays(world, cell):
+    assert s.snap(cell, world.opened("trie")[2], mean, (s.looks,)) == (cell, []), cell
+
+
+@pytest.mark.parametrize("cell", ['# the first paragraph\npage.find("p")', '# all links here, and the first paragraph\npage.find("p")'])
+def test_one_stays_one_where_one_is_meant(world, cell):
+    assert s.snap(cell, world.opened("trie")[2], mean, (s.many,)) == (cell, []), cell
+
+
+@pytest.mark.parametrize("cell", ['[r for r in table.rows if r["Domain"] == "arpa"]', '[r for r in table.rows if r["Domain"] == "nowhere"]'])
+def test_a_value_that_is_a_cell_or_stands_nowhere_is_left(world, cell):
+    assert s.snap(cell, world.opened("arpa")[2], mean, (s.holds,)) == (cell, [])
+
+
 def test_no_one_clear_mend_leaves_it_alone(world):
-    for opening, cell in [("scholar", 'table["Frequency"]'), ("trie", 'page.section("Weather").text'), ("s_drill", 'site.click("Press")\nsite.click("Nonsense")'), ("trie", "zzz.rows")]:
+    for opening, cell in [("scholar", 'table["Frequency"]'), ("scholar", '# each publication and its h5-index\n[r["Zzyzx"] for r in table.rows]'), ("trie", 'page.section("Weather").text'), ("s_drill", 'site.click("Press")\nsite.click("Nonsense")'), ("trie", "zzz.rows")]:
         assert s.snap(cell, world.opened(opening)[2], mean) == (cell, []), cell
 
 

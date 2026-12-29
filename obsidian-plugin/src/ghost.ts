@@ -3,6 +3,8 @@
  * goes on, by the small code model, and the likeliest name's siblings under it, as the reader drew them (`country.peru`, below
  * it `.romania`, `.botswana`). Tab takes the name, Tab again the rest of the line, a third Tab has the cell written on; the
  * up and down keys go through the siblings; Escape puts it away, typing on narrows it. No grey text in a comment, nor inside a line.
+ * After a dot, `for`, `each`, `if`, `len` and `print` may be typed too: Tab puts them around the value (`rows.for` is
+ * `for row in rows:`; 328), and the grey text says so before.
  * An empty cell shows the five names it may start from (324 g), the same the writer reads, gone at the first key.
  *
  * In trie terms: the names are the open page's own (its columns, headings, fields, links), read by the note's kernel
@@ -13,11 +15,11 @@ import { Decoration, EditorView, WidgetType, type DecorationSet, type ViewUpdate
 import { Prec, StateEffect, StateField, type Range, type EditorState, type Extension } from "@codemirror/state";
 import type { FenceCursorContext } from "./fencecode";
 
-interface Offer { trigger: string; start: number; typed: string; hint: string; options: Record<string, string> }
+interface Offer { trigger: string; start: number; typed: string; hint: string; options: Record<string, string>; endings?: Record<string, [string, string]>; over?: number; many?: boolean }
 /** `from`: where the name being typed begins; `at`: the cursor. No names: the hint alone is shown. `rest`: how the line goes on
  *  after the first name. `cell`: the line is done, and Tab would have the cell written on.
- *  `starts`: the cell is empty. */
-export interface Ghost { from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean; rest?: string; cell?: boolean; starts?: boolean }
+ *  `starts`: the cell is empty. `over`: the names that stand around the value, each with its code, and how far before `from` it begins. */
+export interface Ghost { over?: { back: number; code: Record<string, string> }; from: number; at: number; typed: string; names: string[]; hint: string; dot: boolean; rest?: string; cell?: boolean; starts?: boolean }
 
 /** What an empty cell may start from: the names of `ego_prompt.md`, which the writer reads, one call each. */
 export const STARTS = [["search(\"words\")", "pages read, the web and your notes"], ["soup(\"https://…\")", "read a page"], ["web.browser(\"https://…\")", "open a browser"],
@@ -29,7 +31,7 @@ const LATE = 250; // ms a list waits for the model to say which of it, and how t
 const PAUSE = 90; // ms after a key: shorter asks for every letter of a word typed at speed
 
 const fold = (s: string) => s.toLowerCase();
-const narrowed = (names: string[], typed: string) => names.filter((n) => fold(n).startsWith(fold(typed)) && n !== typed);
+const narrowed = (names: string[], typed: string, over?: Ghost["over"]) => names.filter((n) => fold(n).startsWith(fold(typed)) && (n !== typed || !!over?.code[n]));
 
 class Grey extends WidgetType {
   constructor(readonly text: string, readonly cls: string) { super(); }
@@ -59,14 +61,14 @@ const field = StateField.define<Ghost | null>({
     let on = head > g.at;
     tr.changes.iterChanges((fA) => { if (fA !== g.at) on = false; });
     if (g.cell) return on && /^\s*#/.test(tr.state.doc.lineAt(head).text) ? { ...g, from: head, at: head } : null; // a wish still being said
-    const typed = tr.state.sliceDoc(g.from, head), names = on ? narrowed(g.names, typed) : [], line = (g.names[0] || "") + (g.rest || "");
+    const typed = tr.state.sliceDoc(g.from, head), names = on ? narrowed(g.names, typed, g.over) : [], line = (g.names[0] || "") + (g.rest || "");
     if (names.length) return { ...g, at: head, typed, names, rest: names[0] === g.names[0] ? g.rest : "" };
     return on && line.length > typed.length && line.startsWith(typed) ? goesOn(head, line.slice(typed.length)) : null;
   },
   provide: (f) => EditorView.decorations.from(f, (g): DecorationSet => {
     if (!g) return Decoration.none;
     if (g.starts) return Decoration.set(Decoration.widget({ widget: new Grey(startsText, "domvec-ghost-more"), side: 1 }).range(g.at));
-    const rest = (g.names[0] || "").slice(g.typed.length), out: Range<Decoration>[] = [];
+    const around = g.over?.code[g.names[0]], rest = (g.names[0] || "").slice(g.typed.length) + (around ? "  \u21e5 " + around.split("\n")[0] : ""), out: Range<Decoration>[] = [];
     if (rest || g.rest || g.cell) out.push(Decoration.widget({ widget: new Grey(g.cell ? "  \u21e5 write the cell" : clip(rest, 48) + clip(g.rest || "", 90), g.cell || g.rest !== undefined ? "domvec-ghost domvec-ghost-line" : "domvec-ghost"), side: 1 }).range(g.at));
     const more = g.names.slice(1, 5).map((n) => (g.dot ? "." : "") + clip(n, 28));
     if (g.hint) more.push("(" + g.hint + ")");
@@ -92,6 +94,13 @@ export function takeGhost(view: EditorView, writeOn?: (view: EditorView) => void
   const g = ghostAt(view.state);
   if (g?.cell && writeOn) { view.dispatch({ effects: setGhost.of(null) }); writeOn(view); return true; }
   if (!g?.names.length) return false;
+  const around = g.over?.code[g.names[0]];
+  if (around) {   // it stands around the value; a list's own row is where the typing goes on
+    const from = g.from - g.over!.back, pad = /^\s*/.exec(view.state.doc.lineAt(from).text)![0], text = around.replace(/\n/g, "\n" + pad);
+    view.dispatch({ changes: { from, to: g.at, insert: text }, selection: { anchor: from + (/^\[\w+/.exec(text)?.[0].length ?? text.length) }, effects: setGhost.of(null), userEvent: "input.complete" });
+    ghostStats.taken++;
+    return true;
+  }
   const quoted = !g.dot && g.rest === undefined, name = !quoted ? g.names[0] : g.names[0].replace(/\\/g, "\\\\").replace(new RegExp(view.state.sliceDoc(g.from - 1, g.from), "g"), "\\$&");
   const at = g.from + name.length, after = view.state.doc.lineAt(g.at).to === g.at;
   const next: Ghost | null = g.rest ? { from: at, at, typed: "", names: [g.rest], hint: "", dot: false, rest: "" }
@@ -166,7 +175,10 @@ export function ghostExtension(ask: (view: EditorView, fc: FenceCursorContext) =
       const got = listed ? await ask(view, fc).catch(() => null) : null;
       ghostStats.last_ms = Math.round(performance.now() - t0);
       if (!here()) return;
-      const names = got ? narrowed(Object.keys(got.options), got.typed) : [], dot = got?.trigger === "after a dot";
+      const ends = (window as any).__domvecPlantNoEndings ? [] : Object.keys(got?.endings || {}), own = Object.keys(got?.options || {});
+      // around a list they come first; around anything else once their first letter is typed
+      const over = ends.length ? { back: got!.over!, code: Object.fromEntries(ends.map((k) => [k, got!.endings![k][0]])) } : undefined;
+      const names = got ? narrowed(got.many ? [...ends, ...own] : got.typed ? [...own, ...ends] : own, got.typed, over) : [], dot = got?.trigger === "after a dot";
       const show = (g: Ghost) => { ghostStats.shown++; view.dispatch({ effects: setGhost.of(g) }); };
       if (got && !dot) {   // in a string the page's own words stand alone
         if (names.length || !got.typed && got.hint) show({ from: head - got.typed.length, at: head, typed: got.typed, names, hint: got.hint, dot });
@@ -177,7 +189,7 @@ export function ghostExtension(ask: (view: EditorView, fc: FenceCursorContext) =
       if (!here()) return;
       if (!names.length) { if (said) show(goesOn(head, said)); return; }
       const word = got!.typed + (said?.match(/^\w*\(?/)?.[0] ?? ""), first = names.find((n) => n === word || n === word.replace(/\($/, ""));
-      show({ from: head - got!.typed.length, at: head, typed: got!.typed, names: first ? [first, ...names.filter((n) => n !== first)] : names, hint: got!.hint, dot, rest: first ? (got!.typed + said).slice(first.length) : "" });
+      show({ from: head - got!.typed.length, at: head, typed: got!.typed, names: first ? [first, ...names.filter((n) => n !== first)] : names, hint: got!.hint, dot, over, rest: first && !over?.code[first] ? (got!.typed + said).slice(first.length) : "" });
     }, PAUSE));
   })];
 }

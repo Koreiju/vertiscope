@@ -80,6 +80,7 @@ import { completeCell } from "./complete";
 import { isWish, snapIn, writeCell } from "./writecell";
 import { playOnClose, quietInCells } from "./playcell";
 import { showStop, stoppedExtension } from "./stopped";
+import { besideExtension, showBeside } from "./beside";
 import { keepTraces } from "./trace";
 import { watchTabDrags } from "./tabdrag";
 import { drawDefs, nodeDefs, setDefault, setTraitDefault } from "./nodedefs";
@@ -714,6 +715,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       view.dispatch({ changes: { from, to, insert: name } });
       if (cell && path) void this.playFence(view, path, cell.openLine);
     }));
+    this.registerEditorExtension(besideExtension);
     this.registerEditorExtension(playOnClose((view, line) => { const path = (view.state as any).field(editorInfoField, false)?.file?.path; if (path) void this.playFence(view, path, line); }));
     this.registerEditorExtension(
       // The note is the EDITOR's own, never the workspace's active file: a
@@ -1859,6 +1861,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const opened = (window as any).__domvecPlantNoOpenedFence ? [] : run.pages;   // planted: opens stay text
     const stored = await this.storeOutput(note, req, reply, opened);
     if (reply.stop) showStop(this.editorOf(note)?.editor?.cm, req.line, reply.stop);
+    showBeside(this.editorOf(note)?.editor?.cm, req.line, reply.ok ? reply.beside : null);
     // 273: observable to the harness (ui_state.notebook.runs), not only to the reader.
     const errLast = String(reply.error || "").trim().split("\n").filter((x: string) => x.trim()).pop() || "";
     this.runLog.push({ at: Date.now(), note, line: req.line, ok: !!reply.ok, count: reply.count ?? null,

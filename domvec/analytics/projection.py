@@ -133,8 +133,9 @@ def measure_projection_scaling(
                 memo = RenderMemo()
 
                 started = time.perf_counter()
-                scan.push(_page(n), passno=0)
+                first = scan.push(_page(n), passno=0)
                 build_ms = (time.perf_counter() - started) * 1000.0
+                scan.dirty_chunks(first)  # asked after every pass, as every caller does; else all count as new
 
                 started = time.perf_counter()
                 cold_chunks = render_trie(scan.trie,

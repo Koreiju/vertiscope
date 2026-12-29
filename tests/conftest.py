@@ -7,6 +7,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from domvec.qos import full_speed  # noqa: E402
+
+full_speed()   # Windows runs a background process 3 times slower after a while: 61 s for a 20 s run (2026-12-28)
+
 FIXTURES = ROOT / "tests" / "fixtures"
 
 

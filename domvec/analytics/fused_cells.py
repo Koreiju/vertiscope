@@ -32,19 +32,6 @@ MOST = 6  # choices in one cell
 SMALL_LAYERS = -1  # of the 1 GB JEV, on the graphics card
 
 
-def _open_at(cell):
-    """Where the string or the name still being typed begins; the end of the cell if none is."""
-    line = cell.rsplit("\n", 1)[-1]
-    spans, unclosed = hooks._strings(line)
-    if unclosed:
-        end = spans[-1][1] if spans else 0
-        return len(cell) - len(line) + end + min(i for i in (line[end:].find(q) for q in "\"'") if i >= 0)
-    if spans and spans[-1][1] == len(line):  # just closed: what comes next may tell what it was
-        return len(cell) - len(line) + spans[-1][0]
-    m = re.search(r"\.\w*$", line)
-    return len(cell) - len(line) + m.start() if m else len(cell)
-
-
 #: The one plain line of the control arm (320, 5): what a reader of any notebook knows.
 LINE = "help(x) says what x can do, and a name alone on a line shows what it holds.\n\n"
 
@@ -62,7 +49,7 @@ def advance(llm, text, cell, names, look=True, ask=False):
             got = hooks.hook(cell, names, after)
             if got:
                 return cell, got if got.start < len(sc.code_of(cell)) + 2 else None
-            after = max(after, _open_at(cell))
+            after = max(after, hooks.open_at(cell))
     if ask and hooks.asked(cell, names) and len(llm.tokenize(cell.encode(), add_bos=False)) < LIMIT:
         return cell, hooks.asked(cell, names)
     got = hooks.hook(cell + "\n", names, after) if look else None  # a name that ended the cell
@@ -224,10 +211,12 @@ def certainty(among):
 
 def landing(role, wheres, among):
     """The notebook's own writer (`cell_writer.write`, 324) on the tasks: JEV picks at a miss only, at quotes and brackets too, or
-    after a dot as well; `alone` is the same writer under the same facts with nobody picking. One pass each."""
+    after a dot as well; `alone` is the same writer under the same facts with nobody picking, `bare` has no facts either. One pass each;
+    a cell is graded as the model wrote it too, before it was snapped."""
     from .. import cell_writer, models
     world = sc.World()
-    above, llm = sc.earlier(world, "four"), sc._load(sc.MODELS[role], -1, 3072)
+    whole = among[0] >= sc.FOURTH   # these need the notebook's own names, as the app tells them
+    above, llm = cell_writer.ego() if whole else sc.earlier(world, "four"), sc._load(sc.MODELS[role], -1, 4096 if whole else 3072)
     jev = sc._load(models.ROLES["jev"]["alt"], SMALL_LAYERS, 4096)
     out = {"model": sc.MODELS[role], "arms": {}}
     file = sc.OUT.parent / "fused_cells" / ("landing.%s.json" % role)
@@ -238,19 +227,21 @@ def landing(role, wheres, among):
         rows, t0 = [], time.time()
         for i in among:
             _, name, comment, _ = sc.TASKS[i]
+            world.whole = whole
             code, shows, names = world.opened(name)
             side, chose, done = cell_writer.Here(names), [], {}
-            text = above + "```python\n%s\n```\n%s\n\n```python\n" % (code, "\n".join(x for x in (shows.rstrip(), side.facts(comment)) if x))
-            for done in cell_writer.write(llm, jev, text, "# " + comment, side, "misses" if where == "alone" else where, choose=(lambda *a: None) if where == "alone" else None):
+            text = above + "```python\n%s\n```\n%s\n\n```python\n" % (code, "\n".join(x for x in (shows.rstrip(), where != "bare" and side.facts(comment)) if x))
+            for done in cell_writer.write(llm, jev, text, "# " + comment, side, "misses" if where in ("alone", "bare") else where, choose=(lambda *a: None) if where in ("alone", "bare") else None):
                 chose += [done["choice"]] if "choice" in done else []
-            rows.append({"task": i, "reply": done["cell"].split("\n", 1)[-1], "changes": done["changes"], "chose": chose})
+            rows.append({"task": i, "reply": done["cell"].split("\n", 1)[-1], "changes": done["changes"], "chose": chose, "written": done["written"].split("\n", 1)[-1]})
         out["arms"][arm] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+        out["arms"][arm + ", not snapped"] = {"rows": [dict(r, reply=r["written"], changes=[]) for r in rows]}
         file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
         print("%s: %d choices, %d taken, %.1f s a cell" % (arm, sum(len(r["chose"]) for r in rows), sum(bool(c["took"]) for r in rows for c in r["chose"]), (time.time() - t0) / len(rows)), flush=True)
     llm.close(), jev.close()
     sc.grade(file)
     for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
-        print("%-12s right %3d of %d" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"])), flush=True)
+        print("%-22s right %3d of %d" % (arm, sum(r["right"] for r in x["rows"]), len(x["rows"])), flush=True)
     return 0
 
 
@@ -417,13 +408,17 @@ def staging(ways=(0,)):
 
 
 def main(argv=None):
+    from ..qos import full_speed
+    full_speed()   # Windows runs a background process 3 times slower after a while
     ap = argparse.ArgumentParser()
     ap.add_argument("--ways", nargs="+", default=["none", "closest", "random", "model", "jev", "jev-none"])
     ap.add_argument("--outline", action="store_true")
     ap.add_argument("--style", help="one of cell_styles.NOTES; run with DOMVEC_CELL_STYLE set to it")
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
     ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control); with -above, in the output over the cell")
-    ap.add_argument("--landing", nargs="+", metavar="WHERE", help="the notebook's own writer: alone, misses, arguments, everywhere")
+    ap.add_argument("--landing", nargs="+", metavar="WHERE", help="the notebook's own writer: bare, alone, misses, arguments, everywhere")
+    ap.add_argument("--whole", action="store_true", help="with --landing: the tasks of the whole harness (search, models, tools, notebooks)")
+    ap.add_argument("--wishes", type=int, choices=(1, 2, 3), help="with --landing: the wishes somebody else wrote, one of its three sets")
     ap.add_argument("--certainty", action="store_true", help="how sure JEV has to be, from the last --landing everywhere")
     ap.add_argument("--from", dest="first", type=int, default=0, help="with --every: the first task")
     ap.add_argument("--writer", default="chat", help="with --landing: chat, or a code model's role")
@@ -435,11 +430,11 @@ def main(argv=None):
     ap.add_argument("--final", action="store_true", help="the same on the last test's own tasks; once")
     a = ap.parse_args(argv)
     if a.landing:
-        return landing(a.writer, a.landing, range(a.first, sc.THIRD, a.every))
+        return landing(a.writer, a.landing, range(*[(sc.FIFTH, sc.SIXTH), (sc.SIXTH, sc.SEVENTH), (sc.SEVENTH, len(sc.TASKS))][a.wishes - 1], a.every) if a.wishes else range(sc.FOURTH, sc.FIFTH, a.every) if a.whole else range(a.first, sc.THIRD, a.every))
     if a.certainty:
         return certainty(range(a.first, sc.THIRD, a.every))
     if a.final or a.fused:
-        among = range(sc.THIRD, len(sc.TASKS)) if a.final else range(0, sc.THIRD, a.every)
+        among = range(sc.THIRD, sc.FOURTH) if a.final else range(0, sc.THIRD, a.every)
         return final(a.style, a.way, among, "final" if a.final else "fused.%s" % a.style)
     if a.style:
         return styled(a.style, range(0, sc.THIRD, a.every), a.way)

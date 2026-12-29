@@ -37,7 +37,7 @@ import threading
 import numpy as np
 
 from .address import ContentAddress
-from .graphstore import GraphStore
+from .graphstore import GraphStore, in_page_order
 from .markdown import (DEFAULT_CONTEXT_WINDOW, MarkdownChunk, RenderReport,
                        read_jsonl, render_trie, write_jsonl)
 from .privacy import STORE_NAME_RE, redact_url, store_name
@@ -1379,9 +1379,8 @@ class Workspace:
         """
         from .aggregate import aggregate_page
 
-        stored = [c for c in self.store.chunks(url) if not c.redundant]
-        # Document order, the same key `group_members` reads back by.
-        stored.sort(key=lambda c: (c.xpath, c.part))
+        # Document order, as `group_members` reads them back.
+        stored = in_page_order([c for c in self.store.chunks(url) if not c.redundant])
         # One query for the page's vectors, not one per chunk. The N+1 read
         # was most of what stage two cost -- see `embeddings_for`.
         vectors_by_cid = self.store.embeddings_for(url)

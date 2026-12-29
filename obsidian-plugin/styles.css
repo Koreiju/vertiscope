@@ -553,6 +553,21 @@ button.domvec-fence-more-toggle:hover {
   white-space: pre;
   background: var(--code-background);
 }
+/* 328: what a name holds, after the line that made it; it has no room of its own, so no line wraps or moves */
+.domvec-beside {
+  position: absolute;
+  margin-left: 3ch;
+  color: var(--text-faint);
+  font-size: 0.9em;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre;
+}
+.cm-line:has(> .domvec-beside) {
+  position: relative;
+  overflow-x: clip;
+  overflow-y: visible;
+}
 /* 324, 4: what snapping changed, behind the cell; a click puts one back */
 .domvec-snaps button {
   margin-left: 1ch;

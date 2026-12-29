@@ -42,6 +42,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from .. import models
 from .cell_designs import _norm, code_of, unsafe
 
 DRESS = os.environ.get("DOMVEC_CELL_STYLE", "")  # read by the scoring processes too
@@ -52,8 +53,9 @@ INDEX = "research/Journals and Publications.md"
 W = "https://en.wikipedia.org/wiki/"
 DDG = "https://html.duckduckgo.com/html/?q="
 IANA = "https://www.iana.org/"
-#: The models, by what is on this machine; the user named the three (317). DOMVEC_WRITER puts another file in the writer's place (322).
-MODELS = {"chat": os.environ.get("DOMVEC_WRITER") or "Nous-Hermes-2-Mistral-7B-DPO.Q4_0.gguf", "lfm": "LFM3-Omni-2B-Q8_0.gguf"}
+#: The models, by what is on this machine; the writer is the app's own, so that no run measures another by mistake (Mistral was, until 2026-12-28).
+#: DOMVEC_WRITER puts another file in its place (322).
+MODELS = {"chat": os.environ.get("DOMVEC_WRITER") or models.ROLES["chat"]["file"], "lfm": "LFM3-Omni-2B-Q8_0.gguf"}
 
 #: Opening cells: name -> (kind, address, which table).
 OPENINGS = {
@@ -472,6 +474,291 @@ TASKS += [
     ("save", "genranks", "keep the sources in research/ranks.md", 'sources = [row.find_all("td")[0].text for row in table.find_all("tr")[1:]]\nego.note("research/ranks.md", "Ranks", sources=sources)'),
 ]
 
+FOURTH = len(TASKS)
+NOTEBOOK = 'ego.open("Journals and Publications")'
+#: The whole harness (328: "tailor our 100 or so tasks with the small language models always driving code usage and essentially the
+#: full-harness ... triggering new quantized models with system prompts and instructions, searching throughout"): searches with their
+#: places as true or false, other models called, a tool written, another notebook read. Written before any model saw one.
+TASKS += [
+    ("search", "radix", "search everywhere for compressed tries", 'search("compressed tries")'),
+    ("search", "trie", "search only my own notes for suffix trees", 'search("suffix trees", world=False, web=False)'),
+    ("search", "textiles", "search the web for moth damage in wool", 'search("moth damage in wool", world=False, ego=False)'),
+    ("search", "nature", "look in the pages already read for impact factor", 'search("impact factor", web=False, ego=False)'),
+    ("search", "lasagna", "find ricotta in my notes and the pages already read, not on the internet", 'search("ricotta", web=False)'),
+    ("search", "arxiv", "the first 3 web results for sparse autoencoders", 'search("sparse autoencoders", world=False, ego=False, k=3)'),
+    ("search", "lancet", "search the pages already read for peer review and list the addresses of the results", '[r["url"] for r in search("peer review", web=False, ego=False)]'),
+    ("search", "nejm", "search the pages already read for influenza and show the title of the page the best result is from", 'soup(search("influenza", web=False, ego=False)[0]).title'),
+    ("model", "lancet", "let the chat model put the paragraph about Wakefield in one sentence", 'chat = model.load("chat")\nchat("In one sentence: " + page.find("p", string="Wakefield").text)'),
+    ("model", "radix", "let the chat model, told that it is a teacher of small children, explain the first paragraph", 'chat = model.load("chat", "You are a teacher of small children.")\nchat("Explain: " + page.find("p").text)'),
+    ("model", "textiles", "translate the h2 headings into French with the chat model", 'chat = model.load("chat")\nchat("Translate into French: " + ", ".join(h.text for h in page.find_all("h2")))'),
+    ("model", "scholar", "ask the chat model what the first publication of the table is about", 'chat = model.load("chat")\nchat("What is this journal about? " + table.rows[0]["Publication"].text)'),
+    ("model", "trie", "let jev choose the h2 heading that fits the word history best", 'jev = model.load("jev")\njev.decide("history", [h.text for h in page.find_all("h2")])["choice"]'),
+    ("model", "found", "keep the results that are about costumes, jev decides", 'jev = model.load("jev")\n[r for r in found if jev.decide(r, ["about costumes", "something else"])["choice"] == "about costumes"]'),
+    ("model", "medical", "the names of the first ten journals whose specialty jev takes for surgery", 'jev = model.load("jev")\n[row["Name"].text for row in table.rows if jev.decide(row["Specialty"], ["surgery", "something else"])["choice"] == "surgery"][:10]'),
+    ("model", "nature", "one sentence from the chat model about each of the first three h2 headings", 'chat = model.load("chat")\n[chat("One sentence about " + h.text) for h in page.find_all("h2")[:3]]'),
+    ("tool", "radix", "a function first_words(address) that gives the first paragraph of a page", 'def first_words(address):\n    return soup(address).find("p").text'),
+    ("tool", "trie", "a function headings_with(address, word) that lists the headings of a page that hold a word", 'def headings_with(address, word):\n    return [h.text for h in soup(address).find_all(["h2", "h3"], string=word)]'),
+    ("tool", "lancet", "a function ask_page(address, question) that lets the chat model answer a question from the first paragraph of a page", 'def ask_page(address, question):\n    return model.load("chat")(question + " " + soup(address).find("p").text)'),
+    ("tool", "scholar", "a function above(table, least) that gives the publications with an h5-median over least", 'def above(table, least):\n    return [row["Publication"].text for row in table.rows if row["h5-median"] > least]'),
+    ("tool", "nature", "a function read_titles(word) that gives the titles of the pages already read whose address has a word in it", 'def read_titles(word):\n    return [soup(u).title for u in world.pages(word)]'),
+    ("link", "radix", "the index of the notebook Journals and Publications", NOTEBOOK + ".index"),
+    ("link", "trie", "the website of each journal in the index of the notebook Journals and Publications", '[row["Website"] for row in %s.index]' % NOTEBOOK),
+    ("link", "lancet", "what the function short of the notebook Journals and Publications makes of this page's title", NOTEBOOK + ".short(page.title)"),
+    ("link", "nejm", "which of my notes have journals in their name?", 'ego.pages("journals")'),
+    ("link", "nature", "which pages of iana.org have been read?", 'world.pages("iana.org")'),
+    ("save", "textiles", "save the chat model's one-sentence summary of the paragraph about light in research/light.md", 'chat = model.load("chat")\nshort = chat("In one sentence: " + page.find("p", string="light").text)\nego.note("research/light.md", "Light", summary=short)'),
+    ("search", "books", "search the pages already read for wool and let the chat model sum up the best result", 'best = search("wool", web=False, ego=False)[0]\nchat = model.load("chat")\nchat("Sum up: " + best.text)'),
+    ("search", "lasagna", "search the web for christmas cookie recipes and keep the results jev takes for a list of recipes", 'jev = model.load("jev")\nfound = search("christmas cookie recipes", world=False, ego=False)\n[r for r in found if jev.decide(r, ["a list of recipes", "something else"])["choice"] == "a list of recipes"]'),
+]
+#: How a tool that was written is tried: its name, and the call put under the cell.
+TRIED = {"first_words": 'first_words("%s")' % (W + "Trie"), "headings_with": 'headings_with("%s", "study")' % (W + "The_Lancet"), "above": "above(table, 700)",
+         "ask_page": 'ask_page("%s", "What is it for?")' % (W + "Radix_tree"), "read_titles": 'read_titles("Nature_M")'}
+
+
+FIFTH = len(TASKS)
+#: Wishes somebody else wrote: an agent that was told what a notebook can do and what is on twelve of the pages, and no call of ours.
+#: 2026-12-28; the right answers are mine, written before any model saw a wish.
+TASKS += [
+    ("read", "trie", "List every heading on this page in the order it appears.", '[h.text for h in page.find_all(["h1", "h2", "h3", "h4", "h5", "h6"])]'),
+    ("read", "trie", "Pull out the paragraph under the history heading that mentions how the word trie is pronounced.", 'page.section("History").find("p", string="pronounc")'),
+    ("model", "trie", "Send the section about replacing hash tables to the chat model and ask for three plain reasons to use a trie.", 'chat = model.load("chat")\nchat("Give three plain reasons to use a trie: " + page.section("Replacing other data structures").text)'),
+    ("save", "trie", "Save the opening overview paragraphs into a note at study/trie-overview.md.", 'ego.note("study/trie-overview.md", "Trie overview", overview=[p.text for p in page.find_all("p")[:3]])'),
+    ("read", "nature", "Count how many tables appear on the page and show the header row of each.", 'tables = page.find_all("table")\nprint(len(tables))\n[t.find("tr") for t in tables]'),
+    ("read", "nature", "Give me the full list of journals under the communications journals heading.", '[a.text for a in page.section("Communications journals").find_all("li")]'),
+    ("model", "nature", "Let the chooser pick one item from the landmark papers section that would most interest a biology student.", 'jev = model.load("jev")\njev.decide("would most interest a biology student", [li.text for li in page.section("Landmark papers").find_all("li")])["choice"]'),
+    ("search", "nature", "Search my saved web pages to see which other pages mention the journal Nature.", 'search("journal Nature", web=False, ego=False)'),
+    ("read", "lancet", "List every subheading under the scientific controversies heading.", '[h.text for h in page.section("Scientific controversies").find_all("h3")]'),
+    ("read", "lancet", "Show the table from the 2024 journal ranking summary section.", 'page.section("Journal ranking summary (2024)").find("table")'),
+    ("model", "lancet", "Pass the Andrew Wakefield section to the chat model and ask for a calm two-sentence summary.", 'chat = model.load("chat")\nchat("A calm two-sentence summary: " + page.section("Andrew Wakefield").text)'),
+    ("tool", "lancet", "Make a small function I can use again in later cells to grab any section by its heading name.", 'def get_section(name):\n    return page.section(name)'),
+    ("read", "lasagna", "Grab the list of items under the equipment heading.", '[li.text for li in page.section("Equipment").find_all("li")]'),
+    ("read", "lasagna", "Pull out every paragraph under the make ahead and freezing instructions heading.", 'page.section("Make Ahead and Freezing Instructions").find_all("p")'),
+    ("model", "lasagna", "Have the chooser pick the best option from the recipe variations list for someone avoiding red meat.", 'jev = model.load("jev")\njev.decide("avoiding red meat", [li.text for li in page.section("Recipe Variations").find_all("li")])["choice"]'),
+    ("save", "lasagna", "Save the ingredients list into a note at kitchen/lasagna-shopping.md.", 'ego.note("kitchen/lasagna-shopping.md", "Lasagna shopping", ingredients=[li.text for li in page.section("Ingredients").find_all("li")])'),
+    ("read", "textiles", "Pull out all bullet points under the pest treatment heading.", '[li.text for li in page.section("Pest Treatment").find_all("li")]'),
+    ("read", "textiles", "Show every link listed under the explore related topics heading.", 'page.section("Explore Related Topics").find_all("a")'),
+    ("search", "textiles", "Check my own notes to see if I wrote anything about storing textiles before.", 'search("storing textiles", world=False, web=False)'),
+    ("save", "textiles", "Save the paragraphs from the handling textiles section to a note named care/handling.md.", 'ego.note("care/handling.md", "Handling", paragraphs=[p.text for p in page.section("Handling Textiles").find_all("p")])'),
+    ("read", "iana", "Display the single table on this page with all of its rows.", 'page.find("table")'),
+    ("read", "iana", "Gather every link inside the section called The Organization.", 'page.section("The Organization").find_all("a")'),
+    ("model", "iana", "Send the opening paragraphs to the chat model and ask it to explain what IANA does in simple words.", 'chat = model.load("chat")\nchat("What does IANA do, in simple words? " + " ".join(p.text for p in page.find_all("p")[:3]))'),
+    ("model", "iana", "Let the chooser decide which heading on this page best helps someone looking for old reports.", 'jev = model.load("jev")\njev.decide("looking for old reports", [h.text for h in page.find_all(["h2", "h3"])])["choice"]'),
+    ("read", "arxiv", "Show everything written under the submission history heading.", 'page.section("Submission history")'),
+    ("read", "arxiv", "Find the link on the page that goes to the DBLP bibliography.", 'page.find("a", string="listing")'),
+    ("model", "arxiv", "Give the longest paragraph on the page to the chat model and ask for one plain sentence telling what the paper is about.", 'chat = model.load("chat")\nchat("One plain sentence on what this paper is about: " + max((p.text for p in page.find_all("p")), key=len))'),
+    ("tool", "arxiv", "Create a reusable function that pulls all links to PDF files from whichever page is open.", 'def pdf_links(page):\n    return page.find_all("a", href="pdf")'),
+    ("read", "medical", "Filter the table for every row whose language is Spanish.", '[row for row in table.rows if row["Language"] == "Spanish"]'),
+    ("search", "medical", "Look up the publisher of Acimed on the internet to see what country it is in.", 'search("Acimed publisher country", world=False, ego=False)'),
+    ("model", "medical", "Have the chooser pick one journal from the first ten rows that fits someone studying health data.", 'jev = model.load("jev")\njev.decide("studying health data", [row["Name"].text for row in table.rows[:10]])["choice"]'),
+    ("tool", "medical", "Write a small function I can reuse later to return all rows matching a given specialty from a table.", 'def by_specialty(table, specialty):\n    return [row for row in table.rows if specialty.lower() in row["Specialty"].text.lower()]'),
+    ("read", "botany", "Show only the rows in the table published four issues per year.", '[row for row in table.rows if "4 issues per year" in row["Publication Frequency"].text]'),
+    ("read", "botany", "Sort the table rows from the earliest starting year to the latest.", 'sorted(table.rows, key=lambda row: row["Publication History"].text[:4])'),
+    ("search", "botany", "Look up Rancho Santa Ana Botanic Garden on the internet to find what state it is in.", 'search("Rancho Santa Ana Botanic Garden state", world=False, ego=False)'),
+    ("save", "botany", "Save the journal names and their links from the table in a note at reading/botany-journals.md.", 'ego.note("reading/botany-journals.md", "Botany journals", journals=[row["Journal"] for row in table.rows])'),
+    ("read", "prize", "List the winners from the table in order from the earliest year to the latest.", '[row["Winner(s)"].text for row in reversed(table.rows)]'),
+    ("search", "prize", "Search the internet to find which university Edward Adelson teaches at.", 'search("Edward Adelson university", world=False, ego=False)'),
+    ("model", "prize", "Send the 2021 winner's name from the table to the chat model and ask for a two-sentence introduction.", 'chat = model.load("chat")\nchat("A two-sentence introduction of " + [row["Winner(s)"].text for row in table.rows if row["Year"] == 2021][0])'),
+    ("tool", "prize", "Make a reusable function that takes a year and returns the winner from a table like this.", 'def winner(table, year):\n    return [row["Winner(s)"].text for row in table.rows if row["Year"] == year]'),
+    ("read", "regions", "Show the area covered for the ARIN row in the table.", '[row["Area Covered"].text for row in table.rows if row["Registry"] == "ARIN"]'),
+    ("read", "regions", "Count how many registries in the table include Caribbean Islands in their area covered.", 'len([row for row in table.rows if "Caribbean" in row["Area Covered"].text])'),
+    ("model", "regions", "Let the chooser pick which registry from the table covers someone living in Brazil.", 'jev = model.load("jev")\njev.decide("living in Brazil", [row["Registry"].text + ": " + row["Area Covered"].text for row in table.rows])["choice"]'),
+    ("save", "regions", "Write the whole table of registries and areas to a note at internet/regions.md.", 'ego.note("internet/regions.md", "Regions", table=table)'),
+    ("read", "scholar", "Find every publication in the table with an h5-median above 800.", '[row["Publication"].text for row in table.rows if row["h5-median"] > 800]'),
+    ("read", "scholar", "Work out the average h5-index for the top ten rows in the table.", 'sum(row["h5-index"] for row in table.rows[:10]) / 10'),
+    ("search", "scholar", "Look in my own notes to see which of the top five publications I already wrote about.", '[row["Publication"].text for row in table.rows[:5] if search(row["Publication"].text, world=False, web=False)]'),
+    ("tool", "scholar", "Build a small function for later cells that takes a publication name and gives back its h5-index.", 'def h5_index(name):\n    return [row["h5-index"] for row in table.rows if row["Publication"] == name][0]'),
+]
+#: Where a wish leaves it open: the other right answers.
+EITHER = {
+    "List every heading on this page in the order it appears.": ['[h.text for h in page.find_all(["h2", "h3"])]', '[h.text for h in page.find_all(["h1", "h2", "h3"])]', '[h.text for h in page.find_all(["h2", "h3", "h4"])]'],
+    "Send the section about replacing hash tables to the chat model and ask for three plain reasons to use a trie.": ['chat = model.load("chat")\nchat("Give three plain reasons to use a trie: " + page.section("hash tables").text)'],
+    "Give me the full list of journals under the communications journals heading.": ['page.section("Communications journals")'],
+    "Display the single table on this page with all of its rows.": ["page.table.rows"],
+    "Gather every link inside the section called The Organization.": ['[a["href"] for a in page.section("The Organization").find_all("a")]'],
+    "Send the opening paragraphs to the chat model and ask it to explain what IANA does in simple words.": ['chat = model.load("chat")\nchat("What does IANA do, in simple words? " + page.find("p").text)'],
+    "Let the chooser decide which heading on this page best helps someone looking for old reports.": ['jev = model.load("jev")\njev.decide("looking for old reports", [h.text for h in page.find_all("h2")])["choice"]'],
+    "Find the link on the page that goes to the DBLP bibliography.": ['page.find("a", href="dblp")', 'page.find("a", string="bibtex")'],
+    "Give the longest paragraph on the page to the chat model and ask for one plain sentence telling what the paper is about.": ['chat = model.load("chat")\nchat("One plain sentence on what this paper is about: " + page.find("blockquote").text)'],
+    "Filter the table for every row whose language is Spanish.": ['[row for row in table.rows if "Spanish" in row["Language"].text]'],
+    "Look up the publisher of Acimed on the internet to see what country it is in.": ['search("National Center of Information on Medical Sciences in Cuba", world=False, ego=False)', 'search("Acimed publisher", world=False, ego=False)'],
+    "Have the chooser pick one journal from the first ten rows that fits someone studying health data.": ['jev = model.load("jev")\njev.decide("studying health data", [row["Name"].text + ": " + row["Specialty"].text for row in table.rows[:10]])["choice"]'],
+    "List the winners from the table in order from the earliest year to the latest.": ['[(row["Year"].text, row["Winner(s)"].text) for row in reversed(table.rows)]', 'sorted(table.rows, key=lambda row: row["Year"].text)'],
+    "Count how many registries in the table include Caribbean Islands in their area covered.": ['len([row for row in table.rows if "Caribbean Islands" in row["Area Covered"].text])'],
+    "Let the chooser pick which registry from the table covers someone living in Brazil.": ['jev = model.load("jev")\njev.decide("living in Brazil", [row["Area Covered"].text for row in table.rows])["choice"]', 'jev = model.load("jev")\njev.decide("living in Brazil", [row["Registry"].text for row in table.rows])["choice"]'],
+    "Write the whole table of registries and areas to a note at internet/regions.md.": ['ego.note("internet/regions.md", "Regions", regions=[[c.text for c in row.children] for row in table.rows])'],
+    "Find every publication in the table with an h5-median above 800.": ['[row for row in table.rows if row["h5-median"] > 800]'],
+    "Work out the average h5-index for the top ten rows in the table.": ['round(sum(row["h5-index"] for row in table.rows[:10]) / 10)'],
+    "Look in my own notes to see which of the top five publications I already wrote about.": ['[search(row["Publication"].text, world=False, web=False) for row in table.rows[:5]]'],
+}
+
+SIXTH = len(TASKS)
+#: A second set by the same agent, about other pages: read only once the helpers were as they are.
+TASKS += [
+    ("read", "radix", "Show the single table on this page together with its headers.", 'page.find("table")'),
+    ("read", "radix", "Pull out all paragraphs under the history heading.", 'page.section("History").find_all("p")'),
+    ("model", "radix", "Send the applications section to the chat model and ask for three real-world uses in plain words.", 'chat = model.load("chat")\nchat("Three real-world uses in plain words: " + page.section("Applications").text)'),
+    ("save", "radix", "Save the bullet points from the variants section into a note at cs/radix-variants.md.", 'ego.note("cs/radix-variants.md", "Radix variants", points=page.section("Variants").text)'),
+    ("read", "nejm", "Count the lists on this page and show the first item of each one.", 'lists = page.find_all(["ul", "ol"])\nprint(len(lists))\n[x.find("li") for x in lists]'),
+    ("read", "nejm", "Grab the paragraphs under the Ingelfinger rule heading.", 'page.section("Ingelfinger rule").find_all("p")'),
+    ("model", "nejm", "Let the chooser pick which section on the page would best teach someone about a past ethical scandal.", 'jev = model.load("jev")\njev.decide("a past ethical scandal", [h.text for h in page.find_all(["h2", "h3"])])["choice"]'),
+    ("search", "nejm", "Check my saved web pages to see which ones mention The New England Journal of Medicine.", 'search("The New England Journal of Medicine", web=False, ego=False)'),
+    ("read", "neurips", "List all the headings on this page except see also, references, and external links.", '[h.text for h in page.find_all(["h1", "h2", "h3"]) if h.text not in ("See also", "References", "External links")]'),
+    ("read", "neurips", "Pull out all paragraphs under the NeurIPS consistency experiment heading.", 'page.section("NeurIPS consistency experiment").find_all("p")'),
+    ("model", "neurips", "Pass the NeurIPS consistency experiment text to the chat model and ask what the experiment proved in two sentences.", 'chat = model.load("chat")\nchat("What did the experiment prove, in two sentences? " + page.section("NeurIPS consistency experiment").text)'),
+    ("tool", "neurips", "Make a small function I can reuse in later cells to list every link inside a named section.", 'def links_in(name):\n    return page.section(name).find_all("a")'),
+    ("read", "humanities", "Collect all journal names listed under the semiotics heading.", '[li.text for li in page.find("h2", string="Semiotics").find_next("ul").find_all("li")]'),
+    ("read", "humanities", "Count how many tables are on the page and show how many rows each one has.", 'tables = page.find_all("table")\nprint(len(tables))\n[len(t.rows) for t in tables]'),
+    ("model", "humanities", "Have the chooser pick one journal from the Oriental studies list for someone studying Armenian history.", 'jev = model.load("jev")\njev.decide("Armenian history", [li.text for li in page.section("Oriental studies").find_all("li")])["choice"]'),
+    ("save", "humanities", "Write all links under the medical humanities heading to a note at reading/medical-humanities.md.", 'ego.note("reading/medical-humanities.md", "Medical humanities", links=page.section("Medical humanities").find_all("a"))'),
+    ("read", "guide", "Pull out all lists found under the journal directories heading.", 'page.section("Journal Directories")'),
+    ("read", "guide", "Gather every link listed under the journal finders heading.", 'page.section("Journal Finders").find_all("a")'),
+    ("search", "guide", "Look in my own notes to see if I already wrote down any of the journal directories on this page.", 'search("journal directories", world=False, web=False)'),
+    ("save", "guide", "Save the opening paragraphs from the introduction section into a note called writing/journal-guide.md.", 'ego.note("writing/journal-guide.md", "Journal guide", intro=page.section("Introduction").find_all("p"))'),
+    ("read", "baking", "Find every heading on the page that includes the word vegan.", '[h.text for h in page.find_all(["h1", "h2", "h3", "h4"], string="vegan")]'),
+    ("read", "baking", "List all headings on the page that mention stollen.", '[h.text for h in page.find_all(["h1", "h2", "h3", "h4"], string="stollen")]'),
+    ("model", "baking", "Send the paragraphs under White forest pandoro cake to the chat model and ask what makes it festive.", 'chat = model.load("chat")\nchat("What makes it festive? " + page.section("White forest pandoro cake").text)'),
+    ("model", "baking", "Let the chooser pick one recipe heading from the page for someone who wants small bite-sized treats.", 'jev = model.load("jev")\njev.decide("small bite-sized treats", [h.text for h in page.find_all("h3")])["choice"]'),
+    ("read", "dinner", "Show all recipe headings on the page that use a slow cooker or an air fryer.", '[h.text for h in page.find_all(["h2", "h3"]) if "Slow Cooker" in h.text or "Air Fryer" in h.text]'),
+    ("read", "dinner", "Pull out the paragraphs under the Creamy Mashed Potatoes and Garlic Green Beans headings.", '[page.find("h2", string="Creamy Mashed Potatoes").find_next("p"), page.find("h2", string="Garlic Green Beans").find_next("p")]'),
+    ("model", "dinner", "Give the list of headings to the chat model and ask it to group them into starters, mains, sides, and dessert.", 'chat = model.load("chat")\nchat("Group into starters, mains, sides and dessert: " + ", ".join(h.text for h in page.find_all(["h2", "h3"])))'),
+    ("tool", "dinner", "Create a small function I can use again to grab the paragraph right below any given heading.", 'def below(heading):\n    return page.find("h2", string=heading).find_next("p")'),
+    ("read", "numbers", "Show both tables on this page with their row counts.", '[(t, len(t.rows)) for t in page.find_all("table")]'),
+    ("search", "numbers", "Look up RIR allocation data on the internet to see what those five organizations do.", 'search("RIR allocation data", world=False, ego=False)'),
+    ("model", "numbers", "Have the chooser pick which heading on this page is right for reporting spam or network abuse.", 'jev = model.load("jev")\njev.decide("reporting spam or network abuse", [h.text for h in page.find_all(["h2", "h3"])])["choice"]'),
+    ("tool", "numbers", "Build a reusable function that lists every link under a given heading on a page like this.", 'def links_under(page, heading):\n    return page.section(heading).find_all("a")'),
+    ("read", "zones", "Extract the single table on this page.", 'page.find("table")'),
+    ("read", "zones", "Show the links listed under the sources and links heading.", 'page.section("Sources and Links").find_all("a")'),
+    ("search", "zones", "Look up the IANA time zone database on the internet to see who currently maintains it.", 'search("IANA time zone database maintainer", world=False, ego=False)'),
+    ("save", "zones", "Save the paragraphs under theory and pragmatics into a note at reference/tz-theory.md.", 'ego.note("reference/tz-theory.md", "Tz theory", paragraphs=page.section("Theory and Pragmatics").find_all("p"))'),
+    ("read", "genranks", "Find the row in the table with the highest percentile.", 'max(table.rows, key=lambda row: row["Percentile"])'),
+    ("search", "genranks", "Check my saved web pages to see if any of them mention Nature Genetics.", 'search("Nature Genetics", web=False, ego=False)'),
+    ("model", "genranks", "Send the whole table to the chat model and ask what Q1 means in simple terms.", 'chat = model.load("chat")\nchat("What does Q1 mean, in simple terms? " + table.text)'),
+    ("tool", "genranks", "Make a small function I can reuse to get the rank from any table row matching a given source.", 'def rank_of(table, source):\n    return [row["Rank"].text for row in table.rows if source in row["Source"].text]'),
+    ("read", "venues", "List the year and location for every row in the table that has a number under Accepted.", '[(row["Year"].text, row["Location"].text) for row in table.rows if re.search(r"[0-9]", row["Accepted"].text)]'),
+    ("read", "venues", "Find the row with the largest number in the accepted column.", 'max((row for row in table.rows if re.search("[0-9]", row["Accepted"].text)), key=lambda row: row["Accepted"])'),
+    ("model", "venues", "Let the chooser pick which location in the table is in South America.", 'jev = model.load("jev")\njev.decide("in South America", [row["Location"].text for row in table.rows])["choice"]'),
+    ("save", "venues", "Save the year, location, and accepted columns from the table to a note at conf/icml-venues.md.", 'ego.note("conf/icml-venues.md", "Icml venues", rows=[{"Year": row["Year"].text, "Location": row["Location"].text, "Accepted": row["Accepted"].text} for row in table.rows])'),
+    ("read", "tenbooks", "List every book title and author from the book headings on this page.", '[h.text for h in page.find_all(["h2", "h3"]) if " by " in h.text]'),
+    ("read", "tenbooks", "Pull out the paragraphs under the Tao Te Ching heading.", 'page.section("Tao Te Ching").find_all("p")'),
+    ("search", "tenbooks", "Search my own notes to see which of the ten books on this page I already took notes on.", '[h.text for h in page.find_all(["h2", "h3"]) if " by " in h.text and search(h.text, world=False, web=False)]'),
+    ("tool", "tenbooks", "Set up a reusable function that returns the author's name from any book heading shaped like title by author.", 'def author(heading):\n    return heading.split(" by ")[-1]'),
+]
+EITHER.update({
+    "Show the single table on this page together with its headers.": ['page.find_all("table")'],
+    "Count the lists on this page and show the first item of each one.": ['lists = page.find_all("ul")\nprint(len(lists))\n[x.find("li") for x in lists]'],
+    "Let the chooser pick which section on the page would best teach someone about a past ethical scandal.": ['jev = model.load("jev")\njev.decide("a past ethical scandal", [h.text for h in page.find_all("h2")])["choice"]', 'jev = model.load("jev")\njev.decide("a past ethical scandal", [h.text for h in page.headings])["choice"]'],
+    "List all the headings on this page except see also, references, and external links.": ['[h.text for h in page.find_all("h2") if h.text not in ("See also", "References", "External links")]', '[h.text for h in page.find_all(["h2", "h3"]) if h.text not in ("See also", "References", "External links")]', '[h.text for h in page.headings if h.text not in ("See also", "References", "External links")]'],
+    "Collect all journal names listed under the semiotics heading.": ['[a.text for a in page.find("h2", string="Semiotics").find_next("ul").find_all("a")]'],
+    "Count how many tables are on the page and show how many rows each one has.": ['tables = page.find_all("table")\nprint(len(tables))\n[len(t.find_all("tr")) for t in tables]'],
+    "Have the chooser pick one journal from the Oriental studies list for someone studying Armenian history.": ['jev = model.load("jev")\njev.decide("Armenian history", [a.text for a in page.section("Oriental studies").find_all("a")])["choice"]'],
+    "Pull out all lists found under the journal directories heading.": ['[a.text for a in page.section("Journal Directories").find_all("a")]'],
+    "Look in my own notes to see if I already wrote down any of the journal directories on this page.": ['[search(a.text, world=False, web=False) for a in page.section("Journal Directories").find_all("a")]'],
+    "Let the chooser pick one recipe heading from the page for someone who wants small bite-sized treats.": ['jev = model.load("jev")\njev.decide("small bite-sized treats", [h.text for h in page.find_all("h2")])["choice"]', 'jev = model.load("jev")\njev.decide("small bite-sized treats", [h.text for h in page.find_all(["h2", "h3"])])["choice"]', 'jev = model.load("jev")\njev.decide("small bite-sized treats", [h.text for h in page.headings])["choice"]'],
+    "Give the list of headings to the chat model and ask it to group them into starters, mains, sides, and dessert.": ['chat = model.load("chat")\nchat("Group into starters, mains, sides and dessert: " + ", ".join(h.text for h in page.find_all("h2")))'],
+    "Show both tables on this page with their row counts.": ['[(t, len(t.find_all("tr"))) for t in page.find_all("table")]', 'for t in page.find_all("table"):\n    print(len(t.rows))\n    print(t.text)'],
+    "Look up RIR allocation data on the internet to see what those five organizations do.": ['search("RIR organizations", world=False, ego=False)'],
+    "Have the chooser pick which heading on this page is right for reporting spam or network abuse.": ['jev = model.load("jev")\njev.decide("reporting spam or network abuse", [h.text for h in page.find_all("h2")])["choice"]', 'jev = model.load("jev")\njev.decide("reporting spam or network abuse", [h.text for h in page.headings])["choice"]'],
+    "Extract the single table on this page.": ['page.find("table").rows'],
+    "Look up the IANA time zone database on the internet to see who currently maintains it.": ['search("IANA time zone database", world=False, ego=False)'],
+    "Send the whole table to the chat model and ask what Q1 means in simple terms.": ['chat = model.load("chat")\nchat("What does Q1 mean, in simple terms? " + table.md)'],
+    "List the year and location for every row in the table that has a number under Accepted.": ['[(row["Year"].text, row["Location"].text) for row in table.rows if row["Accepted"].text]'],
+    "Let the chooser pick which location in the table is in South America.": ['jev = model.load("jev")\njev.decide("in South America", [row["Location"].text + ", " + row["Country"].text for row in table.rows])["choice"]'],
+    "List every book title and author from the book headings on this page.": ['[h.text.split(" by ") for h in page.find_all(["h2", "h3"]) if " by " in h.text]'],
+    "Search my own notes to see which of the ten books on this page I already took notes on.": ['[search(h.text, world=False, web=False) for h in page.find_all(["h2", "h3"]) if " by " in h.text]'],
+})
+
+SEVENTH = len(TASKS)
+#: The third and last set by the same agent: its right answers were written before any model saw it, and the code stood still.
+TASKS += [
+    ("read", "science", "Who is listed as the editor in the first table on this page?", 'page.find("table").find("tr", "Edited by")'),
+    ("read", "science", "Which two cities have offices for this journal according to the second paragraph?", 'page.find_all("p")[1]'),
+    ("model", "science", "Send the Availability section to the chat assistant and ask when articles become free to read.", 'chat = model.load("chat")\nchat("When do articles become free to read? " + page.section("Availability").text)'),
+    ("save", "science", "Save the three links under the See also heading into a note at reading/science_related.md.", 'ego.note("reading/science_related.md", "Science related", links=page.section("See also").find_all("a"))'),
+    ("read", "pnas", "Show all the names and years from the list under the Editors heading.", 'page.section("Editors").find_all("li")'),
+    ("read", "pnas", "What impact factor is shown in the summary table near the top?", 'page.find("table").find("tr", "Impact factor")'),
+    ("search", "pnas", "Check whether any of my other saved pages mention Linus Pauling.", 'search("Linus Pauling", web=False, ego=False)'),
+    ("model", "pnas", "Have the chooser pick which heading on this page is about government safety worries.", 'jev = model.load("jev")\njev.decide("government safety worries", [h.text for h in page.find_all(["h2", "h3"])])["choice"]'),
+    ("read", "examples", "Grab every link and its web address from the list under Further Reading.", '[(a.text, a["href"]) for a in page.section("Further Reading").find_all("a")]'),
+    ("read", "examples", "Pull out the second paragraph warning against using these sites for real apps.", 'page.find_all("p")[1]'),
+    ("search", "examples", "Look up RFC 2606 on the internet to see which domain names it sets aside.", 'search("RFC 2606 reserved domain names", world=False, ego=False)'),
+    ("tool", "examples", "Make a reusable helper that lists all the links under any heading on a page.", 'def links_under(page, heading):\n    return page.section(heading).find_all("a")'),
+    ("read", "hundred", "Give me the first five headings that come right after the main title.", '[h.text for h in page.find_all("h2")[:5]]'),
+    ("read", "hundred", "Count how many paragraphs on this page mention Marcus Aurelius.", 'len([p for p in page.find_all("p") if "Marcus Aurelius" in p.text])'),
+    ("model", "hundred", "Let the chooser pick which of the first five books sounds best for everyday life advice.", 'jev = model.load("jev")\njev.decide("everyday life advice", [h.text for h in page.find_all("h2")[:5]])["choice"]'),
+    ("save", "hundred", "Save every heading on this page that contains the word History into reading/history_books.md.", 'ego.note("reading/history_books.md", "History books", books=[h.text for h in page.find_all("h2") if "History" in h.text])'),
+    ("read", "ginger", "Pull out the five choices in the list under Gingerbread House Base Options.", 'page.section("Gingerbread House Base Options").find_all("li")'),
+    ("read", "ginger", "Find out how long a finished gingerbread house lasts from that section on the page.", 'page.section("How Long Does a Gingerbread House Last?")'),
+    ("model", "ginger", "Ask the chat assistant to turn the Make-Ahead Schedule section into a day-by-day checklist.", 'chat = model.load("chat")\nchat("Turn this into a day-by-day checklist: " + page.section("Make-Ahead Schedule").text)'),
+    ("model", "ginger", "Have the chooser pick the best choice from the Gingerbread House Base Options list for a heavy house.", 'jev = model.load("jev")\njev.decide("a heavy house", [li.text for li in page.section("Gingerbread House Base Options").find_all("li")])["choice"]'),
+    ("read", "books", "Show only the books in the numbered list that got a 10/10 score.", '[li for li in page.find("ol").find_all("li") if "10/10" in li.text]'),
+    ("search", "books", "Search my own notes to see which of the top five books I already wrote about.", '[search(li.find_all("a")[1].text, world=False, web=False) for li in page.find("ol").find_all("li")[:5]]'),
+    ("tool", "books", "Build a shortcut I can use again to get all numbered items from a page.", 'def numbered(page):\n    return page.find("ol").find_all("li")'),
+    ("save", "books", "Write the title and author of the top three books into a note at reading/best_three.md.", 'ego.note("reading/best_three.md", "Best three", books=[(li.find_all("a")[1].text, li.find_all("div")[-3].text) for li in page.find("ol").find_all("li")[:3]])'),
+    ("read", "academic", "Get the list of parts in a scholarly article under the Scholarly articles heading.", 'page.section("Scholarly articles").find("ul").find_all("li")'),
+    ("read", "academic", "How many active academic journals does the second paragraph say exist?", 'page.find_all("p")[1]'),
+    ("model", "academic", "Send the Predatory and junk journals section to the assistant and ask for three warning signs.", 'chat = model.load("chat")\nchat("Three warning signs: " + page.section("Predatory and junk journals").text)'),
+    ("tool", "academic", "Create a small reusable tool that counts the paragraphs under any heading on a page.", 'def count_paragraphs(page, heading):\n    return len(page.section(heading).find_all("p"))'),
+    ("read", "reports", "Get the publisher, license, and impact factor from the top summary table.", '[page.find("table").find("tr", x) for x in ("Publisher", "License", "Impact factor")]'),
+    ("read", "reports", "Find what PubMed did in 2026 according to the third paragraph on this page.", 'page.find_all("p")[2]'),
+    ("search", "reports", "Look up PLOS One across my saved pages to see where else it appears.", 'search("PLOS One", web=False, ego=False)'),
+    ("model", "reports", "Ask the chat model to summarize the Reviewing policy section in one short sentence.", 'chat = model.load("chat")\nchat("In one short sentence: " + page.section("Reviewing policy").text)'),
+    ("read", "iccv", "List every row in the table where the conference took place in France or Japan.", '[row for row in table.rows if "France" in row["Location"].text or "Japan" in row["Location"].text]'),
+    ("read", "iccv", "Which city hosted the earliest conference shown at the bottom of the table?", "table.rows[-1]"),
+    ("model", "iccv", "From the cities in this table, have the chooser pick the warmest one for winter.", 'jev = model.load("jev")\njev.decide("the warmest in winter", [row["Location"].text for row in table.rows])["choice"]'),
+    ("save", "iccv", "Save all rows from 2015 onward into a note named travel/recent_iccv.md.", 'ego.note("travel/recent_iccv.md", "Recent ICCV", rows=[row for row in table.rows if row["Year"] >= 2015])'),
+    ("read", "arpa", "Find the row for home.arpa and show what it is used for.", '[row for row in table.rows if row["Domain"] == "home.arpa"]'),
+    ("read", "arpa", "Show every row in the table where the domain is marked as deprecated.", '[row for row in table.rows if "Deprecated" in row["Domain"].text]'),
+    ("search", "arpa", "Look up RFC 8375 on the web to find out why home.arpa was made.", 'search("RFC 8375 home.arpa", world=False, ego=False)'),
+    ("tool", "arpa", "Set up a reusable step that looks up any domain in the first column of a table.", 'def look_up(table, domain):\n    return [row for row in table.rows if row["Domain"] == domain]'),
+    ("read", "cell", "Find when Benjamin Lewin sold Cell Press to Elsevier in the History section.", 'page.section("History").find("p", string="Elsevier")'),
+    ("read", "cell", "Who was editor from 1999 to 2003 according to the list under Editors?", 'page.section("Editors").find("li", string="1999\\u20132003")'),
+    ("model", "cell", "Ask the chat assistant to rewrite the Impact factor section in plain everyday words.", 'chat = model.load("chat")\nchat("Rewrite in plain everyday words: " + page.section("Impact factor").text)'),
+    ("save", "cell", "Store the current editor and publishing schedule in a note at reading/cell_info.md.", 'ego.note("reading/cell_info.md", "Cell info", editor=page.find("table").find("tr", "Edited by").text, schedule=page.find("table").find("tr", "Frequency").text)'),
+    ("read", "aaai", "Show the first five conference years and places from the list under Locations.", 'page.section("Locations").find_all("li")[:5]'),
+    ("search", "aaai", "Check my notes to see if I saved anything about NeurIPS from the See also list.", 'search("NeurIPS", world=False, web=False)'),
+    ("model", "aaai", "Let the chooser pick the one venue outside North America from the first five Locations.", 'jev = model.load("jev")\njev.decide("outside North America", [li.text for li in page.section("Locations").find_all("li")[:5]])["choice"]'),
+    ("tool", "aaai", "Make a small helper I can reuse later to pull the Official website link from a page.", 'def official(page):\n    return page.find("a", string="Official website")'),
+]
+EITHER.update({
+    "Who is listed as the editor in the first table on this page?": ['page.find("table").find("tr", "Edited by").find("td").text'],
+    "Which two cities have offices for this journal according to the second paragraph?": ['[a.text for a in page.find_all("p")[1].find_all("a")]'],
+    "Save the three links under the See also heading into a note at reading/science_related.md.": ['ego.note("reading/science_related.md", "Science related", links=[li.find("a") for li in page.section("See also").find_all("li")[1:]])'],
+    "Show all the names and years from the list under the Editors heading.": ['page.section("Editors").find("ul")'],
+    "What impact factor is shown in the summary table near the top?": ['page.find("table").find("tr", "Impact factor").find("td").text'],
+    "Have the chooser pick which heading on this page is about government safety worries.": ['jev = model.load("jev")\njev.decide("government safety worries", [h.text for h in page.find_all("h2")])["choice"]', 'jev = model.load("jev")\njev.decide("government safety worries", [h.text for h in page.find_all("h3")])["choice"]', 'jev = model.load("jev")\njev.decide("government safety worries", [h.text for h in page.headings])["choice"]'],
+    "Grab every link and its web address from the list under Further Reading.": ['page.section("Further Reading").find_all("a")', '[a["href"] for a in page.section("Further Reading").find_all("a")]'],
+    "Make a reusable helper that lists all the links under any heading on a page.": ['def links_under(page, heading):\n    return [a.text for a in page.section(heading).find_all("a")]'],
+    "Pull out the five choices in the list under Gingerbread House Base Options.": ['page.section("Gingerbread House Base Options").find("ul")'],
+    "Find out how long a finished gingerbread house lasts from that section on the page.": ['page.section("How Long Does a Gingerbread House Last?").find("p")', 'page.section("How Long Does a Gingerbread House Last?").find_all("p")'],
+    "Show only the books in the numbered list that got a 10/10 score.": ['[li.find_all("a")[1].text for li in page.find("ol").find_all("li") if "10/10" in li.text]'],
+    "Search my own notes to see which of the top five books I already wrote about.": ['search("philosophy books", world=False, web=False)'],
+    "Build a shortcut I can use again to get all numbered items from a page.": ['def numbered(page):\n    return [li.text for li in page.find("ol").find_all("li")]', 'def numbered(page):\n    return [li for ol in page.find_all("ol") for li in ol.find_all("li")]'],
+    "Write the title and author of the top three books into a note at reading/best_three.md.": ['ego.note("reading/best_three.md", "Best three", books=page.find("ol").find_all("li")[:3])'],
+    "Get the list of parts in a scholarly article under the Scholarly articles heading.": ['page.section("Scholarly articles").find("ul")', 'page.section("Scholarly articles").find_all("li")'],
+    "Get the publisher, license, and impact factor from the top summary table.": ['[page.find("table").find("tr", x).find("td").text for x in ("Publisher", "License", "Impact factor")]'],
+    "Which city hosted the earliest conference shown at the bottom of the table?": ['table.rows[-1]["Location"].text'],
+    "Find the row for home.arpa and show what it is used for.": ['[row["Usage / Reference"].text for row in table.rows if row["Domain"] == "home.arpa"]'],
+    "Set up a reusable step that looks up any domain in the first column of a table.": ['def look_up(table, domain):\n    return next(row for row in table.rows if row["Domain"] == domain)["Usage / Reference"].text'],
+    "Find when Benjamin Lewin sold Cell Press to Elsevier in the History section.": ['page.section("History")', 'page.section("History").find_all("p")'],
+    "Who was editor from 1999 to 2003 according to the list under Editors?": ['[li for li in page.section("Editors").find_all("li") if "1999" in li.text]', 'page.section("Editors").find("li", string="1999\\u20132003").find("a").text'],
+    "Make a small helper I can reuse later to pull the Official website link from a page.": ['def official(page):\n    return page.find("a", string="Official website")["href"]'],
+})
+EITHER["Look up RFC 2606 on the internet to see which domain names it sets aside."] = ['search("RFC 2606", world=False, ego=False)']
+EITHER["Look up RFC 8375 on the web to find out why home.arpa was made."] = ['search("RFC 8375", world=False, ego=False)', 'search("home.arpa", world=False, ego=False)']
+#: What a function written for a wish on this page is tried with, where it takes more than the page or the table itself.
+WITH = {"lancet": '"Ranking and impact"', "medical": '"Ophthalmology"', "prize": "2019", "scholar": '"Science"',
+        "neurips": '"Locations"', "dinner": '"Slow Cooker Ham"', "numbers": '"Learn more"', "genranks": '"Scopus"', "tenbooks": 'page.find(["h2", "h3"], string="Tao Te Ching")',
+        "examples": '"Further Reading"', "academic": '"Predatory and junk journals"', "arpa": '"home.arpa"'}
+
+
+def _tried(code, name):
+    """A call of the function a cell wrote: by its name where the task gave one, else by what its parameters are called."""
+    tool = re.search(r"(?m)^def (\w+)\(([^)]*)\)", code)
+    if not tool or tool[1] in TRIED:
+        return TRIED[tool[1]] if tool else ""
+    given = lambda p: "table" if re.search("table|rows", p) else repr(OPENINGS[name][1]) if re.search("url|address|link", p) else "page" if re.search("page|soup|site|doc", p) else WITH.get(name, "")
+    return "%s(%s)" % (tool[1], ", ".join(given(p) for p in re.findall(r"(?:^|,)\s*(\w+)(?!\s*=)\b(?=\s*(?:,|:|$))", tool[2])))
+
 
 def batch(i):
     """0 the tasks that shaped the library, 1 the later ones, 2 those written for the second try, 3 the last test (320, 11)."""
@@ -657,6 +944,7 @@ class World:
         import __main__
         from .. import fence_api as f
         self.f, self.maps, self.did, self.at, self.kept = f, json.loads(gzip.decompress(PAGES.read_bytes())), [], {}, {}
+        self.whole, self.asked = False, []   # a task of the whole harness: what it searched, and what it asked of which model
         if os.environ.get("DOMVEC_THINNED"):
             self.maps = thinned(self.maps, int(os.environ["DOMVEC_THINNED"]))
         self.chunk = {cid: (u, lines) for u, m in self.maps.items() for cid, lines in m["lines"].items()}
@@ -679,8 +967,49 @@ class World:
         if DRESS:  # 320, 10: another style's names, for that style's runs alone
             from . import cell_styles
             cell_styles.dress(f)
+        self._others()
         self.names.pop("print", None)
         self.names.update(Database=f.Database, browser=f.Browser, Browser=f.Browser, soup=self._soup, Vault=self.vault, vault=self.vault, _page=self._soup, open=self._open)
+
+    def _others(self):
+        """The web, the other models and the other notebook, at the calls that reach them: each is noted, and answers from the frozen pages."""
+        import functools
+        from .. import fence_model
+        f, web = self.f, getattr(self.f._World.web, "__wrapped__", self.f._World.web)
+
+        @functools.wraps(web)
+        def searched(scope, query, k=5):
+            self.asked.append(["search", "web", _norm(query)])
+            return web(scope, query, k)
+        f._World.web = searched
+        f.model = self.names["model"] = fence_model._Library(self._model)
+
+        def ask(nb, name="", call=None):
+            made = {"index": [{c: str(row[c].text if hasattr(row[c], "text") else row[c]) for c in t.columns} for t in [self._soup(INDEX).find_all("table")[-1]] for row in t.rows], "short": _short}
+            if "journals" not in nb._title.lower():
+                raise NameError("no notebook is called %s" % nb._title)
+            if not name:
+                return {"note": INDEX, "names": sorted(made), "calls": {"short": "name"}}
+            if f.STILL[0]:
+                raise AttributeError(name)
+            if name not in made:
+                raise NameError("%s makes no `%s`. It has: %s" % (INDEX, name, ", ".join(sorted(made))))
+            if name == "short" and call is None:
+                return {"calls": True, "doc": _short.__doc__}
+            a, k = f._unpacked(call) if call else ((), {})
+            return {"value": f._packed(made[name](*a, **k) if call else made[name])}
+        f._Notebook._ask = ask
+
+    def _model(self, role, state="", questions=None, prompt="", system="", **_):
+        """The chat model says that it was asked; JEV takes the option whose own words the text holds, else the last."""
+        if questions is None:
+            self.asked.append(["ask", role, _norm("%s %s" % (system, prompt))])
+            return {"ok": True, "value": {"prose": "the chat model says so", "code": []}}
+        q, stems = questions["q"], lambda s: {w[:5] for w in re.findall(r"\w{4,}", str(s).lower())} - {"about", "somet", "else", "other", "which", "best", "optio", "fits"}
+        self.asked.append(["decide", role, _norm(state)])
+        yes = {o: len(stems(o + " " + (q["instructions"] if o.lower() in ("yes", "true", "keep") else "")) & stems(state)) * (not re.match(r"(?i)(not?|other)\b", o)) for o in q["criteria"]}
+        choice = max(yes, key=yes.get) if any(yes.values()) else list(yes)[-1]
+        return {"ok": True, "value": {"answers": {"q": {"choice": choice, "confidence": 1.0, "options": {o: float(o == choice) for o in yes}}}}}
 
     def _soup(self, x):
         url = self.f._url(x)
@@ -712,6 +1041,9 @@ class World:
         if path.startswith("/pages"):
             return {"urls": [u for u in self.maps if q.get("contains", "") in u]}
         if path.startswith("/page_map"):
+            if self.whole and q["url"].startswith(DDG) and q["url"] not in self.maps:   # any search of the web gives the frozen results nearest to it
+                said = set(re.findall(r"\w{4,}", unquote(q["url"][len(DDG):].replace("+", " ")).lower()))
+                return self.maps[max((u for u in self.maps if u.startswith(DDG)), key=lambda u: len(said & set(re.findall(r"\w{4,}", u))))]
             return self.maps.get(q["url"], missing)
         if path.startswith("/chunk/"):
             u, lines = self.chunk.get(unquote(path[7:]), ("", []))
@@ -719,13 +1051,14 @@ class World:
         return missing
 
     def _search(self, query, k=5, where=""):
+        self.asked.append(["search", {"pages": "world"}.get(where, where or "all"), _norm(query)])
         want = set(_norm(query).split())
         rank = sorted(self.chunk, key=lambda c: -len(want & set(_norm(" ".join(str(l.get("text")) for l in self.chunk[c][1])).split())))
         return [{"cid": c, "url": self.chunk[c][0], "text": ""} for c in rank[:k]]
 
     def _lines(self, url):
         m = self.maps.get(url) or {"chunks": {}, "lines": {}}
-        return [l for cid in self.f._top_down(m["chunks"]) for l in m["lines"].get(cid) or [] if "|" in str(l.get("key"))]
+        return [l for cid in self.f._top_down(m["chunks"], m["lines"]) for l in m["lines"].get(cid) or [] if "|" in str(l.get("key"))]
 
     def _live(self, ask, timeout=20, browser=None):
         if isinstance(browser, self.f._NamedBrowser):
@@ -789,9 +1122,17 @@ class World:
         """What a cell gives, does and ends at."""
         _, _, ns = self.opened(name)
         self.f._missed.clear()
+        self.asked = []
+        if self.whole:
+            code += "\n" + _tried(code, name)
         value, printed = _run(code, ns)
         return {"views": _views(value, printed), "did": [d if d[0] != "save" else ("save", d[1], _norm(d[2])) for d in self.did],
-                "at": self.at.get(getattr(self.f.web._now, "name", ""), "")}  # where the browser used last is, whatever the cell calls it
+                "asked": list(self.asked), "at": self.at.get(getattr(self.f.web._now, "name", ""), "")}  # where the browser used last is, whatever the cell calls it
+
+
+def _short(name):
+    """A name without what stands in front of it."""
+    return re.sub(r"^(The|Conference on) ", "", str(name))
 
 
 def _run(code, ns):
@@ -848,10 +1189,43 @@ def _same(got, want):
     return all(any(w in g for g in got) for w in set(want)) and len(got) <= len(want) * 1.1 + 1 and len(joined) < sum(map(len, want)) * 1.6 + 80
 
 
+def _asked(got, want):
+    """The same places searched for the same words, the same models asked about the same text. How it is put is free."""
+    words = lambda s: {w[:5].rstrip("s") for w in re.findall(r"\w{4,}", s)}
+    left, need = [a for a in got["asked"] if a[0] == "search"], [a for a in want["asked"] if a[0] == "search"]
+    told = lambda x: [a for a in x["asked"] if a[0] == "ask"]
+    if told(want) or told(got):   # one prompt with all of it, or one for each: a model's prompts are read together
+        if len({a[1] for a in told(want) + told(got)}) != 1 or len(told(got)) < len(told(want)) or not told(want):
+            return False
+        left, need = left + [["ask", "", " ".join(a[2] for a in told(got))]], need + [["ask", "", " ".join(a[2] for a in told(want))]]
+    for kind, where, said in need:
+        need = words(said) - words("sentence explain translate into about this what journal question")
+        hit = next((a for a in left if a[:2] == [kind, where] and len(need & words(a[2])) >= 0.7 * len(need)), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return not left and any(a[0] == "decide" for a in got["asked"]) == any(a[0] == "decide" for a in want["asked"])
+
+
 def right(family, got, want):
+    return any(_right(family, got, w) for w in [want, *want.get("either", [])])
+
+
+def _right(family, got, want):
+    if want.get("whole"):
+        if not _asked(got, want):
+            return False
+        if family == "search" and want["gold"].startswith("search"):   # what it finds depends on how the words were put; how many it was to be does not
+            return bool(got["views"][0]) and (len(got["views"][0]) == len(want["views"][0]) or "k 3" not in want["gold"])
+        if family == "search" and "k 3" not in want["gold"] and any(set(g) <= set(w) for g in got["views"] if g for w in want["views"]):
+            return True   # how many results are asked for is free where the comment says nothing of it
+        if family == "model" and any(a[0] == "decide" for a in want["asked"]):   # the whole verdict was shown: its choice is the answer
+            got = dict(got, views=got["views"] + [[str(v)[7:] for v in view if str(v).startswith("choice ")] for view in got["views"]])
+        elif family == "model":
+            return len(got["views"][0]) >= len(want["views"][0]) and all("chat model" in v for v in got["views"][0])
     if family == "save":
         a, b = ([d for d in x["did"] if d[0] == "save"] for x in (got, want))
-        words = set(re.findall(r"\w{4,}", b[0][2])) - set(re.findall(r"\w{4,}", want["gold"] + " python"))  # what the page said, not what the answer typed
+        words = set(re.findall(r"\b(?![0-9a-f]{12}\b)\w{4,}", b[0][2])) - set(re.findall(r"\w{4,}", want["gold"] + " python"))  # what the page said, not what the answer typed nor the note's own mark
         return len(a) == 1 and a[0][1] == b[0][1] and len(words & set(a[0][2].split())) > 0.8 * len(words)
     if family == "act":
         first = "first" in want.get("comment", "")  # two buttons may say the same: which one matters when the comment says so
@@ -866,9 +1240,10 @@ def right(family, got, want):
 # -- scoring, in a process of its own ------------------------------------------------------------------------------------
 
 def _wanted(world, task):
-    family, name, _, gold = task
-    want = world.run(name, gold)
-    return dict(want, comment=task[2], gold=_norm(gold), quiet="h2" not in gold)  # what a press gives back is no answer; what it did is
+    family, name, comment, gold = task
+    world.whole = TASKS.index(task) >= FOURTH
+    first, *either = [dict(world.run(name, g), comment=comment, gold=_norm(g), quiet="h2" not in g, whole=world.whole) for g in [gold, *EITHER.get(comment, [])]]
+    return dict(first, either=either)  # what a press gives back is no answer; what it did is
 
 
 def _score():
@@ -884,6 +1259,7 @@ def _score():
                 try:
                     if t not in wants:
                         wants[t] = _wanted(world, TASKS[t])
+                    world.whole = t >= FOURTH
                     got = world.run(TASKS[t][1], code)
                     seen = " / ".join(got["views"][0])[:160] + "".join(" {%s}" % " ".join(d)[:60] for d in got["did"])
                     sees, key = _sees(got, OPENINGS[TASKS[t][1]][1]), hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
