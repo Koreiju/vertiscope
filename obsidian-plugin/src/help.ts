@@ -78,13 +78,15 @@ export function helpButton(bar: HTMLElement, label: string, title: string, rows:
   const btn = bar.createEl("button", { text: label, cls: "domvec-help-button" });
   btn.setAttr("aria-label", title);
   let panel: HTMLElement | null = null, pinned = false, hideTimer = 0;
-  const close = () => { panel?.remove(); panel = null; pinned = false; btn.removeClass("is-pinned"); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };   // only while a panel is open: the window outlives the button
+  const close = () => { window.removeEventListener("keydown", onKey); panel?.remove(); panel = null; pinned = false; btn.removeClass("is-pinned"); };
   const open = async () => {
     window.clearTimeout(hideTimer);
     // Planted `window.__domvecPlantNoHelp`: no guide opens, as before 159.
     if (panel || (window as any).__domvecPlantNoHelp) return;
     panel = document.body.createDiv({ cls: "domvec-help-panel" });
     panel.dataset.help = label;
+    window.addEventListener("keydown", onKey);
     const r = btn.getBoundingClientRect();
     panel.style.left = `${Math.max(8, Math.min(window.innerWidth - 440, r.left))}px`;
     panel.style.top = `${r.bottom + 6}px`;
@@ -105,6 +107,5 @@ export function helpButton(bar: HTMLElement, label: string, title: string, rows:
     if (pinned) { close(); return; }
     await open(); pinned = true; btn.addClass("is-pinned"); HELP_STATS.pins++;
   });
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && panel) close(); });
   return btn;
 }

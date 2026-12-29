@@ -1994,7 +1994,14 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   async toolCards(all = false): Promise<string[]> {
     for (let i = 0; i < 60; i++) {
       const got = await this.sidecar.toolPanels();
-      if (got) return syncToolCards(this.app, this.desk, got, all || !this.app.vault.getAbstractFileByPath(TOOLS_FOLDER));
+      if (got) {
+        const paths = await syncToolCards(this.app, this.desk, got, all || !this.app.vault.getAbstractFileByPath(TOOLS_FOLDER));
+        for (const path of paths) {   // the ego's own notes: without a vector they had no place in it (2026-12-28)
+          const f = this.app.vault.getAbstractFileByPath(path);
+          if (f instanceof TFile && !(this.settings.indexedNotes || []).includes(path)) this.indexNoteSoon(f, "tool card");
+        }
+        return paths;
+      }
       await new Promise((r) => window.setTimeout(r, 5000));
       if ((window as any).__domvecPlane && (window as any).__domvecPlane !== this.desk) return [];  // reloaded meanwhile
     }
@@ -2007,6 +2014,10 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // view, with no graph, had none).
     (window as any).__domvecCraft = null;
     try { (window as any).__domvecLagInstance?.dispose?.(); } catch { /* ignore */ }
+    // The window's own fetch back: the wrapper kept the plugin it came from, 30 MB with its graph (2026-12-28: a window of
+    // many reloads held 1.9 GB and stopped 1.3 s at each collection).
+    const w = window as any;
+    if (w.__domvecRealFetch && w.__domvecFetchWrapped) { w.fetch = w.__domvecRealFetch; delete w.__domvecFetchWrapped; }
     this.cockpit?.unload();
     this.desk?.unload();
     this.surfaces.clear();
@@ -3237,7 +3248,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   reservoirStats = { indexed: 0, skipped: 0 };
   async isReservoirNote(file: TFile): Promise<boolean> {
     const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    if (fm && String(fm.domvec || "") === "slate") return true;
+    if (fm && /^(slate|tool)$/.test(String(fm.domvec || ""))) return true;
     // The reader's own panels are ego artifacts (PLUGIN_GOAL 74c, 77): a note
     // the plane's tools made, or one open on the plane -- markdown alone too.
     if (file.path.startsWith(PLANE_FOLDER + "/") || this.desk.panelOf(file.path)) return true;
@@ -3285,6 +3296,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     if (!got || got.error) {
       this.noteStats.errors++;
       this.noteStats.last = { path: file.path, why, error: got ? got.error : "no answer" };
+      // The server was away (it restarts by itself): given again, or the note stays out of the ego until its next edit.
+      if (!got && !(window as any).__domvecPlantNoNoteRetry && (window as any).__domvecPlane === this.desk) this.indexNoteSoon(file, why, 5000);
       return got;
     }
     this.noteStats.indexed++;

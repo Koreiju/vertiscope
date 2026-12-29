@@ -254,6 +254,10 @@ def seen(before: str) -> str:
     return before.rpartition("```python\n")[2]
 
 
+#: How certain JEV must be for its choice to be written in (328: "Silent when unsure"); below it the writer's own words stay.
+SURE = 0.0
+
+
 def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
     """JEV's choice, from the comment, the cell so far and the list; None leaves it to the writer."""
     from . import models
@@ -262,8 +266,9 @@ def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
     ask = ("The cell goes on with %s, and there is %s. Which of these does its comment mean?" % (at["said"], at["what"])
            if miss else "The cell goes on with %s. Is that what its comment needs here, or one of the others?" % at["said"])
     got = models.run_jev(before, {"q": {"type": "choice", "instructions": ask, "criteria": {**at["options"], **({"none": LEAVE} if miss else {})}}}, llm=jev)
-    said = got.value["answers"]["q"]["choice"]
-    return None if said == "none" else said
+    got = got.value["answers"]["q"]
+    at.update(meant=got["choice"], sure=got["confidence"])
+    return None if got["choice"] == "none" or got["confidence"] < SURE else got["choice"]
 
 
 def _over(cell: str, begun: int, lines: int) -> Optional[int]:

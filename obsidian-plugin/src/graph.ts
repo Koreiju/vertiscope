@@ -471,13 +471,6 @@ export class GraphView extends ItemView {
     // 227: the ego's orbs are named on hover -- the nearest orb within 16 px.
     // Planted `__domvecPlantOrbsUnnamed`.
     if (!cn && x >= 0 && !this.plantNoEgoBillboard && !(window as any).__domvecPlantOrbsUnnamed) cn = this.orbAtScreen(x, y);
-    if (!cn && x >= 0 && !this.plantNoEgoBillboard) {
-      const w = this.egoWorldAt(x, y);
-      if (w) {
-        const path = GraphView.egoPath(String(w.url));
-        cn = { id: w.id, kind: path === "domvec/ego.md" ? "ego" : (w.level === "page" ? "note" : "cell"), path, line: 0, label: path.split("/").pop()!.replace(/[.]md$/, ""), world: w };
-      }
-    }
     const id = cn ? cn.id : "";
     if (id === this.egoHoverId) {
       window.clearTimeout(this.egoLoseTimer); this.egoLoseTimer = 0;
@@ -523,7 +516,6 @@ export class GraphView extends ItemView {
         : [...this.egoUrls].map((u) => GraphView.egoPath(u)).filter((p) => p !== "domvec/ego.md").map((p) => p.split("/").pop()!.replace(/[.]md$/, ""));
       return { level: 3, title: "ego -- the whole canvas", lines: labels.slice(0, 24).map((l: string) => "▸ " + l) };
     }
-    if (cn.kind === "cell" && cn.world && cn.world.text) return { level: 1, title: cn.label, lines: String(cn.world.text).split("\n").slice(0, 6) };
     const f: any = this.app.vault.getAbstractFileByPath(cn.path);
     const text: string = f && f.extension ? await this.app.vault.cachedRead(f) : "";
     const ls = text.replace(/^---[\s\S]*?\n---\n?/, "").split("\n");
@@ -1184,11 +1176,9 @@ export class GraphView extends ItemView {
         this.retryLoad = window.setTimeout(() => void load(), 3000);
         return;
       }
-      // The repository's own documentation is not part of the world (PLUGIN_GOAL
-      // 222: "we don't need our own docs in the 3D layout"). Ego notes stay.
-      if (!this.plantOwnDocs) {
+      {
         const before = layout.nodes.length;
-        layout.nodes = layout.nodes.filter((n: any) => !this.isOwnDoc(String(n.url || "")));
+        layout.nodes = layout.nodes.filter((n: any) => !this.isNote(n.url));
         const keep = new Set(layout.nodes.map((n: any) => String(n.id)));
         const L: any = layout as any;
         if (Array.isArray(L.edges)) L.edges = L.edges.filter((l: any) => keep.has(String(l.source?.id ?? l.source)) && keep.has(String(l.target?.id ?? l.target)));
@@ -1347,6 +1337,7 @@ export class GraphView extends ItemView {
    *  old one drew may stay (an empty new store's load returns early and left
    *  the old map's 931 nodes on screen). */
   clearForWorkspace(): void {
+    this.viewStale = true;
     this.projEpoch = -1; this.projSeq = 0;
     this.payloadCache.clear();
     this.forceSpecs.clear();
@@ -2911,6 +2902,7 @@ export class GraphView extends ItemView {
    * (`G-89` C1). Open billboards belong to the old store too and go with it.
    */
   resetForStore(why: string): void {
+    this.viewStale = true;
     for (const id of [...this.billboards.keys()]) this.closeBillboard(id as string);
     if (this.graph) this.graph.graphData({ nodes: [], links: [] });
     this.projEpoch = -1;
@@ -3072,8 +3064,7 @@ export class GraphView extends ItemView {
       }
       for (const [url, got] of Object.entries<any>(d.pages || {})) {
         if (!got?.pos) continue;
-        // 222 on the stream too: an own-doc page never enters the world.
-        if (!this.plantOwnDocs && this.isOwnDoc(url)) { this.ownDocsDropped++; continue; }
+        if (this.isNote(url)) { this.toEgo(); continue; }
         const node = byId.get("page:" + url);
         if (node) {
           this.applyPageFit(node, got.pos);
@@ -4198,7 +4189,7 @@ export class GraphView extends ItemView {
    * reader's own camera gesture releases it.
    */
   private focusOn(target: any): void {
-    if (this.plantNoFocus || !this.graph) return;
+    if (this.plantNoFocus || !this.graph || target?.orb) return;
     // Under the atlas the graph is hidden: a flight to a browsed page carried the view off the
     // atlas ("empty atlas", user 2026-12-13). Planted `__domvecPlantFlyUnderAtlas`.
     if (this.atlasOn && target && !(window as any).__domvecPlantFlyUnderAtlas) { this.focusStats.atlas_held++; return; }
@@ -7162,22 +7153,6 @@ export class GraphView extends ItemView {
    * READS the node; writes nothing the layout uses.
    */
   private lookOf(n: any, relSize: number, media: boolean): NodeLook {
-    // The binding rule (PLUGIN_GOAL 76): the computation graph's own notes are
-    // placed by the EGO, in the craft -- not drawn again in the world's fit.
-    // Planted `plantEgoInWorld`: drawn in both, as before the rule.
-    if (!this.plantEgoInWorld && this.egoUrls.size && n.url && this.egoUrls.has(String(n.url))) {
-      // G-400 (183, 2026-11-22, over item 76): "for 3D, we follow the graph
-      // formatting exactly as world: glowing 3D nodes" -- an ego note is a
-      // world node, glowing in the ego's colour, while it is RELEGATED to 3D;
-      // included on the plane it is drawn there instead, not twice.
-      // Planted `plantEgoHidden`: item 76's rule, hidden always.
-      if (this.plantEgoHidden || this.egoOnPlane(String(n.url))) {
-        this.egoHidden++;
-        return { half: 0, translucent: true, alpha: 0, color: "#000000" };
-      }
-      const b = this.baseLook(n, relSize, media);
-      return { half: b.half * (n.level === "page" ? 1.4 : 1), translucent: true, alpha: n.hovered ? 2.8 : 1.8, color: EGO_GLOW, glass: true };
-    }
     const base = this.baseLook(n, relSize, media);
     const st = this.searchState;
     if (!st || this.plantNoGlass) {
@@ -7607,12 +7582,20 @@ export class GraphView extends ItemView {
     st.targets = st.hits.map((h, i) => {
       let n = byId.get(h.cid);
       if (n) chunk++;
-      else { n = pageOf.get(String(h.url).split("#")[0]); if (n) page++; else none++; }
+      else { n = pageOf.get(String(h.url).split("#")[0]) || this.orbHit(h); if (n) page++; else none++; }
       if (n && !ranks.has(String(n.id))) ranks.set(String(n.id), i);    // the best rank wins
       return n || null;
     });
     st.ranks = ranks;
     this.searchStats.resolved_chunk = chunk; this.searchStats.resolved_page = page; this.searchStats.unresolved = none;
+  }
+
+  /** A result that is a note stands at its orb. The orbs ride with the camera, so it is lit and joined by its ray, and
+   *  never flown to (`focusOn`). */
+  private orbHit(h: FieldHit): any {
+    if (!h.url.startsWith("vault://") || !this.egoOrbWorld(h.url)) return null;
+    const at = (k: number) => ({ get: () => (this.egoOrbWorld(h.url) || [])[k] });
+    return Object.defineProperties({ id: h.cid, url: h.url, level: "chunk", orb: true }, { x: at(0), y: at(1), z: at(2) });
   }
 
   private showSearch(hits: FieldHit[], shown: number, soft = shown): void {
@@ -7943,13 +7926,19 @@ export class GraphView extends ItemView {
    * one unit, its own group in the scene -- never nodes of the fit's graph.
    */
   craft: Craft | null = null;
-  /** The craft's notes' urls (`vault://...`): not drawn in the world (item 76). */
+  /** The craft's notes' urls (`vault://...`). */
   egoUrls = new Set<string>();
   /** Planted: any vault file -- a log, a WAL -- marks the craft dirty. */
   plantCraftAnyFile = false;
-  egoHidden = 0;
   plantEgoInWorld = false;
-  /** 222: planted -- the repo's own docs drawn in the world, as before. */
+  /** A note, its cells and what they printed stand in the ego and nowhere else; the world is what was read from the web
+   *  (item 76; 328: "the readout ... is local to the ego's projector ... while web scans pure reside" in the world).
+   *  Planted `plantEgoInWorld`: in both. */
+  /** What the store's stream says of a note goes to the ego: its orb is placed again by its new words. The ego was asked only
+   *  when the file changed, seconds before those words had a vector. Planted `__domvecPlantNoReadoutStream`: as before. */
+  private toEgo(): void { this.ownDocsDropped++; if (!(window as any).__domvecPlantNoReadoutStream) this.craft?.dirty(); }
+  private isNote(url: any): boolean { return !this.plantEgoInWorld && String(url || "").startsWith("vault://"); }
+  /** 222: planted -- the search ranks the repo's own docs, as before. */
   plantOwnDocs = false;
   ownDocsDropped = 0;
   /** A `vault://` note that is this repository's own documentation or check
@@ -7968,13 +7957,7 @@ export class GraphView extends ItemView {
     if (this.egoUrls?.has(url)) return false;
     return /^(docs|domvec-checks)\//.test(path) || !path.includes("/");
   }
-  /** G-400: planted -- item 76's rule back: ego notes never drawn in the world. */
-  plantEgoHidden = false;
-  egoWorldStats = { included: 0, last: "", edges: 0 };
-  /** G-400 ("the full graph structure of the ego's artifacts"): the ego's
-   *  compiled links -- a `{ref}` naming another ego note, a `Vault.read` of
-   *  one -- drawn as lines between their glowing world nodes, each frame's
-   *  positions. Planted `plantNoEgoLinks`: no lines. */
+  /** Planted: no lines between the ego's notes. */
   plantNoEgoLinks = false;
   private egoLinkGroup: any = null;
   private egoRefs = new Map<string, { at: number; to: string[] }>();
@@ -8012,19 +7995,20 @@ export class GraphView extends ItemView {
     this.egoRefs.set(path, { at: stamp, to: [...to] });
     return [...to];
   }
-  /** The drawn ego pairs: both ends glowing (relegated to 3D), by url. */
-  async egoPairs(): Promise<[any, any][]> {
-    const g: any = this.graph; if (!g || this.plantEgoHidden || this.plantNoEgoLinks) return [];
-    const byPath = new Map<string, any>();
-    for (const n of g.graphData().nodes) if (n.url && n.level === "page" && this.egoUrls.has(String(n.url)) && !this.egoOnPlane(String(n.url)) && n.x != null) byPath.set(GraphView.egoPath(String(n.url)), n);
-    const out: [any, any][] = [];
-    for (const [p, n] of byPath) for (const q of await this.egoLinksOf(p)) { const m = byPath.get(q); if (m) out.push([n, m]); }
+  /** The ego's linked notes, by path, both ends in 3D and not open on the plane. They were looked up among the world's
+   *  page nodes, which the chunk view has none of, so it drew no line (2026-12-28). */
+  async egoPairs(): Promise<[string, string][]> {
+    if (this.plantNoEgoLinks) return [];
+    const free = new Set([...this.egoUrls].filter((u) => !this.egoOnPlane(u)).map((u) => GraphView.egoPath(u)));
+    const out: [string, string][] = [];
+    for (const p of free) for (const q of await this.egoLinksOf(p)) if (free.has(q)) out.push([p, q]);
     return out;
   }
   /** Batch 1/68 (230 a): the pairs found every 300 ms (they read notes); the
    *  line ends placed EVERY FRAME from them, so a link never lags its orbs as
    *  the vehicle moves. Planted `__domvecPlantEgoLinksPolled`: 300 ms only. */
-  private egoPairCache: [any, any][] = [];
+  private egoPairCache: [string, string][] = [];
+  egoLinkStats = { edges: 0, held: 0, skipped: 0 };
   async drawEgoLinks(): Promise<void> {
     const g: any = this.graph; if (!g) return;
     this.egoPairCache = await this.egoPairs();
@@ -8042,56 +8026,49 @@ export class GraphView extends ItemView {
     // In the craft's OWN body, beside its orbs, in the body's coordinates
     // (236 d, 2026-11-29: "links between craft notes significantly lags and is
     // not truly attached ... dragging the 3D map also jostles the craft's
-    // links while the nodes stay in-place"). Read as world positions in the
-    // world scene, the ends were a frame behind the camera the orbs ride on.
-    // Planted `__domvecPlantEgoLinksInWorld`: the world scene, world positions.
+    // links while the nodes stay in-place").
     const body: any = (this.craft as any)?.body;
-    const local = !(window as any).__domvecPlantEgoLinksInWorld && !(window as any).__domvecPlantRayToWorldEgo && !!body && body.visible && !!(this.craft as any)?.bodyStats?.shown;
-    const orbLocal = (url: string): number[] | null => {
-      const path = GraphView.egoPath(url);
-      for (const s of body.children) { const o = (s as any).__orbOf; if (o && o.path === path) return [s.position.x, s.position.y, s.position.z]; }
-      return null;
-    };
-    const host = local ? body : g.scene();
-    if (this.egoLinkGroup.parent !== host) { this.egoLinkGroup.parent?.remove(this.egoLinkGroup); host.add(this.egoLinkGroup); }
+    if (!body || !body.visible || !(this.craft as any)?.bodyStats?.shown) return;
+    const orbs = new Map<string, any>();
+    for (const s of body.children) { const o = (s as any).__orbOf; if (o?.path && !orbs.has(o.path)) orbs.set(o.path, s); }
+    if (this.egoLinkGroup.parent !== body) { this.egoLinkGroup.parent?.remove(this.egoLinkGroup); body.add(this.egoLinkGroup); }
     this.egoLinkGroup.frustumCulled = false;
     const pos = new Float32Array(pairs.length * 6), col = new Float32Array(pairs.length * 6);
-    // Batch 68 (230): between the ORBS the reader sees when the craft draws
-    // them, each a gradient from one note's colour to the other's. Planted
-    // `__domvecPlantRayToWorldEgo`: the world nodes, one colour.
-    const toOrb = !(window as any).__domvecPlantRayToWorldEgo;
-    const glow = new THREE.Color(EGO_GLOW);
+    const glow = new THREE.Color(EGO_GLOW), now = performance.now();
+    // Each end in its ORB's own colour (B-238c). Planted `__domvecPlantEgoLinkWorldColour`: one colour.
+    const plain = !!(window as any).__domvecPlantEgoLinkWorldColour;
     // A pair is drawn only when BOTH ends are: a missing orb read as the
     // body's origin and fanned links out of one point (236, image 1).
     let i = -1, skipped = 0;
-    pairs.forEach(([a, b]) => {
-      let pa = local ? orbLocal(String(a.url)) : ((toOrb && this.egoOrbWorld(String(a.url))) || [a.x, a.y, a.z]);
-      let pb = local ? orbLocal(String(b.url)) : ((toOrb && this.egoOrbWorld(String(b.url))) || [b.x, b.y, b.z]);
+    for (const [a, b] of pairs) {
+      const oa = orbs.get(a), ob = orbs.get(b), key = a + "|" + b;
       // An end missing for a tick keeps its last drawn place (247/251: links strobing as orbs
       // blink in and out); dropped only after 2 s. Planted `__domvecPlantLinkStrobe`: dropped at once.
-      const key = String(a.url) + "|" + String(b.url) + "|" + local, now = performance.now();
       const held = this.egoLinkHeld.get(key);
+      let pa: number[] = oa && oa.position.toArray(), pb: number[] = ob && ob.position.toArray();
       if (pa && pb) this.egoLinkHeld.set(key, { pa, pb, at: now });
-      else if (held && now - held.at < 2000 && !(window as any).__domvecPlantLinkStrobe) { pa = held.pa; pb = held.pb; (this.egoWorldStats as any).links_held = ((this.egoWorldStats as any).links_held || 0) + 1; }
-      if (!pa || !pb) { skipped++; return; }
+      else if (held && now - held.at < 2000 && !(window as any).__domvecPlantLinkStrobe) { pa = held.pa; pb = held.pb; this.egoLinkStats.held++; }
+      if (!pa || !pb) { skipped++; continue; }
       i++;
-      pos.set([pa[0], pa[1], pa[2] ?? 0, pb[0], pb[1], pb[2] ?? 0], i * 6);
-      let ca = glow, cb = glow;
-      if (toOrb) { try { ca = new THREE.Color(a.color || EGO_GLOW); cb = new THREE.Color(b.color || EGO_GLOW); } catch { /* glow */ } }
-      // The ends coloured as their ORBS are drawn (B-238c's own colours), not
-      // the world's. Planted `__domvecPlantEgoLinkWorldColour`.
-      if (local && !(window as any).__domvecPlantEgoLinkWorldColour) {
-        const oc = (url: string) => { const path = GraphView.egoPath(url); for (const s of body.children) { const o = (s as any).__orbOf; if (o && o.path === path) return (s as any).material?.color; } return null; };
-        ca = oc(String(a.url)) || ca; cb = oc(String(b.url)) || cb;
-      }
+      pos.set([...pa, ...pb], i * 6);
+      const ca = (!plain && oa?.material?.color) || glow, cb = (!plain && ob?.material?.color) || glow;
       col.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], i * 6);
-    });
-    this.egoLinkGroup.geometry.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, (i + 1) * 6), 3));
-    this.egoLinkGroup.geometry.setAttribute("color", new THREE.BufferAttribute(col.subarray(0, (i + 1) * 6), 3));
-    this.egoLinkGroup.geometry.computeBoundingSphere();
-    this.egoWorldStats.edges = i + 1;
-    { const now = performance.now(); for (const [k, h] of this.egoLinkHeld) if (now - h.at > 2000) this.egoLinkHeld.delete(k); }
-    (this.egoWorldStats as any).links_local = local; (this.egoWorldStats as any).links_skipped = skipped;
+    }
+    // One pair of buffers, rewritten only when a line moved. This runs every frame, and a new pair each time was never
+    // deleted: freeing the thousands left over stopped the picture for 0.3-0.9 s every 15 s (2026-12-28).
+    // Planted `__domvecPlantEgoLinkNewBuffers`: a new pair each time.
+    const geo = this.egoLinkGroup.geometry, size = (i + 1) * 6, fresh = !!(window as any).__domvecPlantEgoLinkNewBuffers;
+    const want = { position: pos.subarray(0, size), color: col.subarray(0, size) };
+    if (fresh || geo.attributes.position?.array.length !== size) {
+      if (!fresh) geo.dispose();
+      for (const [k, a] of Object.entries(want)) geo.setAttribute(k, new THREE.BufferAttribute(a, 3));
+      geo.computeBoundingSphere();
+    } else for (const [k, a] of Object.entries(want)) {
+      const had = geo.attributes[k];
+      if (a.some((x, j) => x !== had.array[j])) { had.array.set(a); had.needsUpdate = true; if (k === "position") geo.computeBoundingSphere(); }
+    }
+    for (const [k, h] of this.egoLinkHeld) if (now - h.at > 2000) this.egoLinkHeld.delete(k);
+    this.egoLinkStats.edges = i + 1; this.egoLinkStats.skipped = skipped;
   }
   /** `vault://<vault>/<path>` -> the note's vault path. */
   static egoPath(url: string): string { return url.replace(/^vault:\/\/[^/]+\//, ""); }
@@ -8100,29 +8077,7 @@ export class GraphView extends ItemView {
     const desk = (window as any).__domvecPlane, f = this.app.vault.getAbstractFileByPath(GraphView.egoPath(url));
     if (!desk || !f) return false;
     await desk.open(f);
-    this.egoWorldStats.included++; this.egoWorldStats.last = GraphView.egoPath(url);
-    this.batchDirty = true;
     return true;
-  }
-  /** The drawn ego world node nearest a client point, within `px`. */
-  egoWorldAt(x: number, y: number, px = 16): any {
-    const g: any = this.graph; if (!g || this.plantEgoHidden) return null;
-    const cam = g.camera(), el = g.renderer().domElement as HTMLElement, r = el.getBoundingClientRect();
-    let best: any = null, bd = px;
-    for (const n of g.graphData().nodes) {
-      if (!n.url || !this.egoUrls.has(String(n.url)) || this.egoOnPlane(String(n.url)) || n.x == null) continue;
-      const v = new THREE.Vector3(n.x, n.y, n.z).project(cam);
-      if (v.z > 1) continue;
-      const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y);
-      if (d < bd) { bd = d; best = n; }
-    }
-    return best;
-  }
-  /** A world ego node's client point (for the harness). */
-  egoScreen(n: any): [number, number] {
-    const g: any = this.graph, r = (g.renderer().domElement as HTMLElement).getBoundingClientRect();
-    const v = new THREE.Vector3(n.x, n.y, n.z).project(g.camera());
-    return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
   }
   /** The chunks tagged into the ego (item 74b), as the store last said. */
   egoTags = new Set<string>();
@@ -10781,6 +10736,10 @@ export class GraphView extends ItemView {
   plantRerankEveryAbsorb = false;
   plantLayerInPane = false;
   plantDropOnRedraw = false;
+  /** Another store: the next draw makes a new view. */
+  private viewStale = false;
+  /** The camera and the sizes after a draw; made with the view. */
+  private afterDraw: (first: boolean) => void = () => {};
   plantNoLinkToggle = false;
   linkToggleStats: { toggled: number; last: any } = { toggled: 0, last: null };
   /** The drawn link nearest the screen point (within 6 px), or null. */
@@ -12067,6 +12026,7 @@ export class GraphView extends ItemView {
          edges?: { source: string; target: string }[],
          traceId?: string, opts: { pagesOnly?: boolean; keep?: Set<string> } = {}):
       { added: number; moved: number; edges: number } {
+    if (incoming?.some((n: any) => this.isNote(n.url))) { this.toEgo(); incoming = incoming.filter((n: any) => !this.isNote(n.url)); }
     // New nodes from the store: a standing query is re-ranked at once (item 106).
     if (this.followQuery && incoming && incoming.length && !this.plantNoRerank) {
       this.arrivalsSinceRerank += incoming.length;
@@ -12361,9 +12321,14 @@ export class GraphView extends ItemView {
     // -- leaked one. Measured after a day of them: the renderer held above a
     // full core with the pane showing an empty graph, profiled as WebGL draws
     // and `checkGeometryIntersection` from graphs nobody could see.
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.stopBatch();
+    //
+    // **And from the second draw on it is KEPT** (328: "Keep one 3D view"): only its nodes and links change. A new view
+    // cost a new graphics context and every shader again, 0.2 to 0.6 s in one frame, at each pages/chunks switch, refit
+    // and server restart, moved the camera, and left the last view's pointer listeners behind. Another store starts a
+    // new one (`viewStale`). Planted `__domvecPlantNewView`: a new view at every draw, as before.
+    const had: any = this.graph && !this.viewStale && this.drawnMedia === this.media() && !(window as any).__domvecPlantNewView ? this.graph : null;
+    this.viewStale = false;
+    if (!had) { this.resizeObserver?.disconnect(); this.resizeObserver = null; this.stopBatch(); }
     // What the layout does not hold survives the redraw (2026-11-07:
     // "switching from page to chunk view closes all nodes ... when they
     // should persist"): the grey streamed nodes, unit nodes and the links
@@ -12379,14 +12344,16 @@ export class GraphView extends ItemView {
         .map((l: any) => ({ ...l, source: end(l.source), target: end(l.target) }));
       this.redrawStats.carried_nodes = carryNodes.length; this.redrawStats.carried_links = carryLinks.length;
     }
-    this.graph?._destructor?.();
-    this.graph = null;
     const keepPlane = canvas.querySelector(":scope > .domvec-plane") as HTMLElement | null;
-    if (keepPlane) keepPlane.remove();
-    canvas.empty();
-    // The search field lives on the canvas too (item 84): put back.
-    if (this.searchField) canvas.appendChild(this.searchField.el);
-    if (keepPlane) canvas.appendChild(keepPlane);
+    if (!had) {
+      this.graph?._destructor?.();
+      this.graph = null;
+      if (keepPlane) keepPlane.remove();
+      canvas.empty();
+      // The search field lives on the canvas too (item 84): put back.
+      if (this.searchField) canvas.appendChild(this.searchField.el);
+      if (keepPlane) canvas.appendChild(keepPlane);
+    }
     const nodes = layout.nodes.filter((n: any) => !this.takeUnit(String(n.cid ?? n.id), n.pos ?? [n.x, n.y, n.z], n.hsv)).map((n) => this.nodeFrom(n));
 
     // **A page node is held at the position the fit gave it.**
@@ -12489,7 +12456,7 @@ export class GraphView extends ItemView {
       ? Math.max(0.05, measured / 12)
       : (nodes.length < 8 ? Math.min(4, Math.max(0.5, uniform / 8)) : Math.max(0.5, uniform / 8));
 
-    const graph = new ForceGraph3D(canvas)
+    const graph = (had ?? new ForceGraph3D(canvas) as any)
       .graphData({ nodes: carryNodes.length ? nodes.concat(carryNodes.filter((c: any) => !nodes.some((n: any) => String(n.id) === String(c.id)))) : nodes,
                    links: layout.edges.map((e) => ({ ...e })).concat(carryLinks) })
       .nodeLabel((n: any) => {
@@ -12522,8 +12489,6 @@ export class GraphView extends ItemView {
       .backgroundColor(this.plantGreyBackground ? "rgba(0,0,0,0)" : "#000000")
       .onNodeClick(this.clickNode = (n: any) => {
         this.nodeClickAt = performance.now();
-        // G-400: an ego node clicked is INCLUDED on the plane (and leaves 3D).
-        if (n.url && this.egoUrls.has(String(n.url)) && !this.plantEgoHidden) { void this.includeEgo(String(n.url)); return; }
         // A page or a branch unravels; a chunk opens (`G-54`). One gesture,
         // and which it means is a property of the node rather than of a mode
         // the reader has to remember they are in.
@@ -12970,7 +12935,7 @@ export class GraphView extends ItemView {
     // the controls' far limit x 20) is refused and its caller recorded -- run
     // 5's tween carried the camera to 1.4e10. Getter calls pass through.
     // Planted `__domvecPlantCameraAnyWhere`.
-    {
+    if (!had) {
       const orig = (graph as any).cameraPosition.bind(graph);
       (graph as any).cameraPosition = (p?: any, t?: any, ms?: number) => {
         if (p === undefined) return orig();
@@ -13002,7 +12967,7 @@ export class GraphView extends ItemView {
     // the last full sync laid out (`SceneBatch.positions`); planted
     // `plantFullSyncOnTick`: a full sync per tick, as before.
     graph.onEngineTick(() => { if (this.plantFullSyncOnTick) this.batchDirty = true; else this.posDirty = true; this.govern(); this.frameHold?.(); });
-    this.startBatch(graph, media);
+    if (had) this.batchDirty = true; else this.startBatch(graph, media);
     void this.loadSignal();
     // The profiler's listener reads the scene through this, so "visible"
     // is decided by what is drawn and not by what `absorb` returned.
@@ -13030,6 +12995,8 @@ export class GraphView extends ItemView {
         window.setTimeout(() => this.relaxChunkView(), 50);
       }
     });
+
+    if (had) { this.keepBillboards(canvas); this.afterDraw(false); return; }
 
     // Resizing the RENDERER is not resizing the CONTROLS, and missing the
     // second one leaves the graph unrotatable.
@@ -13443,7 +13410,7 @@ export class GraphView extends ItemView {
 
     // A refit comes back where the reader was looking (G-194), registered by
     // the url nodes; a first draw, or no usable registration, frames anew.
-    window.setTimeout(() => {
+    this.afterDraw = (first) => window.setTimeout(() => {
       // Sized to their room BEFORE the first frame is fitted, in the page
       // view: its places are known at once (stored, or the fit), and waiting
       // for the simulation to settle drew ~7 s of full-size pages on top of
@@ -13452,8 +13419,12 @@ export class GraphView extends ItemView {
       if (this.level !== "chunk" && !this.plantSpacingOnSettleOnly) this.fitRadiiToSpacing();
       const at = this.registeredPose();
       if (at) { placed = at; return; }
+      // The view is the same one: the camera stays where it is while the cloud is in sight of it.
+      const c = first ? null : screenCoverage();
+      if (c && Math.abs(c.dx) < 0.45 + c.w / 2 && Math.abs(c.dy) < 0.45 + c.h / 2) return;
       place(); window.setTimeout(tighten, 120);
     }, 250);
+    this.afterDraw(true);
 
     // The same thing, on demand. A reader who has orbited into the middle of
     // the cloud has no way back otherwise, and "the graph went blank" is not
@@ -13574,7 +13545,7 @@ export class GraphView extends ItemView {
    */
   private keepBillboards(canvas: HTMLElement): void {
     if (!this.billboardLayer) return;
-    canvas.appendChild(this.billboardLayer);
+    if (this.billboardLayer.parentElement !== canvas) canvas.appendChild(this.billboardLayer);
     const byId = new Map<string, any>(
       (this.graph?.graphData().nodes || []).map((n: any) => [n.id, n]));
     for (const [id, entry] of this.billboards.entries() as any) {

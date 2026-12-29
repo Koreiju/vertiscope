@@ -9577,6 +9577,9 @@ The other answers, by the option chosen: JEV "Silent when unsure (Recommended)";
 switch "Keep one 3D view (Recommended)"; the store "Trial SQLite (Recommended)"; a long scan of a search page "Keep the longer scan
 (Recommended)"; the test pages "Delete the 11 chunks".
 
+*Mine:* with "the readout of the computation graph's reservoir is local to the ego's projector" and 76 (binding), a note or notebook is drawn in
+the ego only; the world holds what was read from the web. A search still finds both, a note at its orb.
+
 ### 329 (2026-12-28): the switches on the 3D graph's bar
 
 With a picture of the bar ("sound off", "umap", "pages", and the next one cut off):

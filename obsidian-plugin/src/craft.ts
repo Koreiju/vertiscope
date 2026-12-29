@@ -1325,6 +1325,7 @@ export class Craft {
     let capped = 0;
     const w = new THREE.Vector3();
     for (const s of this.body.children) {
+      if (!(s as any).__orbOf && !(window as any).__domvecPlantCapAll) continue;   // the lines are its child too: halved each frame, they were gone in a second
       const base = (s as any).__base || s.scale.x;
       s.getWorldPosition(w);
       const d = Math.max(1e-3, w.distanceTo(cp));

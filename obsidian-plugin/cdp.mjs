@@ -728,17 +728,26 @@ if (process.argv[1] &&
   if (args[0] === "--trace") {
     // A slow frame with no script in it (`render_ms` 520, `scripts` []): what the browser itself was doing.
     // node cdp.mjs --trace <seconds> [expression evaluated meanwhile]: this window's steps of 25 ms or more, by time.
-    const s = await session({ emulate: false }), ev = [];
+    // `--trace <seconds> --all`: every process of the app, named (graphics, main, other windows), steps of 100 ms or more:
+    // for a pause in which this window's own main thread was free.
+    const s = await session({ emulate: false }), ev = [], all = args[2] === "--all", names = {}, least = all ? 100000 : 25000;
     try {
       const pid = (await s.send("Runtime.evaluate", { expression: "process.pid" })).result.value, done = new Promise((r) => s.ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (d.method === "Tracing.tracingComplete") r();
-        if (d.method === "Tracing.dataCollected") for (const e of d.params.value) if (e.pid === pid && e.ph === "X" && e.dur >= 25000) ev.push(e); }));
+        if (d.method === "Tracing.dataCollected") for (const e of d.params.value) {
+          if (e.name === "process_name") names[e.pid] = e.args.name; if (e.name === "thread_name") names[e.pid + ":" + e.tid] = e.args.name;
+          if ((all || e.pid === pid) && e.ph === "X" && e.dur >= least) ev.push(e); } }));
       await s.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["devtools.timeline", "blink", "cc", "gpu", "v8", "toplevel", "disabled-by-default-devtools.timeline"] } });
-      if (args[2]) await s.send("Runtime.evaluate", { expression: args[2], awaitPromise: true });
+      if (args[2] && !all) await s.send("Runtime.evaluate", { expression: args[2], awaitPromise: true });
       await new Promise((r) => setTimeout(r, 1000 * (Number(args[1]) || 5)));
       await s.send("Tracing.end"); await done;
       const t0 = Math.min(...ev.map((e) => e.ts));
-      for (const e of ev.sort((a, b) => a.ts - b.ts || b.dur - a.dur)) console.log(String(Math.round((e.ts - t0) / 1000)).padStart(7), String(Math.round(e.dur / 1000)).padStart(5) + " ms", `t${e.tid}`, e.name, JSON.stringify(e.args || {}).slice(0, 160));
+      for (const e of ev.sort((a, b) => a.ts - b.ts || b.dur - a.dur)) console.log(String(Math.round((e.ts - t0) / 1000)).padStart(7), String(Math.round(e.dur / 1000)).padStart(5) + " ms", all ? `${e.pid === pid ? "this window" : names[e.pid] || e.pid} / ${names[e.pid + ":" + e.tid] || e.tid}` : `t${e.tid}`, e.name, JSON.stringify(e.args || {}).slice(0, 160));
     } finally { s.close(); }
+    process.exit(0);
+  }
+  if (args[0] === "--holds" || args[0] === "--leak") {
+    const h = await import("./holds.mjs");
+    console.log(await (args[0] === "--leak" ? h.leak(session) : h.holds(session, args[1])));
     process.exit(0);
   }
   if (args[0] === "--gc") {

@@ -1356,11 +1356,11 @@ export class BrowserView extends ItemView {
     if (this.windowsKept || this.plant.has("os-windows")) return;
     try {
       const wc = (window as any).require("@electron/remote").webContents.fromId((this.webview as any).getWebContentsId());
-      wc.setWindowOpenHandler((d: { url: string }) => {
-        this.windowStats.kept++;
-        window.setTimeout(() => this.go(String(d.url || "")), 0);
-        return { action: "deny" };
-      });
+      // Electron keeps this handler as long as the window lives. A function of this module would keep the whole plugin with it,
+      // reload after reload; this one knows the cell by a weak reference and nothing else.
+      wc.setWindowOpenHandler(new Function("me", `return (d) => { const cell = me.deref();
+        if (cell) { cell.windowStats.kept++; setTimeout(() => cell.go(String(d.url || "")), 0); }
+        return { action: "deny" }; }`)(new (window as any).WeakRef(this)));
       this.windowsKept = true;
     } catch (e) { console.warn("domvec: window-open handler not set", e); }
   }

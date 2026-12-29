@@ -209,6 +209,19 @@ def run(ways, among, outline=False, layers=-1, jev_layers=20, save=lambda out: N
     return out
 
 
+def certainty(among):
+    """How sure JEV has to be, read once off the choices of one `landing` run on `among` (328). A choice is right when the task's own
+    answer holds it; what the writer had typed is right by the same rule. Printed for each floor: what JEV puts right, what it spoils."""
+    rows = json.loads((sc.OUT.parent / "fused_cells" / "landing.chat.json").read_text(encoding="utf-8"))["arms"]["everywhere"]["rows"]
+    has = lambda word, i: bool(word) and str(word).strip("\"'() ") in sc.TASKS[i][3]
+    seen = [(c["sure"], has(c["meant"], r["task"]), has(c["said"], r["task"])) for r in rows if r["task"] in set(among) for c in r["chose"] if c.get("sure") is not None and c["meant"] != "none"]
+    print("%d choices; JEV right %d, the writer's own word right %d" % (len(seen), sum(j for _, j, _ in seen), sum(w for _, _, w in seen)))
+    for floor in [x / 20 for x in range(0, 20)]:
+        took = [(j, w) for s, j, w in seen if s >= floor]
+        print("sure %.2f: %3d taken, put right %3d, spoiled %3d, net %+d" % (floor, len(took), sum(j and not w for j, w in took), sum(w and not j for j, w in took), sum(j - w for j, w in took)))
+    return 0
+
+
 def landing(role, wheres, among):
     """The notebook's own writer (`cell_writer.write`, 324) on the tasks: JEV picks at a miss only, at quotes and brackets too, or
     after a dot as well; `alone` is the same writer under the same facts with nobody picking. One pass each."""
@@ -219,7 +232,9 @@ def landing(role, wheres, among):
     out = {"model": sc.MODELS[role], "arms": {}}
     file = sc.OUT.parent / "fused_cells" / ("landing.%s.json" % role)
     file.parent.mkdir(parents=True, exist_ok=True)
-    for where in wheres:
+    for arm in wheres:
+        where, _, floor = arm.partition(":")   # "everywhere:0.4": JEV's choice is taken from that certainty on
+        cell_writer.SURE = float(floor or 0)
         rows, t0 = [], time.time()
         for i in among:
             _, name, comment, _ = sc.TASKS[i]
@@ -229,9 +244,9 @@ def landing(role, wheres, among):
             for done in cell_writer.write(llm, jev, text, "# " + comment, side, "misses" if where == "alone" else where, choose=(lambda *a: None) if where == "alone" else None):
                 chose += [done["choice"]] if "choice" in done else []
             rows.append({"task": i, "reply": done["cell"].split("\n", 1)[-1], "changes": done["changes"], "chose": chose})
-        out["arms"][where] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
+        out["arms"][arm] = {"rows": rows, "seconds": round(time.time() - t0, 1)}
         file.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
-        print("%s: %d choices, %d taken, %.1f s a cell" % (where, sum(len(r["chose"]) for r in rows), sum(bool(c["took"]) for r in rows for c in r["chose"]), (time.time() - t0) / len(rows)), flush=True)
+        print("%s: %d choices, %d taken, %.1f s a cell" % (arm, sum(len(r["chose"]) for r in rows), sum(bool(c["took"]) for r in rows for c in r["chose"]), (time.time() - t0) / len(rows)), flush=True)
     llm.close(), jev.close()
     sc.grade(file)
     for arm, x in json.loads(file.read_text(encoding="utf-8"))["arms"].items():
@@ -409,6 +424,8 @@ def main(argv=None):
     ap.add_argument("--way", default="closest", help="with --style: who chooses at a hook")
     ap.add_argument("--told", nargs="+", help="with the outline: where the comment's words stand, as words, as code, or wrong (the control); with -above, in the output over the cell")
     ap.add_argument("--landing", nargs="+", metavar="WHERE", help="the notebook's own writer: alone, misses, arguments, everywhere")
+    ap.add_argument("--certainty", action="store_true", help="how sure JEV has to be, from the last --landing everywhere")
+    ap.add_argument("--from", dest="first", type=int, default=0, help="with --every: the first task")
     ap.add_argument("--writer", default="chat", help="with --landing: chat, or a code model's role")
     ap.add_argument("--timing", action="store_true")
     ap.add_argument("--staging", action="store_true", help="Mistral and JEV both loaded, or swapped: seconds a choice")
@@ -418,7 +435,9 @@ def main(argv=None):
     ap.add_argument("--final", action="store_true", help="the same on the last test's own tasks; once")
     a = ap.parse_args(argv)
     if a.landing:
-        return landing(a.writer, a.landing, range(0, sc.THIRD, a.every))
+        return landing(a.writer, a.landing, range(a.first, sc.THIRD, a.every))
+    if a.certainty:
+        return certainty(range(a.first, sc.THIRD, a.every))
     if a.final or a.fused:
         among = range(sc.THIRD, len(sc.TASKS)) if a.final else range(0, sc.THIRD, a.every)
         return final(a.style, a.way, among, "final" if a.final else "fused.%s" % a.style)

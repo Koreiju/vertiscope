@@ -1508,6 +1508,18 @@ def _settle_truncated(session: dict, stored: int, now: Optional[float] = None) -
     return young and stored >= 6 and rendered < 0.5 * stored
 
 
+#: Planted (328): a search page opened again settles as the whole page, and the longer scan before it goes.
+PLANT_SHORTER_VISIT_WINS = [False]
+_SEARCHED = re.compile(r"[?&](q|query|search|search_query|term|text|keywords?)=[^&]", re.I)
+
+
+def _shorter_visit(session: dict, url: str) -> bool:
+    """Has this visit to a search page drawn less than an earlier scan of it left? Then the earlier one stays (328:
+    "Keep the longer scan"), until a visit draws as much. Any other page that shrank is taken as it now is."""
+    return (bool(_SEARCHED.search(url)) and len(session.get("render") or ()) < len(session.get("stored") or ())
+            and not PLANT_SHORTER_VISIT_WINS[0])
+
+
 def _project(cids) -> None:
     """Hand chunks to the chunk projector's queue. Never raises."""
     try:
@@ -5573,7 +5585,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if spine.trie is not None and len(spine.trie):
                     # The visit kept chunks its last DOM no longer holds: the
                     # settle adds the trie and retires none of them (G-216).
-                    union = bool(session.get("kept")) and not _PLANT_RETIRE_IN_SESSION[0]
+                    union = (bool(session.get("kept")) or _shorter_visit(session, url)) and not _PLANT_RETIRE_IN_SESSION[0]
                     # Timed (2026-10-24: captures waited 5-37 s on the write
                     # lock while settles held it, and no record said so).
                     _ts = time.perf_counter()

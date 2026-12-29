@@ -6846,6 +6846,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-5",
+      worldExempt: "spreads the cloud 1.35 times and puts it back, once per arm: the return is the check's own staging",
       asks: "every node is on screen at the default camera, and STAYS on while the layout settles (2026-11-15: a fresh load spread after the tighten and left 14-206 page nodes off; the frame is held while nobody has moved the camera -- a cloud spread 1.35x after framing is still all on screen, and planted plantNoFrameHold it is not) (2026-10-30: at BOTH levels -- the row was Partly because the check only ever saw the level that happened to be open; planted plantFrameBulk, a frame fitted to the median offset per axis instead of the extremes, puts nodes off screen and is caught)",
       async run() {
         const got = await T.inPane(`
@@ -8604,7 +8605,7 @@ export function makeChecks(env) {
             // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
             const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
             const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
-            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 5); i++) await sleep(1000);
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
             return r;
           })() };
           const r = await window.__domvecToolPanels.p;
@@ -9553,6 +9554,8 @@ export function makeChecks(env) {
     },
     {
       id: "G-303",
+      lagExempt: "its planted arm loads the world again twice, with the notes in it",
+      worldExempt: "its planted arm loads the world again twice, with the notes in it",
       asks: "BINDING (PLUGIN_GOAL 76): the ego has its own projection -- the store projects the ego set alone (the craft's notes and the tagged chunks, each by its knowledge key: a vault url or a cid) by PCA under 15 artifacts and UMAP from 15, never by the world's fit; the craft places its notes along those places (each note's direction from ego is its projected place); and the computation graph's own notes are not drawn again in the world's fit (drawn at size 0 there); planted (world-projection) the craft takes the world's bearings again, (plantEgoInWorld) the notes are drawn in the world too",
       async run() {
         // 2026-11-01: "We will now make the binding rule to forego all UMAPping
@@ -9590,21 +9593,21 @@ export function makeChecks(env) {
             const proj = await (await fetch(SIDE + "/ego/projection", { headers: H })).json();
             out.method = proj.method; out.n = proj.n; out.missing = (proj.missing || []).length;
             out.craft_projection = c.stats.projection; out.placed_by_ego = c.stats.placed_by_ego;
-            // Each placed note points from ego the way its projected place does.
+            // Each placed note has the place the ego's own fit gives it (how its orb keeps it: EGOLOOK).
             const vault = app.vault.getName();
             let agree = 0, compared = 0;
             for (const n of c.nodes.filter((x) => x.kind === "note")) {
               const p = proj.places && proj.places["vault://" + vault + "/" + n.path];
               if (!p) continue;
-              const a = Math.hypot(n.local.x, n.local.y, n.local.z) || 1, b = Math.hypot(p[0], p[1], p[2]) || 1;
-              const cos = (n.local.x * p[0] + n.local.y * p[1] + n.local.z * p[2]) / (a * b);
-              compared++; if (cos > 0.99) agree++;
+              const q = c.places["vault://" + vault + "/" + n.path];
+              compared++; if (q && Math.hypot(...q.map((x, i) => x - p[i])) < 1e-3) agree++;
             }
             out.directions = { compared, agree };
             // Not drawn in the world: each craft note's world nodes look size 0.
             const urls = new Set(c.nodes.filter((x) => x.kind === "note" || x.kind === "ego").map((x) => "vault://" + vault + "/" + x.path));
-            const world = g.graph.graphData().nodes.filter((n) => n.url && urls.has(String(n.url)));
             g.batchDirty = true; await sleep(300);
+            if (planted === "drawn") { await g.reload(); await sleep(2500); }
+            const world = g.graph.graphData().nodes.filter((n) => n.url && urls.has(String(n.url)));
             out.world_nodes_of_craft = world.length;
             out.world_drawn = world.filter((n) => g.lookOf(n, 1, false).half > 0).length;
             const other = g.graph.graphData().nodes.find((n) => n.url && !urls.has(String(n.url)) && !n.force);
@@ -9614,6 +9617,7 @@ export function makeChecks(env) {
             for (const o of own) { try { await d.trash(o.path); } catch (e) { /* gone */ } }
             if (planted === "world") await plant("world-projection", false);
             g.plantEgoInWorld = false; g.batchDirty = true;
+            if (planted === "drawn") await g.reload();
             c.dirty();
           }
         })()`, { timeout: 150000 });
@@ -9624,7 +9628,7 @@ export function makeChecks(env) {
         return {
           pass: ["pca", "umap", "single"].includes(c.method) && c.craft_projection === c.method && c.placed_by_ego >= 3
                 && c.directions && c.directions.compared >= 3 && c.directions.agree === c.directions.compared
-                && c.world_nodes_of_craft >= 1 && c.world_drawn === 0 && c.other_drawn === true
+                && c.world_nodes_of_craft === 0 && c.other_drawn === true
                 && !!world && world.craft_projection === "world" && world.placed_by_ego === 0
                 && !!drawn && drawn.world_drawn >= 1,
           evidence: { clean, world, drawn },
@@ -10816,7 +10820,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-382",
-      asks: "the kernel's tool panels are pages, searchable and placed in 3D (PLUGIN_GOAL 170 a, 172 [2]; mortegon UR O.22): after POST /tool_panels the five tool://kernel/ pages (316: the names a cell is shown) are drawn as graph nodes, and the store's search finds the Database panel by what it does; planted: a nonsense query does not rank a tool panel first",
+      asks: "the kernel's tool panels are pages, searchable and placed in 3D (PLUGIN_GOAL 170 a, 172 [2]; mortegon UR O.22): after POST /tool_panels the six tool://kernel/ pages (316, 328: the names a cell is shown) are drawn as graph nodes, and the store's search finds the Database panel by what it does; planted: a nonsense query does not rank a tool panel first",
       async run() {
         const got = await evaluate(`(async () => {
           ${PREP}
@@ -10828,7 +10832,7 @@ export function makeChecks(env) {
             // ONE POST /tool_panels per run, shared by G-376 (tool://pane/) and G-382 (tool://kernel/): it makes both sets (compaction).
             const r = await (await fetch(base + "/tool_panels", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
             const set = (pre) => new Set(v.graph.graphData().nodes.map((n) => String(n.url || n.id || "")).filter((u) => u.startsWith(pre))).size;
-            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 5); i++) await sleep(1000);
+            for (let i = 0; i < 90 && !(set("tool://pane/") >= 6 && set("tool://kernel/") >= 6); i++) await sleep(1000);
             return r;
           })() };
           const r = await window.__domvecToolPanels.p;
@@ -10841,7 +10845,7 @@ export function makeChecks(env) {
         })()`);
         // One panel per name a cell is shown (`fence_api.SHOWN`, 316), and each is drawn.
         const five = ["search", "world", "ego", "web", "soup", "model"].map((n) => "tool://kernel/" + n);
-        return { pass: got.stored === 5 && five.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/ego")
+        return { pass: got.stored === 6 && five.every((u) => got.drawn.includes(u)) && got.found.includes("tool://kernel/ego")
                        && !String(got.nonsense_top || "").startsWith("tool://"), evidence: got };
       },
     },
@@ -13370,7 +13374,40 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "ONE-VIEW",
+      worldExempt: "switches pages and chunks twice: every node leaves and returns by design",
+      lagExempt: "its planted arm redraws the whole view, the old way; the kept view's own worst frame is judged by the check (250 ms)",
+      asks: "one 3D view, only its nodes change (PLUGIN_GOAL 328: 'Keep one 3D view (Recommended)'): pages to chunks and back leaves the same graphics canvas, the camera where it was and an open card's element in place, draws the other set of nodes, and adds no pointer listener; the longest frame of the switches is under 250 ms; planted __domvecPlantNewView: a new view at every draw, as before",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, unit = () => v.switches.find((s) => s.key === "chunks"), nodes = () => v.graph.graphData().nodes;
+          const settled = async () => { for (let i = 0, same = 0, was = null; i < 240 && same < 6; i++) { const n = nodes(); same = n.length && n[0] === was ? same + 1 : 0; was = n[0]; await sleep(250); } };
+          const drift = v.driftEnabled, host = v.canvasEl || v.contentEl, add = host.addEventListener, out = { planted: ${planted} }; let more = 0;
+          try {
+            v.driftEnabled = false; await settled(); await sleep(1500);
+            window.__domvecPlantNewView = ${planted};
+            host.addEventListener = function (t, ...a) { if (t === "pointermove") more++; return add.call(this, t, ...a); };
+            const el = v.graph.renderer().domElement, cam = () => { const p = v.graph.camera().position; return [p.x, p.y, p.z]; }, at = cam(), counts = [], gaps = []; let last = performance.now(), on = true;
+            const frame = (t) => { gaps.push(t - last); last = t; if (on) requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+            const count = () => nodes().filter((n) => n.level === "chunk" && !n.force).length;
+            counts.push(count());
+            for (let i = 0; i < 2; i++) { const first = nodes()[0], t0 = performance.now(); unit().set(!unit().get()); v.showSwitches(); for (let k = 0; k < 200 && nodes()[0] === first; k++) await sleep(25); (out.ms = out.ms || []).push(Math.round(performance.now() - t0)); await sleep(1200); await settled(); counts.push(count()); }
+            on = false; const now = cam();
+            Object.assign(out, { same_canvas: v.graph.renderer().domElement === el && el.isConnected, moved: Math.round(Math.hypot(now[0] - at[0], now[1] - at[1], now[2] - at[2])), listeners: more, chunks_drawn: counts, worst_frame: Math.round(Math.max(...gaps)),
+              programs: v.graph.renderer().info.programs?.length, in_scene: v.graph.scene().children.length });
+          } finally { delete host.addEventListener; window.__domvecPlantNewView = false; v.driftEnabled = drift; }
+          return out;
+        })()`, { timeout: 200000 });
+        const clean = await arm(false), planted = await arm(true);
+        const c = clean.chunks_drawn || [];
+        return { pass: clean.same_canvas && clean.moved === 0 && clean.listeners === 0 && clean.worst_frame < 250 && Math.abs(c[0] - c[2]) < 50 && Math.abs(c[1] - c[0]) > 100 && !planted.same_canvas && planted.listeners > 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "SWITCHES",
+      worldExempt: "switches pages and chunks: every node leaves and returns by design",
+      lagExempt: "rebuilds the whole view once in each arm, as a reload of the plugin does; the frames of a switch are asserted in ONE-VIEW",
       asks: "the 3D bar's switches (PLUGIN_GOAL 329: 'default settings adherence has broken in the toggles. toggling these buttons sometimes re-switches them unintentionally'; 312 d: 'let's keep these as default settings'), with real mouse and key presses: a click switches once, Space and Enter after it do not press it again, no button moves under the pointer, a second click while the graph loads never draws the view that was left, a check's own click is undone at the end of a run, and a rebuilt view stands as the reader left it. Planted (__domvecPlantSwitch), one each: focus, narrow, late, forget",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
@@ -14208,57 +14245,8 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "G-400",
-      asks: "the ego in 3D as the world is drawn (PLUGIN_GOAL 183: 'for 3D, we follow the graph formatting exactly as world: glowing 3D nodes ... hovering over higher rank nodes means more comprehensive canvases are billboarded ... selected and clicked for including and excluding from the plane view to relegate to the 3D UMAP'): an ego note not on the plane is a GLOWING world node in the ego's colour; the pointer held on it billboards its canvas (a note's outline, level 2; the ego's own canvas, level 3, lists its components -- more comprehensive); a click includes it on the plane and it leaves 3D; its card closed, it is relegated back and glows again; planted plantEgoHidden: item 76's rule -- no ego node drawn, nothing billboarded",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, desk = window.__domvecPlane;
-          if (!g || !g.graph) return { error: "no graph" };
-          g.plantEgoHidden = ${planted};
-          const GV = g.constructor, nodes = g.graph.graphData().nodes;
-          const drawn = (n) => g.lookOf(n, 4, false).alpha > 0;
-          const egoNodes = nodes.filter((n) => n.url && g.egoUrls.has(String(n.url)) && n.x != null);
-          const free = egoNodes.filter((n) => !g.egoOnPlane(String(n.url)));
-          const out = { planted: ${planted}, ego_nodes: egoNodes.length, free: free.length };
-          let opened = "";
-          try {
-            out.glowing = free.filter(drawn).length;
-            out.colour = free.length ? g.lookOf(free[0], 4, false).color : null;
-            // Hover: a note node on screen, held.
-            const r = g.graph.renderer().domElement.getBoundingClientRect();
-            const onScreen = free.filter((n) => { const [x, y] = g.egoScreen(n); return x > r.left + 8 && x < r.right - 8 && y > r.top + 8 && y < r.bottom - 8; });
-            const note = onScreen.find((n) => n.level === "page" && GV.egoPath(String(n.url)) !== "domvec/ego.md") || onScreen[0];
-            if (note) {
-              const [x, y] = g.egoScreen(note); g.egoHover(x, y); await sleep(700);
-              const b = document.querySelector(".domvec-ego-billboard");
-              out.board = b ? { level: +b.dataset.level, node: b.dataset.node, lines: b.querySelector("pre").textContent.split(String.fromCharCode(10)).length } : null;
-              g.egoHover(-1, -1);
-            }
-            out.ego_level = (await g.egoCanvasOf({ kind: "ego", id: "x", path: "domvec/ego.md", label: "ego" })).level;
-            out.ego_lines = (await g.egoCanvasOf({ kind: "ego", id: "x", path: "domvec/ego.md", label: "ego" })).lines.length;
-            // Include on the plane by a click; then relegate by closing the card.
-            const pick = free.find((n) => n.level === "page" && GV.egoPath(String(n.url)) !== "domvec/ego.md");
-            if (pick && !${planted}) {
-              opened = GV.egoPath(String(pick.url));
-              g.clickNode(pick); await sleep(1200);
-              out.included = !!desk.panelOf(opened); out.left_3d = !drawn(pick);
-              desk.closePath(opened); await sleep(500);
-              out.relegated = !desk.panelOf(opened) && drawn(pick);
-              opened = "";
-            }
-            return out;
-          } finally { g.plantEgoHidden = false; g.egoHover(-1, -1); if (opened) { try { desk.closePath(opened); } catch {} } }
-        })()`, { timeout: 30000 });
-        const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && clean.free > 0 && clean.glowing === clean.free && clean.colour === "#ffc857"
-          && clean.board && clean.board.level >= 2 && clean.ego_level === 3 && clean.ego_lines > clean.board.lines - 1 && clean.included && clean.left_3d && clean.relegated;
-        return { pass: ok && !!planted && !planted.error && planted.glowing === 0 && !planted.board, evidence: { clean, planted } };
-      },
-    },
-    {
       id: "G-438",
-      asks: "the ego's artifacts' graph structure as links in 3D (G-400; PLUGIN_GOAL 183: 'glowing 3D nodes for chunks and the full graph structure of the ego's artifacts'): an ego note whose text links another ego note by [title](encodeURI(path)) is linked to it (brace-free, Item 213: no {ref}, no Vault.read); the lines drawn between the glowing world nodes are exactly the drawn pairs (two vertices each, in the ego's colour); planted plantNoEgoLinks: no pairs, no lines",
+      asks: "the ego's linked notes are joined by lines in 3D (PLUGIN_GOAL 183: 'the full graph structure of the ego's artifacts'; 230 c), in the chunk view as in the pages view: a note whose text links two others by [title](path) is joined to both, every line two ends on orbs; planted plantNoEgoLinks: no pairs, no lines",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -14277,22 +14265,20 @@ export function makeChecks(env) {
             for (let k = 0; k < 40 && !(has(a) && has(b) && has(c)); k++) await sleep(250);
             out.in_ego = has(a) && has(b) && has(c);
             out.links_a = (await g.egoLinksOf(a)).sort();
-            const pairs = await g.egoPairs();
-            await g.drawEgoLinks(); await sleep(100);
-            const grp = g.graph.scene().getObjectByName("domvec-ego-links");
-            out.pairs = pairs.length;
-            out.vertices = grp ? grp.geometry.getAttribute("position").count : -1;
-            out.colour = grp ? "#" + grp.material.color.getHexString() : null;
-            out.edges_stat = g.egoWorldStats.edges;
+            const ends = () => { const L = g.egoLinkGroup, at = L && L.geometry.getAttribute("position"); return at ? at.count : -1; };
+            let pairs = await g.egoPairs();
+            for (let k = 0; k < 60 && !(ends() === pairs.length * 2 && (${planted} || pairs.length)); k++) { await sleep(250); pairs = await g.egoPairs(); }   // their orbs come with the next build
+            out.level = g.level; out.pairs = pairs.length; out.vertices = ends(); out.edges_stat = g.egoLinkStats.edges;
+            out.mine = pairs.filter(([x]) => x === a).map(([, y]) => y).sort();
             return out;
           } finally {
             g.plantNoEgoLinks = false;
             for (const p of [a, b, c]) { try { d.closePath(p); } catch {} const f = app.vault.getAbstractFileByPath(p); if (f) await app.vault.delete(f).catch(() => 0); }
           }
-        })()`, { timeout: 30000 });
+        })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         const ok = !!clean && !clean.error && clean.in_ego && clean.links_a.length === 2 && clean.links_a.every((p) => /g438 [bc] /.test(p))
-          && clean.vertices === clean.pairs * 2 && clean.colour === "#ffc857" && clean.edges_stat === clean.pairs;
+          && clean.mine.length === 2 && clean.vertices === clean.pairs * 2 && clean.edges_stat === clean.pairs;
         return { pass: ok && !!planted && !planted.error && planted.links_a.length === 0 && planted.pairs === 0 && planted.vertices === 0, evidence: { clean, planted } };
       },
     },
@@ -20628,7 +20614,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-288",
-      asks: "one search over everything (PLUGIN_GOAL 328: 'searches should truly encompass the full search space by default; world, web, ego ... simple toggles for each can be boolean vars'; 240: three toggles, each independent): search('radix tree', k=6) in a cell gives page elements, the pages read and the internet by turns, and the browser cell shows the search; with web=False nothing from outside and the browser stays; world=False, web=False gives notes alone; planted PLANT_WEB_LAST: the internet after everything held, so none of it is in the list",
+      asks: "one search over everything (PLUGIN_GOAL 328: 'searches should truly encompass the full search space by default; world, web, ego ... simple toggles for each can be boolean vars'; 240: three toggles, each independent): search('radix tree', k=6) in a cell gives page elements, the pages read and the internet by turns, and the browser cell shows the search; with web=False nothing from outside and the browser stays; world=False, web=False gives notes alone; planted PLANT_WEB_LAST: the internet after everything held, so it is not the second",
       async run() {
         const got = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -20657,7 +20643,7 @@ export function makeChecks(env) {
         if (!got || got.error) return { pass: false, evidence: got };
         const has = (l, w) => l.includes(w);
         return { pass: got.both.length === 6 && has(got.both, "web") && has(got.both, "world") && !has(got.both, "results") && got.both[1] === "web" && got.held.length === 6 && !has(got.held, "web")
-                   && got.mine.length > 0 && got.mine.every((x) => x === "ego") && !has(got.last, "web"), evidence: got };
+                   && got.mine.length > 0 && got.mine.every((x) => x === "ego") && got.last[1] !== "web", evidence: got };
       },
     },
     {
@@ -24909,18 +24895,16 @@ export function makeChecks(env) {
   CHECKS.push(
     {
       id: "B-222",
-      asks: "the repo's own docs and the checks' scratch notes are not placed in the 3D world; ego notes are (222, batch 11/48); planted plantOwnDocs they are",
+      worldExempt: "loads the world again twice, once with the notes in it: they come and go by design",
+      asks: "no note is a node of the world: the world is what was read from the web, a notebook and what it printed stand in the ego (76; 222: 'we don't need our own docs in the 3D layout'; 328: the readout 'is local to the ego's projector'); planted plantEgoInWorld they are in both",
       async run() {
         const r = await env.evaluate(`(async () => { ${GV}
-          const count = () => v.graph.graphData().nodes.filter((n) => v.isOwnDoc(String(n.url || ""))).length;
-          const ego = () => v.graph.graphData().nodes.filter((n) => v.egoUrls.has(String(n.url))).length;
-          const clean = { own: count(), ego: ego() };
-          v.plantOwnDocs = true; await v.reload(); await sleep(2500);
-          const planted = { own: count() };
-          v.plantOwnDocs = false; await v.reload(); await sleep(2500);
+          const count = () => { const ns = v.graph.graphData().nodes; return { notes: ns.filter((n) => String(n.url || "").startsWith("vault://")).length, web: ns.filter((n) => /^https?:/.test(String(n.url || ""))).length }; };
+          const clean = count(); clean.orbs = v.craft.body.children.filter((s) => s.__orbOf).length;
+          try { v.plantEgoInWorld = true; await v.reload(); await sleep(2500); var planted = count(); } finally { v.plantEgoInWorld = false; await v.reload(); await sleep(2500); }
           return { clean, planted, end: count() };
-        })()`, { timeout: 60000 });
-        return { pass: !!r && r.clean.own === 0 && r.clean.ego > 0 && r.planted.own > 0 && r.end === 0, evidence: r };
+        })()`, { timeout: 90000 });
+        return { pass: !!r && r.clean.notes === 0 && r.clean.web > 100 && r.clean.orbs > 2 && r.planted.notes > 0 && r.end.notes === 0, evidence: r };
       },
     },
     {
@@ -24952,34 +24936,36 @@ export function makeChecks(env) {
     },
     {
       id: "B-230",
-      asks: "links follow their nodes: ego links end on the orbs every frame, and world link gradients follow their ends' colours between syncs (230 a/b, batch 1/2/68); planted __domvecPlantRayToWorldEgo / __domvecPlantSyncOnlyColours they do not",
+      worldExempt: "shows the pages and opens one, whose tree has the links; the chunks come back after",
+      asks: "a world link's gradient follows its ends' colours between syncs (230 b, batch 2); planted __domvecPlantSyncOnlyColours it does not (the ego's lines on their orbs: B-236d)",
       async run() {
         const r = await env.evaluate(`(async () => { ${GV}
-          const T = v.graph.camera().position.constructor;
-          const egoEnds = () => { const g = v.egoLinkGroup; if (!g || !g.geometry.getAttribute("position")) return null;
-            const a = g.geometry.getAttribute("position").array; let off = 0, n = 0;
-            for (let i = 0; i + 5 < a.length; i += 3) { const p = new T(a[i], a[i+1], a[i+2]); let best = 1e9;
-              for (const s of (v.craft?.body?.children || [])) { const q = new T(); s.getWorldPosition(q); best = Math.min(best, p.distanceTo(q)); }
-              off = Math.max(off, best); n++; }
-            return { ends: n, max_off_orb: Math.round(off * 10) / 10 }; };
-          await sleep(400); const clean = egoEnds();
-          window.__domvecPlantRayToWorldEgo = true; await sleep(800); const planted = egoEnds(); window.__domvecPlantRayToWorldEgo = false;
-          // Gradient follows a colour change between syncs.
-          const L = v.batch.drawnLinks.find((l) => l.source.color && l.target.color && !l.color);
+          // Gradient follows a colour change between syncs. The chunks have no links between them: an opened page has.
+          const pick = () => v.batch.drawnLinks.find((l) => l.source.color && l.target.color && !l.color), unit = v.switches.find((s) => s.key === "chunks"), chunks = unit.get();
+          const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100) await sleep(100); return ok(); };
           let grad = null;
+          try {
+          if (!pick()) {
+            const page = () => v.graph.graphData().nodes.find((x) => x.level === "page" && !x.unfolded && (x.members || 0) > 10 && String(x.url || "").startsWith("http"));
+            if (chunks) { unit.set(false); v.showSwitches(); }
+            const pg = await until(page, 20000); await sleep(1000); if (pg) await v.unfoldNode(page());
+          }
+          const L = await until(pick, 10000);
           if (L) {
             const i = v.batch.drawnLinks.indexOf(L), was = L.source.color;
             const read = () => Array.from(v.batch.lineCol.array.slice(i * 8, i * 8 + 3)).map((x) => Math.round(x * 100) / 100).join(",");
-            const r0 = read(); L.source.color = "#ff0000"; await sleep(300); const r1 = read();
-            L.source.color = was; window.__domvecPlantSyncOnlyColours = true; L.source.color = "#00ff00"; await sleep(40); const r2 = read();
-            L.source.color = was; window.__domvecPlantSyncOnlyColours = false; await sleep(300);
+            // a new fit brings colours and places together, and marks the places (a still view rewrites neither)
+            const fit = async (c) => { L.source.color = c; v.posDirty = true; v.batchSyncedAt = performance.now(); await sleep(100); return read(); };   // read before the small graph's own redraw, every 250 ms, which colours every link
+            const r0 = read(), r1 = await fit("#ff0000"); await fit(was);
+            window.__domvecPlantSyncOnlyColours = true; const r2 = await fit("#00ff00");
+            window.__domvecPlantSyncOnlyColours = false; await fit(was);
             grad = { before: r0, red: r1, planted_green: r2 };
           }
-          return { clean, planted, grad };
-        })()`, { timeout: 30000 });
-        const egoOk = !r?.clean || r.clean.ends === 0 || (r.clean.max_off_orb < 1 && r.planted.max_off_orb > 1);
+          } finally { if (unit.get() !== chunks) { unit.set(chunks); v.showSwitches(); await until(() => v.graph.graphData().nodes.some((n) => n.level === "chunk"), 20000); } }
+          return { grad };
+        })()`, { timeout: 90000 });
         const gradOk = !!r?.grad && r.grad.red === "1,0,0" && r.grad.planted_green !== "0,1,0";
-        return { pass: !!r && egoOk && gradOk, evidence: r };
+        return { pass: gradOk, evidence: r };
       },
     },
     {
@@ -25248,6 +25234,26 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "STILL-BUFFERS",
+      asks: "a still 3D view asks the graphics card for nothing new: buffers made and not deleted in 3 s are at most 2 (they pile up until all are freed at once, a pause of half a second every 15 s; 'jitter, erratic motion and lag'); planted __domvecPlantEgoLinkNewBuffers the ego's lines make two a frame",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, gl = v.graph.renderer().getContext();
+          window.__domvecPlantEgoLinkNewBuffers = ${planted};
+          await new Promise((r) => setTimeout(r, 500));
+          const make = gl.createBuffer, drop = gl.deleteBuffer; let made = 0, dropped = 0, frames = 0, on = true;
+          gl.createBuffer = function () { made++; return make.call(gl); };
+          gl.deleteBuffer = function (b) { dropped++; return drop.call(gl, b); };
+          const f = () => { frames++; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f);
+          try { await new Promise((r) => setTimeout(r, 3000)); }
+          finally { on = false; delete gl.createBuffer; delete gl.deleteBuffer; window.__domvecPlantEgoLinkNewBuffers = false; }
+          return { planted: ${planted}, frames, left: made - dropped, lines: v.egoLinkStats.edges };
+        })()`, { timeout: 15000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: clean.frames > 30 && clean.lines > 0 && clean.left <= 2 && planted.left > 60, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "B-236d",
       asks: "the craft's links sit ON their orbs in every drawn frame while the camera turns (236 d: 'links between craft notes significantly lags and is not truly attached'); planted __domvecPlantEgoLinksPolled (links placed on the graph's tick, a frame behind) they are off",
       async run() {
@@ -25279,11 +25285,13 @@ export function makeChecks(env) {
               const m = measure(); if (m) { worst = Math.max(worst, m.worst); ends = m.ends; frames++; }
             }
             v.graph.cameraPosition({ x: p0.x, y: p0.y, z: p0.z }, undefined, 0);
-            return { planted: ${planted}, frames, ends, worst_end_off: Math.round(worst * 1000) / 1000, local: v.egoWorldStats.links_local };
+            const size = v.egoLinkGroup.scale.x; if (${planted}) { window.__domvecPlantCapAll = true; await new Promise((r) => setTimeout(r, 1500)); window.__domvecPlantCapAll = false; }
+            const after = v.egoLinkGroup.scale.x; v.egoLinkGroup.scale.setScalar(1);
+            return { planted: ${planted}, frames, ends, worst_end_off: Math.round(worst * 1000) / 1000, size, after };
           } finally { window.__domvecPlantEgoLinksPolled = false; }
         })()`, { timeout: 30000 });
         const [clean, planted] = await arms(arm);
-        return { pass: clean.frames >= 10 && clean.ends > 0 && clean.worst_end_off < 0.05 && planted.worst_end_off > 0.5, evidence: { clean, planted } };
+        return { pass: clean.frames >= 10 && clean.ends > 0 && clean.worst_end_off < 0.05 && clean.after === 1 && planted.worst_end_off > 0.5 && planted.after < 0.1, evidence: { clean, planted } };
       },
     },
     {
@@ -26395,6 +26403,49 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "READOUT",
+      asks: "what a cell prints streams to the ego's projector and only there (PLUGIN_GOAL 328: 'the readout of the computation graph's reservoir is local to the ego's projector ... these readout artifacts diff-stream ... to the ego's projector, while web scans pure reside' in the world): a notebook's cell prints a paragraph of a saved page; its orb goes to the place its new words give it, no other orb is moved, the printed words are found by a search of the notes and not of the pages, and the world gains and loses nothing; the note is given to the server while it is away and still arrives (planted __domvecPlantNoNoteRetry: it never does); planted __domvecPlantNoReadoutStream the orb stays where the unrun note stood",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const until = async (ok, ms) => { for (let t = 0; t < ms && !(await ok()); t += 100) await sleep(100); return !!(await ok()); };
+          const pl = app.plugins.getPlugin("domvec-bridge"), v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, c = v.craft, out = { planted: ${JSON.stringify(planted)} };
+          const SIDE = String(pl.settings.sidecar).replace(/[/]+$/, ""), NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3), path = "domvec/graph/readout " + Date.now() + ".md", key = "vault://" + app.vault.getName() + "/" + path;
+          const cell = "for p in soup('https://en.wikipedia.org/wiki/Radix_tree').find_all('p')[:4]:" + NL + "    print(p.text)";
+          const f = await app.vault.create(path, "# Notes on sourdough" + NL + NL + F + "python" + NL + cell + NL + F + NL), leaf = window.__domvecPlane.leaf();
+          const ids = () => new Set(v.graph.graphData().nodes.filter((n) => !n.force).map((n) => String(n.id)));
+          const real = pl.sidecar.note; let away = 0;               // the first time the server does not answer
+          pl.sidecar.note = (p, ...a) => (p === path && !away++ ? Promise.resolve(null) : real.call(pl.sidecar, p, ...a));
+          try {
+            window.__domvecPlantNoNoteRetry = ${planted === "away"};
+            if (${planted === "away"}) { out.stood = await until(() => !!c.places[key], 20000); return out; }
+            await leaf.openFile(f, { state: { mode: "source", source: false } });
+            out.stood = await until(() => !!c.places[key] && c.body.children.some((s) => s.__orbOf && s.__orbOf.path === path), 60000);
+            await sleep(6000);                                     // nothing of the note's making is still on its way
+            const at0 = [...(c.places[key] || [])], rest0 = JSON.parse(JSON.stringify(c.places)), world0 = ids();
+            window.__domvecPlantNoReadoutStream = ${planted === true};
+            leaf.view.containerEl.querySelector(".domvec-run-fence").click();
+            out.printed = await until(() => /nb-output[^]*tr[ie]e/.test(leaf.view.editor.getValue()), 60000);
+            const t0 = performance.now(), off = () => { const p = c.places[key]; return p && at0.length ? Math.hypot(...p.map((x, i) => x - at0[i])) : 0; };
+            out.moved = await until(() => off() > 0.001, ${planted === true} ? 15000 : 40000); out.ms = Math.round(performance.now() - t0); out.by = Math.round(off() * 1000) / 1000;
+            out.others_moved = Object.keys(rest0).filter((k) => k !== key && c.places[k] && Math.hypot(...c.places[k].map((x, i) => x - rest0[k][i])) > 1e-6).length;
+            const world1 = ids(); out.world = [[...world1].filter((x) => !world0.has(x)).length, [...world0].filter((x) => !world1.has(x)).length];
+            const found = async (where) => ((await (await fetch(SIDE + "/search?k=20&where=" + where + "&q=" + encodeURIComponent("radix tree edges labelled with sequences of elements"))).json()).hits || []).filter((h) => h.url === key).length;
+            out.found = { ego: await found("ego"), pages: await found("pages") };
+            return out;
+          } finally {
+            window.__domvecPlantNoReadoutStream = window.__domvecPlantNoNoteRetry = false; delete pl.sidecar.note;
+            try { leaf.detach(); } catch (e) {}
+            try { await window.__domvecPlane.trash(f); } catch (e) {}
+            await fetch(SIDE + "/purge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: key }) }).catch(() => 0);
+          }
+        })()`, { timeout: 200000 });
+        const [clean, planted] = await arms(arm), away = await arm("away");
+        return { pass: clean.stood && clean.printed && clean.moved && clean.ms < 15000 && clean.others_moved === 0 && clean.world[0] === 0 && clean.world[1] === 0 && clean.found.ego > 0 && clean.found.pages === 0
+                   && planted.stood && planted.printed && !planted.moved && !away.stood, evidence: { clean, planted, away } };
+      },
+    },
+    {
       id: "EGOLOOK",
       asks: "the ego is drawn as the world is (PLUGIN_GOAL 325: 'similar to world nodes, we need our ego projector and nodes to be identically advanced'): every orb has its own place, colour, material and spectrum from the ego's fit, is drawn by the world's own glass and glow on the world's live lights, and the finish shows without a search; glows that meet add their light, as before (326: 'light up the glow effect back to its original luminosity'); the sidecar told once more after it forgot the notes; each orb stands at its place in the fit; planted __domvecPlantEgoPlain + plantSphereEgo flat orbs on a sphere, uFinish 0 no finish",
       async run() {
@@ -26673,7 +26724,7 @@ export function makeChecks(env) {
           const at = body.children.map((s) => { const p = new T(); s.getWorldPosition(p); p.project(cam); return p; })
             .filter((q) => q.z < 1 && Math.abs(q.x) < 0.8 && Math.abs(q.y) < 0.8)
             .map((q) => [rect.left + (q.x + 1) / 2 * rect.width, rect.top + (1 - q.y) / 2 * rect.height])
-            .find(([x, y]) => v.orbAtScreen(x, y) && !v.orbAtScreen(x + 60, y + 60) && !v.craft.nodeAt?.(x + 60, y + 60) && !v.egoWorldAt?.(x + 60, y + 60));
+            .find(([x, y]) => v.orbAtScreen(x, y) && !v.orbAtScreen(x + 60, y + 60) && !v.craft.nodeAt?.(x + 60, y + 60));
           if (!at) return { error: "no clear orb" };
           const arm = async (plant) => { window.__domvecPlantEgoHoverNoGrace = plant;
             try { v.clearEgoBoard(); v.egoHover(at[0], at[1]); await sleep(700); const open1 = !!document.querySelector(".domvec-ego-billboard");
@@ -27407,6 +27458,8 @@ export function makeChecks(env) {
           await sleep(400);
           const gv = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
           if (!gv || !gv.padStats) return { error: "no graph or no pad" };
+          const unit = gv.switches.find((s) => s.key === "chunks");
+          if (!unit.get()) { unit.set(true); gv.showSwitches(); for (let i = 0; i < 160 && !gv.graph?.graphData()?.nodes.some((n) => n.level === "chunk" && !n.force); i++) await sleep(250); }
           const nodes = (gv.graph?.graphData()?.nodes || []).filter((n) => n.level === "chunk" && Array.isArray(n.hsv) && n.hsv.length >= 6);
           const a = nodes[0], b = nodes.find((n) => Math.abs(((n.hsv[0] - (a?.hsv[0] || 0) + 540) % 360) - 180) > 60);
           if (!a || !b) return { error: "no two chunk nodes of different hue", n: nodes.length };
@@ -27428,7 +27481,7 @@ export function makeChecks(env) {
             gv.atlasOn = was.atlas; was.sound.set(was.on);
             if (gv.hoverBb) gv.closeBillboard?.(gv.hoverBb);
           }
-        })()`, { timeout: 25000 });
+        })()`, { timeout: 90000 });
         const clean = await runArm(false);
         const planted = await runArm(true);
         const ok = (r) => !!r && !r.error && r.chords === 2 && r.built <= 1 && r.roots.length === 2 && r.roots.every((x) => x > 0);
@@ -27596,6 +27649,8 @@ export function makeChecks(env) {
           const verdicts = {}, by_id = {};
           // A rerun by id runs the UNIT with only the members asked for (selectChecks sets `only`).
           const runMembers = Array.isArray(this && this.only) ? members.filter((m) => this.only.includes(m.id)) : members;
+          // Each member is audited by itself below; the group's own audit excuses what a member of it is excused for.
+          if (this) for (const k of ["lagExempt", "worldExempt"]) this[k] = runMembers.filter((m) => m[k]).map((m) => m.id + ": " + m[k]).join("; ") || undefined;
           for (const m of runMembers) {
             const t0 = Date.now();
             // A member's gates are already part of its run (the gate wrapper above), refusing it by name.

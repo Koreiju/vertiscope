@@ -122,7 +122,7 @@ export class UserAgent {
   planStats = { legs: 0, plays: 0, finished: 0, stopped: 0 };
   /** Planted (G-283): the play flies the first leg and stops there. */
   plantNoAdvance = false;
-  setPlan(nodes: any[]): void { this.plan = nodes.filter((n) => n && Number.isFinite(n.x)); this.planAt = -1; }
+  setPlan(nodes: any[]): void { this.plan = nodes.filter((n) => n && !n.orb && Number.isFinite(n.x)); this.planAt = -1; }
   play(on: boolean): void {
     if (on === this.playing) return;
     this.playing = on && this.plan.length > 0;
