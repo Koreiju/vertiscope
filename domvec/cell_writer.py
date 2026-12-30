@@ -257,11 +257,9 @@ def worked(vault: Optional[str], wish: str, most: int = 2) -> str:
 def in_note(pool, note: str, above: str, cell: str, where: str = "misses", said: Optional[str] = None,
             place: Optional[dict] = None, vault: Optional[str] = None, by: Optional[str] = None, values: bool = VALUES) -> Iterator[Dict[str, Any]]:
     """`write` for a cell of an open note: the chat model types, JEV picks, the note's kernel answers for its objects. `said`: the
-    chat's words that led to the cell; `above` is then its conversation, and the cell runs next, so its kernel may start now."""
+    chat's words that led to the cell; `above` is then its conversation."""
     from . import chat, chat_cuda, models
     side = Kernel(pool, note, place)
-    if said is not None and side.facts("") == "" and pool.peek(note, "0") is None:
-        pool.run(note, "0")
     with chat.GEN_LOCK, chat_cuda.typing(by) as writer, models.JEV_LOCK:
         jev = models._jev_llm()
         if said is None:

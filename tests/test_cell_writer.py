@@ -296,6 +296,11 @@ def test_a_name_another_notebook_has_not_is_picked_by_the_wish(monkeypatch):
     took = lambda text, names: s.snap(text, names, None, (s.named,))[0]
     assert took(cell, {"ego": ego}) == cell.replace(".papers", ".index")                # the comment names one of them: that one
     assert took(cell.replace("its index", "its index and its entries"), {"ego": ego}).endswith(".papers\n")   # planted: it names two
+    book = '# open the notebook Journals and take its index\nindex = ego.open("Journals")\n'
+    taken = lambda text: s.snap(text, {"ego": ego}, None, (s.whole,))[0]
+    assert taken(book) == book.replace('")', '").index')                                 # the notebook under the name of what is in it
+    for other in (book.replace("take its index", "show it"), book.replace("index = ", "j = "), book + "index.lists\n"):
+        assert taken(other) == other                                                     # planted: it is the notebook that is meant
     joined = '# the names of the journals in venues, one string with commas\n", ".join(row["Name"] for row in venues)'
     assert took(joined, {"venues": [{"Journal": "Nature", "Page": "https://nature.com"}]}) == joined.replace("Name", "Journal")
 

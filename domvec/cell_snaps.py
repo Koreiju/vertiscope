@@ -323,6 +323,22 @@ def named(cell, names, mean) -> Optional[Edit]:
     return None
 
 
+def whole(cell, names, mean) -> Optional[Edit]:
+    """Another notebook taken whole under the name of one thing in it, which the comment asks for: index = ego.open("Journals")."""
+    tree = _tree(cell)
+    for n in tree.body:
+        if not (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and _is(n.value, "open")):
+            continue
+        name, book = n.targets[0].id, _value(cell, n.value, names)
+        if not isinstance(book, _f._Notebook) or name not in book._names or not re.search(r"(?<!\w)%s(?!\w)" % re.escape(name), _comment(cell)):
+            continue
+        if any(isinstance(u, ast.Attribute) and getattr(u.value, "id", "") == name and u.attr in book._names for u in ast.walk(tree)):
+            continue   # the notebook is what is meant: its names are asked for below
+        at = _span(cell, n.value)[1]
+        return at, at, "." + name, "that notebook has %s, which the comment asks for" % name
+    return None
+
+
 def filters(cell, names, mean) -> Optional[Edit]:
     """A column asked for as if it were an attribute of the row: find("tr", {"Year": "2013"}); and pandas' way, table[table["Year"] > 2015]."""
     for n in ast.walk(_tree(cell)):
@@ -586,7 +602,7 @@ def show(cell, names, mean) -> Optional[Edit]:
 
 #: The snaps that need the cell alone, for a note whose kernel has not started.
 ALONE = (form, kept, case, show)
-SNAPS = (form, ours, imports, kept, called, switches, looks, spelling, address, filters, named, invented, level, many, brackets, case, holds, number, given, saving, stored, show)
+SNAPS = (form, ours, imports, kept, called, switches, looks, spelling, address, filters, named, whole, invented, level, many, brackets, case, holds, number, given, saving, stored, show)
 
 _EMBED: List[Any] = [None]
 

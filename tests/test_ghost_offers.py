@@ -71,3 +71,9 @@ def test_a_short_question_in_front_is_waited_for(pool):
 def test_one_that_takes_too_long_is_given_up_and_the_state_stays(pool):
     assert pool.peek("b.md", "while True: pass", timeout=0.5) is None
     assert pool.run("b.md", "kept + 1")["value"] == "42"
+
+
+def test_a_quote_never_lists_the_server_s_own_folders():
+    for code in ('model.load("', 'ego.open("', 'x["'):
+        got = ci.handle({"op": "complete", "cells": [code], "cell_index": 0, "line": 1, "col": len(code), "note": "new.md"})["items"]
+        assert not [i for i in got if i["type"] == "path" or i["label"].rstrip('"').endswith(("\\", "/")) or i["label"].startswith(".git")], code

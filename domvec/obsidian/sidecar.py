@@ -1064,6 +1064,8 @@ _PLANT_NO_MD_HEAL = [os.environ.get("DOMVEC_PLANT_NO_MD_HEAL") == "1"]
 PLANT_CAPTURE_LOAD = [False]
 #: Planted (`G-451`): another notebook does not answer.
 PLANT_NO_NOTEBOOK_CALL = [False]
+#: Planted (goal 2, 4): the first cell of a note is written without what every cell has.
+PLANT_BLIND_FIRST = [False]
 #: The names a note's running cell has read from other notebooks (`ego.open`, 324 e): note -> [(notebook, line, [name])].
 _OPENED: Dict[str, List[Tuple[str, int, List[str]]]] = {}
 
@@ -4341,6 +4343,13 @@ class _Handler(BaseHTTPRequestHandler):
             from .. import dataflow as _df
             above = str(body.get("above") or "")
             place = _df.place(above) if above else None
+            if note not in self.kernel_pool._kernels and not PLANT_BLIND_FIRST[0]:
+                # The first cell of a note: it is played next, so its kernel may start now. Without it the writer, the
+                # helpers and the snaps knew no `ego`, `web` or `model` there (2026-12-29).
+                try:
+                    self._ready(note, str(body.get("vault_root") or ""))
+                except Exception:                   # noqa: BLE001 -- the cell is still written, and says at its run what is wrong
+                    pass
             if body.get("only") == "snap":          # a cell written elsewhere (the chat): only put right
                 fixed, changes = _cw.Kernel(self.kernel_pool, note, place).snapped(cell)
                 self._send(200, {"cell": fixed, "changes": changes, "reads": _cw.reads(fixed)})
@@ -5086,6 +5095,8 @@ class _Handler(BaseHTTPRequestHandler):
         in_vault = bool(root and not note.startswith("code:") and Path(root).is_dir() and not PLANT_NO_VAULT[0])
         if in_vault:
             self.kernel_pool.run(note, _ko.vault_boot(root, note))
+        # G-409: what the boot defined, once, so the node definitions are the note's own and not the kernel's base objects.
+        self.kernel_pool.run(note, 'if "_domvec_boot" not in globals(): _domvec_boot = {k: id(v) for k, v in globals().items()}')
         return in_vault
 
     def _notebook(self, root: str, title: str, name: str, call, by: str) -> Dict:
@@ -5108,7 +5119,10 @@ class _Handler(BaseHTTPRequestHandler):
         kernel = self.kernel_pool._kernels.get(note)
         if kernel is not None and kernel.lock.locked():
             raise ValueError("%s is running now" % title)
-        in_vault = self._ready(note, root)
+        asking = self.kernel_pool._kernels.get(by)
+        away = lambda most: asking.waits(most) if hasattr(asking, "waits") else contextlib.nullcontext()
+        with away(60):                                  # its kernel may have to start first, which is not the asking cell's time either
+            in_vault = self._ready(note, root)
 
         def said(code):
             got = self.kernel_pool.run(note, "import json as _dj, domvec.fence_api as _dfa\nprint('__DV__' + _dj.dumps(%s))" % code)
@@ -5122,8 +5136,7 @@ class _Handler(BaseHTTPRequestHandler):
             at = _df.place(text, cell.line - 1)
             if at["key"] in have:
                 continue
-            asking = self.kernel_pool._kernels.get(by)
-            with asking.waits(self.kernel_pool.timeout) if hasattr(asking, "waits") else contextlib.nullcontext():
+            with away(self.kernel_pool.timeout):
                 got = self.kernel_pool.run(note, cell.source, at)
             if not got.get("ok"):
                 raise ValueError("%s stopped at the cell on line %d: %s" % (title, cell.line, str(got.get("error") or "").strip().split("\n")[-1]))
@@ -5228,9 +5241,6 @@ class _Handler(BaseHTTPRequestHandler):
             root = str(body.get("vault_root") or "")
             from . import kernel_objects as _ko
             in_vault = self._ready(note, root)
-            # G-409: what the boot defined, once, so the node definitions are
-            # the note's own and not the kernel's base objects.
-            self.kernel_pool.run(note, 'if "_domvec_boot" not in globals(): _domvec_boot = {k: id(v) for k, v in globals().items()}')
             if names and not PLANT_NO_REF_BINDING[0]:
                 from . import refs as _refs
                 sample = body.get("sample")

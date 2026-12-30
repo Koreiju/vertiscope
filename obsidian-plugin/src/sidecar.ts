@@ -953,7 +953,7 @@ export class Sidecar {
   }
 
   async snapCell(note: string, cell: string, above: string): Promise<{ cell: string; changes: any[]; reads: boolean }> {
-    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, only: "snap" }) });
+    const r = await fetch(`${this.base().trim().replace(/\/+$/, "")}/cell_write`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note, cell, above, only: "snap", ...(this.vaultRoot ? { vault_root: this.vaultRoot } : {}) }) });
     return r.ok ? await r.json() : { cell, changes: [], reads: true };
   }
 

@@ -276,7 +276,7 @@ def complete(
                 name = str(c.name or "")
                 if not name or name.startswith("_Domvec") or name.startswith("_domvec"):
                     continue
-                if name.startswith("_") and not want_private:
+                if name.startswith("_") and not want_private or c.type == "path":   # in a quote: the server's own folders
                     continue
                 if name in seen:
                     continue

@@ -90,6 +90,7 @@ def vault(tmp_path):
                 got = json.load(e)
             return (got.get("stdout") or "").strip() or str(got.get("error") or got).strip().split("\n")[-1]
         run.pool = srv.RequestHandlerClass.kernel_pool
+        run.at = "http://127.0.0.1:%d/" % srv.server_address[1]
         try:
             yield run
         finally:
@@ -106,6 +107,26 @@ def test_another_notebook_is_called_by_its_title(vault):
     assert "is this notebook" in vault('ego.open("mine")')
 
 
+def test_the_first_cell_of_a_note_knows_what_every_cell_has(vault, tmp_path, monkeypatch):
+    """Nothing in the note has run yet, and its cell is put right from `ego` all the same."""
+    from domvec.obsidian import sidecar
+    wrong = '# open the notebook Journals and take its index\nrows = ego.open("Journals").papers'
+
+    def snapped(note):
+        body = {"note": note, "cell": wrong, "only": "snap", "vault_root": str(tmp_path / "v")}
+        return json.load(urllib.request.urlopen(urllib.request.Request(vault.at + "cell_write", data=json.dumps(body).encode()), timeout=120))["cell"]
+    assert 'ego.open("Journals").index' in snapped("new.md")
+    monkeypatch.setattr(sidecar, "PLANT_BLIND_FIRST", [True])
+    assert ".papers" in snapped("newer.md")
+
+
+def test_the_names_a_called_notebook_makes_are_its_own(vault):
+    """Its kernel was started by the call: what it made is not taken for what every cell has."""
+    assert vault('print(ego.open("Journals").index)') == "['Acta', 'Nature']"
+    note = "research/Journals and Publications.md"
+    assert vault.pool.run(note, "print('ego' in _domvec_boot, 'index' in _domvec_boot)")["stdout"].strip() == "True False"
+
+
 def test_web_objects_pass_between_notebooks():
     page = fence_api.Page("https://x.example/a", lines=[])
     assert fence_api._unpacked(fence_api._packed(page))["url"] == page["url"]
@@ -118,6 +139,18 @@ def test_the_clock_stands_still_while_the_called_notebook_works(vault, tmp_path)
     vault.pool.timeout = 4
     assert vault('print(ego.open("Slow").b)') == "2"
     assert "exceeded 4s" in vault("import time\ntime.sleep(7)")
+
+
+def test_nor_does_it_run_while_the_called_notebook_starts(vault, tmp_path, monkeypatch):
+    """On a busy machine a kernel takes longer to start than the calling cell may take (seen in a whole run of the tests, 2026-12-29)."""
+    import time
+    from domvec.obsidian import sidecar
+    (tmp_path / "v" / "Late.md").write_text("# Late\n\n" + cell("a = 1"), encoding="utf-8")
+    assert vault("1")
+    ready = sidecar._Handler._ready
+    monkeypatch.setattr(sidecar._Handler, "_ready", lambda self, note, root: (note.endswith("Late.md") and time.sleep(5), ready(self, note, root))[1])
+    vault.pool.timeout = 4
+    assert vault('print(ego.open("Late").a)') == "1"
 
 
 def test_a_cell_writes_a_notebook_that_another_reads(vault, tmp_path):

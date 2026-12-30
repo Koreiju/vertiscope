@@ -51,7 +51,7 @@ TASKS = [
     ("papers to read", "chat = model.load", "load the chat model and ask it in one sentence what a sparse autoencoder is", "any(isinstance(v, str) and 30 < len(v) < 1500 and 'autoencoder' in v.lower() for v in [*all_, out])"),
     ("venues for the atlas", "journals = ego.open", "open the notebook Journals and Publications and take its index", "any(isinstance(v, list) and len(v) == len(index) and [r['Journal'] for r in v] == [r['Journal'] for r in index] for v in all_)"),
     ("venues for the atlas", "jev = model.load", "keep the rows of index that are about machine learning or computing, let jev decide", "any(isinstance(v, list) and 'decide(' in cell and 0 < len(v) < len(index) and all(r in index for r in v) for v in all_)"),
-    ("venues for the atlas", "ego.note(", "the names of the journals in venues, one string with commas", "any(isinstance(v, str) and [x.strip() for x in v.split(', ')] == [r['Journal'] for r in venues] for v in [*all_, out.strip()])"),
+    ("venues for the atlas", "ego.note(", "the names of the journals in venues, one string with commas", "any(isinstance(v, str) and v.replace(', ', ',') == ','.join(r['Journal'] for r in venues).replace(', ', ',') for v in [*all_, out.strip()])"),
 ]
 
 #: Runs a cell in a copy of the names, two lists deep, so that the note's own stay as they are.
@@ -138,6 +138,7 @@ class Bench:
         self.close(title)
         self.app("const f = await app.vault.create(%s, %s); const l = app.workspace.getLeaf('tab'); await l.openFile(f, { state: { mode: 'source' } }); await new Promise((r) => setTimeout(r, 1500)); return 1;" % (json.dumps(note), json.dumps(md)))
         self.post("kernel", note=note, op="restart")
+        self.post("cell_write", note=note, cell="# x", only="snap", vault_root=str(self.vault))   # as the app: a first cell is written knowing the vault
         self.played = []
         self.left = [c for c in dataflow.cells_of(md) if c.kind == "python" and "ego.note(" not in c.source]
 

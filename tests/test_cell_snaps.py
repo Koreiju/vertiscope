@@ -57,6 +57,7 @@ SLIPS = [  # snap, opening, the slip, mended
     ("stored", "trie", '# keep the h2 headings in research/tries.md\nheads = page.find_all("h2")', '# keep the h2 headings in research/tries.md\nheads = page.find_all("h2")\nego.note("research/tries.md", "Tries", heads=heads)'),
     ("switches", "trie", '# search the web for moths, 3 results\nsearch("moths", k=3)', '# search the web for moths, 3 results\nsearch("moths", world=False, ego=False, k=3)'),
     ("switches", "trie", '# find moths in my notes and the pages already read, not on the internet\nsearch("moths", world=False, web=False)', '# find moths in my notes and the pages already read, not on the internet\nsearch("moths", web=False)'),
+    ("whole", "trie", '# the index of the notebook Journals and Publications\nindex = ego.open("Journals and Publications")\nindex', '# the index of the notebook Journals and Publications\nindex = ego.open("Journals and Publications").index\nindex'),
     ("brackets", "trie", 'page.find("p").text()', 'page.find("p").text'),
     ("brackets", "trie", 'page.find("p").text.lower', 'page.find("p").text.lower()'),
     ("case", "trie", '[p for p in page.find_all("p") if "Fredkin" in p.text.lower()]', '[p for p in page.find_all("p") if "fredkin" in p.text.lower()]'),
