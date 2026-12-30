@@ -10,7 +10,7 @@ So what do you save to it?
 
 Mostly two things: 
 1. The digital traces from unstructured web data in the General case (see below)
-2. The 'readouts' of what you make of your ego. the ego is a computation graph you talk to ai about tracing and designing with *very very very smol and orthodox* code-gym style tools... MCP is too dumb for models of these receptive fields. 
+2. The 'readouts' of what you make of your ego. the ego is a computation graph you talk to. Interacting with the AI designs digital traces as simple tasks with *very very very smol and orthodox* code-gym style tools... MCP is too dumb for models of these receptive fields. 
 
 Everything is driven by one data structure: a **patricia trie keyed on
 `url : xpath : markdown line : content`**, built in-page by a recursive,
