@@ -1002,6 +1002,10 @@ _LINK = _gym_re.compile(r"(?<!!)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(<?((?:[^()\n<>]
 _IMG = _gym_re.compile(r"!\[([^\]]*)\]\(<?((?:[^()\s<>]|\([^()\s]*\))+)>?\)")
 _STEP = _gym_re.compile(r"\[\d+\]$")
 _TEXT = _gym_re.compile(r"/text\(\)(\[\d+\])?$")
+#: An element that stands inside a line of words and does not break it.
+_INLINE = _gym_re.compile(r"(?:/(?:a|abbr|b|bdi|bdo|cite|code|em|font|i|kbd|mark|q|s|small|span|strong|sub|sup|time|u|var|wbr)(?:\[\d+\])?)+$")
+#: The table an element is part of, and whether it is in what names it.
+_TABLE = _gym_re.compile(r"(.*/table(?:\[\d+\])?)(/caption|/thead)?(?:/|$)")
 
 
 def _href(base, u):
@@ -1098,7 +1102,8 @@ def _words(m):
     while name and at < len(words):
         if " ".join(_gym_re.findall(r"[^\W_]+", " ".join(words[:at]))).lower() == name:
             shown = " ".join(words[at:])
-            return shown if set(_gym_re.findall(r"[^\W_]+", shown.lower())) & {w + s for w in name.split() for s in ("", "s")} else m.group(1)
+            said = _gym_re.findall(r"[^\W_]+", shown.lower())  # "planets" repeats Exoplanet's
+            return shown if any(w in name.split() or len(w) > 4 and w.rstrip("s") in name for w in said) else m.group(1)
         at += 1
     return m.group(1)
 
@@ -1426,8 +1431,7 @@ class Tag:
             return "".join(self.page._src[at[0]:at[1] + 1]).replace(chr(13), "").rstrip()
         whole = lambda m: _words(m) if m.group(2).startswith("javascript:") else "[%s](%s)" % (_words(m), _href(self.page.url, m.group(2)))
         seen = lambda m: "![%s](%s)" % (m.group(1), _up.urljoin(self.page.url, m.group(2)))
-        rows = [_LINK.sub(whole, _IMG.sub(seen, str(l.get("text") or ""))).strip() for l in self._inside()]
-        return "\n".join(r for r in rows if r)
+        return self._said(lambda t: _LINK.sub(whole, _IMG.sub(seen, str(t or ""))).strip())
 
     __str__ = lambda self: self.md
 
@@ -1446,8 +1450,16 @@ class Tag:
         """All text inside it."""
         return self.get_text()
 
-    def _joined(self, sep="\n"):
-        return sep.join(s for s in (_plain(l.get("text")) for l in self._inside()) if s)
+    def _joined(self, sep=None):
+        return self._said(_plain, sep)
+
+    def _said(self, read, sep=None):
+        """Its lines as `read` gives them. A paragraph, a cell or an item is one line however many links stand in it; `sep` between every two pieces."""
+        said = [(_INLINE.sub("", _TEXT.sub("", str(l.get("key") or "").partition("|")[2].partition("|")[0])), read(l.get("text"))) for l in self._inside()]
+        said = [(x, s) for x, s in said if s]
+        if sep is not None:
+            return sep.join(s for _, s in said)
+        return "".join(("" if not i else "\n" if x != said[i - 1][0] else "" if s[0] in ",.;:!?)]" else " ") + s for i, (x, s) in enumerate(said))
 
     def _inside(self):
         """Every line in it, in page order: a paragraph's links stand where its sentence has them."""
@@ -1864,6 +1876,15 @@ class Page(Tag):
         for kids in self._kids.values():
             # a table's names stand first wherever they were found: a page's sorting script moves them after it has loaded
             kids.sort(key=lambda x: (not x.endswith(("/caption", "/thead")), place[x]))
+        tables = {}  # and in the order the lines are read, too: the rows were drawn with no names over them
+        for x, own in self._own.items():
+            m = _TABLE.match(x)
+            if m:
+                tables.setdefault(m.group(1), ([], []))[not m.group(2)].extend(l.get("key") for l in own)
+        for names, rest in tables.values():
+            top = min((self._nth[k] for k in rest), default=0)
+            late = sorted((k for k in set(names) if self._nth[k] > top > 0), key=self._nth.get)
+            self._nth.update((k, top - 1 + (i + 1) / (len(late) + 1)) for i, k in enumerate(late))
         tops = self._kids.get("", [])  # a note with words above its first heading has several, and "" holds them all
         root = "/html" if "/html" in tops or not tops else tops[0] if len(tops) == 1 else ""
         self._tags[root] = None

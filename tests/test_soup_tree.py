@@ -417,7 +417,7 @@ def test_rows_of_elements_show_as_a_table_with_links_to_their_chunks(monkeypatch
 def test_a_paragraph_is_found_by_a_word_in_bold(monkeypatch):
     """316: an article opens "**Nature** is a weekly ..."; found by its own words alone, that paragraph was passed over."""
     store(monkeypatch, U, {"a": [("/html/body/p[1]/b[1]", "Nature"), ("/html/body/p[1]", "is a weekly journal."), ("/html/body/p[2]", "Nature began in 1869.")]})
-    assert f.Page(U).find("p", string="Nature").text == "Nature\nis a weekly journal."
+    assert f.Page(U).find("p", string="Nature").text == "Nature is a weekly journal."
     assert f.Page(U).find(string="Nature").name == "b"
 
 
@@ -427,7 +427,7 @@ def test_a_paragraph_reads_in_page_order(monkeypatch):
     store(monkeypatch, U, {"c1": [(P + "/b/text()[1]", "Nature"), (P + "/text()[1]", "is a"), (P + "/a", "[weekly journal](/w)"), (P + "/text()[2]", "of science.")]})
     p = f.Page(U).find("p")
     assert p.get_text(" ") == "Nature is a weekly journal of science."
-    assert p.md.split("\n")[2] == "[weekly journal](https://x.test/w)"
+    assert p.md == "Nature is a [weekly journal](https://x.test/w) of science."
     p.page._nth.clear()                                # planted: no page order
     assert p.get_text(" ") != "Nature is a weekly journal of science."
 
@@ -680,3 +680,29 @@ def test_a_page_read_under_two_addresses_says_each_line_once(monkeypatch):
     monkeypatch.setattr(f, "_domvec_get", other)
     page = f.Page(U)
     assert page.find("h2").text == "History" and [p.text for p in page.find_all("p")] == ["One.", "Two."]
+
+
+def test_a_sentence_is_one_line_however_many_links_stand_in_it(monkeypatch):
+    """Seen live 2026-12-30: "The Kepler space telescope was a", "Space telescope", "launched by" each on a line, "Exoplanet planets"."""
+    P = "/html/body/p"
+    store(monkeypatch, U, {"c1": [(P + "/b/text()[1]", "Kepler"), (P + "/text()[1]", "looked for"), (P + "/a/text()[1]", "[Exoplanet planets](/wiki/Exoplanet)"),
+                                  (P + "/text()[2]", ", and"), (P + "/sup/a", "[more](/m)"), ("/html/body/p[2]", "It stopped in 2018.")]})
+    page = f.Page(U)
+    assert page.text.split("\n") == ["Kepler looked for planets, and more", "It stopped in 2018."]
+    assert page.find("p").md == "Kepler looked for [planets](https://x.test/wiki/Exoplanet), and [more](https://x.test/m)"
+    assert page.find("p").get_text("\n").count("\n") == 4                      # a separator asked for stands between every two pieces
+    monkeypatch.setattr(f, "_INLINE", f._gym_re.compile("(?!)"))               # planted: every element breaks the line
+    assert len(page.text.split("\n")) > 2
+
+
+def test_a_table_is_drawn_under_its_names_wherever_a_script_put_them(monkeypatch):
+    """Seen live 2026-12-30 on Wikipedia's space telescopes: the names stood under the last row, as "Photo", "Sort ascending", "Name"."""
+    T = "/html/body/table"
+    rows = [("/html/body/p", "Before."), (T + "/tbody/tr[1]/td[1]", "| Kepler | NASA |"), (T + "/tbody/tr[2]/td[1]", "| Gaia | ESA |"), ("/html/body/p[2]", "After."),
+            (T + "/thead/tr/th[1]", "Name"), (T + "/thead/tr/th[2]", "Agency")]
+    store(monkeypatch, U, {"c1": rows})
+    page = f.Page(U)
+    assert f._as_md(page.find("table")).split("\n") == ["| Name | Agency |", "| --- | --- |", "| Kepler | NASA |", "| Gaia | ESA |"]
+    assert page.text.split("\n")[0] == "Before." and page.text.endswith("After.")
+    monkeypatch.setattr(f, "_TABLE", f._gym_re.compile("(?!)"))                # planted: the names stay where they came
+    assert f._as_md(f.Page(U).find("table")).split("\n")[0] != "| Name | Agency |"
