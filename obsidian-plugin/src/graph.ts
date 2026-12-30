@@ -7719,7 +7719,7 @@ export class GraphView extends ItemView {
         this.kwStats.answered++;
         // Still the node the tooltip shows: rewrite it with the anchors.
         if (this.kwLabelFor === cid && this.graph) {
-          const tip = this.containerEl.querySelector(".scene-tooltip") as HTMLElement | null;
+          const tip = this.containerEl.querySelector(".float-tooltip-kap") as HTMLElement | null;
           const label = (this.graph as any).nodeLabel();
           if (tip && typeof label === "function" && tip.innerHTML) { tip.innerHTML = label(n); this.kwStats.refreshed++; }
         }

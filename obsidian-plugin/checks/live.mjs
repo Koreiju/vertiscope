@@ -12320,30 +12320,31 @@ export function makeChecks(env) {
             || (n.level === "page" && /^https?:/.test(String(n.url || "")) && (n.members || 2) > 1));
           if (!nodes.length) return { error: "no web node drawn", level: g.level };
           const n = nodes[Math.floor(nodes.length / 2)];
-          window.__domvecPlantNoKeywords = ${planted};
+          window.__domvecPlantNoKeywords = ${planted}; g.canvasEl.classList.toggle("domvec-plant-label-flash", ${planted});
           const st0 = { ...g.kwStats };
           try {
             // The tooltip force-graph shows on a hover: its own element, filled by the accessor.
-            let tip = g.containerEl.querySelector(".scene-tooltip");
-            const made = !tip;
-            if (!tip) { tip = document.createElement("div"); tip.className = "scene-tooltip"; g.containerEl.appendChild(tip); }
+            const tip = g.containerEl.querySelector(".float-tooltip-kap"), was = tip.style.display;   // (made here under an old name until 2026-12-30: the words never reached the real one)
             const first = label(n);
             tip.innerHTML = first;
+            // it shows for a piece the pointer rests on: nothing yet after 60 ms, all of it after 250
+            tip.style.display = "none"; void tip.offsetWidth; tip.style.display = "inline"; await sleep(60); const at60 = Number(getComputedStyle(tip).opacity); await sleep(190); const at250 = Number(getComputedStyle(tip).opacity);
             for (let i = 0; i < 60 && !(tip.querySelector(".domvec-kw")) && g.kwStats.answered === st0.answered; i++) await sleep(100);
             await sleep(150);
             const kwEl = tip.querySelector(".domvec-kw");
             const words = kwEl ? kwEl.textContent.split("·").map((w) => w.trim()).filter(Boolean) : [];
             const out = { planted: ${planted}, cid: String(n.id).slice(0, 70), level: n.level, first_had: first.includes("domvec-kw"), words,
-                          refreshed: g.kwStats.refreshed - st0.refreshed, asked: g.kwStats.asked - st0.asked };
-            if (made) tip.remove(); else tip.innerHTML = "";
+                          refreshed: g.kwStats.refreshed - st0.refreshed, asked: g.kwStats.asked - st0.asked, at60, at250 };
+            tip.innerHTML = ""; tip.style.display = was;
             return out;
-          } finally { window.__domvecPlantNoKeywords = false; }
+          } finally { window.__domvecPlantNoKeywords = false; g.canvasEl.classList.remove("domvec-plant-label-flash"); }
         })()`, { timeout: 30000 });
         const c = (await arm(false)) || {}, p = (await arm(true)) || {};
         const common = new Set(["the", "and", "for", "with", "this", "that", "from", "are", "was"]);
         return {
           pass: !c.error && c.words.length >= 2 && c.words.every((w) => !common.has(w)) && (c.first_had || c.refreshed >= 1)
-            && !p.error && p.words.length === 0,
+            && c.at60 < 0.1 && c.at250 > 0.9
+            && !p.error && p.words.length === 0 && p.at60 > 0.9,
           evidence: { clean: c, planted: p },
         };
       },

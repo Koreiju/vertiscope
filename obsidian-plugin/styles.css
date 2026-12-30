@@ -184,6 +184,9 @@
    answers in. Without it the panels escape to the nearest
    positioned ancestor and land a caption-bar below their nodes. */
 .domvec-graph-canvas { flex: 1; min-height: 0; position: relative; background: #000; }
+/* A piece's label is for the one the pointer rests on: a piece it only passes showed 75 ms of text (the journals film). */
+.domvec-graph-canvas:not(.domvec-plant-label-flash) .float-tooltip-kap { animation: domvec-label 90ms 90ms ease-out both; }
+@keyframes domvec-label { from { opacity: 0; } }
 /* Item 215: the 3D canvas fills its tab to the bottom edge -- Obsidian's view
    padding (12px top, 32px bottom) and a 12px horizontal scrollbar (overflow:
    auto with a slightly wider child) left a dark band under it. */
