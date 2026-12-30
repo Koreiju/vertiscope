@@ -9023,6 +9023,23 @@ export class GraphView extends ItemView {
     const idle = Date.now() - ((window as any).__domvecReaderAt || 0);
     if (now - this.atlasHold.emptySince > 1000 && idle > 2000 && this.frameAtlas()) { this.atlasHold.reframed++; this.atlasHold.emptySince = 0; }
   }
+  /** The world likewise (333): while pages came in it outgrew the view and left it, and 80 s of a film showed a black sky over 600
+   *  pieces. No piece in view for 1 s and the reader idle 2 s -> the whole world in view, as the button does. A view with a piece
+   *  in it is the reader's. Planted `__domvecPlantNoWorldHold`. */
+  worldHold = { emptySince: 0, reframed: 0, frame: 0 };
+  private holdWorld(g: any): void {
+    const w = window as any, h = this.worldHold;
+    if (this.atlasOn || (this.agent.mode === "ego" && (this.agent.view === "third" || this.agent.playing)) || w.__domvecPlantNoWorldHold || w.__domvecPlantLostCamera || ++h.frame % 15) return;
+    const nodes = g.graphData().nodes as any[], step = Math.max(1, Math.floor(nodes.length / 200)), cam = g.camera(), v = new THREE.Vector3(), now = performance.now();
+    if (!nodes.length || !cam) return;
+    cam.updateMatrixWorld();
+    for (let i = 0; i < nodes.length; i += step) {
+      v.set(nodes[i].x || 0, nodes[i].y || 0, nodes[i].z || 0).project(cam);
+      if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) { h.emptySince = 0; return; }
+    }
+    if (!h.emptySince) h.emptySince = now;
+    else if (now - h.emptySince > 1000 && Date.now() - (w.__domvecReaderAt || 0) > 2000) { h.emptySince = 0; h.reframed++; this.reframe?.(); }
+  }
   /** Flicker (user 2026-12-13: 'hovering on activations flickers several different previews at a
    *  time'): every tile the pointer crossed wrote its note (159 in one sweep) and previewed it when
    *  the write finished -- late, for a tile long left. Now a cell is previewed only after the
@@ -9897,6 +9914,7 @@ export class GraphView extends ItemView {
           this.reframe();
         }
       }
+      this.holdWorld(g);
       this.stepGlides();
       // A mapped newcomer appears AT its scaled place, every frame and in both
       // views -- a cool simulation does not tick, and the chunk view runs none.

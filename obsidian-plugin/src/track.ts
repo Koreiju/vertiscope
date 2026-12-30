@@ -117,8 +117,10 @@ export function tracker(app: any) {
       .sort((a, b) => Math.abs(a.getBoundingClientRect().top - box.top - n.top) - Math.abs(b.getBoundingClientRect().top - box.top - n.top))[0] || null;
     const top = n.line?.isConnected ? n.line.getBoundingClientRect().top - box.top : null;
     if (now - byHand > 300) n.at += top === null ? n.scroll - s.scrollTop : top - n.top;
-    if (top === null || top < -400 || top > 200) {
-      const seen = Array.from(s.querySelectorAll(".cm-content > *")).filter((l) => l.getBoundingClientRect().bottom > box.top + 4);
+    if (top === null || top < 0 || top > 200) {
+      // one that begins in sight: a tall one that begins above it may shrink up there, and nothing in sight moves
+      const all = Array.from(s.querySelectorAll(".cm-content > *")).map((l) => ({ l, r: l.getBoundingClientRect() })), whole = all.filter((x) => x.r.top >= box.top && x.r.top < box.bottom);
+      const seen = (whole.length ? whole : all.filter((x) => x.r.bottom > box.top + 4)).map((x) => x.l);
       n.line = seen.slice(0, 12).find((l) => l.textContent?.trim()) || seen[0] || null; n.words = n.line?.textContent || "";
     }
     n.top = n.line ? n.line.getBoundingClientRect().top - box.top : 0; n.scroll = s.scrollTop; notes.set(s, n);
@@ -132,7 +134,7 @@ export function tracker(app: any) {
     out.frames.push(now - last);
     const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const places = placesNow(app); pages(now, places);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.k }); last = now;
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined }); last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;

@@ -24765,6 +24765,35 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "WORLD-HELD",
+      asks: "the world does not leave the view for good (333: while pages came in it outgrew the view, and 80 s of a film showed a black sky over 600 pieces): the reader idle, the camera turned away from every piece: within 3 s the world is in view again; while the reader is active nothing moves the view; with one piece in view neither. Planted (`__domvecPlantNoWorldHold`): the sky stays black.",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          for (let i = 0, same = 0, was = null; i < 80 && same < 12; i++) { const ns = v.graph?.graphData().nodes || []; same = ns.length && ns[0] === was ? same + 1 : 0; was = ns[0]; await sleep(250); }   // drawn, and drawn anew no more
+          const g = v.graph;
+          const cam = g.camera(), P = cam.position.constructor, nodes = () => g.graphData().nodes, was = window.__domvecReaderAt, ctl = g.controls(), damp = ctl.enableDamping;
+          const inView = () => { cam.updateMatrixWorld(); return nodes().filter((n) => { const q = new P(n.x || 0, n.y || 0, n.z || 0).project(cam); return q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1; }).length; };
+          const pose = (p, t) => { ctl.enableDamping = false; g.cameraPosition(p, t, 0); ctl.update?.(); ctl.enableDamping = damp; };
+          const c = nodes().reduce((s, n) => [s[0] + (n.x || 0) / nodes().length, s[1] + (n.y || 0) / nodes().length, s[2] + (n.z || 0) / nodes().length], [0, 0, 0]);
+          const r = Math.max(...nodes().map((n) => Math.hypot((n.x || 0) - c[0], (n.y || 0) - c[1], (n.z || 0) - c[2]))), away = () => pose({ x: c[0], y: c[1], z: c[2] + 2 * r }, { x: c[0], y: c[1], z: c[2] + 9 * r });
+          window.__domvecPlantNoWorldHold = ${planted};
+          try {
+            if (v.atlasOn || (v.agent.mode === "ego" && v.agent.view === "third")) return { planted: ${planted}, error: "not the world's view" };
+            const out = { planted: ${planted}, mode: v.agent.mode, nodes: nodes().length };
+            away(); await sleep(100); out.before = inView();
+            const busy = setInterval(() => { window.__domvecReaderAt = Date.now(); }, 100); window.__domvecReaderAt = Date.now(); await sleep(2500); clearInterval(busy); out.busy = inView();
+            window.__domvecReaderAt = 0; for (let i = 0; i < 15 && !inView(); i++) await sleep(200); await sleep(1200); out.after = inView();
+            const one = nodes()[0], n0 = v.worldHold.reframed; pose({ x: one.x, y: one.y, z: one.z + r / 6 }, { x: one.x, y: one.y, z: one.z }); window.__domvecReaderAt = 0; await sleep(2500); out.left = v.worldHold.reframed === n0;
+            return out;
+          } finally { window.__domvecPlantNoWorldHold = false; window.__domvecReaderAt = was; v.reframe?.(); }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.before === 0 && clean.busy === 0 && clean.after > 0.9 * clean.nodes && clean.left && !!planted && planted.after === 0, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "HOVER-REPLACE",
       asks: "the hover preview follows the pointer node to node (2026-12-11: 'hovering over nodes doesn't continuously update the note previews, and the x and _ buttons are missing'): previewing two nodes in turn leaves ONE visible popover, on the second node's note, opened beside its node (314; at the pointer until then) and carrying the tools row (similar, ego, minimise, close); hover-off closes it within 1 s; planted plantPreviewSticks: the first popover is kept",
       async run() {
