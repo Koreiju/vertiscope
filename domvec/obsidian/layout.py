@@ -2476,6 +2476,7 @@ def projected_chunk_layout(workspace, proj=None) -> Optional[Dict]:
     with proj.lock:
         pos = dict(proj.pos)
         hsv = dict(proj.hsv)
+        page_pos, page_hsv = dict(getattr(proj, "page_pos", {})), dict(getattr(proj, "page_hsv", {}))
         epoch, seq = proj.epoch, proj.seq
     import time as _time
     timing: Dict[str, float] = {}
@@ -2541,11 +2542,11 @@ def projected_chunk_layout(workspace, proj=None) -> Optional[Dict]:
         nodes.append(node)
     timing["ms_nodes"] = round((_time.perf_counter() - _t) * 1000, 1)
     _t = _time.perf_counter()
-    drawn = {n["cid"] for n in nodes}
     edges = []
-    # **A page's edges kept until the page is written.** Recomputed for
+    coords = np.asarray([n["pos"] for n in nodes], dtype=np.float64) if nodes else None   # the chunks' own spacing
+    # **A page's links kept until the page is written.** Recomputed for
     # every page on every switch, this was 11.9 s of a 13.7 s warm chunk-view
-    # layout over 1,288 pages (2026-10-24). `contains_within` reads its
+    # layout over 1,288 pages (2026-10-24). `trie_nodes` reads its
     # page from the store's per-page trie memo, which a write to the page
     # drops -- so the memo entry's identity says whether the page changed,
     # and the drawn set of that page whether the question did. Planted
@@ -2557,20 +2558,24 @@ def projected_chunk_layout(workspace, proj=None) -> Optional[Dict]:
     hits = 0
     for page, cids in by_page.items():
         tag = (id(tmemo.get(page)), id(tmemo.get(("rows", page))))
-        mine = frozenset(cids)
+        mine = frozenset((c, tuple(pos[c][:3])) for c in cids)
         got = None if PLANT_NO_EDGE_MEMO[0] else _PAGE_EDGES.get(page)
         if got is not None and got[0] == tag and got[1] == mine and tag[0] != id(None):
             pairs = got[2]
             hits += 1
         else:
-            pairs = [(a, b) for a, b in workspace.store.contains_within(page, among=drawn)
-                     if a in mine and b in mine and a != b]
+            pairs = page_links(workspace, page, {c: pos[c] for c in cids})
             _PAGE_EDGES[page] = ((id(tmemo.get(page)), id(tmemo.get(("rows", page)))), mine, pairs)
-        edges.extend({"source": a, "target": b} for a, b in pairs)
+        # The page's whole tree, as it landed: its branches, and the page they hang from. With only "this chunk holds that
+        # one" a page landed with 1,193 links and kept none at the next redraw (334).
+        hub = page_pos.get(page)
+        nodes.extend(pairs[0])
+        if hub is not None:
+            nodes.append(page_hub(page, hub, len(cids), page_hsv.get(page)))
+        edges.extend(e for e in pairs[1] if hub is not None or not e["source"].startswith("page:"))
     timing["edge_pages_reused"] = hits
     timing["ms_edges"] = round((_time.perf_counter() - _t) * 1000, 1)
     status = proj.status(workspace)
-    coords = np.asarray([n["pos"] for n in nodes], dtype=np.float64) if nodes else None
     return {"nodes": nodes, "edges": edges, "spaces": ["semantic"],
             "space": "euclidean", "n": len(nodes), "level": "chunk",
             "dims": 3, "hsv": bool(hsv), "fitted_dims": 3,
@@ -2631,7 +2636,7 @@ def save_view_memo(workspace) -> Optional[Dict]:
     tmp = path.with_suffix(".tmp")
     t0 = _t.perf_counter()
     with open(tmp, "wb") as fh:
-        pickle.dump({"v": 1, "pages": pages}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        pickle.dump({"v": 2, "pages": pages}, fh, protocol=pickle.HIGHEST_PROTOCOL)
     tmp.replace(path)
     return {"pages": len(pages), "facts": sum(len(v.get("facts", {})) for v in pages.values()),
             "ms": round((_t.perf_counter() - t0) * 1000, 1)}
@@ -2651,7 +2656,7 @@ def load_view_memo(workspace) -> Optional[Dict]:
             got = pickle.load(fh)
     except Exception:                               # noqa: BLE001
         return None
-    if not isinstance(got, dict) or got.get("v") != 1:
+    if not isinstance(got, dict) or got.get("v") != 2:
         return None
     store = workspace.store
     stamps = {u: ts for u, ts in store._rows("MATCH (p:Page) RETURN p.url, p.scanned_at") if u}
@@ -2820,30 +2825,28 @@ def place_projected(workspace, cids, proj) -> Dict:
         at = page_at.get(url)
         if at is None:
             continue
-        held = int(workspace.store.chunk_count(url))
-        pn = {"cid": "page:" + url, "url": url, "title": url, "level": "page",
-              "rank": 0.0, "chars": 0, "tokens": 0, "copies": 1,
-              "members": held, "val": float(max(1.0, max(held, 1) ** 0.5)),
-              "pos": [float(v) for v in at[:3]], "source": "projector"}
-        if url in page_hsv:
-            pn["hsv"] = page_hsv[url]
-        page_nodes.append(pn)
-    nodes.extend(page_nodes)
+        page_nodes.append(page_hub(url, at, int(workspace.store.chunk_count(url)), page_hsv.get(url)))
 
     _t = _time.perf_counter()
     placed_edges: List[Dict] = []
-    drawn = {n["cid"] for n in nodes}
-    has_parent = set()
-    for page in {n["url"] for n in nodes}:
-        for a, b in workspace.store.contains_within(page, among=drawn):
-            if a in drawn and b in drawn and a != b:
-                placed_edges.append({"source": a, "target": b})
-                has_parent.add(b)
-    for pn in page_nodes:
-        for n in nodes:
-            if (n.get("url") == pn["url"] and n.get("level") != "page"
-                    and n["cid"] not in has_parent):
-                placed_edges.append({"source": pn["cid"], "target": n["cid"]})
+    # Hung on the page's own tree over ALL its projected chunks, with the branches above the ones placed: the parent a chunk
+    # gets here is the one the chunk view gives it. Over the placed ones alone it hung from the page, a star, until the next
+    # redraw moved every link.
+    with proj.lock:
+        pos = dict(proj.pos)
+    pos.update({n["cid"]: n["pos"] for n in nodes})
+    for url in sorted({m.url for m in meta}):
+        paths, links = page_links(workspace, url, pos)
+        parent = {e["target"]: e["source"] for e in links}
+        keep, mine = set(), {n["cid"] for n in nodes if n["url"] == url}
+        for c in mine:
+            while c and c not in keep:
+                keep.add(c)
+                c = parent.get(c, "")
+        nodes.extend(p for p in paths if p["cid"] in keep)
+        # ...and what hangs from a piece placed now: it may have been drawn before it.
+        placed_edges.extend(e for e in links if e["target"] in keep or e["source"] in mine)
+    nodes.extend(page_nodes)
     timing["ms_edges"] = round((_time.perf_counter() - _t) * 1000, 1)
     status = proj.status(workspace)
     return {"timing": timing, "nodes": nodes, "edges": placed_edges, "aliases": aliases,
@@ -2974,71 +2977,60 @@ def page_tree(workspace, url: str, proj=None) -> Dict:
 
 
 
-def branch_trie(url: str, items, at=None):
-    """The page's patricia tree over the chunks DRAWN, as `page_tree` builds it.
+def page_links(workspace, url: str, at_of: Dict[str, List[float]], lead: Optional[Dict[str, str]] = None):
+    """The page's patricia tree over the chunks DRAWN: (branch nodes, links).
 
-    `items` is (node_id, xpath) per drawn chunk -- the id the pane draws it
-    under (a duplicate's lead copy), the xpath it is rooted at on THIS page.
-    A DOM path becomes a node only where it branches (two or more children,
-    counting the chunks rooted exactly there); each chunk hangs from its
-    nearest branch, each branch from the nearest above, the page at the root.
-    Returns (path_nodes, edges); every node has exactly one parent.
+    One tree for every way a page's chunks reach the 3D view -- landing (`/page_map`), placing (`place_projected`) and the
+    chunk view -- so a page keeps its links when one follows another (334; before that, 2026-12-05: "zero links, 800 nodes
+    ... our node chunks aren't true to their patricia tries"). Each chunk hangs from the nearest node above it: the chunk
+    rooted there (an element cut in parts: its first), or, where the page forks and no chunk stands, a branch node; the top
+    one from the page. Every node has one parent. A branch stands at the middle of the chunks below it.
 
-    Why it exists (2026-12-05, "zero links, 800 nodes ... our node chunks
-    aren't true to their patricia tries"): `/page_map` drew a landed page's
-    chunks with no edge at all, and chunk-to-chunk containment is empty by
-    construction on a list page -- every row is a sibling. Only the branch
-    nodes carry that structure.
+    `at_of`: each drawn chunk's place. `lead`: the copy a repeated chunk is drawn as.
     """
-    at = [float(v) for v in (at or [0.0, 0.0, 0.0])[:3]]
-    kids: Dict[tuple, set] = {(): set()}
-    held: Dict[tuple, List] = {}
-    for nid_, xp in items:
-        parts = tuple(_segments(xp or ""))
-        for i in range(len(parts)):
-            kids.setdefault(parts[:i], set()).add(parts[:i + 1])
-            kids.setdefault(parts[:i + 1], set())
-        held.setdefault(parts, []).append(nid_)
+    drawn: Dict[str, tuple] = {}
+    for cid, steps in workspace.store.trie_nodes(url).items():
+        d = (lead or {}).get(cid, cid)
+        if d in at_of:
+            drawn.setdefault(d, steps)
+    owner: Dict[tuple, str] = {}
+    kids: Dict[tuple, set] = {}
+    below: Dict[tuple, List[str]] = {}
+    for cid, steps in drawn.items():
+        owner.setdefault(steps, cid)
+        for i in range(len(steps)):
+            kids.setdefault(steps[:i], set()).add(steps[i])
+            below.setdefault(steps[:i], []).append(cid)
+    page = "page:" + url
 
-    def branches(prefix: tuple) -> bool:
-        return prefix == () or len(kids.get(prefix, ())) + len(held.get(prefix, ())) >= 2
+    def nid(at: tuple) -> str:
+        return owner.get(at) or "path:%s#/%s" % (url, "/".join(at))
 
-    def up(prefix: tuple) -> tuple:
-        p = prefix
-        while not branches(p):
-            p = p[:-1]
-        return p
+    def up(at: tuple) -> str:
+        for i in range(len(at) - 1, 0, -1):
+            if at[:i] in owner or len(kids[at[:i]]) > 1:
+                return nid(at[:i])
+        return page
 
-    page_id = "page:" + url
-
-    def nid(prefix: tuple) -> str:
-        return page_id if prefix == () else "path:%s#/%s" % (url, "/".join(prefix))
-
-    below: Dict[tuple, int] = {}
-    for prefix, ids in held.items():
-        p = prefix
-        while True:
-            below[p] = below.get(p, 0) + len(ids)
-            if p == ():
-                break
-            p = p[:-1]
-    nodes: List[Dict] = []
-    edges: List[Dict] = []
-    seen = set()
-    for prefix in sorted(p for p in kids if branches(p) and p != ()):
-        n = below.get(prefix, 0)
-        nodes.append({"cid": nid(prefix), "url": url, "level": "path",
-                      "path": "/" + "/".join(prefix), "title": prefix[-1],
-                      "members": n, "rank": 0.0, "chars": 0, "tokens": 0, "copies": 1,
-                      "val": float(max(1.0, n ** 0.5)), "pos": list(at), "source": "tree"})
-        edges.append({"source": nid(up(prefix[:-1])), "target": nid(prefix)})
-    for prefix, ids in held.items():
-        for i in ids:
-            if i in seen:
-                continue
-            seen.add(i)
-            edges.append({"source": nid(up(prefix)), "target": i})
+    nodes, edges = [], []
+    for at in sorted(k for k, v in kids.items() if k and len(v) > 1 and k not in owner):
+        n = below[at]
+        nodes.append({"cid": nid(at), "url": url, "level": "path", "path": "/" + "/".join(at), "title": at[-1],
+                      "members": len(n), "rank": 0.0, "chars": 0, "tokens": 0, "copies": 1, "val": float(len(n) ** 0.5),
+                      "pos": [sum(at_of[c][i] for c in n) / len(n) for i in range(3)], "source": "tree"})
+        edges.append({"source": up(at), "target": nid(at)})
+    edges.extend({"source": up(at), "target": cid} for cid, at in drawn.items())
     return nodes, edges
+
+
+def page_hub(url: str, at, members: int, hsv=None, title: str = "") -> Dict:
+    """A page as the node its tree hangs from, where the projector put it."""
+    node = {"cid": "page:" + url, "url": url, "title": title or url, "level": "page", "rank": 0.0, "chars": 0, "tokens": 0,
+            "copies": 1, "members": members, "val": float(max(1.0, max(members, 1) ** 0.5)),
+            "pos": [float(v) for v in at[:3]], "source": "projector"}
+    if hsv:
+        node["hsv"] = hsv
+    return node
 
 
 def place_tree(workspace, cids, proj) -> Dict:

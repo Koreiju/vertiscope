@@ -390,12 +390,12 @@ export class SceneBatch {
     const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
     const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
     const lc = this.lineCol.array as Float32Array, links = this.drawnLinks;
-    let changed = false, faded = 0;
+    let changed = false, faded = 0; const pass = ++this.visPass;
     for (let j = 0; j < links.length; j++) {
       const L: any = links[j], s = L.source, tt = L.target;
       if (L.color || typeof L.__a !== "number") continue;
       const base = L.__a, q = j * 8;
-      const vs = pxAt ? this.endVis(s, pxAt) : 1, vt = pxAt ? this.endVis(tt, pxAt) : 1, v = Math.min(vs, vt);
+      const vs = pxAt ? this.visOf(s, pxAt, pass) : 1, vt = pxAt ? this.visOf(tt, pxAt, pass) : 1, v = Math.min(vs, vt);
       const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(tt)) : 0;
       const as = Math.max(gs, v) * (base + (1 - base) * gs), at = Math.max(gt, v) * (base + (1 - base) * gt);
       if (v < 0.5) faded++;
@@ -403,6 +403,12 @@ export class SceneBatch {
     }
     this.linkFadeStats = { faded };
     if (changed) this.lineCol.needsUpdate = true;
+  }
+  /** `endVis`, once a pass for each node: a page's links share their ends. */
+  private visPass = 0;
+  private visOf(n: any, pxAt: (x: number, y: number, z: number) => number, pass: number): number {
+    if (n.__visPass !== pass) { n.__visPass = pass; n.__vis = this.endVis(n, pxAt); }
+    return n.__vis;
   }
   /** 0..1: how much of a link end to draw, by its node's drawn diameter in px. */
   endVis(n: any, pxAt: (x: number, y: number, z: number) => number): number {
@@ -1046,7 +1052,7 @@ export class SceneBatch {
     let hidden = 0;
     const lc = this.lineCol.array as Float32Array;
     const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
-    let recoloured = false, lit = 0, faded = 0;
+    let recoloured = false, lit = 0, faded = 0; const pass = ++this.visPass;
     const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
     const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
@@ -1079,7 +1085,7 @@ export class SceneBatch {
         // 2026-11-30 ("they seem like links on empty web nodes"): an end whose
         // node draws under ~3 px is a link to nothing on screen -- it fades
         // with its node's drawn size and returns as the camera nears.
-        const vs = pxAt ? this.endVis(s, pxAt) : 1, vt = pxAt ? this.endVis(t, pxAt) : 1;
+        const vs = pxAt ? this.visOf(s, pxAt, pass) : 1, vt = pxAt ? this.visOf(t, pxAt, pass) : 1;
         const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(t)) : 0;
         const as = Math.max(gs, Math.min(vs, vt)) * (base + (1 - base) * gs), at = Math.max(gt, Math.min(vs, vt)) * (base + (1 - base) * gt);
         if (vs < 0.5 || vt < 0.5) faded++;

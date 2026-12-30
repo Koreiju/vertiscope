@@ -25,8 +25,10 @@ export interface Row { at: number; ms: number; down: boolean; places: Record<str
   /** Where the camera is, and the strength of the glow, which goes with what the camera sees. */
   eye?: number[]; glow?: number;
   /** How strong all links of a kind are together, and how many px the worst of their ends stands from what it is tied to. */
-  links?: Record<string, number>; off?: Record<string, number> }
-export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late" | "blink" | "loose"; what: string; frame_ms: number }
+  links?: Record<string, number>; off?: Record<string, number>;
+  /** How many links the world has. */
+  joined?: number }
+export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late" | "blink" | "loose" | "gone"; what: string; frame_ms: number }
 
 /**
  * What did not hold still or did not last, with the frame it came in:
@@ -36,7 +38,8 @@ export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late
  *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered");
  *   blink the links of one kind were a tenth stronger or weaker for less than 0.3 s and then as before (334: "link flickering between
  *         the 3D world and ego nodes"): one line for all of them, with how often;
- *   loose an end of a link stood more than 3 px from what it is tied to.
+ *   loose an end of a link stood more than 3 px from what it is tied to;
+ *   gone  three in four of the world's links, or all, went in one frame and links came back within 10 s: a page that loses its tree and gets it again.
  */
 export function jitters(rows: Row[]): Jitter[] {
   const out: Jitter[] = [], went = (a: Row, b: Row, k: string) => {
@@ -77,6 +80,13 @@ export function jitters(rows: Row[]): Jitter[] {
   for (const k of new Set(rows.flatMap((r) => Object.keys(r.off || {})))) {
     const bad = rows.filter((r) => (r.off?.[k] || 0) > 3);
     if (bad.length) out.push({ at: bad[0].at, key: k, kind: "loose", what: `an end up to ${Math.round(Math.max(...bad.map((r) => r.off![k])))} px off, in ${bad.length} frame${bad.length > 1 ? "s" : ""}`, frame_ms: Math.round(bad[0].ms) });
+  }
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1].joined || 0, b = rows[i].joined || 0;
+    if (a < 20 || b > a / 4 || rows[i].state.level !== rows[i - 1].state.level) continue;
+    let j = i; while (j < rows.length && rows[j].at - rows[i].at < 10000 && (rows[j].joined || 0) < Math.max(20, 4 * b)) j++;
+    if (j < rows.length && rows[j].at - rows[i].at < 10000) out.push({ at: rows[i].at, key: "links of the world", kind: "gone", what: `${a - b} of ${a} went in one frame, ${rows[j].joined} were there ${rows[j].at - rows[i].at} ms later`, frame_ms: Math.round(rows[i].ms) });
+    i = j;
   }
   const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
   const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
@@ -182,7 +192,7 @@ export function tracker(app: any) {
     out.frames.push(now - last);
     const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const places = placesNow(app); pages(now, places);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, ...linksNow(app) }); last = now;
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, joined: g?.graph?.graphData?.().links.length, ...linksNow(app) }); last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;

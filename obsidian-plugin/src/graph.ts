@@ -1187,7 +1187,9 @@ export class GraphView extends ItemView {
       {
         const before = layout.nodes.length;
         layout.nodes = layout.nodes.filter((n: any) => !this.isNote(n.url));
-        const keep = new Set(layout.nodes.map((n: any) => String(n.id)));
+        // The server names a node by `cid`. Asked by `id` this dropped every link of every fitted view (2026-11-29 to
+        // 12-29: "zero links, 800 nodes"). Planted `__domvecPlantDropLinks`: asked by `id`, as before.
+        const keep = new Set(layout.nodes.map((n: any) => String((window as any).__domvecPlantDropLinks ? n.id : n.cid ?? n.id)));
         const L: any = layout as any;
         if (Array.isArray(L.edges)) L.edges = L.edges.filter((l: any) => keep.has(String(l.source?.id ?? l.source)) && keep.has(String(l.target?.id ?? l.target)));
         this.ownDocsDropped = before - layout.nodes.length;
@@ -2820,13 +2822,6 @@ export class GraphView extends ItemView {
       const got: any = await this.sidecar.place(cids.slice(i, i + 400));
       if (got?.nodes?.length) placed += this.absorb(got.nodes, got.edges).added;
     }
-    // ONE containment pass over the whole page once every slice is in. Each
-    // slice's placement hung from the url node every chunk whose parent was
-    // in ANOTHER slice, and the per-slice passes ran before the later slices
-    // landed: RFC 9110 kept 269 of 1,172 chunks on its url node, where the
-    // trie has one (2026-10-11, "all the recursive chunks linked to their
-    // root URL node"). Planted: the per-slice passes only.
-    if (placed && !this.plantSliceContainment) await this.drawContainment();
     // Its chunks' payloads fetched ahead (G-224): the click that follows an
     // unfold opened its panel cold -- the prefetch ran only for the page
     // being BROWSED.
@@ -3416,8 +3411,6 @@ export class GraphView extends ItemView {
 
   /** Planted by G-94's check: every containment edge kept (the web). */
   plantWeb = false;
-  /** Planted (2026-10-11): an opened page gets only its per-slice containment passes. */
-  plantSliceContainment = false;
 
   /**
    * A drawn page is a SIMPLE TREE (2026-09-27: "the densely packed maybe not
@@ -9799,12 +9792,13 @@ export class GraphView extends ItemView {
       // layout read) on every call: 950 ms self + 401 ms accessor time in 4 s
       // AT REST (2026-12-01, "massive lag": frames 22 ms apart, render 0.5 ms).
       // The camera and canvas are fixed objects; the height x fov factor is
-      // re-read at most every 250 ms. Planted `__domvecPlantPxPerCallLayout`.
+      // re-read at most every 250 ms, and the clock itself every 256th call: with a chunk view's 5,677 links the clock was
+      // most of an 11 ms pass, eight a second while the camera turns. Planted `__domvecPlantPxPerCallLayout`.
       const tmpV = new THREE.Vector3();
-      let cam: any = null, k = 0, kAt = -1e9;
+      let cam: any = null, k = 0, kAt = -1e9, calls = 0, now = 0, each = false;
       this.batch.pxPerUnitAt = (x: number, y: number, z: number) => {
-        const now = performance.now();
-        if ((window as any).__domvecPlantPxPerCallLayout || !cam || now - kAt > 250) {
+        if ((++calls & 255) === 0 || !cam) { now = performance.now(); each = !!(window as any).__domvecPlantPxPerCallLayout; }
+        if (each || !cam || now - kAt > 250) {
           cam = (this.graph as any)?.camera?.();
           const el = (this.graph as any)?.renderer?.()?.domElement;
           k = cam && el && el.clientHeight ? el.clientHeight / (2 * Math.tan(((cam.fov || 50) * Math.PI) / 360)) : 0;

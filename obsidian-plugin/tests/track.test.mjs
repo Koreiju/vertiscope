@@ -39,6 +39,15 @@ test("links that are stronger for one frame blink; links that grow, or are gone 
   assert.deepEqual(jitters(links(() => 10, (i) => (i < 5 ? 12 : 1))).map((j) => [j.kind, j.what]), [["loose", "an end up to 12 px off, in 5 frames"]]);
 });
 
+test("a page that loses its links and gets them again is told; one that is closed, or another level, is not", () => {
+  const world = (f, level = () => "chunk") => rows(400, () => 0).map((r, i) => ({ ...r, joined: f(i), state: { ...r.state, level: level(i) } }));
+  // planted: the first scan of the eighth film, 1193 links, none, then 148 and 316
+  assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : i < 250 ? 0 : i < 300 ? 148 : 316))).map((j) => [j.kind, j.what]), [["gone", "1193 of 1193 went in one frame, 148 were there 2400 ms later"]]);
+  assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : 0))), []);
+  assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : 900))), []);
+  assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : i < 200 ? 0 : 500), (i) => (i < 100 ? "chunk" : ""))), []);
+});
+
 test("a glow that waits for a zoom to end is late; one that goes with it, or a view that stands, is not", () => {
   const zoom = (glow, eye = (i) => 1000 - 10 * Math.min(i, 60)) => rows(90, () => 0).map((r, i) => ({ ...r, eye: [0, 0, eye(i)], glow: glow(i) }));
   const goes = (i) => 0.2 + 0.01 * Math.min(i, 60);

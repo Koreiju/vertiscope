@@ -1084,7 +1084,6 @@ _PLANTABLE = {
     "dup-page-empty": ("domvec.obsidian.sidecar", "PLANT_DUP_PAGE_EMPTY"),  # 2026-11-30 re-visited page drawn empty
     "page-anywhere": ("domvec.obsidian.projector", "PLANT_PAGE_ANYWHERE"),  # 2026-12-05 page placed far off its chunks
     "page-map-no-edges": ("domvec.obsidian.sidecar", "PLANT_PAGE_MAP_NO_EDGES"),
-    "branch-at-page": ("domvec.obsidian.sidecar", "PLANT_BRANCH_AT_PAGE"),  # 2026-12-05 trie edges hidden as long links  # 2026-12-05 stored page drawn with no trie edge
     "no-reconcile": ("domvec.obsidian.projector", "PLANT_NO_RECONCILE"),     # G-270
     "incremental-refit": ("domvec.obsidian.projector", "PLANT_INCREMENTAL_REFIT"),  # 173 b
     "no-gpu-gate": ("domvec.gpu_gate", "PLANT_NO_GATE"),                  # G-385
@@ -2200,8 +2199,6 @@ _PLANT_SERVE_BLOBS = [False]
 PLANT_DUP_PAGE_EMPTY = [False]
 #: Planted: /page_map serves its nodes with no trie edge, as before (2026-12-05).
 PLANT_PAGE_MAP_NO_EDGES = [False]
-#: Planted: branch nodes at the page's point, their trie edges hidden as long links (2026-12-05).
-PLANT_BRANCH_AT_PAGE = [False]
 #: Planted (2026-10-12): a capture skips a chunk whose MARKDOWN is unchanged,
 #: whatever its addresses did.
 _PLANT_SKIP_BY_MD = [False]
@@ -7096,7 +7093,7 @@ class _Handler(BaseHTTPRequestHandler):
             from .projector import projector as _get_projector
             proj = _get_projector()
             if proj is not None and getattr(proj, "projection", None) is not None and chunks:
-                from .layout import _first_image, _title
+                from .layout import _first_image, _title, page_hub
                 meta = self.workspace.store._rows(
                     "MATCH (c:Chunk) WHERE c.url = $u RETURN c.cid, c.md, c.chars, "
                     "c.dup_of, c.dup_n, c.group_of, c.group_n", {"u": url})
@@ -7154,69 +7151,14 @@ class _Handler(BaseHTTPRequestHandler):
                         node["image"] = pic
                     nodes.append(node)
                 if page_at is not None:
-                    page_node = {"cid": "page:" + url, "url": url, "title": url,
-                                 "level": "page", "rank": 0.0, "chars": 0, "tokens": 0,
-                                 "copies": 1, "members": len(meta),
-                                 "val": float(max(1.0, max(len(meta), 1) ** 0.5)),
-                                 "pos": [float(v) for v in page_at[:3]],
-                                 "source": "projector"}
-                    if page_hsv:
-                        page_node["hsv"] = page_hsv
-            # **The trie's edges with its nodes** (2026-12-05: "zero links, 800
-            # nodes ... our node chunks aren't true to their patricia tries").
-            # This route draws a stored page's chunks the moment it lands
-            # (S-1, G-98), and served them with no edge: 819 nodes, 0 links,
-            # the same loose dots `place_into` stopped drawing under G-6. The
-            # same edges it serves: containment among what is drawn, and the
-            # page node over the roots only (a tree, not a star). Planted
-            # PLANT_PAGE_MAP_NO_EDGES: nodes only, as before.
+                    page_node = page_hub(url, page_at, len(meta), page_hsv)
+            # Its links with its nodes: the tree the chunk view gives it too (`layout.page_links`). Planted
+            # PLANT_PAGE_MAP_NO_EDGES: nodes only, as before 2026-12-05.
             edges: List[Dict[str, str]] = []
             if nodes and not PLANT_PAGE_MAP_NO_EDGES[0]:
-                # The page's own patricia tree over what is DRAWN: each own
-                # chunk at its root xpath on this page, under the id it is
-                # drawn as (a duplicate's lead copy). Chunk-to-chunk
-                # containment alone is empty on a list page (rows are
-                # siblings): /latest served 309 nodes and 0 edges.
-                from .layout import branch_trie
-                drawn = {n["cid"] for n in nodes}
-                items = []
+                from .layout import page_links
                 try:
-                    for c, xp in self.workspace.store._rows(
-                            "MATCH (c:Chunk) WHERE c.url = $u RETURN c.cid, c.xpath ORDER BY c.part, c.cid",
-                            {"u": url}):
-                        d = lead.get(c, c)
-                        if c and xp and d in drawn:
-                            items.append((d, xp))
-                    paths, edges = branch_trie(url, items, page_at if page_node is not None else None)
-                    # A branch stands WHERE ITS CHUNKS ARE: the centroid of
-                    # every drawn chunk below it. Placed at the page's own
-                    # point, every trie edge ran across the map to a chunk's
-                    # semantic place and was hidden as a long link -- 111 of
-                    # 119 links gone, the rest strobing at the cap (2026-12-05,
-                    # verbatim 249 items 3-4). Planted PLANT_BRANCH_AT_PAGE.
-                    if not PLANT_BRANCH_AT_PAGE[0]:
-                        at_of = {n["cid"]: n["pos"] for n in nodes if n.get("pos")}
-                        kids: Dict[str, List[str]] = {}
-                        for e in edges:
-                            kids.setdefault(e["source"], []).append(e["target"])
-                        memo: Dict[str, Optional[List[float]]] = {}
-
-                        def _centre(nid: str):
-                            if nid in memo:
-                                return memo[nid]
-                            memo[nid] = None
-                            pts = []
-                            for k in kids.get(nid, ()):
-                                q = at_of.get(k) if not k.startswith("path:") else _centre(k)
-                                if q:
-                                    pts.append(q)
-                            c = [sum(v[i] for v in pts) / len(pts) for i in range(3)] if pts else None
-                            memo[nid] = c
-                            return c
-                        for pn in paths:
-                            c = _centre(pn["cid"])
-                            if c:
-                                pn["pos"] = c
+                    paths, edges = page_links(self.workspace, url, {n["cid"]: n["pos"] for n in nodes}, lead)
                     nodes.extend(paths)
                 except Exception as exc:            # noqa: BLE001
                     _profile("page_map_edges_error", {"url": url[-60:], "error": repr(exc)[:200]})

@@ -2416,6 +2416,10 @@ class GraphStore:
             return [(a, b) for a, b in self._rows(
                 "MATCH (a:Chunk {url: $url})-[:Contains]->(b:Chunk {url: $url}) "
                 "RETURN a.cid, b.cid", {"url": url}) if a and b]
+        return _nearest_enclosing(self.trie_nodes(url, among))
+
+    def trie_nodes(self, url: str, among=None) -> Dict[str, Tuple[str, ...]]:
+        """Each of a page's chunks with its node in the patricia trie, in part order (`contains_within`, `layout.page_links`)."""
         # In PART order, so the first part of an element cut in several stands
         # for its root -- as on the write path, which sees them in document
         # order. By cid (random) children hung from an arbitrary part: Dril's
@@ -2439,7 +2443,7 @@ class GraphStore:
         if keep is not None:
             rows = [(c, x) for c, x in rows if c in keep]
         if PLANT_ROOT_CONTAINMENT[0]:
-            return _nearest_enclosing(rows)
+            return {c: tuple(p for p in x.strip("/").split("/") if p) for c, x in rows}
         # By TRIE NODE -- the common prefix of a chunk's own addresses, the node
         # P-B7 outlines -- not by render root: a long element cut in parts has
         # one root and many nodes (RFC 9110's 269 parts of `/html/body`), and by
@@ -2460,9 +2464,7 @@ class GraphStore:
             self.tnode_stats["computed"] += 1
         else:
             self.tnode_stats["reused"] += 1
-        nodes = dict(got)
-        if keep is not None:
-            nodes = {c: n for c, n in nodes.items() if c in keep}
+        out: Dict[str, Tuple[str, ...]] = {}
         # A chunk with no anchored address keeps its root as its node -- and so
         # does one whose addresses reach ABOVE its root: a line can carry an
         # address folded in from elsewhere, and the common prefix then climbed
@@ -2471,10 +2473,9 @@ class GraphStore:
         # subtree, so its node is never shallower than that root.
         for c, x in rows:
             root = tuple(p for p in x.strip("/").split("/") if p)
-            got = nodes.get(c)
-            if got is None or len(got) < len(root):
-                nodes[c] = root
-        return _nearest_enclosing(nodes, [c for c, _ in rows])
+            at = got.get(c)
+            out[c] = root if at is None or len(at) < len(root) else at
+        return out
 
     def page_vectors(self):
         """`_page_vectors_all` without the repository's own code (G-375)."""

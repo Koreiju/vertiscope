@@ -53,8 +53,8 @@ class _Store:
     def chunk_count(self, url):
         return 1
 
-    def contains_within(self, page, among=None):
-        return []
+    def trie_nodes(self, page, among=None):
+        return {}
 
 
 def _own_share(proj, nodes):

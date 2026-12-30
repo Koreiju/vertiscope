@@ -62,8 +62,8 @@ class _Store:
     def chunks_for_placement(self, cids):
         return [(c, self.chunks.get(c), self.vectors.get(c)) for c in cids]
 
-    def contains_within(self, url, among=None):
-        return []
+    def trie_nodes(self, url, among=None):
+        return {}
 
 
 @pytest.fixture(scope="module")
