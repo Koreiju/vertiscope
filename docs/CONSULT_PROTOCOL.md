@@ -471,3 +471,22 @@ abstract page, not from a paper read whole: **leads, not evidence**. Nothing her
 **Library calls.** No benchmark says which web, model or vector-store calls a 2 to 4B model knows by heart. The wrong names come from
 older versions and neighbours: `findAll`, `text=`, `class=`, `find_element_by_*`, `type()` for `fill()`, `append_text`, `collection.search`,
 `ChatCompletion.create`. `domvec/cell_snaps.py` has the web ones among them already.
+
+### C20 to C24. The snap space: calls of our own made from other calls, 2026-12-30 (Addendum 337)
+
+Five DeepSeek agents, one question each, with the user's words whole: the moments of writing, calls made of calls, snapping as in CAD, names and
+values, Python's own library. **Read at its source by me:** the four marked *read*; the rest are leads. Nothing is built before the user has chosen.
+
+| Finding | Figure | Source |
+|---|---|---|
+| A toolset that only grows gets worse | success 42.7% with 200 skills, 35.9% with 2,000; looked after, 79.5 to 83.8% | SkillOps, 2605.13716, *read* |
+| Kept small by dropping what nobody uses | 79 to 98% smaller, and more often right | TroVE, 2401.12869, *read* |
+| More harness does not help a 4B model by itself | 44.7 to 45.3% whatever was added; calling tools by schema 6.7% | Growing Harness, 2609.26760, *read* |
+| What a model needs for a call it has never seen | a usage example most; with the signature nearly all there is to gain; picked from a pool it does worse than given the one right call | NovelAPIBench, 2606.03657, *read* (abstract, version 2) |
+| What people use of Python | os, sys, re lead in 129 projects; the 50 most used functions cover 20% of 240,000 Kaggle programs, 90,665 occur | Ito 2022; Ikegami 2021 |
+| Counts per function of the standard library in notebooks | nobody has them | gap |
+| Whether a borrowed name (as in pandas) or dots instead of nesting helps a small model | nobody has measured it | gap |
+
+**Agreed by all five:** the least record of a call is its name, a comment of a few words, its blanks with their types, what it gives back, one example, how
+often it was used, a version. In when it has run once and says what it does; out when its example fails or a name under it changed; always undoable.
+**Not in our tools, and in CAD:** the reach of a snap is seen, one key lets it pass once, and a snap may stay as a tie that follows later changes.

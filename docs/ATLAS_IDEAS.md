@@ -112,3 +112,35 @@ and every sentence stays a sample.
 ## Idea: steer or dream from a place in the atlas
 
 **Parked**. A20, PLUGIN_GOAL 298 f, PLUGIN_GOAL 298 i. Measuring what a push does is allowed; nothing in the app steers.
+
+## Idea: a resting pointer activates the atlas, which makes more of itself there
+
+**Open**, 2026-12-29. PLUGIN_GOAL 332. Kept for later at the user's word; nothing is measured or built. The user's own prompts:
+
+> what would be the fusion of activation atlases and neural radiance fields? As in, the 'projection' comes of a user hovering their mouse over an activation atlas, which produces more activations and feature samples?
+>
+> how about efficient gaussian splatting?
+>
+> so, how would hovering over one part of the activation atlas generate procedurally more feature activations and textures from a given sample?
+>
+> If I had a ground truth sample to start with and I hovered over it and a few others for a certain period of time, and 'activated' the atlas within those specific feature regions localized by each true sample into the atlas mapping itself, how would that update closed loop in 3D procedurally for a quantized multimodal model such as LFM Omni 2B?
+
+- **The chat model's answer, in the summary the user sent along** (gpt-oss 120B through duck.ai; its words, not the user's, so no authority. The
+  whole conversation is the user's file `duck.ai_2026-12-29_21-09-39.txt`):
+
+> We’ve been exploring how to make an **interactive fusion of activation atlases and neural‑field‑style rendering** for multimodal models such as LFM‑Omni 2B:
+>
+> 1. **Activation atlases** map clustered neuron/channel activations onto a 2‑D canvas, letting a user point to a region that corresponds to a specific latent code.
+> 2. **Neural radiance/continuous fields** (NeRF‑like) can be trained to map those latent coordinates, plus a spatial query, to additional activations and texture descriptors.
+> 3. Hovering over the atlas triggers a fast, GPU‑friendly query of this field, producing **procedural activation deltas (Δa)** and **texture deltas (Δt)** that are added to the cached activations of a baseline sample.
+> 4. The updated activations are fed through the **quantized decoder** of LFM‑Omni 2B, yielding an immediate 3‑D‑aware multimodal output (e.g., edited image, texture, audio).
+> 5. Because only a small neural field runs repeatedly and the main backbone stays **frozen and quantized**, the loop stays low‑latency, requires no back‑propagation, and can be repeated for multiple ground‑truth samples.
+> 6. Optionally, after a dwell period the modified latent code can be re‑projected onto the atlas, allowing the atlas itself to evolve without changing the model’s parameters.
+>
+> The overall result is a **closed‑loop, real‑time procedural editing system** that lets users explore and augment a model’s internal feature space by simply hovering over regions of an activation atlas.
+
+- **Close to it already:** contact (`docs/ACTIVATION_VOLUME.md`, 6), generating only between real samples, splatting (PLUGIN_GOAL 265, 266), and
+  resting on a sample to read it finer (PLUGIN_GOAL 305, built).
+- **To settle first (mine):** steps 1 to 3 of the summary take a place in the map for a state of the model. Measured here, the map keeps only 0.29 to
+  0.35 of the true neighbours ("the 3D map decides where, never what"), so the field would have to start from the samples' own coordinates. And
+  steering is parked (A20): whether this lifts it is the user's to say.

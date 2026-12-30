@@ -9633,3 +9633,92 @@ goes over 8 px in one frame and stops, and a state that leaves and is back withi
 `src/track.ts`; live check NO-JITTER). *Found with it:* both windows drew 240 times a second on the laptop's own graphics chip, frames 4 to 37 ms
 apart; the preview panel was centred on its node, so a picture arriving threw it 45 to 100 px; crossing the list of results opened a panel for each
 one passed and closed the answer's; a search showed a provisional answer for 85 ms; every change of node blinked for 25 ms.
+
+After the film:
+
+> thanks. please pull/push to master
+
+(GitHub has no `master`; its main branch is `vertiscope`, where the README is edited. Pulled, nothing newer, and pushed there.)
+
+## 331 (2026-12-29) - films are how deliveries are reviewed
+
+> please provide a full set of steps and processes you followed when building on and refining our plugin and the ideas while generating the gif. it turned out really good, and I think from now on, it in fact should be the real way that *I review* the deliveries of features, and for you as well to perfect your own harness' perception and your own context + understanding of the build-space/workspace as a machine with such a workspace yourself. we can do this, essentially, as a way of verifying overall qualitative and real deliveries on tests and results from builds and testing theories alike. a lot of my own ideas and verbatim are on the more theoretical side, which are worth their weight in gold even if taken with a grain of salt. So, for each of our test cases on the 144 or so notebooks, which I think we should also generalize to the general case of feature integrations to obtain various goals, depending on loftiness, per my own verbatim as well, we can get 'validation sets' as entire gifs of your own harnessing work, the results of the build itself and your own perceptual refinements and capabilities for this complex plugin, and so that way it's easy to see all the work that's been done thus far with a more or less expanded and hi-res description, like you had but with more intermediate steps and details like 'movie slides'. each one can be a for a differen verbatim goal, might be different or similar to plugin goal... one would be architecture (a whole mess of documents I'm sure) and the others would be organized scenarios of my own verbatim goal descriptions of features interacting with each other for a cool, intriguing, and beautiful set of experiences like you had done for space.
+
+> In fact, this arises the true pinnacle of harness engineering and qualitative tests; a drive-in theatre style suite of real-cases from our tests, your harnesses with the plugin MCP's perception capabilities and actioning ease/interactivity, including clear tracks of things like jitters, jumps, lags, and other spontaneous and misplaced panels/previews, improper renders, i noticed that zoom and glow are staggered, so that glowing updates only at the end of zooming basically, that kind of delta-friendly and stateful profiling stuff.
+
+Sent while the glow was being mended:
+
+> perhaps adapt the gif drive in style 'real-case' set of samples from your harness and work to the plugin itself; to generate and organize the various actions, tests, and overall giffing that is done to produce each real-case, we'll call them, which is like the test-set output of your work, including how the harness and your awareness, organization within the docs, and aptitude for ingenuity and seeing the one simple structure that unlocks the full requirement.
+
+## 332 (2026-12-29) - the atlas as a field that a resting pointer activates (for later)
+
+> Please note in our activation atlas docs for later to be ingested as verbatim
+
+The user's own prompts, from a conversation with a chat model (duck.ai, gpt-oss 120B, 2026-12-29 21:06 to 21:09):
+
+> what would be the fusion of activation atlases and neural radiance fields? As in, the 'projection' comes of a user hovering their mouse over an activation atlas, which produces more activations and feature samples?
+>
+> how about efficient gaussian splatting?
+>
+> so, how would hovering over one part of the activation atlas generate procedurally more feature activations and textures from a given sample?
+>
+> If I had a ground truth sample to start with and I hovered over it and a few others for a certain period of time, and 'activated' the atlas within those specific feature regions localized by each true sample into the atlas mapping itself, how would that update closed loop in 3D procedurally for a quantized multimodal model such as LFM Omni 2B?
+
+The chat model's summary, which the user sent along, stands in `docs/ATLAS_IDEAS.md` ("a resting pointer activates the atlas").
+
+## 333 (2026-12-29) - the drive-in, and the chronicles
+
+Asked whether to build the film cell and begin with the journals:
+
+> yes, build the film cell and start with the journals case... that can be for the test harness, a unique drive-in exactly like you gave! But as its own development thing. Then, I was thinking that we could also, instead of just noticing what happened in the tests and how you fixed them, which I am honestly extremely pleasantly surprised by, we can also do "chronicles" that are more like a huge composition of all the features coming together for showing how our reservoir computer can evolve with self-programming and evolving agents-as-tools-as-code, sort of thing, where we see the reservoir computer and the ego's readout updating and evolving in real-time as its structure evolves, as well as the readout from the web in the 3D world space. a lot more similar to describing what can be done and what some of the real 'chronicles' are all about in much, much longer drive-in style videos with much more meticulity on walking through each step and really making it like a 'chronicle' or an actual journey of the ego's reservoir computer notebooks and the various cool effects that come of the integrated notebook-harness (as well as your own testing journal harness, really awesome add and we should upload these to the github as a rolling list of updates, closer to the top before the technical breakdown.
+
+Sent while the film cell was being built:
+
+> also, a 'mega chronicle' as a gif and drive-in theatre of the journeys of the mortegon's ego and world, much like the hero's journey but of really cool and engaging things like you did with space, would also be cool. we can make highlight reels of the mega-chronicle and use those as updates to the main gif.
+
+## 334 (2026-12-29) - the links between the world and the ego flicker
+
+Sent while the journals film was being taken:
+
+> link flickering between the 3D world and ego nodes needs to be measured and tracked by your plugin harness, and fixed.
+
+## 335 (2026-12-30) - on autoregressive intelligent knowledge-harnesses
+
+Sent as a picture of a note, with the words "from google keep". The note, whole ("Edited 1:31 AM"):
+
+> **On autoregressive intelligent knowledge-harnesses**
+>
+> Named variables in code, snapping and ghost suggestions and ide helpers and retrieval w inline calls. Standard templates for suggestions are single lines with comments, which form semantic retrieval on compact tooling path chunk.
+>
+> ```python
+> _ghost suggestion_ = mod.obj.func( # description on path
+> _var_ = value # comment
+> )
+> ```
+>
+> This basic structure is secretly a complex code and embedding query keying structure on vector-graphs. Generating and snapping on existing paths is a query key/schema under the code fence with retrieval embeddings, a call template structure for generalized parsing, and a decision-snap. Value retrieval could work like markdown-harness hyperlinks that dual function as variable references and names in code, so that notes and named calls sit beside the markdown preamble. Unlike in markdown, retrieval is not as discrete as the standard gestures with queries on link fields [](query), because the design and structure of the interface is what defines the autoregression of the code harness, being the amalgamation of quantized models, snapping, and code structures and retrieval in compact semantic streaming space, and often relate and require feedback-based navigation over the surface normals of the tool spaces.
+
+Asked whether to measure first, on the 144 wishes, how often a comment's meaning finds the right call, before building anything:
+
+> Yes, go ahead
+
+## 336 (2026-12-30) - the card that flickers
+
+> flickering card billboard in the 3D graph view of the drive-in window
+
+Then, with the first mend not yet in their own window:
+
+> flickering still happening in the main obsidian plugin at a higher frequency with more billboards open
+
+Two causes, both seen in the running window. (1) The browser asked its page once a second what is under the pointer and believed the
+page's old answer, though the pointer was elsewhere; 80 ms later another rule took it back: the page's picture card grew to several
+times its size and shrank again, once a second for each open browser. (2) The pointer lights the 64 pieces nearest to it and shows
+their pictures; the idle drift turned the world under a resting pointer, so other pieces came near many times a second, and each was
+a step from 10 px to 28, from orb to picture, from lit to dark: 186 steps in 8 s, more where more pictures are. Now what is lit stays
+lit while only the drift moves, and every light goes over in about 0.2 s. It belongs to 334: measured, tracked and mended there.
+
+## 337 (2026-12-30) - calls made of other calls
+
+On the reading of the note (335), after the measurement and its one example:
+
+> on your interpretations of the keep note, i like the sound of your ideas but feel like there' more than just the pair of examples. please consult some deepseek agents on it, to get a very detailed picture of this 'autoregression generative snap space code tooling harness' being described, since for general cases where we want to define our own calls using other calls, we could quickly compose and manage registering and updating our custom calls like our standard toolset to self-define from the code-gym's suite and from standard python libraries.
