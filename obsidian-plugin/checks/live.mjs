@@ -5123,7 +5123,7 @@ export function makeChecks(env) {
     },
     {
       id: "G-174",
-      asks: "in chunk view, a pointer sweeping the 3D panel has its glow written within a frame or two (in-app pointer-to-glow p50 under 40 ms), the changed nodes patched and moved between meshes in place with every slot consistent afterwards; planted (plantSlowGlow, plantFullPick: the 80 ms throttle, a full re-sync per change, the full raycast) at least 1.5x the frame per move",
+      asks: "in chunk view, a pointer sweeping the 3D panel has its glow written within a frame or two (in-app pointer-to-glow p50 under 40 ms), the changed nodes patched and moved between meshes in place with every slot consistent afterwards; planted (plantSlowGlow, plantFullPick: the 80 ms throttle, a full re-sync per change, the full raycast) at least 1.5x as late (the glow, not the time of a frame: the app draws 60 a second whatever a move costs)",
       async run() {
         // 2026-10-11, PLUGIN_GOAL 104: "node hover and image/glow features
         // seem to work but have a noticeably slow latency".
@@ -5203,7 +5203,7 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const c = clean, i = c.integrity || {};
         return { pass: !c.error && c.n >= 20 && c.p50 < 40 && c.patches > 0 && c.picks && c.picks.tried >= 5 && c.picks.picked === c.picks.tried && i.slot_mismatch === 0 && i.outside === 0 && i.wrong_mesh === 0
-                       && !planted.error && planted.frame_per_move_ms >= 1.5 * c.frame_per_move_ms,
+                       && !planted.error && planted.p50 >= 1.5 * c.p50,
                  evidence: { clean, planted } };
       },
     },
@@ -24741,7 +24741,7 @@ export function makeChecks(env) {
               await new Promise((r) => requestAnimationFrame(r));
             }
             const t = T.stop(), of = (k) => t.jitters.filter((j) => j.kind === k).map((j) => j.key + ": " + j.what);
-            return { planted: ${planted}, rays, orbs, links: v.batch.linkStats.drawn, faded: v.batch.linkFadeStats.faded, syncs, frames: t.frames.length, blink: of("blink"), loose: of("loose") };
+            return { planted: ${planted}, rays, orbs, links: v.batch.linkStats.drawn, syncs, frames: t.frames.length, blink: of("blink"), loose: of("loose") };
           } finally {
             bc.artifact = art; window.__domvecPlantSyncFlash = window.__domvecPlantRaysBehind = false;
             if (links !== own) g.graphData({ nodes: data.nodes, links: own });
@@ -24749,7 +24749,7 @@ export function makeChecks(env) {
           }
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
-        return { pass: !!clean && !clean.error && clean.rays >= 8 && clean.orbs >= 2 && clean.faded > 10 && clean.frames > 60 && !clean.blink.length && !clean.loose.length && !!planted && planted.blink.length > 0 && planted.loose.length > 0, evidence: { clean, planted } };
+        return { pass: !!clean && !clean.error && clean.rays >= 8 && clean.orbs >= 2 && clean.links > 10 && clean.frames > 60 && !clean.blink.length && !clean.loose.length && !!planted && planted.blink.length > 0 && planted.loose.length > 0, evidence: { clean, planted } };
       },
     },
     {
@@ -24771,6 +24771,58 @@ export function makeChecks(env) {
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm), whole = (x) => x && x.pieces > 50 && x.one >= 0.98 * x.pieces && x.tops < 0.1 * x.pieces;
         return { pass: !!clean && whole(clean.before) && whole(clean.drawn) && whole(clean.after) && !clean.gone.length && !!planted && planted.drawn.links === 0 && planted.gone.length === 1, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "LINKS-SEEN",
+      replaces: ["B-240g", "B-246"],
+      lagExempt: "synchronous benchmark loops",
+      asks: "every link of the world is drawn, from any distance (249: 'full trie. as in all links are things we see', after 2026-11-30's 'they seem like links on empty web nodes'; until 334 a link faded out where its node drew under 3 px, so with the whole world in view all 8,900 were at nothing, and a small change of size or zoom put them all on or off): the chunk view at its full distance, each untyped link at its own strength; the camera taken in to a quarter of the way and back in 2 s, the tracker finding no change of the links; one pass over them all under 1 us a link (2 ms at least; 2026-12-01: 'massive lag'). Planted (`__domvecPlantLinksFaded`): all at nothing",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = window.__domvec.track; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const b = v.batch, cam = v.graph.camera(), home = cam.position.clone(), look = v.graph.controls().target.clone();
+          window.__domvecPlantLinksFaded = ${planted}; b.drawLinkStrength(); await sleep(300);
+          try {
+            const own = b.drawnLinks.map((l, j) => [l, j]).filter(([l]) => !l.color && typeof l.memory !== "boolean"), A = b.lineCol.array;
+            const weak = own.filter(([l, j]) => Math.min(A[j * 8 + 3], A[j * 8 + 7]) < 0.99 * l.__want || !(l.__want > 0)).length;
+            T.start(); const t0 = performance.now();
+            for (let k = 0; k < 1;) { k = Math.min(1, (performance.now() - t0) / 2000); cam.position.copy(look).addScaledVector(home.clone().sub(look), 1 - 0.75 * Math.sin(Math.PI * k)); await new Promise((r) => requestAnimationFrame(r)); }
+            const t = T.stop(), ms = [];
+            for (let i = 0; i < 30; i++) { const a = performance.now(); for (let r = 0; r < 4; r++) b.drawLinkStrength(); ms.push((performance.now() - a) / 4); await new Promise((r) => requestAnimationFrame(r)); }
+            ms.sort((x, y) => x - y);
+            return { planted: ${planted}, links: own.length, weak, frames: t.frames.length, jumps: t.jitters.filter((j) => j.key === "links of world").map((j) => j.kind + " " + j.what), pass_ms: Math.round(ms[28] * 100) / 100 };
+          } finally { window.__domvecPlantLinksFaded = false; cam.position.copy(home); b.drawLinkStrength(); }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.links >= 1000 && clean.weak === 0 && clean.frames > 60 && !clean.jumps.length && clean.pass_ms < Math.max(2, clean.links / 1000) && !!planted && planted.weak === planted.links, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "LINKS-GO-OVER",
+      asks: "the world's links and orbs go over to a new strength and size, and shine for the pointer only while it is there (334; the ninth film: a page that came in changed the size of every orb and the reach of the pointer's glow between two frames, and the links went dark and bright with them): the orbs' size worked out twice as large and back, the tracker finding no jump; the pointer brought to the middle, nodes near it glow; taken away, none. Planted (`__domvecPlantSizeCut`, `__domvecPlantGlowStays`): both sizes at once, and the glow left behind",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = window.__domvec.track; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const host = v.canvasEl || v.contentEl, r = host.getBoundingClientRect(), to = (type) => host.dispatchEvent(new PointerEvent(type, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: type !== "pointerleave" }));
+          window.__domvecPlantSizeCut = window.__domvecPlantGlowStays = ${planted};
+          try {
+            const at = v.graph.graphData().nodes.find((n) => n.level === "chunk" && n.__threeObj !== null && Number.isFinite(n.x)), s = v.graph.graph2ScreenCoords(at.x, at.y, at.z);
+            to("pointermove"); v.pointerNdc = [s.x / r.width * 2 - 1, 1 - s.y / r.height * 2]; v.detailDirty = true; await sleep(400); const near = v.glowNear.size;
+            to("pointerleave"); await sleep(400); const left = v.glowNear.size;
+            await sleep(300); T.start(); await sleep(300);
+            v.unitValAt.v *= 8; v.batchDirty = true; await sleep(1500); const big = v.batch.grown; v.unitValAt.v /= 8; v.batchDirty = true; await sleep(1500);
+            const t = T.stop(); return { planted: ${planted}, near, left, settled: big, frames: t.frames.length, jumps: t.jitters.filter((j) => j.key === "size of the orbs" || j.key === "links of world").map((j) => j.key + ": " + j.what) };
+          } finally { window.__domvecPlantSizeCut = window.__domvecPlantGlowStays = false; to("pointerleave"); }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.near > 0 && clean.left === 0 && clean.settled === 1 && !clean.jumps.length && !!planted && planted.left > 0 && planted.jumps.length > 0, evidence: { clean, planted } };
       },
     },
     {
@@ -24837,7 +24889,7 @@ export function makeChecks(env) {
           if (v.level !== "chunk" && unit) unit.click();
           for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const up = () => (v.hoverPopover?.hoverEl?.isConnected ? v.previewCid : ""), panels = v.panelsOn, asked = f.input.value;
-          const plants = ["PreviewJumps", "StripNoRest", "AnswerCloses", "LateGlow"];
+          const plants = ["PreviewJumps", "StripNoRest", "AnswerCloses", "LateGlow", "SizeCut"];
           for (const k of plants) window["__domvecPlant" + k] = ${planted};
           v.setPanelsOn("flyto"); v.dropPreview();
           try {
@@ -25432,6 +25484,8 @@ export function makeChecks(env) {
       asks: "a link's alpha follows its ends' hover glow (batch row 69): a hovered end draws its half of the link brighter than the sync's alpha, and back when the hover leaves; planted __domvecPlantLinkAlphaFixed it stays at the sync's alpha",
       async run() {
         const r = await env.evaluate(`(async () => { ${GV}
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();   // the harness starts on pages, which have no links
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const L = v.batch.drawnLinks.find((l) => !l.color && typeof l.__a === "number" && l.__a < 0.9 && !l.__long && !l.source.hovered && !l.target.hovered);
           if (!L) return { error: "no untyped drawn link" };
           const read = () => { const i = v.batch.drawnLinks.indexOf(L), A = v.batch.lineCol.array; return { s: Math.round(A[i * 8 + 3] * 100) / 100, t: Math.round(A[i * 8 + 7] * 100) / 100 }; };
@@ -25442,9 +25496,9 @@ export function makeChecks(env) {
             window.__domvecPlantLinkAlphaFixed = false;
             return { base: Math.round(L.__a * 100) / 100, before: r0, hovered: r1, after: r2 };
           };
-          try { return { clean: await arm(false), planted: await arm(true), lit_stat: v.batch.linkGlowStats }; }
+          try { return { clean: await arm(false), planted: await arm(true) }; }
           finally { window.__domvecPlantLinkAlphaFixed = false; L.source.hovered = false; }
-        })()`, { timeout: 30000 });
+        })()`, { timeout: 90000 });
         const c = r && r.clean, p = r && r.planted;
         const ok = !!c && c.hovered.s > c.base + 0.2 && c.hovered.t <= c.base + 0.01 && c.after.s <= c.base + 0.01
           && !!p && p.hovered.s <= p.base + 0.01;
@@ -26767,31 +26821,6 @@ export function makeChecks(env) {
       },
     },
     {
-      id: "B-246",
-      // A micro-benchmark: it blocks the main thread on purpose (60 timed loops),
-      // so its own frame gaps are its load, not the app's lag.
-      lagExempt: "synchronous benchmark loops",
-      asks: "the link LOD pass is cheap at rest (2026-12-01: 'massive lag'; profiled: pxPerUnitAt read the camera through the graph's accessors and clientHeight per link END, 950 ms self in 4 s idle): one refreshLinkLod over every drawn link takes under 2 ms at p95 of 30 runs, and under a third of the planted time; planted __domvecPlantPxPerCallLayout the per-call reads",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view;
-          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();   // the harness starts on pages
-          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await new Promise((r) => setTimeout(r, 250)); }
-          window.__domvecPlantPxPerCallLayout = ${planted};
-          try {
-            const links = (v.batch.drawnLinks || []).length;
-            const t = [];
-            for (let i = 0; i < 30; i++) { const a = performance.now(); for (let r = 0; r < 4; r++) v.batch.refreshLinkLod(); t.push((performance.now() - a) / 4); await new Promise((r) => requestAnimationFrame(r)); }
-            t.sort((a, b) => a - b);
-            return { planted: ${planted}, links, p50: Math.round(t[15] * 100) / 100, p95: Math.round(t[28] * 100) / 100 };
-          } finally { window.__domvecPlantPxPerCallLayout = false; }
-        })()`, { timeout: 20000 });
-        const [clean, planted] = await arms(arm);
-        const ok = clean.links >= 1000 && clean.p95 < Math.max(2, clean.links / 1000) && clean.p95 < planted.p95 / 3;
-        return { pass: ok, evidence: { clean, planted, bar: ">= 1,000 links; clean p95 < 1 us a link (2 ms at least) and < planted / 3" } };
-      },
-    },
-    {
       id: "B-238c",
       asks: "the craft's colours are its own 3D space (238: 'rotate in their own 3D and color coordinates'): each orb's colour is the next axes of the ego's own fit (325; its place read as RGB before), so most orbs are coloured from it and the colours spread; planted __domvecPlantCraftWorldColour they are the world's",
       async run() {
@@ -27023,31 +27052,6 @@ export function makeChecks(env) {
         })()`, { timeout: 20000 });
         const [clean, planted] = await arms(arm);
         return { pass: clean.links > 0 && clean.ends_undrawn === 0 && planted.ends_undrawn > 0, evidence: { clean, planted } };
-      },
-    },
-    {
-      id: "B-240g",
-      asks: "a link does not run to a node too small to see (2026-11-30: 'not sure why the links are broken ... they seem like links on empty web nodes' -- chunk orbs 1.7 units wide at 1,230 units drew ~1 px): a link with an end drawn under ~2.6 px is faded under alpha 0.03, ends over 5 px keep their alpha, and flying closer brings the link back; planted __domvecPlantLinksToSpecks every link keeps the sync's alpha",
-      async run() {
-        const arm = (planted) => evaluate(`(async () => {
-          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
-          window.__domvecPlantLinksToSpecks = ${planted};
-          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0].view, b = v.batch;
-          app.workspace.revealLeaf(v.leaf);
-          try {
-            v.lodCamKey = ""; await sleep(800);
-            const pxAt = b.pxPerUnitAt; const lc = b.lineCol.array;
-            let tiny = 0, tinyAlpha = 0, big = 0, bigAlpha = 0;
-            b.drawnLinks.forEach((l, j) => {
-              const vs = b.endVis(l.source, pxAt), vt = b.endVis(l.target, pxAt), a = Math.max(lc[j * 8 + 3], lc[j * 8 + 7]);
-              if (Math.min(vs, vt) < 0.2) { tiny++; tinyAlpha = Math.max(tinyAlpha, a); }
-              else if (vs === 1 && vt === 1) { big++; bigAlpha = Math.max(bigAlpha, a); }
-            });
-            return { planted: ${planted}, links: b.drawnLinks.length, tiny, tiny_max_alpha: Math.round(tinyAlpha * 1000) / 1000, big, big_max_alpha: Math.round(bigAlpha * 1000) / 1000, faded: b.linkFadeStats.faded };
-          } finally { window.__domvecPlantLinksToSpecks = false; v.lodCamKey = ""; }
-        })()`, { timeout: 20000 });
-        const [clean, planted] = await arms(arm);
-        return { pass: clean.tiny > 0 && clean.tiny_max_alpha < 0.03 && (clean.big === 0 || clean.big_max_alpha > 0.05) && planted.tiny_max_alpha > 0.1, evidence: { clean, planted } };
       },
     },
     {

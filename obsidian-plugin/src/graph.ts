@@ -1213,11 +1213,12 @@ export class GraphView extends ItemView {
       this.setMode("projector", layout.source === "projector"
         ? `projector epoch ${layout.epoch ?? "?"}` : `layout from ${layout.source ?? "?"}`);
       if (this.forceSpecs.size) {
-        // The fit covers what was scanned before it; only the page in the
-        // browser keeps a pending diff, checked against the map as it comes.
-        const keep = this.browsingUrl ? this.browsingUrl() : "";
-        for (const [id, spec] of this.forceSpecs) {
-          if (spec.url !== keep) this.forceSpecs.delete(id);
+        // A piece that waits for its place keeps its node until the placed one is drawn (`collapseCovered`), whichever page
+        // it is of: a fit is made of what had a vector by then. A page a notebook reads is in no browser, and its whole
+        // tree went for 2.4 s: 645 of 660 links (334). Planted `__domvecPlantFitDropsPending`: only the browser's page kept.
+        if ((window as any).__domvecPlantFitDropsPending) {
+          const keep = this.browsingUrl ? this.browsingUrl() : "";
+          for (const [id, spec] of this.forceSpecs) if (spec.url !== keep) this.forceSpecs.delete(id);
         }
         this.redrawForce();
         this.collapseCovered();
@@ -8489,6 +8490,9 @@ export class GraphView extends ItemView {
     this.hover3dY = -1e9;
     this.hover3dPanelId = "";
     this.hover3dNode = null;
+    // The glow is "within a certain region of the mouse": with no mouse here there is none. It stayed at the edge the pointer left
+    // by, and a page that came in lit every link near it at once (334). Planted `__domvecPlantGlowStays`.
+    if (!(window as any).__domvecPlantGlowStays) { this.pointerNdc = [99, 99]; this.detailDirty = true; }
     if (this.hover3dId) { this.hover3dId = ""; this.focusOn(null); this.hoverPanel(null); }
   }
   /**
@@ -8733,7 +8737,7 @@ export class GraphView extends ItemView {
     const ns = g ? (g.graphData().nodes as any[]) : [];
     if (this.unitValAt.n > 8 && Math.abs(ns.length - this.unitValAt.n) < Math.max(8, this.unitValAt.n * 0.1)) return this.unitValAt.v;
     const pts: number[][] = [];
-    for (const n of ns) if (n.level !== "page" && !n.force && Number.isFinite(n.fitX)) pts.push([n.fitX, n.fitY, n.fitZ ?? 0]);
+    for (const n of ns) if (n.level !== "page" && n.level !== "path" && !n.force && Number.isFinite(n.fitX)) pts.push([n.fitX, n.fitY, n.fitZ ?? 0]);
     let v = 1;
     if (pts.length > 8 && g) {
       // A grid at a cell the size of the typical spacing: estimated from the
@@ -9496,7 +9500,8 @@ export class GraphView extends ItemView {
   plantGlowNeedsMedia = false;
   plantAllPictures = false;
   detailStats = { computes: 0, last_ms: 0, size: 0, candidates: 0 };
-  private pointerNdc: [number, number] = [0, 0];
+  /** Where the pointer is in the view, -1 to 1; far outside while it is not over it. */
+  private pointerNdc: [number, number] = [99, 99];
   private detailDirty = true;
   private detailAt = 0;
   private detailCam = "";
@@ -9509,12 +9514,14 @@ export class GraphView extends ItemView {
   // the glow kept in it -- graded by distance, so a lone node under the
   // pointer glows fully (it vanished when graded by rank).
   revealShare = 0.04;
-  private revealR = { at: 0, r: 0 };
+  private revealR = { at: 0, r: 0, want: 0, t: 0 };
   /** The reveal cylinder's radius, world units: `revealShare` of the cloud's
-   *  extent (its p5-p95 span), re-measured at most every 2 s. */
+   *  extent (its p5-p95 span), re-measured at most every 2 s, and gone over to in about a second: a page that came in
+   *  tripled it between two frames, and the links and pictures round the pointer came on together (334). */
   revealRadius(g: any): number {
     const now = performance.now();
-    if (this.revealR.r > 0 && now - this.revealR.at < 2000) return this.revealR.r;
+    const over = () => { const q = this.revealR; q.r = q.r > 0 && !(window as any).__domvecPlantSizeCut ? q.r * (q.want / q.r) ** (1 - Math.exp(-Math.min(100, now - q.t) / 300)) : q.want; q.t = now; return q.r; };
+    if (this.revealR.want > 0 && now - this.revealR.at < 2000) return over();
     const ns = g.graphData().nodes as any[];
     const step = Math.max(1, Math.floor(ns.length / 2000));
     const xs: number[] = [], ys: number[] = [], zs: number[] = [];
@@ -9524,8 +9531,8 @@ export class GraphView extends ItemView {
     }
     const span = (a: number[]) => { if (a.length < 2) return 0; a.sort((x, y) => x - y); return a[Math.floor(a.length * 0.95)] - a[Math.floor(a.length * 0.05)]; };
     const ext = Math.max(span(xs), span(ys), span(zs), 1e-6);
-    this.revealR = { at: now, r: ext * this.revealShare };
-    return this.revealR.r;
+    this.revealR.at = now; this.revealR.want = ext * this.revealShare;
+    return over();
   }
 
   private refreshDetail(g: any): void {
@@ -9714,6 +9721,7 @@ export class GraphView extends ItemView {
       for (const n of this.lastRevealed) if (!pictures.has(n)) changed.add(n);
       const rs = g.nodeRelSize(), media = this.drawnMedia;
       if (this.batch.patch(changed, (n) => this.lookOf(n, rs, media)) > 0) this.batchDirty = true;
+      else if (changed.size) this.batch.drawLinkStrength();
     }
     // The pointer move this frame answers, to the moment its glow is written:
     // the hover latency the reader sees, minus the frame that draws it.
@@ -9785,29 +9793,6 @@ export class GraphView extends ItemView {
       }, { passive: true });
     }
     this.batch.glowOf = (n: any) => (n && n.hovered ? 1 : (this.glowNear.get(n) || 0));
-    // Link LOD (2026-11-30): pixels per world unit at a point, from the camera.
-    {
-      // Called per link END (915 links: ~1,800 calls a pass). It read the
-      // camera and canvas through the graph's accessors and `clientHeight` (a
-      // layout read) on every call: 950 ms self + 401 ms accessor time in 4 s
-      // AT REST (2026-12-01, "massive lag": frames 22 ms apart, render 0.5 ms).
-      // The camera and canvas are fixed objects; the height x fov factor is
-      // re-read at most every 250 ms, and the clock itself every 256th call: with a chunk view's 5,677 links the clock was
-      // most of an 11 ms pass, eight a second while the camera turns. Planted `__domvecPlantPxPerCallLayout`.
-      const tmpV = new THREE.Vector3();
-      let cam: any = null, k = 0, kAt = -1e9, calls = 0, now = 0, each = false;
-      this.batch.pxPerUnitAt = (x: number, y: number, z: number) => {
-        if ((++calls & 255) === 0 || !cam) { now = performance.now(); each = !!(window as any).__domvecPlantPxPerCallLayout; }
-        if (each || !cam || now - kAt > 250) {
-          cam = (this.graph as any)?.camera?.();
-          const el = (this.graph as any)?.renderer?.()?.domElement;
-          k = cam && el && el.clientHeight ? el.clientHeight / (2 * Math.tan(((cam.fov || 50) * Math.PI) / 360)) : 0;
-          kAt = now;
-        }
-        if (!cam || !k) return 1e6;
-        return k / Math.max(1e-3, tmpV.set(x, y, z).distanceTo(cam.position));
-      };
-    }
     this.frameGaps = [];
     this.callsPerFrame = [];
     this.lastFrameAt = 0;
@@ -9989,6 +9974,7 @@ export class GraphView extends ItemView {
       // Paused while the atlas covers it; one full sync when it is shown again.
       if (this.atlasOn && !(window as any).__domvecPlantGraphUnderAtlas) { this.batchDirty = true; return; }
       this.idleDrift(g, t);
+      this.sizeTick(g);
       this.zoomTick(g);
       // The pointer's glow (item 112) is not a picture: it runs with remote media
       // OFF too, where no picture is drawn anyway (lookOf gets media=false). Gated
@@ -10043,14 +10029,9 @@ export class GraphView extends ItemView {
           if (!this.batch.positions(g.graphData().nodes)) { this.batchDirty = true; return; }
           this.batchStats.moved = (this.batchStats.moved || 0) + 1;
         }
-        // Link LOD: the camera moved, so each link end's drawn size did.
-        // Throttled to 120 ms on large graphs during flight (`G-502`).
-        {
+        if (this.unitLayer && (!big || now - this.unitsAt >= 120)) {
           const cam: any = g.camera(); const key = cam ? cam.position.x.toFixed(1) + "," + cam.position.y.toFixed(1) + "," + cam.position.z.toFixed(1) + "," + cam.quaternion.w.toFixed(4) : "";
-          if ((key !== this.lodCamKey || this.unitLayer?.dirty) && (!big || this.plantUnthrottledHover3d || now - this.lodCamAt >= 120)) {
-            this.lodCamKey = key; this.lodCamAt = now; this.batch.refreshLinkLod();
-            if (this.unitLayer && cam) this.rebuildUnits(cam);
-          }
+          if (cam && (key !== this.unitsKey || this.unitLayer.dirty)) { this.unitsKey = key; this.unitsAt = now; this.rebuildUnits(cam); }
         }
         this.batchStats.skipped++;
         return;
@@ -10059,7 +10040,7 @@ export class GraphView extends ItemView {
       this.placedSrcs.clear();
       this.batchDirty = false;
       this.batchSyncedAt = now;
-      this.batchStats.synced++; this.lodCamKey = "";
+      this.batchStats.synced++; this.unitsKey = "";
       const d = g.graphData();
       const rs = g.nodeRelSize();
       if (this.searchState) { this.resolveSearch(); this.updateSearchLights(); }
@@ -10681,8 +10662,7 @@ export class GraphView extends ItemView {
   plantHoverMountsCell = false;
   plantBloatedChunkCache = false;
   plantCarryPlainMd = false;
-  lodCamKey = "";
-  lodCamAt = 0;
+  private unitsKey = ""; private unitsAt = 0;
   plantReglideProjected = false;
   cellStats = { mounted: 0, written: 0, hover: 0, hover_ms: 0 };
   plantHoverStatic = false;
@@ -11550,11 +11530,33 @@ export class GraphView extends ItemView {
       const k = Math.min(1, Math.max(0, Math.log(d / near) / Math.log(this.fullViewDist / near)));
       f = 1 + (this.zoomMin - 1) * k;
     }
+    // Followed in a tenth of a second: a flight begins with the point looked at put elsewhere in one frame ("recentre": 1,749
+    // units away, then 1,078), and every orb was 43% larger in that frame (334). Planted `__domvecPlantSizeCut`: at once.
+    const now = performance.now(), to = f;
+    if (!(window as any).__domvecPlantSizeCut) f = this.zoomScale + (to - this.zoomScale) * (1 - Math.exp(-Math.min(34, now - this.zoomAt) / 120));
+    if (Math.abs(to - f) < 2e-3) f = to;
+    this.zoomAt = now;
+    this.batch.setZoom(f * this.batch.grown);
     if (Math.abs(f - this.zoomScale) < 1e-3) return;
     // Picking follows what is drawn: the proxies refit early on a real change.
     if (Math.abs(f - this.zoomScale) > 0.1 * this.zoomScale) this.fitProxyAt = 0;
     this.zoomScale = f;
-    this.batch.setZoom(f);
+  }
+
+  private zoomAt = 0;
+  private sized = { by: 0, level: "", at: 0 };
+  /** The size the orbs share is worked out again when pieces come in or the view is drawn again (`unitVal`, the layout's own
+   *  spacing), and each time all of them jumped (334). They go over to it in about a
+   *  second. DISPLAY only, as the zoom's. Planted `__domvecPlantSizeCut`: at once. */
+  private sizeTick(g: any): void {
+    if (!this.batch) return;
+    const b = this.batch, w = this.sized, now = performance.now();
+    const by = g.nodeRelSize() * (this.level === "chunk" && !this.plantSizedInChunkView ? Math.cbrt(Math.max(this.unitVal(), 1e-9)) : 1);
+    if (w.level !== this.level || (window as any).__domvecPlantSizeCut) b.grown = 1;       // another view's orbs are other things
+    else if (by !== w.by) { b.grown = Math.min(8, Math.max(1 / 8, b.grown * w.by / by)); this.batchDirty = true; }
+    else if (b.grown !== 1) b.grown = Math.abs(Math.log(b.grown)) < 0.01 ? 1 : b.grown ** Math.exp(-Math.min(34, now - w.at) / 200);
+    Object.assign(w, { by, level: this.level, at: now });
+    if (b.linksGoOver) b.drawLinkStrength();
   }
 
   private driftAt = 0;

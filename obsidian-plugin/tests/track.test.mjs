@@ -48,6 +48,16 @@ test("a page that loses its links and gets them again is told; one that is close
   assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : i < 200 ? 0 : 500), (i) => (i < 100 ? "chunk" : ""))), []);
 });
 
+test("orbs and links that jump in one frame are told; those that go over, or follow the pointer or a new page, are not", () => {
+  const world = (orb, links, more = () => ({})) => rows(200, () => 0).map((r, i) => ({ ...r, orb: orb(i), joined: 300, links: { "links of world": links(i) }, state: { ...r.state, level: "chunk" }, ...more(i) }));
+  const over = (a, b) => (i) => b + (a - b) * Math.exp(-Math.max(0, i - 100) / 12), at = (a, b) => (i) => (i < 100 ? a : b);
+  assert.deepEqual(jitters(world(over(1, 3), over(8, 40))), []);
+  assert.deepEqual(jitters(world(at(1, 3), at(8, 40))).map((j) => [j.key, j.kind, j.what]), [["size of the orbs", "snap", "200% in one frame"], ["links of world", "snap", "400% in one frame"]]);   // planted: the ninth film at 40.3 s
+  assert.deepEqual(jitters(world(() => 1, at(8, 40), (i) => ({ hand: i === 98 }))), []);
+  assert.deepEqual(jitters(world(() => 1, at(8, 40), (i) => ({ joined: i < 100 ? 300 : 600 }))), []);
+  assert.deepEqual(jitters(world(at(1, 3), () => 8, (i) => ({ state: { level: i < 100 ? "" : "chunk" } }))), []);
+});
+
 test("a glow that waits for a zoom to end is late; one that goes with it, or a view that stands, is not", () => {
   const zoom = (glow, eye = (i) => 1000 - 10 * Math.min(i, 60)) => rows(90, () => 0).map((r, i) => ({ ...r, eye: [0, 0, eye(i)], glow: glow(i) }));
   const goes = (i) => 0.2 + 0.01 * Math.min(i, 60);

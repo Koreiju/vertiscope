@@ -381,51 +381,31 @@ export class SceneBatch {
   linkStats = { drawn: 0, hidden: 0, cap: 0 };
   /** Links not drawn this sync because an end was not drawn. */
   undrawnLinkSkips = 0;
-  /** Pixels per world unit at a point (the graph's camera), for link LOD. */
-  pxPerUnitAt: ((x: number, y: number, z: number) => number) | null = null;
-  linkFadeStats = { faded: 0 };
-  /** The links' alphas again, with no node moved: the camera moved, so
-   *  each end's drawn size did (link LOD, 2026-11-30). */
-  refreshLinkLod(): void {
-    const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
-    const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
-    const lc = this.lineCol.array as Float32Array, links = this.drawnLinks;
-    let changed = false, faded = 0; const pass = ++this.visPass;
-    for (let j = 0; j < links.length; j++) {
-      const L: any = links[j], s = L.source, tt = L.target;
-      if (L.color || typeof L.__a !== "number") continue;
-      const base = L.__a, q = j * 8;
-      const vs = pxAt ? this.visOf(s, pxAt, pass) : 1, vt = pxAt ? this.visOf(tt, pxAt, pass) : 1, v = Math.min(vs, vt);
-      const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(tt)) : 0;
-      const as = Math.max(gs, v) * (base + (1 - base) * gs), at = Math.max(gt, v) * (base + (1 - base) * gt);
-      if (v < 0.5) faded++;
-      if (lc[q + 3] !== as || lc[q + 7] !== at) { lc[q + 3] = as; lc[q + 7] = at; changed = true; }
-    }
-    this.linkFadeStats = { faded };
-    if (changed) this.lineCol.needsUpdate = true;
-  }
-  /** `endVis`, once a pass for each node: a page's links share their ends. */
-  private visPass = 0;
-  private visOf(n: any, pxAt: (x: number, y: number, z: number) => number, pass: number): number {
-    if (n.__visPass !== pass) { n.__visPass = pass; n.__vis = this.endVis(n, pxAt); }
-    return n.__vis;
-  }
-  /** 0..1: how much of a link end to draw, by its node's drawn diameter in px. */
-  endVis(n: any, pxAt: (x: number, y: number, z: number) => number): number {
-    const m = this.meshOf(n.__bm); if (!m || n.__bi === undefined) return 1;
-    const half = m.size.getX(n.__bi) || 0;
-    const px = 2 * half * pxAt(n.x, n.y, n.z || 0);
-    return Math.max(0, Math.min(1, (px - 2) / 3));
+  /** Some links are on their way to another strength. */
+  linksGoOver = false; private linksAt = 0;
+  /** Every link's strength: its own, and more at an end whose node glows (row 69), whatever the view (249: "all links are things we
+   *  see"). One whose node drew under 3 px was faded out until 334: with the whole world in view all 8,900 were, and a small change
+   *  of size or zoom put them all on or off. One with a new strength (a search dims the rest) goes over to it. */
+  drawLinkStrength(): void {
+    const lc = this.lineCol.array as Float32Array, glow = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf, faded = !!(globalThis as any).__domvecPlantLinksFaded;
+    const now = performance.now(), share = 1 - Math.exp(-Math.min(34, now - this.linksAt) / 150); this.linksAt = now; this.linksGoOver = false;
+    this.drawnLinks.forEach((l: any, j) => {
+      if (l.color || typeof l.memory === "boolean") return;       // a strength of its own
+      if (l.__a !== l.__want) { l.__a += (l.__want - l.__a) * share; if (Math.abs(l.__want - l.__a) < 2e-4) l.__a = l.__want; else this.linksGoOver = true; }
+      const a = faded ? 0 : l.__a, q = j * 8;
+      lc[q + 3] = glow ? a + (1 - a) * Math.min(1, glow(l.source)) : a; lc[q + 7] = glow ? a + (1 - a) * Math.min(1, glow(l.target)) : a;
+    });
+    this.lineCol.needsUpdate = true;
   }
   /** A node's hover glow, 0..1 (set by the graph); links brighten by it (row 69). */
   glowOf: ((n: any) => number) | null = null;
-  linkGlowStats = { lit: 0 };
   /** A link's opacity set in place (a memory-link toggle), no resync. */
   setLinkAlpha(l: any, a: number): boolean {
     const i = this.drawnLinks.indexOf(l);
     if (i < 0) return false;
     const c = this.lineCol.array as Float32Array;
     c[i * 8 + 3] = a; c[i * 8 + 7] = a;
+    l.__a = l.__want = a;
     this.lineCol.needsUpdate = true;
     return true;
   }
@@ -962,13 +942,11 @@ export class SceneBatch {
       // A MEMORY link (PLUGIN_GOAL 135(d): "Solid computational links can be
       // turned on and off with a gesture ... semi translucent or solid"):
       // solid when on, faint when switched off.
-      const a = (l as any).memory === true ? 0.95 : (l as any).memory === false ? 0.05 : (lineAlpha ? lineAlpha(l) : this.linkAlpha);
-      (l as any).__a = a;
-      // Row 69: each end lit by its node's hover glow (also on a sync: a hover
-      // marks the batch dirty, which syncs rather than running the frame pass).
-      // A memory link's state is absolute (135 d): a hover glow does not lift it.
-      const gf = (globalThis as any).__domvecPlantLinkAlphaFixed || typeof (l as any).memory === "boolean" ? null : this.glowOf;
-      const aS = gf ? a + (1 - a) * Math.min(1, gf(s)) : a, aT = gf ? a + (1 - a) * Math.min(1, gf(t)) : a;
+      const want = (l as any).memory === true ? 0.95 : (l as any).memory === false ? 0.05 : (lineAlpha ? lineAlpha(l) : this.linkAlpha);
+      // A search dims every link but those between its results: they go over to it, as they do back (334: all of them went out in
+      // one frame). `drawLinkStrength` carries `__a` on to `__want`. Planted `__domvecPlantSizeCut`: at once.
+      const a = l.color || typeof (l as any).memory === "boolean" || (l as any).__a === undefined || (globalThis as any).__domvecPlantSizeCut ? want : (l as any).__a;
+      (l as any).__a = a; (l as any).__want = want; if (a !== want) this.linksGoOver = true;
       // A typed edge (G-241: a code CALLS / INHERITS) carries its own colour.
       if (l.color) {
         const c = this.colour(l.color), la = l.alpha ?? 0.85;
@@ -981,11 +959,11 @@ export class SceneBatch {
         // follows the nodes' colours as they change. Planted
         // `__domvecPlantFlatLinks`: one flat grey, as before.
         const cs = this.colour(s.color || t.color), ct = this.colour(t.color || s.color);
-        this.lineCol.setXYZW(nl * 2, cs.r, cs.g, cs.b, aS);
-        this.lineCol.setXYZW(nl * 2 + 1, ct.r, ct.g, ct.b, aT);
+        this.lineCol.setXYZW(nl * 2, cs.r, cs.g, cs.b, a);
+        this.lineCol.setXYZW(nl * 2 + 1, ct.r, ct.g, ct.b, a);
       } else {
-        this.lineCol.setXYZW(nl * 2, 0.87, 0.87, 0.87, aS);
-        this.lineCol.setXYZW(nl * 2 + 1, 0.87, 0.87, 0.87, aT);
+        this.lineCol.setXYZW(nl * 2, 0.87, 0.87, 0.87, a);
+        this.lineCol.setXYZW(nl * 2 + 1, 0.87, 0.87, 0.87, a);
       }
       nl++;
     }
@@ -993,9 +971,9 @@ export class SceneBatch {
     this.linePos.needsUpdate = true;
     this.lineCol.needsUpdate = true;
     this.drawnLinks = drawn; this.undrawnLinkSkips = undrawnSkip;
-    // Each link as strong as the frames between two syncs draw it, faded with the size of its ends: written at full strength
-    // here, every sync flashed all the world's links for one frame, four times a second (334). Planted `__domvecPlantSyncFlash`.
-    if (!(globalThis as any).__domvecPlantSyncFlash) this.refreshLinkLod();
+    this.drawLinkStrength();
+    // Planted: every full redraw showed all links at another strength for one frame, four times a second (334).
+    if ((globalThis as any).__domvecPlantSyncFlash) { const c = this.lineCol.array as Float32Array; for (let j = 0; j < nl; j++) c[j * 8 + 3] = c[j * 8 + 7] = 0.9; this.linksGoOver = true; }
     this.lastStats = { drawCalls: ng ? 4 : 3, opaque: no, translucent: nt, glass: ng, spheres, pending_pictures: pendingPics, lines: nl, atlasCells: this.nextCell,
                        atlasFull: this.lastStats.atlasFull, syncMs: Math.round((performance.now() - t0) * 100) / 100 };
   }
@@ -1052,9 +1030,7 @@ export class SceneBatch {
     let hidden = 0;
     const lc = this.lineCol.array as Float32Array;
     const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
-    let recoloured = false, lit = 0, faded = 0; const pass = ++this.visPass;
-    const glowOf = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf;
-    const pxAt = (globalThis as any).__domvecPlantLinksToSpecks ? null : this.pxPerUnitAt;
+    let recoloured = false;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
       const s = links[j].source, t = links[j].target;
       const dx = t.x - s.x, dy = t.y - s.y, dz = (t.z || 0) - (s.z || 0);
@@ -1077,23 +1053,7 @@ export class SceneBatch {
         lc[q + 4] = ct.r; lc[q + 5] = ct.g; lc[q + 6] = ct.b;
         recoloured = true;
       }
-      // Batch row 69: a link's alpha follows its ends' hover glow, each end
-      // lit by its own node's glow, back to the sync's alpha as it fades.
-      // Planted `__domvecPlantLinkAlphaFixed`: alpha stays as the sync set it.
-      if ((glowOf || pxAt) && !L.color && typeof L.__a === "number") {
-        const base = L.__a, q = j * 8;
-        // 2026-11-30 ("they seem like links on empty web nodes"): an end whose
-        // node draws under ~3 px is a link to nothing on screen -- it fades
-        // with its node's drawn size and returns as the camera nears.
-        const vs = pxAt ? this.visOf(s, pxAt, pass) : 1, vt = pxAt ? this.visOf(t, pxAt, pass) : 1;
-        const gs = glowOf ? Math.min(1, glowOf(s)) : 0, gt = glowOf ? Math.min(1, glowOf(t)) : 0;
-        const as = Math.max(gs, Math.min(vs, vt)) * (base + (1 - base) * gs), at = Math.max(gt, Math.min(vs, vt)) * (base + (1 - base) * gt);
-        if (vs < 0.5 || vt < 0.5) faded++;
-        if (lc[q + 3] !== as || lc[q + 7] !== at) { lc[q + 3] = as; lc[q + 7] = at; recoloured = true; }
-        if (as > base || at > base) lit++;
-      }
     }
-    this.linkGlowStats = { lit }; this.linkFadeStats = { faded };
     if (recoloured) this.lineCol.needsUpdate = true;
     this.linkStats = { drawn: links.length - hidden, hidden, cap: Math.round(cap * 10) / 10 };
     for (const m of [this.opaque, this.clear, this.glass]) this.full(m.offset);
@@ -1123,8 +1083,10 @@ export class SceneBatch {
     this.lightStats = { lights: use.length, fall: Math.round(fall * 10) / 10 };
   }
 
-  /** Display-only size factor with the camera's distance (G-206). */
+  /** Display-only size factor with the camera's distance (G-206), and `grown` with it. */
   zoom = 1;
+  /** The orbs' size as drawn over the size worked out last, while they go over to it (`sizeTick`). */
+  grown = 1;
   setZoom(f: number): void {
     if (Math.abs(f - this.zoom) < 1e-4) return;
     this.zoom = f;

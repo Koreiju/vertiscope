@@ -26,14 +26,17 @@ export interface Row { at: number; ms: number; down: boolean; places: Record<str
   eye?: number[]; glow?: number;
   /** How strong all links of a kind are together, and how many px the worst of their ends stands from what it is tied to. */
   links?: Record<string, number>; off?: Record<string, number>;
-  /** How many links the world has. */
-  joined?: number }
+  /** How many links the world has between placed pieces: a page being read folds into itself as it is saved, and that is meant. */
+  joined?: number;
+  /** How large most orbs are drawn, in the world's own measure; and that the pointer moved. */
+  orb?: number; hand?: boolean }
 export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late" | "blink" | "loose" | "gone"; what: string; frame_ms: number }
 
 /**
  * What did not hold still or did not last, with the frame it came in:
  *   snap  a thing (the corner of it that went less: one that grows keeps a corner) went over 8 px in one frame, and four times as fast as in the frames before and after it. 
- *         A glide, a drag and a slow frame are none. So for the page of a note, and for a glow that goes over a fifth in one frame;
+ *         A glide, a drag and a slow frame are none. So for the page of a note, for a glow or the size of the orbs that goes over a fifth in one frame,
+ *         and for the world's links, where they are half as strong again, or as weak, in one frame and neither the pointer nor a new page is why;
  *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker;
  *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered");
  *   blink the links of one kind were a tenth stronger or weaker for less than 0.3 s and then as before (334: "link flickering between
@@ -88,8 +91,16 @@ export function jitters(rows: Row[]): Jitter[] {
     if (j < rows.length && rows[j].at - rows[i].at < 10000) out.push({ at: rows[i].at, key: "links of the world", kind: "gone", what: `${a - b} of ${a} went in one frame, ${rows[j].joined} were there ${rows[j].at - rows[i].at} ms later`, frame_ms: Math.round(rows[i].ms) });
     i = j;
   }
-  const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i]; if (a.state.level !== b.state.level) continue;
+    const by = (x = 0, y = 0) => (x > 0 && y > 0 ? Math.abs(Math.log(y / x)) : 0), pct = (x: number, y: number) => `${Math.round(100 * (y / x - 1))}% in one frame`;
+    if (by(a.orb, b.orb) > 0.2 && by(a.orb, b.orb) > 4 * Math.max(by(rows[i - 2]?.orb, a.orb), by(b.orb, rows[i + 1]?.orb))) out.push({ at: b.at, key: "size of the orbs", kind: "snap", what: pct(a.orb!, b.orb!), frame_ms: Math.round(b.ms) });
+    const u = a.links?.["links of world"] || 0, v = b.links?.["links of world"] || 0;
+    if (a.joined !== undefined && a.joined === b.joined && Math.abs(u - v) > 1 && by(u + 0.5, v + 0.5) > 0.4 && by(v + 0.5, (rows[i + 1]?.links?.["links of world"] ?? v) + 0.5) < 0.1 && !rows.slice(Math.max(0, i - 6), i + 1).some((r) => r.hand))
+      out.push({ at: b.at, key: "links of world", kind: "snap", what: u < 0.5 ? "out of nothing" : pct(u, v), frame_ms: Math.round(b.ms) });
+  }
   const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
+  const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
   for (let i = 1, held = 0, moved = -1e9, eye = rows[0]?.eye; i < rows.length; i++) {
     if (far(rows[i - 1].eye, rows[i].eye) > 1e-4) { held += rows[i].ms; moved = rows[i].at; }     // ms of moving since the glow last changed
     if (!step(i)) continue;
@@ -114,6 +125,12 @@ function placesNow(app: any): Record<string, number[]> {
   const far = (g?.graph?.controls?.() as any)?.target;
   if (far) { const s = g.graph.graph2ScreenCoords(0, 0, 0); if (Number.isFinite(s?.x) && Math.abs(s.x) < 4000 && Math.abs(s.y) < 4000) out.world = [s.x, s.y, s.x, s.y]; }
   return out;
+}
+
+/** How large the middle one of the first 200 orbs is drawn. */
+function orbNow(g: any): number | undefined {
+  const m = g?.batch?.glass, n = Math.min(200, m?.geo?.instanceCount || 0); if (n < 8) return undefined;
+  return Array.from(m.size.array.slice(0, n) as Float32Array).sort((a, b) => a - b)[n >> 1] * g.batch.zoom;
 }
 
 /** The links as they were last drawn, by what draws them: the strength of all of a kind together, and how far the worst end of those
@@ -162,7 +179,7 @@ export function stateNow(app: any): Record<string, string> {
 export function tracker(app: any) {
   let on = false, raf = 0, last = 0, t0 = 0, was: Record<string, string> = {}, seen = new Map<string, any>(), stamp = 0;
   let out: Tracked, rows: Row[] = [], down = false;
-  const press = (e: PointerEvent) => { down = e.buttons > 0; };
+  let moved0 = false; const press = (e: PointerEvent) => { down = e.buttons > 0; if (e.type === "pointermove") moved0 = true; };
   // The page of each open note: where the first line in sight stands, added up from frame to frame, so a page that is thrown
   // somewhere else is a snap like any other (333: every result pulled the page back to the text cursor). The reader's own wheel and keys are not.
   let byHand = 0; const hand = () => { byHand = performance.now(); };
@@ -192,7 +209,7 @@ export function tracker(app: any) {
     out.frames.push(now - last);
     const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const places = placesNow(app); pages(now, places);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, joined: g?.graph?.graphData?.().links.length, ...linksNow(app) }); last = now;
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, joined: g?.graph?.graphData?.().links.filter((l: any) => !l.force).length, orb: orbNow(g), hand: moved0 || undefined, ...linksNow(app) }); moved0 = false; last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;
@@ -214,7 +231,7 @@ export function tracker(app: any) {
     state: () => stateNow(app),
     start(): void {
       on = true; stamp = 0; seen = new Map(); was = stateNow(app); last = t0 = performance.now();
-      rows = []; notes.clear(); for (const t of ["pointerdown", "pointerup"] as const) window.addEventListener(t, press, true);
+      rows = []; notes.clear(); for (const t of ["pointerdown", "pointerup", "pointermove"] as const) window.addEventListener(t, press, true);
       for (const t of ["wheel", "keydown"] as const) window.addEventListener(t, hand, true);
       out = { jitters: [], frames: [], ms: 0, moves: [], nodes: { drawn: 0, came: 0, went: 0, most_moved: 0, furthest: 0, thrown: [] }, state: was };
       cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
@@ -222,7 +239,7 @@ export function tracker(app: any) {
     /** `places`: each drawn node's place too, for a second run to be compared with. */
     stop(places = false): Tracked & { places?: Record<string, number[]> } {
       on = false; cancelAnimationFrame(raf);
-      for (const t of ["pointerdown", "pointerup"] as const) window.removeEventListener(t, press, true);
+      for (const t of ["pointerdown", "pointerup", "pointermove"] as const) window.removeEventListener(t, press, true);
       for (const t of ["wheel", "keydown"] as const) window.removeEventListener(t, hand, true);
       const ns = nodesOf();
       return { ...out, jitters: jitters(rows), view: rows.filter((r) => r.eye && r.glow != null).map((r) => [r.at, Math.round(Math.hypot(...r.eye!)), r.glow!]), ms: Math.round(performance.now() - t0), state: stateNow(app), nodes: { ...out.nodes, drawn: ns.length },
