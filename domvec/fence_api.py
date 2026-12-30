@@ -1367,6 +1367,9 @@ class Tag:
     def __iter__(self):
         return iter(self.rows if self.name == "table" else self.children)
 
+    def __len__(self):  # what a loop over it gives: a table is as long as its rows
+        return len(list(iter(self)))
+
     def __contains__(self, x):
         return x.lower() in self.text.lower() if isinstance(x, str) else any(t is x for t in self.descendants)
 
@@ -1859,7 +1862,8 @@ class Page(Tag):
                 x = up
         place = page_order(pieces.values())
         for kids in self._kids.values():
-            kids.sort(key=place.get)
+            # a table's names stand first wherever they were found: a page's sorting script moves them after it has loaded
+            kids.sort(key=lambda x: (not x.endswith(("/caption", "/thead")), place[x]))
         tops = self._kids.get("", [])  # a note with words above its first heading has several, and "" holds them all
         root = "/html" if "/html" in tops or not tops else tops[0] if len(tops) == 1 else ""
         self._tags[root] = None

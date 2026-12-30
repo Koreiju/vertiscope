@@ -137,6 +137,18 @@ def test_pieces_that_share_a_parent_come_in_the_pages_order(monkeypatch):
     assert by_number != ["1", "2", "3", "4"]  # planted: by the steps' names and numbers, as before
 
 
+def test_a_tables_names_stand_first_wherever_they_were_found(monkeypatch):
+    """333: Wikipedia's sorting script moves the names into a thead once the page is up; saved last, they stood under 251 rows, and row["Citations"] found nothing."""
+    t = "/html/body/table/"
+    head = [(t + "thead/tr/th[%d]" % (i + 1), w) for i, w in enumerate(["Rank", "Journal", "Citations"])]
+    rows = [(t + "tbody/tr[%d]/td" % n, "| %d. | %s | %d |" % (n, w, c)) for n, (w, c) in enumerate([("Nature", 60480), ("Science", 43912)], 1)]
+    store(monkeypatch, U, {"a": rows, "b": head})
+    table = f.Page(U).find("table")
+    assert table.columns == ["Rank", "Journal", "Citations"]
+    assert [r["Journal"].text for r in table if int(r["Citations"]) > 50000] == ["Nature"]
+    assert list(page_order([[x for x, _ in rows], [x for x, _ in head]]))[-1].endswith("th[3]")   # planted: the order they were found in
+
+
 def test_pieces_that_contradict_each_other_still_all_come():
     assert sorted(page_order([["/a", "/b"], ["/b", "/a"], ["/c"]])) == ["/a", "/b", "/c"]
     assert page_order([["/m/p[2]"], ["/m/p[1]"]]) == {"/m": 0, "/m/p[1]": 1, "/m/p[2]": 2}
@@ -384,6 +396,7 @@ def test_a_table_whose_head_is_a_piece_of_its_own_still_has_its_columns(monkeypa
     t = f.Page(U).find("table")
     assert t.columns == ["Messier no.", "Common name", "", "Constellation"]
     assert [r["Common name"].text for r in t.rows if r["Constellation"] == "Orion"] == ["Great 42"]
+    assert len(t) == len(list(t)) == len(t.rows) and len(t.rows[0]) == len(list(t.rows[0]))         # max(tables, key=len) is the longest (333)
     assert t.rows[1]["Constellation"].find("a")["href"] == "https://x.test/wiki/Andromeda"
     shown = f._as_md(t).split("\n")      # printed whole, its names are its head, not a line each above it
     assert shown[0] == "| Messier no. | Common name |  | Constellation |" and shown[1].startswith("| ---") and len(shown) == 4

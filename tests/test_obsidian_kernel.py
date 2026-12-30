@@ -203,6 +203,14 @@ def test_a_cell_writing_to_the_real_stdout_does_not_kill_the_kernel(pool):
 # --- the ways it must fail ---------------------------------------------------
 
 
+def test_a_cell_that_takes_too_long_is_stopped_and_the_rest_is_kept(pool):
+    """333: a cell opened five pages, went over its 60 s, and the kernel was killed with everything the notebook had made."""
+    pool.run("n.md", "survivor = 1")
+    reply = pool.run("n.md", "import time\nprint('so far')\ntime.sleep(30)")
+    assert not reply["ok"] and "exceeded 6s and was stopped" in reply["error"] and "so far" in reply["stdout"], reply
+    assert "kernel" not in reply and pool.run("n.md", "survivor + 1")["value"] == "2"
+
+
 def test_a_runaway_cell_is_killed_and_says_the_state_is_gone(pool):
     """A blocking `readline` cannot enforce a deadline, so a watchdog does.
 
@@ -212,7 +220,8 @@ def test_a_runaway_cell_is_killed_and_says_the_state_is_gone(pool):
     reported, because a silently-empty namespace reads as a bug in the note.
     """
     pool.run("n.md", "survivor = 1")
-    reply = pool.run("n.md", "while True: pass")
+    # it will not be stopped: it takes the interrupt and goes on
+    reply = pool.run("n.md", "while True:\n    try:\n        while True: pass\n    except KeyboardInterrupt: pass")
     assert not reply["ok"]
     assert "TimeoutError" in reply["error"], reply
     assert "state lost" in reply.get("kernel", ""), reply

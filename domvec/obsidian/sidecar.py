@@ -3216,7 +3216,12 @@ class _Handler(BaseHTTPRequestHandler):
                 if not isinstance(ask, dict) or not ask:
                     self._send(400, {"ok": False, "error": "ask must be a non-empty object"})
                     return
-                self._send(200, _la.push(ask, float(body.get("timeout") or 20), str(body.get("note") or "")))
+                most, note = float(body.get("timeout") or 20), str(body.get("note") or "")
+                asking = self.kernel_pool._kernels.get(note) if self.kernel_pool else None
+                # the time the app takes to open a page is not the cell's own: five journals' pages took over the 60 s a cell has (333)
+                with asking.waits(most) if hasattr(asking, "waits") else contextlib.nullcontext():
+                    got = _la.push(ask, most, note)
+                self._send(200, got)
             else:
                 _la.answer(int(body.get("id") or 0), body.get("result") or {})
                 self._send(200, {"ok": True})

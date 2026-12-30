@@ -153,6 +153,22 @@ def test_nor_does_it_run_while_the_called_notebook_starts(vault, tmp_path, monke
     assert vault('print(ego.open("Late").a)') == "1"
 
 
+def test_nor_does_it_run_while_the_app_opens_a_page(vault):
+    """333: five journals' pages took over the 60 s a cell has, though the cell itself only waited for them."""
+    import threading
+    import time
+    from domvec.obsidian import live_asks
+
+    def app():
+        for ask in live_asks.take(20):
+            time.sleep(5)
+            live_asks.answer(ask["id"], {"ok": True, "said": "opened"})
+    assert vault("1")
+    vault.pool.timeout = 4
+    threading.Thread(target=app, daemon=True).start()
+    assert vault("import domvec.fence_api as f\nprint(f._domvec_live({'go': 'https://a.org/'}, timeout=20)['said'])") == "opened"
+
+
 def test_a_cell_writes_a_notebook_that_another_reads(vault, tmp_path):
     say = "ego.note('new/Venues', 'Venues', rows=[{'Journal': 'Acta', 'n': 1}], best='Acta')"
     vault(say)

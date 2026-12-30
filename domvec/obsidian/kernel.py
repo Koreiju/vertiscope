@@ -418,6 +418,19 @@ class _JupyterKernel:
         finally:
             self.deadline -= most - (time.time() - t0)
 
+    def _stands_still(self, msg_id: str, most: float = 4.0) -> bool:
+        """Has the interrupted cell ended? One that will not is the caller's to kill."""
+        import queue
+        end = time.time() + most
+        while time.time() < end:
+            try:
+                m = self._iq.get(timeout=max(0.05, end - time.time()))
+            except queue.Empty:
+                return False
+            if m.get("parent_header", {}).get("msg_id") == msg_id and m["msg_type"] == "status" and m["content"].get("execution_state") == "idle":
+                return True
+        return False
+
     def run(self, code: str, timeout: float, history: bool = True) -> dict:
         if not self.alive:
             raise KernelError("kernel exited")
@@ -474,7 +487,10 @@ class _JupyterKernel:
                 self.km.interrupt_kernel()
             except Exception:                   # noqa: BLE001
                 pass
-            raise TimeoutError(f"cell exceeded {timeout:g}s")
+            if not self._stands_still(msg_id):
+                raise TimeoutError(f"cell exceeded {timeout:g}s")
+            # stopped, as the reader's own stop does (276): one slow cell does not cost what all the others made (333)
+            count, error = None, f"TimeoutError: cell exceeded {timeout:g}s and was stopped. What the cells before it made is kept."
         self.executions += 1
         self.last_used = time.time()
         return {"ok": error is None, "stdout": "".join(out), "stderr": "".join(err),
