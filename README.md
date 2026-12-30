@@ -3,6 +3,10 @@
 #### (*mort-* “death” from Latin *mortis*, *-gon* “shape, form” from Greek *-γών* “angle, corner”)  
 #### **Pronunciation:** /ˈmɔːr.tɪˌɡɒn/
 
+![The world of pieces seen from inside; a page opened and its pieces joining it; a question asked and its answer flown to; a wish written in a notebook and the code a small model wrote for it](docs/media/mortegon.gif)
+
+*Filmed in the plugin, over a small vault of Wikipedia's astronomy pages. Waiting times are shortened, and the picture zooms in where it helps.*
+
 An **Obsidian plugin** that turns the web you browse into a navigable 3D
 *interactive ai organism per your intelligent design, all on your laptop GPU,* with an "ego" that sits at the centre of view: a manipulable orientable embedding-solid, and a 2D/3D computation graph of your own tool space. The 3D world you see is your database...
 
@@ -15,6 +19,8 @@ Mostly two things:
 Everything is driven by one data structure: a **patricia trie keyed on
 `url : xpath : markdown line : content`**, built in-page by a recursive,
 shadow-DOM-aware MutationObserver fold, and streamed in O(Δ) time as diffs into the graph.
+
+**[What you do with it](#what-you-do-with-it)** · **[Install](#install)** · **[Use](#use)** · **[Behind an app of your own](#the-web-tools-as-a-backend)** · **[Developing](#developing)** · **[The distiller underneath](#the-distiller-underneath)**
 
 ## The plugin
 
@@ -32,7 +38,44 @@ worker that holds the store (kuzu graph + vectors), the embedder and the UMAP
 projector. The plugin starts it (the `sidecar` button) and every child process
 is windowless.
 
-### Install (a new Obsidian user)
+## What you do with it
+
+**Open a page.** Browse as usual in the browser cell. What you read is cut into pieces, and each piece becomes a node of the
+world, near the pieces that mean something similar. Hover one to see it; click it to open it.
+
+**Ask.** Type a question into *database retrieval*. `ego`, `world` and `web` choose where it looks: in your own notes, in the pages
+you have read, on the web. The best answer is flown to, and its panel opens.
+
+**Make something of it.** A notebook is a plain markdown note with cells. An empty cell shows what it can do:
+
+```python
+search("words")             # pages read, the web and your notes
+soup("https://…")           # read a page
+web.browser("https://…")    # open a browser
+ego.open("Title")           # open a notebook
+model.load("chat")          # ask a small model
+# in plain words              have it written
+```
+
+A page is read as an object, by the names it shows. These are the cells of the film; the second was written by the small model
+from its first line:
+
+```python
+sky = web.browser("https://en.wikipedia.org/wiki/Messier_object")
+objects = sky.page.find_all("table")[1]
+```
+
+```python
+# the image of each nebula in Orion
+nebulae = [row["Image"] for row in objects if row["Constellation"] == "Orion"]
+nebulae
+```
+
+The same lists of names help you while you type and the model while it writes: grey text ahead of the cursor, Tab takes it. A near
+miss in a name is put right after writing, listed, and can be undone by itself. It is a small model: of 144 such tasks it wrote 86
+right the first time, so read what it wrote.
+
+## Install
 
 You need the Obsidian desktop app (1.4 or later), Python 3.10+, Node 18+ and
 git. A GPU is optional. These steps are run as written, in a clean clone, a
@@ -97,7 +140,13 @@ the embedding model (nomic, about 260 MB) into gpt4all's cache.
 The sidecar also indexes this repository's own Python modules into the
 store, as `code://repo/...` pages, so they can be searched like any page.
 
-### Use
+**6. For cells written from plain words (optional).** The small model is not
+downloaded for you. Put `Qwen3.5-4B-Q6_K.gguf` (3.5 GB) into
+`~/.cache/gpt4all`, or into the folder that `DOMVEC_MODEL_DIR` names. It was
+used on a laptop GPU with 8 GB. Reading, searching and the cells you write
+yourself work without it.
+
+## Use
 
 - **Open the 3D graph** with the `domvec 3D graph` ribbon icon (or the
   command *domvec bridge: Open the 3D graph*). It is empty until something is
@@ -107,51 +156,11 @@ store, as `code://repo/...` pages, so they can be searched like any page.
   address. As it loads, its chunks stream into the store and appear in the 3D
   graph as nodes. In the proof a page was in the store 2 s after it loaded.
   In the proof a `file://` page was never stored.
-- **Search** in the *database retrieval* panel at the bottom of the 3D graph.
+- **Search** in the *database retrieval* panel of the 3D graph.
   Type a word from a page you have scanned. The results are listed in the
   panel, and the top one is flown to and its panel opened.
 - **Gestures**: the `? 2D`, `? 3D` and `? tools` buttons on the graph's bar
   list every gesture.
-
-### Developing in this repository
-
-This repository is itself a vault, so a plain `npm run build` in
-`obsidian-plugin/` installs into its own `.obsidian/`; `DOMVEC_VAULT=<path>`
-installs elsewhere. Every build says where it wrote. Its store is started
-with an explicit port beside the default:
-
-```bash
-python -m domvec.obsidian supervise --workspace build/<store> --port 8788 --semantic --capture --enact --kernel
-```
-
-### How it is verified
-
-Not by a green suite alone. Each requirement has a **live check** that runs
-inside the running plugin (`obsidian-plugin/checks/live.mjs`), reloads the
-plugin first so the code under test is the code that is loaded, and carries a
-**planted arm** -- the defect put back on purpose -- that must fail, so a
-check that cannot fail is caught. They are run through the project's MCP
-server (`domvec/obsidian/mcp.py`: `confirm`, `pipeline_profile`,
-`app_anomalies`, `hang_watch`, ...), gated on the reader being idle.
-`python -m pytest -q` covers the backend.
-
-The install steps above are proved the same way. `python -m domvec.obsidian.newuser`
-runs the README's own marked blocks in order:
-
-- in a fresh clone, with a fresh venv and a new vault;
-- in an Obsidian on a profile of its own, beside your running one, with
-  nothing it could inherit;
-- then it browses a local page, waits for it to reach the graph, and finds it
-  by search.
-
-Its planted arm puts back `pip install -e .`, and must fail.
-
-### Where the design lives
-
-- `docs/PLUGIN_GOAL.md` -- the user's own words, verbatim and dated; binding.
-- `docs/PLUGIN_PRD.md` -- those words decomposed into numbered requirements.
-- `docs/OPEN_WORK.md` -- what is done, measured, and still open.
-- `docs/AFFINE_MAP_GOAL.md` -- the sensor's goal: the affine map from the shadow DOM to the REPL.
 
 ## The web tools as a backend
 
@@ -259,7 +268,45 @@ everything that presses or types, needs the plugin open. The store has one
 writer at a time. A site's terms still apply to what you collect, and what you
 read while signed in may be about other people: keep it on your own devices.
 
----
+## Developing
+
+This repository is itself a vault, so a plain `npm run build` in
+`obsidian-plugin/` installs into its own `.obsidian/`; `DOMVEC_VAULT=<path>`
+installs elsewhere. Every build says where it wrote. Its store is started
+with an explicit port beside the default:
+
+```bash
+python -m domvec.obsidian supervise --workspace build/<store> --port 8788 --semantic --capture --enact --kernel
+```
+
+### How it is verified
+
+Not by a green suite alone. Each requirement has a **live check** that runs
+inside the running plugin (`obsidian-plugin/checks/live.mjs`), reloads the
+plugin first so the code under test is the code that is loaded, and carries a
+**planted arm** -- the defect put back on purpose -- that must fail, so a
+check that cannot fail is caught. They are run through the project's MCP
+server (`domvec/obsidian/mcp.py`: `confirm`, `pipeline_profile`,
+`app_anomalies`, `hang_watch`, ...), gated on the reader being idle.
+`python -m pytest -q` covers the backend.
+
+The install steps above are proved the same way. `python -m domvec.obsidian.newuser`
+runs the README's own marked blocks in order:
+
+- in a fresh clone, with a fresh venv and a new vault;
+- in an Obsidian on a profile of its own, beside your running one, with
+  nothing it could inherit;
+- then it browses a local page, waits for it to reach the graph, and finds it
+  by search.
+
+Its planted arm puts back `pip install -e .`, and must fail.
+
+### Where the design lives
+
+- `docs/PLUGIN_GOAL.md` -- the user's own words, verbatim and dated; binding.
+- `docs/PLUGIN_PRD.md` -- those words decomposed into numbered requirements.
+- `docs/OPEN_WORK.md` -- what is done, measured, and still open.
+- `docs/AFFINE_MAP_GOAL.md` -- the sensor's goal: the affine map from the shadow DOM to the REPL.
 
 ## The distiller underneath
 
@@ -276,6 +323,9 @@ domvec scan https://quotes.toscrape.com/scroll     # live, streaming, incrementa
 domvec find "einstein world"                       # pagerank x frequency x semantic
 domvec browse                                      # click, scroll, type, navigate
 ```
+
+<details>
+<summary><b>How it works, what it measures, and its commands</b></summary>
 
 ### The one output type
 
@@ -503,7 +553,7 @@ no content to dilute their `<head>`; and a SQL grammar reference that repeats
 ### Verifying
 
 ```bash
-python -m pytest                          # 1140 tests, ~6 min
+python -m pytest                          # about 3,400 tests
 python scripts/audit_addressing.py        # uniqueness, completeness, order, identity
 python scripts/build_index.py             # the whole corpus, end to end (-> build-corpus/)
 python scripts/probe_live_delta.py        # live scan, real O(delta)  (needs Firefox)
@@ -537,3 +587,5 @@ Python 3.10+ and `pip install -e .` for the distiller and its CLI
 (`kuzu`, `numpy`, `scipy`, `selenium`); Firefox for live scans. The Obsidian
 plugin's sidecar needs `pip install -e ".[obsidian]"` (see *Install* above);
 `pynput` only for the physical stage of the mouse probe.
+
+</details>

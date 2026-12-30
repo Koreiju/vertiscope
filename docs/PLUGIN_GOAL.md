@@ -9603,3 +9603,33 @@ The updates are the user's own, made on GitHub the same evening (`0dec140`), the
 > Mostly two things:
 > 1. The digital traces from unstructured web data in the General case (see below)
 > 2. The 'readouts' of what you make of your ego. the ego is a computation graph you talk to ai about tracing and designing with *very very very smol and orthodox* code-gym style tools... MCP is too dumb for models of these receptive fields.
+
+Sent while the film was being made:
+
+> ensure that as you're generating the example and building app fixes, that you align your coding with the full set of documentation and verbatim to ensure we are aligned in our interpretations.
+
+> please pull recent updates to the readme from remote before pushing anything
+
+(Standing: fetch and merge the README just before every push. Pulled the same evening, `be80133`: the project's name is now *Mortegon*, from
+"*mort-* “death” from Latin *mortis*, *-gon* “shape, form”"; the ego is "a manipulable orientable embedding-solid, and a 2D/3D computation graph of
+your own tool space"; "the ego is a computation graph you talk to. Interacting with the AI designs digital traces as simple tasks".)
+
+*Mine, on what the film shows:* the README's opening is its script. The world is the database; a page read in the browser becomes part of it
+(trace, 1); a readout is asked for in plain words on a card beside the ego, and a small model writes its lines (2, 320); the ego is at the centre.
+The app is filmed as it starts: sound off, umap, chunks, panels: fly-to (312 d), the search panel open (159), the glow as it was (326, 328).
+
+*Found while making it:* `r["Country"] == "Peru"` (320, A.1) failed on Wikipedia's Messier table. The table's head is stored as a piece of its own,
+so its rows were read as one cell each; and its words carry hidden break points ("Con-stel-la-tion"), which the page never shows. Both are put right
+where a stored page is read; the trie and what is stored are as before.
+
+Sent while the film was being made, with the demo window in view:
+
+> seeing a lot of jagged snapping in the window you're making the gif in
+
+> I'd suggest time profiling that detects unexpected jitters in state persistence, since that's already the goal for our tests.
+
+*Mine:* 327's tracker follows every state element and place already, and named only what changed. It now also names what did not hold: a thing that
+goes over 8 px in one frame and stops, and a state that leaves and is back within 0.6 s, each with the frame it came in (`jitters`,
+`src/track.ts`; live check NO-JITTER). *Found with it:* both windows drew 240 times a second on the laptop's own graphics chip, frames 4 to 37 ms
+apart; the preview panel was centred on its node, so a picture arriving threw it 45 to 100 px; crossing the list of results opened a panel for each
+one passed and closed the answer's; a search showed a provisional answer for 85 ms; every change of node blinked for 25 ms.
