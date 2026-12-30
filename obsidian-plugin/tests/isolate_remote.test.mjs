@@ -14,7 +14,7 @@ await build({ entryPoints: ["src/isolate.ts"], bundle: true, format: "esm", plat
 
 function rig(planted) {
   let lookups = 0;
-  const wc = { executeJavaScriptInIsolatedWorld: async () => "ran" };
+  const wc = { executeJavaScriptInIsolatedWorld: async () => '"ran"' };   // the page answers in JSON
   globalThis.window = { require: () => ({ webContents: { fromId: () => { lookups++; return wc; } } }),
                         __domvecPlantRemoteEachCall: planted };
   const wv = { getWebContentsId: () => 7, executeJavaScript: async () => "main" };
