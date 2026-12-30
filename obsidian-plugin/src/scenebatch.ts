@@ -530,9 +530,9 @@ export class SceneBatch {
       const stack = (haloPx > 0 ? haloPx : n * Math.PI * r * r) / area;
       const want = (globalThis as any).__domvecPlantHaloCrowd ? 1 : Math.min(1, this.haloStack / Math.max(stack, 1e-6)), was = this.haloCrowd, now = performance.now();
       // A zoom has its glow at once. Where the crowding changes by a leap (a page came in, the view was recentred) the sky goes over
-      // to its new strength in half a second (333: 200 pieces dimmed it sixfold between two frames). Planted `__domvecPlantGlowCut`.
-      if (was.n && Math.abs(Math.log(want / was.k)) > 0.15 && !(globalThis as any).__domvecPlantGlowCut && !(globalThis as any).__domvecPlantLateGlow) this.glowEases = now + 500;
-      const k = now < this.glowEases ? was.k + (want - was.k) * (1 - Math.exp((this.glowAt - now) / 90)) : want;
+      // to its new strength in about a second, by the same share in every frame (333: 200 pieces dimmed it sixfold between two frames). Planted `__domvecPlantGlowCut`.
+      if (was.n && Math.abs(Math.log(want / was.k)) > 0.15 && !(globalThis as any).__domvecPlantGlowCut && !(globalThis as any).__domvecPlantLateGlow) this.glowEases = now + 1000;
+      const k = now < this.glowEases ? was.k * (want / was.k) ** (1 - Math.exp(-Math.min(34, now - this.glowAt) / 200)) : want;
       this.glowAt = now;
       u.uHaloI.value = this.haloI * k;
       this.haloCrowd = { n, stack: Math.round(stack * 100) / 100, k: Math.round(k * 1e4) / 1e4 };

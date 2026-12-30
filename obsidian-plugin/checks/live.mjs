@@ -13816,8 +13816,9 @@ export function makeChecks(env) {
     },
     {
       id: "PAGE-STAYS",
-      asks: "a result does not pull the page away (333: each result of the first filmed notebook threw it back to the text cursor, left at its top): the cursor on the first line, the page scrolled to a cell far below, the cell run: its result is written and the page stands where it was, by the tracker (330) and by the eye's measure; a chat answer likewise goes through the same writer (`putText`). On a 2D card and in a tab. Planted (`__domvecPlantPullBack`: Obsidian's own replaceRange, which scrolls to the cursor): the page is thrown, and the tracker says so.",
+      asks: "a result does not pull the page away (333: each result of the first filmed notebook threw it back to the text cursor, left at its top): the cursor on the first line, the page scrolled to a cell far below, the cell run: its result is written and the page stands where it was, by the tracker (330) and by the eye's measure; and where a cell below, out of sight, runs by itself and takes the live browser from the cell being read (the fifth film's page went to its top: the unseen cell was held still instead; planted `__domvecPlantHoldUnseen`); a chat answer likewise goes through the same writer (`putText`). On a 2D card and in a tab. Planted (`__domvecPlantPullBack`: Obsidian's own replaceRange, which scrolls to the cursor): the page is thrown, and the tracker says so.",
       async run() {
+        const fixtures = await T.serveFixtures();
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
           const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [], pl = app.plugins.getPlugin("domvec-bridge");
@@ -13838,12 +13839,27 @@ export function makeChecks(env) {
             window.__domvecPlantPullBack = ${planted};
             const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
             out.tab = await look(leaf.view, f.path);
+            const by = async (view, path) => {
+              const cm = view.editor.cm, url = ${JSON.stringify(fixtures.origin)} + "/structured_data.html?stays=" + tok, one = "one = web.browser(" + JSON.stringify(url) + ")", two = "two = web.browser(" + JSON.stringify(url + "2") + ")";
+              const doc = ["The first line, with the cursor in it.", "", F + "python", one, F, "", ...Array.from({ length: 12 }, (_, i) => "line " + i), "", F + "python", two, F, "", ...Array.from({ length: 60 }, (_, i) => "after " + i)];
+              view.editor.setValue(doc.join(NL)); view.editor.setCursor({ line: 0, ch: 0 }); await sleep(400);
+              await pl.onRunFence({ lang: "python", code: one, line: 2, path, quiet: true }); await sleep(900);
+              for (let i = 0; i < 4; i++) { cm.scrollDOM.scrollTop = cm.documentPadding.top + cm.contentDOM.offsetTop; await sleep(200); }
+              const at = () => { const c = cm.coordsAtPos(cm.state.doc.line(3).from), b = cm.scrollDOM.getBoundingClientRect(); return c ? Math.round(c.top - b.top) : null; }, T = window.__domvec.track, was = at();
+              T.start(); await sleep(400);
+              await pl.onRunFence({ lang: "python", code: two, line: view.editor.getValue().split(NL).indexOf(two) - 1, path, quiet: true });
+              await sleep(900); const t = T.stop();
+              return { was, now: at(), wrote: [...cm.dom.querySelectorAll(".domvec-place > div")].map((e) => e.dataset.name).join() === "two", thrown: t.jitters.filter((j) => j.key.startsWith("page of")).map((j) => j.key.slice(0, 40) + ": " + j.what) };
+            };
+            window.__domvecPlantHoldUnseen = ${planted};
+            const h = await make("by"); await leaf.openFile(h, { state: { mode: "source" } }); await sleep(1200);
+            out.by = await by(leaf.view, h.path);
             leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
             const g = await make("card"); await d.open(g); await sleep(1500);
             out.card = await look(d.viewOf(g.path), g.path);
             return out;
           } finally {
-            delete window.__domvecPlantPullBack;
+            delete window.__domvecPlantPullBack; delete window.__domvecPlantHoldUnseen;
             try { leaf.detach(); } catch {}
             for (const p of paths) try { d.closePath(p); } catch {}
             await app.workspace.revealLeaf(front);
@@ -13852,8 +13868,8 @@ export function makeChecks(env) {
         })()`, { timeout: 120000 });
         const [clean, planted] = await arms(arm);
         const stood = (v) => !!v && v.wrote && v.was !== null && v.now !== null && Math.abs(v.now - v.was) <= 4 && !v.thrown.length;
-        const pulled = (v) => !!v && v.wrote && (v.now === null || Math.abs(v.now - v.was) > 100) && v.thrown.length > 0;
-        return { pass: !!clean && stood(clean.tab) && stood(clean.card) && !!planted && pulled(planted.tab) && pulled(planted.card), evidence: { clean, planted } };
+        const pulled = (v, by = 100) => !!v && v.wrote && (v.now === null || Math.abs(v.now - v.was) > by) && v.thrown.length > 0;
+        return { pass: !!clean && stood(clean.tab) && stood(clean.by) && stood(clean.card) && !!planted && pulled(planted.tab) && pulled(planted.by, 30) && pulled(planted.card), evidence: { clean, planted } };
       },
     },
     {
@@ -24709,6 +24725,43 @@ export function makeChecks(env) {
           const [clean, planted] = await arms(arm);
           return { pass: !!clean && clean.on && clean.over && clean.told === "" && !!planted && planted.on && !planted.over, evidence: { clean, planted } };
         } finally { await fixtures.close?.(); }
+      },
+    },
+    {
+      id: "SCROLL-QUIET",
+      asks: "a result read down under a resting pointer opens no previews (333: in a film the previews of the links that passed flashed for a quarter of a second each): a result with links to a note, the real pointer resting on it, the page scrolled past them: no preview opens; then the pointer moves by a little on the link it rests on, and its preview opens. Planted (`__domvecPlantScrollPreview`): previews open while it scrolls.",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), tok = (${planted} ? "p" : "c") + Date.now().toString(36), to = "domvec-checks/quiet to " + tok, path = "domvec-checks/quiet " + tok + ".md";
+          const plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab"), wc = require("@electron/remote").getCurrentWebContents();
+          window.__domvecPlantScrollPreview = ${planted};
+          try {
+            await app.vault.create(to + ".md", "# there" + NL + NL + "words");
+            const rows = Array.from({ length: 60 }, (_, i) => "| row " + i + " | [[" + to + "]] |");
+            await leaf.openFile(await app.vault.create(path, ["# q", "", F + "python", "1", F, "<!-- nb-output hash=x count=1 status=ok format=markdown view=full -->", "", "| n | link |", "|---|---|", ...rows, "", "<!-- /nb-output -->", "", "end", ""].join(NL)), { state: { mode: "source" } });
+            const cm = leaf.view.editor.cm, d = cm.scrollDOM, links = () => [...cm.dom.querySelectorAll(".domvec-out-md a.internal-link")];
+            leaf.view.editor.setCursor({ line: 0, ch: 0 }); for (let i = 0; i < 30 && links().length < 60; i++) await sleep(200);
+            if (links().length < 60) return { planted: ${planted}, error: "no result", links: links().length };
+            const b = d.getBoundingClientRect(), seen = links().map((a) => a.getBoundingClientRect()).find((r) => r.top > b.top + 150) , x = Math.round(seen.left + 40), y = Math.round(b.top + b.height / 2);
+            const move = (x, y) => wc.sendInputEvent({ type: "mouseMove", x, y }), open = () => [...document.querySelectorAll(".hover-popover")].filter((e) => e.offsetWidth > 0).length;
+            move(x, Math.round(b.top - 60)); await sleep(400); move(x - 3, y); await sleep(100); move(x, y); await sleep(900);
+            move(x, Math.round(b.top - 60)); for (let i = 0; i < 20 && open(); i++) await sleep(200);
+            move(Math.round(b.left + 4), y); await sleep(200);                      // beside the links, and then over them by the page alone
+            const pad = cm.contentDOM.style.marginLeft; let most = 0;
+            move(x, y); await sleep(50); for (let i = 0; i < 20 && open(); i++) { d.scrollTop += 14; await sleep(60); }
+            for (let i = 0; i < 25; i++) { await sleep(300); d.scrollTop += 26; await sleep(20); if (i > 3) most = Math.max(most, open()); }
+            const at = () => document.elementFromPoint(x, y)?.closest("a.internal-link"); for (let i = 0; i < 12 && !at(); i++) { d.scrollTop += 6; await sleep(80); }
+            await sleep(900); const resting = open(), on = !!at();
+            move(x + 6, y); let after = 0; for (let i = 0; i < 12 && !after; i++) { await sleep(150); after = open(); }
+            return { planted: ${planted}, most, on, resting, after };
+          } finally {
+            window.__domvecPlantScrollPreview = false; wc.sendInputEvent({ type: "mouseMove", x: 5, y: 5 }); leaf.detach(); await app.workspace.revealLeaf(front);
+            for (const p of [path, to + ".md"]) { const g = app.vault.getAbstractFileByPath(p); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.most === 0 && clean.on && clean.resting === 0 && clean.after > 0 && !!planted && planted.most > 0, evidence: { clean, planted } };
       },
     },
     {

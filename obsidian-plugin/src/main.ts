@@ -1805,7 +1805,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     this.runNow = this.runNow || run;
     const boxes = placeIn(this.editorOf(note)?.editor?.cm);
     showStop(this.editorOf(note)?.editor?.cm, req.line, null);
-    if (boxes) boxes.running++;   // the cursor places nothing meanwhile
+    if (boxes) { boxes.running++; boxes.follows = isQuiet; }   // the cursor places nothing meanwhile
     const calls = window.setTimeout(() => { const f = findFences(this.editorOf(note)?.editor?.getValue() || "").find((x) => x.openLine === req.line); if (f) boxes?.call(f.closeLine); }, 0);
     const looks = window.setInterval(() => { for (const b of boxes?.called.values() || []) void b.look(); }, 700);   // what a model says, as it says it
     void this.useRunBrowser(null, run);

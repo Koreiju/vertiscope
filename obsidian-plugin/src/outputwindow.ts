@@ -15,8 +15,25 @@ import { EditorState, RangeSetBuilder, StateField } from "@codemirror/state";
 import { Decoration, DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { OutputView, markdownOutputs, withView } from "./outputs";
 
+/** A link that a scroll brings under a resting pointer opens no preview: the pointer has to move (333: previews flashed by while
+ *  a long table was read down). The browser says "over" for both, with the place of the last move when nothing moved. Planted
+ *  `__domvecPlantScrollPreview`. */
+function onlyByHand(box: HTMLElement): void {
+  const w = window as any;
+  if (!w.__domvecMouseOn) { w.__domvecMouseOn = true; window.addEventListener("mousemove", (e) => { w.__domvecMouse = [e.clientX, e.clientY]; }, { capture: true, passive: true }); }
+  box.addEventListener("mouseover", (e) => {
+    const [x, y] = w.__domvecMouse || [], link = (e.target as HTMLElement).closest("a");
+    if (!link || !e.isTrusted || e.clientX !== x || e.clientY !== y || w.__domvecPlantScrollPreview) return;
+    e.stopPropagation();
+    const moved = (m: MouseEvent) => { if (m.clientX === x && m.clientY === y) return; done(); link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: m.clientX, clientY: m.clientY })); };
+    const done = () => { link.removeEventListener("mousemove", moved); link.removeEventListener("mouseleave", done); };
+    link.addEventListener("mousemove", moved); link.addEventListener("mouseleave", done);
+  }, true);
+}
+
 /** The bar and the state class on `root`; `box` holds the rendered markdown. */
 function dress(root: HTMLElement, box: HTMLElement, view: OutputView, rows: number, onView: (v: OutputView) => void): void {
+  onlyByHand(box);
   const bar = root.createDiv({ cls: "domvec-out-bar" });
   root.prepend(bar);
   const show = (v: OutputView) => {

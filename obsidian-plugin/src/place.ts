@@ -67,6 +67,8 @@ const plugin = ViewPlugin.fromClass(class {
   called = new Map<string, CalledBox>();
   /** Runs in this note now: while there are any, the cursor places nothing. */
   running = 0;
+  /** The run now on follows another cell's: the reader did not press it and looks elsewhere. */
+  follows = false;
   private sizes = new ResizeObserver(() => { this.view.requestMeasure(); this.follow(); });
   constructor(readonly view: EditorView) { this.sizes.observe(view.contentDOM); }
 
@@ -141,8 +143,10 @@ const plugin = ViewPlugin.fromClass(class {
     const was = this.view.state.field(place), at = this.view.state.doc.line(closeLine + 1).from;
     const names = was?.at === at ? [...new Set([...was.names, name])] : [name];
     if (was?.at !== at || names.length !== was.names.length) {
-      // What the reader looks at stays where it is on the screen when room is taken above it.
-      const top = () => this.view.coordsAtPos(this.view.state.doc.line(closeLine + 1).from)?.top, before = top();
+      // The cell the reader works in stays where it is on the screen when room is taken above it. One that runs by itself is not
+      // held, nor one out of sight: that threw the page being read (333). Planted `__domvecPlantHoldUnseen`.
+      const top = () => this.view.coordsAtPos(this.view.state.doc.line(closeLine + 1).from)?.top, page = this.view.scrollDOM.getBoundingClientRect(), at0 = top();
+      const held = (window as any).__domvecPlantHoldUnseen || (!(this.running && this.follows) && at0 !== undefined && at0 > page.top && at0 < page.bottom), before = held ? at0 : undefined;
       this.view.dispatch({ effects: setPlace.of({ at, names }) });
       this.view.requestMeasure({ read: () => top(), write: (now) => { if (before !== undefined && now !== undefined && Math.abs(now - before) > 1) this.view.scrollDOM.scrollTop += (now as number) - before; } });
       placeStats.placed++; placeStats.last = { line: closeLine, names };

@@ -72,7 +72,8 @@ function parseAttrs(raw: string): Record<string, string> {
 /**
  * A note's text made into `next` in its open editor, as one change of what differs, so the cursor and undo survive. The page
  * stays where the reader has it: Obsidian's own `replaceRange` pulls it back to the text cursor, wherever that was left, at
- * every result (seen in the first film of a whole notebook, 333). A cursor that is on the screen is kept there. Planted
+ * every result (seen in the first film of a whole notebook, 333). A cursor on the screen that the change would push away is
+ * kept there; one above the change stays by itself, and asking for it would scroll the note to its top. Planted
  * `__domvecPlantPullBack`.
  */
 export function putText(cm: any, next: string): void {
@@ -81,7 +82,7 @@ export function putText(cm: any, next: string): void {
   let a = 0, b = 0;
   while (a < before.length && a < next.length && before[a] === next[a]) a++;
   while (b < before.length - a && b < next.length - a && before[before.length - 1 - b] === next[next.length - 1 - b]) b++;
-  const at = cm.coordsAtPos(cm.state.selection.main.head), page = cm.scrollDOM.getBoundingClientRect();
+  const head = cm.state.selection.main.head, at = head > a ? cm.coordsAtPos(head) : null, page = cm.scrollDOM.getBoundingClientRect();
   const seen = !!at && at.top > page.top + 5 && at.bottom < page.bottom - 5;    // whole: one half under the edge would be pulled in
   cm.dispatch({ changes: { from: a, to: before.length - b, insert: next.slice(a, next.length - b) }, scrollIntoView: seen || !!(globalThis as any).__domvecPlantPullBack });
 }
