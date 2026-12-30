@@ -723,6 +723,7 @@ export class SceneBatch {
     geo.setDrawRange(0, 0);
     const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
     const l = new THREE.LineSegments(geo, mat);
+    l.name = "world";
     l.frustumCulled = false;
     l.renderOrder = 0;
     l.raycast = () => {};
@@ -986,6 +987,9 @@ export class SceneBatch {
     this.linePos.needsUpdate = true;
     this.lineCol.needsUpdate = true;
     this.drawnLinks = drawn; this.undrawnLinkSkips = undrawnSkip;
+    // Each link as strong as the frames between two syncs draw it, faded with the size of its ends: written at full strength
+    // here, every sync flashed all the world's links for one frame, four times a second (334). Planted `__domvecPlantSyncFlash`.
+    if (!(globalThis as any).__domvecPlantSyncFlash) this.refreshLinkLod();
     this.lastStats = { drawCalls: ng ? 4 : 3, opaque: no, translucent: nt, glass: ng, spheres, pending_pictures: pendingPics, lines: nl, atlasCells: this.nextCell,
                        atlasFull: this.lastStats.atlasFull, syncMs: Math.round((performance.now() - t0) * 100) / 100 };
   }

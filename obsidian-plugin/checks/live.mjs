@@ -11459,8 +11459,9 @@ export function makeChecks(env) {
           for (let i = 0; i < 30 && bc.drawn.version !== made.version; i++) await sleep(250);
           // The results' own nodes, as the world draws them -- read from the graph, not from the centroid.
           const nodes = v.graph.graphData().nodes;
-          const ends = [];
+          const ends = []; let orbs = 0;
           for (const h of made.artifact.results) {
+            if (String(h.url).startsWith("vault://") && v.egoOrbWorld(h.url)) { orbs++; continue; }      // a ray to the ego's orb; the handle stands among the world's (334)
             const n = nodes.find((x) => x.id === h.cid) || nodes.find((x) => x.level === "page" && String(x.url).split("#")[0] === String(h.url).split("#")[0]);
             if (n && Number.isFinite(n.x)) ends.push([n.x, n.y, n.z || 0]);
           }
@@ -11483,13 +11484,13 @@ export function makeChecks(env) {
           }
           await sleep(500);
           const opened = !!document.querySelector(".domvec-browse-card");
-          return { results: made.artifact.results.length, rays: clean.rays, unplaced: clean.unplaced, ends: ends.length,
+          return { results: made.artifact.results.length, rays: clean.rays, unplaced: clean.unplaced, ends: ends.length, orbs,
                    clean_off: Math.round(off(clean.at) * 10) / 10, planted_off: Math.round(off(planted) * 10) / 10,
                    onScreen, clicked: bc.drawn.clicks - clicks0, opened };
         })()`);
         // The click-opens-the-card half is gone with the card (retired 2026-11-30, 235 b:
         // "this shouldn't exist"; planted __domvecPlantBrowseCard restores it): reported, not judged.
-        return { pass: !got.error && got.rays > 0 && got.rays === got.ends && got.clean_off < 1 && got.planted_off > 5, evidence: got };
+        return { pass: !got.error && got.ends > 0 && got.rays === got.ends + got.orbs && got.clean_off < 1 && got.planted_off > 5, evidence: got };
       },
     },
     {
@@ -24791,6 +24792,46 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         return { pass: !!clean && !clean.error && clean.before === 0 && clean.busy === 0 && clean.after > 0.9 * clean.nodes && clean.left && !!planted && planted.after === 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "LINKS-STEADY",
+      asks: "the links between the pieces of the world, and those that join it to the ego, neither flash nor come off their ends (334: 'link flickering between the 3D world and ego nodes needs to be measured and tracked by your plugin harness, and fixed'): pages opened into their pieces, a search's rays to pieces and to ego notes, the view turned for 3 s and the world drawn anew ten times meanwhile, as it is when pages come in: by the tracker, every frame, no kind of link is a tenth stronger or weaker for a moment, and no ray ends more than 3 px off. Planted (`__domvecPlantSyncFlash`, `__domvecPlantRaysBehind`): the links flash, the rays stand off.",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          for (let i = 0, same = 0, was = null; i < 80 && same < 12; i++) { const ns = v.graph?.graphData().nodes || []; same = ns.length && ns[0] === was ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const g = v.graph, bc = v.browseCentroid, art = bc.artifact, data = g.graphData(), cam = g.camera(), drift = v.drifting, T = window.__domvec.track;
+          const ego = [...v.egoUrls].filter((u) => v.egoOrbWorld(u)).slice(0, 4), some = data.nodes.filter((n) => Number.isFinite(n.x) && /^[0-9a-f]{16}/.test(String(n.id)) || n.level === "page").slice(0, 6);
+          if (ego.length < 2 || some.length < 6) return { planted: ${planted}, error: "too little to join", ego: ego.length, some: some.length };
+          // links between what is drawn, some of them to ends as small as far pieces are
+          const own = data.links.slice(), links = own.length > 40 ? own : own.concat(data.nodes.slice(1, 121).map((n) => ({ source: data.nodes[0], target: n })));
+          window.__domvecPlantSyncFlash = window.__domvecPlantRaysBehind = ${planted};
+          const p0 = cam.position.clone(), t0 = g.controls().target.clone();
+          try {
+            bc.artifact = () => ({ version: 7, art: { results: [...ego.map((url) => ({ url, cid: "" })), ...some.map((n) => ({ cid: n.id, url: n.url }))] } });
+            if (links !== own) g.graphData({ nodes: data.nodes, links });
+            g.cameraPosition({ x: t0.x + (p0.x - t0.x) * 3, y: t0.y + (p0.y - t0.y) * 3, z: t0.z + (p0.z - t0.z) * 3 }, t0, 0);      // from afar: ends are small
+            await sleep(1500);
+            const far = cam.position.clone(), r = Math.hypot(far.x - t0.x, far.z - t0.z), a0 = Math.atan2(far.x - t0.x, far.z - t0.z), rays = bc.drawn.rays, orbs = bc.tied.filter((t) => t.orb).length;
+            T.start(); const from = performance.now(); let syncs = 0;
+            while (performance.now() - from < 3000) {
+              const k = (performance.now() - from) / 3000, a = a0 + 0.9 * k;
+              g.cameraPosition({ x: t0.x + r * Math.sin(a), y: far.y, z: t0.z + r * Math.cos(a) }, t0, 0);
+              if (k * 10 > syncs) { syncs++; v.batchDirty = true; }
+              await new Promise((r) => requestAnimationFrame(r));
+            }
+            const t = T.stop(), of = (k) => t.jitters.filter((j) => j.kind === k).map((j) => j.key + ": " + j.what);
+            return { planted: ${planted}, rays, orbs, links: v.batch.linkStats.drawn, faded: v.batch.linkFadeStats.faded, syncs, frames: t.frames.length, blink: of("blink"), loose: of("loose") };
+          } finally {
+            bc.artifact = art; window.__domvecPlantSyncFlash = window.__domvecPlantRaysBehind = false;
+            if (links !== own) g.graphData({ nodes: data.nodes, links: own });
+            g.cameraPosition({ x: p0.x, y: p0.y, z: p0.z }, t0, 0);
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.rays >= 8 && clean.orbs >= 2 && clean.faded > 10 && clean.frames > 60 && !clean.blink.length && !clean.loose.length && !!planted && planted.blink.length > 0 && planted.loose.length > 0, evidence: { clean, planted } };
       },
     },
     {

@@ -23,15 +23,20 @@ export interface Tracked {
 /** One frame: when, how long it took, whether a mouse button was down, where each thing stood on the screen (left, top, right, bottom), what each state element was. */
 export interface Row { at: number; ms: number; down: boolean; places: Record<string, number[]>; state: Record<string, string>;
   /** Where the camera is, and the strength of the glow, which goes with what the camera sees. */
-  eye?: number[]; glow?: number }
-export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late"; what: string; frame_ms: number }
+  eye?: number[]; glow?: number;
+  /** How strong all links of a kind are together, and how many px the worst of their ends stands from what it is tied to. */
+  links?: Record<string, number>; off?: Record<string, number> }
+export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late" | "blink" | "loose"; what: string; frame_ms: number }
 
 /**
  * What did not hold still or did not last, with the frame it came in:
  *   snap  a thing (the corner of it that went less: one that grows keeps a corner) went over 8 px in one frame, and four times as fast as in the frames before and after it. 
  *         A glide, a drag and a slow frame are none. So for the page of a note, and for a glow that goes over a fifth in one frame;
  *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker;
- *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered").
+ *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered");
+ *   blink the links of one kind were a tenth stronger or weaker for less than 0.3 s and then as before (334: "link flickering between
+ *         the 3D world and ego nodes"): one line for all of them, with how often;
+ *   loose an end of a link stood more than 3 px from what it is tied to.
  */
 export function jitters(rows: Row[]): Jitter[] {
   const out: Jitter[] = [], went = (a: Row, b: Row, k: string) => {
@@ -52,6 +57,26 @@ export function jitters(rows: Row[]): Jitter[] {
     const p = last[k];
     if (p && rows[i].at - p.at < 600 && p.from !== p.to) out.push({ at: rows[i].at, key: k, kind: "flip", what: `${p.from || "none"} to ${p.to || "none"} to ${to || "none"} in ${rows[i].at - p.at} ms`, frame_ms: Math.round(rows[i].ms) });
     last[k] = { at: rows[i].at, from, to };
+  }
+  for (const k of new Set(rows.flatMap((r) => Object.keys(r.links || {})))) {
+    // against the middle value of the 15 frames on either side, so a flash that comes again and again is the flash
+    const v = rows.map((r) => r.links?.[k] || 0), usual = v.map((_, i) => { const w = v.slice(Math.max(0, i - 15), i + 16).sort((a, b) => a - b); return w[w.length >> 1]; });
+    const from = v.map((x, i) => (usual[i] > 0.05 ? x / usual[i] - 1 : x > 0.05 ? 9 : 0));    // 9: out of nothing
+    let n = 0, first = 0, most = 0;
+    for (let i = 1; i < v.length; i++) {
+      if (Math.abs(from[i]) < 0.1 || Math.abs(from[i - 1]) >= 0.1) continue;
+      let j = i; while (j < v.length && Math.abs(from[j]) >= 0.1) j++;
+      if (j < v.length && rows[j].at - rows[i].at < 300 && Math.abs(v[j] - v[i - 1]) <= 0.05 * Math.max(v[j], v[i - 1])) {
+        if (!n++) first = i;
+        for (let m = i; m < j; m++) if (Math.abs(from[m]) > Math.abs(most)) most = from[m];
+      }
+      i = j;
+    }
+    if (n) out.push({ at: rows[first].at, key: k, kind: "blink", what: `${n} time${n > 1 ? "s" : ""} for a moment, ${most === 9 ? "out of nothing" : `up to ${most > 0 ? "+" : ""}${Math.round(100 * most)}% strong`}`, frame_ms: Math.round(rows[first].ms) });
+  }
+  for (const k of new Set(rows.flatMap((r) => Object.keys(r.off || {})))) {
+    const bad = rows.filter((r) => (r.off?.[k] || 0) > 3);
+    if (bad.length) out.push({ at: bad[0].at, key: k, kind: "loose", what: `an end up to ${Math.round(Math.max(...bad.map((r) => r.off![k])))} px off, in ${bad.length} frame${bad.length > 1 ? "s" : ""}`, frame_ms: Math.round(bad[0].ms) });
   }
   const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
   const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
@@ -79,6 +104,29 @@ function placesNow(app: any): Record<string, number[]> {
   const far = (g?.graph?.controls?.() as any)?.target;
   if (far) { const s = g.graph.graph2ScreenCoords(0, 0, 0); if (Number.isFinite(s?.x) && Math.abs(s.x) < 4000 && Math.abs(s.y) < 4000) out.world = [s.x, s.y, s.x, s.y]; }
   return out;
+}
+
+/** The links as they were last drawn, by what draws them: the strength of all of a kind together, and how far the worst end of those
+ *  that join the world to the ego stands from what it is tied to. */
+function linksNow(app: any): { links: Record<string, number>; off: Record<string, number> } {
+  const g: any = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, links: Record<string, number> = {}, off: Record<string, number> = {};
+  const scene = g?.graph?.scene?.(), cam = g?.graph?.camera?.(), el = g?.graph?.renderer?.()?.domElement;
+  if (!scene || !cam || !el) return { links, off };
+  scene.traverseVisible((o: any) => {
+    const p = o.isLine && o.geometry?.attributes?.position?.array; if (!p) return;
+    const col = o.geometry.attributes.color, a = col?.itemSize === 4 ? col.array : null, n = Math.min(p.length / 3, o.geometry.drawRange.count);
+    let sum = 0;
+    for (let i = 0; i + 1 < n; i += 2) if (p[i * 3] !== p[i * 3 + 3] || p[i * 3 + 1] !== p[i * 3 + 4] || p[i * 3 + 2] !== p[i * 3 + 5]) sum += a ? a[i * 4 + 3] + a[i * 4 + 7] : 2;
+    const k = `links of ${String(o.name || o.parent?.name || "?").replace(/^domvec-/, "").replace(/-links$/, "")}`; links[k] = (links[k] || 0) + sum * (o.material?.opacity ?? 1);
+  });
+  for (const s of Array.from(document.querySelectorAll("svg.domvec-search-links, svg.domvec-tethers"))) links[`links of ${s.classList[0].replace(/^domvec-/, "")}`] = s.querySelectorAll("line").length;
+  const bc = g.browseCentroid, rays = bc?.group?.visible && bc.group.children[1], at = rays && rays.geometry.attributes.position, V = cam.position.constructor;
+  const px = (x: number, y: number, z: number) => { const v = new V(x, y, z).project(cam); return v.z < 1 ? [v.x * el.clientWidth / 2, v.y * el.clientHeight / 2] : null; };
+  if (at && at.count === bc.tied.length * 2) bc.tied.forEach((t: any, i: number) => {
+    const to = t.at(), a = to && px(to[0], to[1], to[2]), b = px(at.getX(i * 2 + 1), at.getY(i * 2 + 1), at.getZ(i * 2 + 1));
+    if (a && b) off["links of search rays"] = Math.max(off["links of search rays"] || 0, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  });
+  return { links, off };
 }
 
 /** Where each element of the interface stands: one short string each, so a change is a comparison. */
@@ -119,8 +167,8 @@ export function tracker(app: any) {
     if (now - byHand > 300) n.at += top === null ? n.scroll - s.scrollTop : top - n.top;
     if (top === null || top < 0 || top > 200) {
       // one that begins in sight: a tall one that begins above it may shrink up there, and nothing in sight moves
-      const all = Array.from(s.querySelectorAll(".cm-content > *")).map((l) => ({ l, r: l.getBoundingClientRect() })), whole = all.filter((x) => x.r.top >= box.top && x.r.top < box.bottom);
-      const seen = (whole.length ? whole : all.filter((x) => x.r.bottom > box.top + 4)).map((x) => x.l);
+      const all = Array.from(s.querySelectorAll(".cm-content > *")).map((l) => ({ l, r: l.getBoundingClientRect() })).filter((x) => x.r.height > 8), whole = all.filter((x) => x.r.top >= box.top && x.r.top < box.bottom);
+      const seen = (whole.length ? whole : all.filter((x) => x.r.bottom > box.top + 4)).map((x) => x.l);      // (a marker has no height, and is there many times)
       n.line = seen.slice(0, 12).find((l) => l.textContent?.trim()) || seen[0] || null; n.words = n.line?.textContent || "";
     }
     n.top = n.line ? n.line.getBoundingClientRect().top - box.top : 0; n.scroll = s.scrollTop; notes.set(s, n);
@@ -134,7 +182,7 @@ export function tracker(app: any) {
     out.frames.push(now - last);
     const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const places = placesNow(app); pages(now, places);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined }); last = now;
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, ...linksNow(app) }); last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;

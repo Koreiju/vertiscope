@@ -8140,7 +8140,7 @@ export class GraphView extends ItemView {
     if (!this.craft) {
       this.craft = new Craft({
         app: this.app,
-        afterOrbs: () => { if (this.egoPairCache.length) this.placeEgoLinks(); this.placeCraftBox(); },
+        afterOrbs: () => { if (this.egoPairCache.length) this.placeEgoLinks(); this.browseCentroid.place(); this.placeCraftBox(); },
         scene: () => (this.graph as any)?.scene(),
         camera: () => (this.graph as any)?.camera(),
         canvas: () => (this.graph as any)?.renderer()?.domElement || null,

@@ -29,6 +29,16 @@ test("a state that comes back at once, or goes through a third value, is a flip;
   assert.deepEqual(jitters(rows(200, () => 0, { s: (i) => (i < 30 ? "a" : i < 120 ? "b" : "a") })), []);
 });
 
+test("links that are stronger for one frame blink; links that grow, or are gone for good, do not", () => {
+  const links = (f, off) => rows(120, () => 0).map((r, i) => ({ ...r, links: { "links of world": f(i) }, off: { rays: off ? off(i) : 0 } }));
+  assert.deepEqual(jitters(links((i) => 10 + 0.01 * i)), []);
+  assert.deepEqual(jitters(links((i) => (i < 60 ? 10 : 20))), []);                 // more links came, and stayed
+  assert.deepEqual(jitters(links((i) => (i % 16 ? 10 : 15))).map((j) => [j.key, j.kind, j.what]), [["links of world", "blink", "7 times for a moment, up to +50% strong"]]);   // planted: as a sync drew them
+  assert.deepEqual(jitters(links((i) => (i % 16 ? 0 : 15))).map((j) => j.what), ["7 times for a moment, out of nothing"]);      // far off, where they are not drawn
+  assert.deepEqual(jitters(links((i) => (i > 30 && i < 40 ? 0 : 10))).map((j) => j.what), ["1 time for a moment, up to -100% strong"]);
+  assert.deepEqual(jitters(links(() => 10, (i) => (i < 5 ? 12 : 1))).map((j) => [j.kind, j.what]), [["loose", "an end up to 12 px off, in 5 frames"]]);
+});
+
 test("a glow that waits for a zoom to end is late; one that goes with it, or a view that stands, is not", () => {
   const zoom = (glow, eye = (i) => 1000 - 10 * Math.min(i, 60)) => rows(90, () => 0).map((r, i) => ({ ...r, eye: [0, 0, eye(i)], glow: glow(i) }));
   const goes = (i) => 0.2 + 0.01 * Math.min(i, 60);
