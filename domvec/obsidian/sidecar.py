@@ -4414,7 +4414,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if body.get("name"):   # 324 h: where the name a cell made before is still read
                     out = {"uses": _df.uses(str(body.get("markdown") or ""), int(body.get("line", -1)), str(body["name"]))}
                 else:
-                    out = _df.rerun_plan(str(body.get("markdown") or ""), int(body.get("line", -1)))
+                    out = _df.rerun_plan(str(body.get("markdown") or ""), int(body.get("line", -1)), made=self._names_made(str(body.get("note") or "")))
                 out["ms"] = round((time.time() - t0) * 1000, 2)
             except Exception as exc:                # noqa: BLE001
                 self._send(400, {"error": "%s: %s" % (type(exc).__name__, exc)})
@@ -5100,6 +5100,14 @@ class _Handler(BaseHTTPRequestHandler):
         # G-409: what the boot defined, once, so the node definitions are the note's own and not the kernel's base objects.
         self.kernel_pool.run(note, 'if "_domvec_boot" not in globals(): _domvec_boot = {k: id(v) for k, v in globals().items()}')
         return in_vault
+
+    def _names_made(self, note: str) -> Optional[List[str]]:
+        """The names the cells of a note have made so far; None where nobody can say (no kernel, or it is busy)."""
+        kernel = self.kernel_pool._kernels.get(note) if self.kernel_pool else None
+        if kernel is None or kernel.lock.locked():
+            return None
+        said = str(self.kernel_pool.run(note, "import domvec.fence_api as _dfa\nprint('__DV__' + ' '.join({n for _, m in _dfa._MADE.values() for n in m}))").get("stdout") or "")
+        return said.split("__DV__", 1)[1].split() if "__DV__" in said else None
 
     def _notebook(self, root: str, title: str, name: str, call, by: str) -> Dict:
         """One name of another notebook (324 e), or, without a name, the names it has."""

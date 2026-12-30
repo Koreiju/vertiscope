@@ -33,6 +33,17 @@ def test_a_second_maker_below_does_not_stop_or_steal_the_readers():
     assert df.rerun_plan(twice, 19)["rerun"] == []   # it stands below every reader: nothing above it runs again
 
 
+def test_a_reader_waits_for_a_cell_nobody_has_played():
+    """The journals film: `names` reads `entries` and `short`; playing `entries` must not run it before `short` is there."""
+    note = "\n".join([F + "python", "entries = [1]", F, "", F + "python", "def short(x): return x", F, "",
+                      F + "python", "names = [short(e) for e in entries]", F, "", F + "python", "len(names)", F, ""])
+    lines = lambda made: [r["open_line"] for r in df.rerun_plan(note, 0, made=made)["rerun"]]
+    assert lines([]) == [] and df.rerun_plan(note, 0, made=[])["waits"][0] == {"open_line": 8, "needs": ["short"]}
+    assert lines(["short"]) == [8, 12]           # made before: both follow
+    assert lines(["names"]) == []                # what reads a waiting cell waits too, though an old value is there
+    assert lines(None) == [8, 12]                # nobody could say: as before, the planted arm
+
+
 def test_no_cell_at_the_line():
     assert df.rerun_plan(NOTE, 0)["error"]
 

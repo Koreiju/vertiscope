@@ -11485,6 +11485,7 @@ export function makeChecks(env) {
           const plugin = app.plugins.getPlugin("domvec-bridge");
           const d = window.__domvecPlane, NL = String.fromCharCode(10), F = String.fromCharCode(96).repeat(3);
           const path = "domvec/graph/g380 " + (${planted} ? "p" : "c") + " " + Date.now().toString(36) + ".md";
+          const two = path.replace("g380", "g380 waits"), made = ["entries = [1, 2]", "def short(x): return x", "print(len([short(e) for e in entries]), 'names')"];
           const cells = ["x = 21", "y = x * 2", "print('Y', y)", "z = 5"];
           const text = cells.map((c) => F + "python" + NL + c + NL + F).join(NL + NL) + NL;
           const now = () => { const v = d.viewOf(path); return v && v.editor ? v.editor.getValue() : ""; };
@@ -11514,15 +11515,22 @@ export function makeChecks(env) {
             await sleep(300); const rc = plugin.runControl(path, null), again = plugin.dataflow.stats.reran;
             await rc.play();
             out.played_twice = plugin.dataflow.stats.reran - again;
+            // a reader that also needs a cell nobody has played waits (the journals film: a red NameError by itself)
+            await d.trash(path); plugin.dataflow.active.delete(path);
+            await d.create("notebook", { path: two, text: made.map((c) => F + "python" + NL + c + NL + F).join(NL + NL) + NL });
+            for (let i = 0; i < 40 && !d.viewOf(two); i++) await sleep(100);
+            const text2 = () => d.viewOf(two)?.editor?.getValue() || "", play = (code) => plugin.onRunFence({ lang: "python", code, line: text2().split(NL).findIndex((l, i, a) => l.startsWith(F + "python") && a[i + 1] === code), path: two });
+            window.__domvecPlantNoWait = ${planted}; await play(made[0]); out.waited = !text2().includes("NameError");
+            await play(made[1]); out.then = text2().includes("2 names");
             return out;
           } finally {
-            plugin.dataflow.plantNoRerun = false; window.__domvecPlantPlayReruns = false;
-            try { await d.trash(path); } catch (e) { /* gone */ }
+            plugin.dataflow.plantNoRerun = false; window.__domvecPlantPlayReruns = window.__domvecPlantNoWait = false;
+            for (const p of [path, two]) try { await d.trash(p); } catch (e) { /* gone */ }
           }
         })()`, { timeout: 180000 });
         const [clean, planted] = await arms(arm);
-        return { pass: !!clean && clean.first === "Y 42" && clean.after === "Y 10" && clean.reran === 2 && !clean.z_rerun && clean.played_twice === 0
-                       && !!planted && planted.first === "Y 42" && planted.after === "Y 42" && planted.reran === 0 && planted.played_twice > 0,
+        return { pass: !!clean && clean.first === "Y 42" && clean.after === "Y 10" && clean.reran === 2 && !clean.z_rerun && clean.played_twice === 0 && clean.waited && clean.then
+                       && !!planted && planted.first === "Y 42" && planted.after === "Y 42" && planted.reran === 0 && planted.played_twice > 0 && !planted.waited,
                  evidence: { clean, planted } };
       },
     },

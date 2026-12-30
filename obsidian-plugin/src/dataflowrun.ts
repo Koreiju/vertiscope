@@ -37,7 +37,7 @@ export class DataflowRun {
       const r = await fetch(base + "/dataflow", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Domvec-Client": "obsidian-plugin" },
-        body: JSON.stringify({ markdown, line: req.line }),
+        body: JSON.stringify({ markdown, line: req.line, note: (window as any).__domvecPlantNoWait ? "" : note }),
       });
       plan = await r.json();
     } catch {

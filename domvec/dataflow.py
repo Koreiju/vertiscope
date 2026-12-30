@@ -496,7 +496,7 @@ def graph(text: str, known: Iterable[str] = ()) -> Graph:
 PLANT_NO_READERS = [False]
 
 
-def rerun_plan(text: str, open_line: int, known: Iterable[str] = ()) -> dict:
+def rerun_plan(text: str, open_line: int, known: Iterable[str] = (), made: Optional[Iterable[str]] = None) -> dict:
     """What running the python cell whose fence opens at `open_line` makes stale,
     as the cells to re-run after it, in run order (marimo's reactive run, 167 f).
 
@@ -504,6 +504,9 @@ def rerun_plan(text: str, open_line: int, known: Iterable[str] = ()) -> dict:
     kernel before every cell, so a tree is never stale. A cell that is part of
     a problem (a name defined twice, a cycle) is refused rather than run around
     -- the problem is returned for the editor to show.
+
+    `made`: the names the note's kernel holds. A reader that also needs a cell nobody has played yet waits, and so does
+    what reads it (the journals film, 2026-12-30: a red NameError under a cell the reader had not touched).
     """
     g = graph(text, known)
     cell = next((c for c in g.cells if c.kind == "python" and c.line == open_line + 1), None)
@@ -519,7 +522,13 @@ def rerun_plan(text: str, open_line: int, known: Iterable[str] = ()) -> dict:
     rerun = [{"index": i, "open_line": by[i].line - 1, "source": by[i].source,
               "reads": sorted(by[i].refs & cell.defs)}
              for i in after if by[i].kind == "python" and not any(i in p.cells for p in g.problems)]
-    return {"cell": cell.index, "defs": sorted(cell.defs), "rerun": rerun, "problems": []}
+    ready, waits, has = [], [], set(made or ()) | cell.defs
+    for r in rerun:
+        c = by[r["index"]]
+        needs = [] if made is None else sorted(n for n in c.refs - has if getattr(by.get(maker(g.cells, c, n)), "kind", "") == "python")
+        has = has - c.defs if needs else has | c.defs
+        (waits.append({"open_line": r["open_line"], "needs": needs}) if needs else ready.append(r))
+    return {"cell": cell.index, "defs": sorted(cell.defs), "rerun": ready, "waits": waits, "problems": []}
 
 
 _MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
