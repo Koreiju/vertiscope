@@ -14,7 +14,7 @@ Mostly two things:
 
 Everything is driven by one data structure: a **patricia trie keyed on
 `url : xpath : markdown line : content`**, built in-page by a recursive,
-shadow-DOM-aware MutationObserver fold, and streamed as diffs into the graph.
+shadow-DOM-aware MutationObserver fold, and streamed in O(Δ) time as diffs into the graph.
 
 ## The plugin
 
