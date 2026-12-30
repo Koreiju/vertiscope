@@ -77,7 +77,7 @@ export const HELP_STATS: HelpStats = { opens: 0, pins: 0, last: "" };
 export function helpButton(bar: HTMLElement, label: string, title: string, rows: () => Promise<HelpRow[]> | HelpRow[]): HTMLElement {
   const btn = bar.createEl("button", { text: label, cls: "domvec-help-button" });
   btn.setAttr("aria-label", title);
-  let panel: HTMLElement | null = null, pinned = false, hideTimer = 0;
+  let panel: HTMLElement | null = null, pinned = false, hideTimer = 0, restTimer = 0;
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };   // only while a panel is open: the window outlives the button
   const close = () => { window.removeEventListener("keydown", onKey); panel?.remove(); panel = null; pinned = false; btn.removeClass("is-pinned"); };
   const open = async () => {
@@ -101,9 +101,11 @@ export function helpButton(bar: HTMLElement, label: string, title: string, rows:
     panel.addEventListener("pointerleave", () => { if (!pinned) hideTimer = window.setTimeout(close, 250); });
     HELP_STATS.opens++; HELP_STATS.last = label;
   };
-  btn.addEventListener("pointerenter", () => { void open(); });
-  btn.addEventListener("pointerleave", () => { if (!pinned) hideTimer = window.setTimeout(close, 250); });
+  // The pointer rests on it: one on its way to another button opens nothing (333).
+  btn.addEventListener("pointerenter", () => { window.clearTimeout(hideTimer); restTimer = window.setTimeout(() => void open(), (window as any).__domvecPlantHelpAtOnce ? 0 : 300); });
+  btn.addEventListener("pointerleave", () => { window.clearTimeout(restTimer); if (!pinned) hideTimer = window.setTimeout(close, 250); });
   btn.addEventListener("click", async () => {
+    window.clearTimeout(restTimer);
     if (pinned) { close(); return; }
     await open(); pinned = true; btn.addClass("is-pinned"); HELP_STATS.pins++;
   });

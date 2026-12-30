@@ -36,6 +36,9 @@ test("a glow that waits for a zoom to end is late; one that goes with it, or a v
   const late = jitters(zoom((i) => goes(Math.floor(i / 30) * 30)));        // planted: twice a second, as it was
   assert.deepEqual(late.map((j) => [j.key, j.kind]), [["glow", "late"], ["glow", "late"]]);
   assert.match(late[0].what, /^stood 480 ms while the view moved, then went 150% in one frame$/);
-  assert.deepEqual(jitters(zoom((i) => (i < 30 ? 0.2 : 0.4), () => 1000)), []);   // new pieces came: the view did not move
+  // new pieces came and the view did not move: not late, but a sky that is suddenly another is seen (333); one that goes over is not
+  assert.deepEqual(jitters(zoom((i) => (i < 30 ? 0.2 : 0.4), () => 1000)).map((j) => [j.key, j.kind, j.what]), [["glow", "snap", "100% in one frame"]]);
+  assert.deepEqual(jitters(zoom((i) => 0.4 - 0.2 * Math.exp(-Math.max(0, i - 30) / 5.6), () => 1000)), []);
+  assert.deepEqual(jitters(zoom((i) => (i < 60 ? 1 : 0.16), (i) => 1000 + Math.min(i, 10))).map((j) => j.kind), ["snap"]);   // the view had stood still for long
   assert.deepEqual(jitters(zoom((i) => (i < 30 ? 1 : 0.6), (i) => 1000 - i + (i < 30 ? 0 : 400))), []);   // recentre: the view is cut, the glow with it
 });

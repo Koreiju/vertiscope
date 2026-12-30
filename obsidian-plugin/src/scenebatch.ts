@@ -528,14 +528,20 @@ export class SceneBatch {
       const r = this.haloMinPx / 2;
       const area = areaPx > 0 ? Math.min(areaPx, widthPx * heightPx) : widthPx * heightPx;
       const stack = (haloPx > 0 ? haloPx : n * Math.PI * r * r) / area;
-      const k = (globalThis as any).__domvecPlantHaloCrowd ? 1 : Math.min(1, this.haloStack / Math.max(stack, 1e-6));
+      const want = (globalThis as any).__domvecPlantHaloCrowd ? 1 : Math.min(1, this.haloStack / Math.max(stack, 1e-6)), was = this.haloCrowd, now = performance.now();
+      // A zoom has its glow at once. Where the crowding changes by a leap (a page came in, the view was recentred) the sky goes over
+      // to its new strength in half a second (333: 200 pieces dimmed it sixfold between two frames). Planted `__domvecPlantGlowCut`.
+      if (was.n && Math.abs(Math.log(want / was.k)) > 0.15 && !(globalThis as any).__domvecPlantGlowCut && !(globalThis as any).__domvecPlantLateGlow) this.glowEases = now + 500;
+      const k = now < this.glowEases ? was.k + (want - was.k) * (1 - Math.exp((this.glowAt - now) / 90)) : want;
+      this.glowAt = now;
       u.uHaloI.value = this.haloI * k;
-      this.haloCrowd = { n, stack: Math.round(stack * 100) / 100, k: Math.round(k * 1000) / 1000 };
+      this.haloCrowd = { n, stack: Math.round(stack * 100) / 100, k: Math.round(k * 1e4) / 1e4 };
     }
   }
   /** Halos a pixel may carry at full glow before the glow is divided (137(6)). */
   haloStack = 3;
   haloCrowd = { n: 0, stack: 0, k: 1 };
+  private glowEases = 0; private glowAt = performance.now();
   /** PLUGIN_GOAL 152: nearer than `d` world units to the camera, a node or
    *  picture is drawn at (distance / d) of its size, never under `nearMin`.
    *  0 turns it off. Set every frame from the camera's focus distance. */

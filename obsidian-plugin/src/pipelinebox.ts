@@ -252,15 +252,17 @@ export class PipelineBox {
 
   private async pollHover() {
     const wv = this.webview();
+    // The pointer is somewhere else in the window: nothing on the page is under it, whether or not the page has said so. Its
+    // word can be lost, and the preview then stood over the world for 20 s (333). Planted `__domvecPlantHoverStays`.
+    // The page is another process: the host never sees `:hover` on it, and gets no moves while the pointer is inside. So the
+    // host's LAST pointer position decides: within 30 px of the page (it entered there) the poll runs.
+    const lp = (window as any).__domvecHostPointer as [number, number] | undefined, r = wv?.getBoundingClientRect?.();
+    const off = lp && r && (lp[0] < r.left - 30 || lp[0] > r.right + 30 || lp[1] < r.top - 30 || lp[1] > r.bottom + 30);
+    if (off && this.hover?.source === "page" && !(window as any).__domvecPlantHoverStays) this.clearHover();
     if (!wv || this.hoverBusy || !this.visible() || performance.now() < this.hoverSlowUntil) return;
     // Each read is a synchronous IPC (isolate.ts); with the pointer off the page there is nothing
     // to hover, and these reads were 1.7 s of sendSync per 75 s idle, 400-700 ms hitches (2026-12-18).
     // Planted `__domvecPlantHoverPollAlways`.
-    // The page is another process: the host never sees `:hover` on it, and gets no moves while the
-    // pointer is inside. So the host's LAST pointer position decides: within 30 px of the page (it
-    // entered there) the poll runs; seen elsewhere on the host, the pointer is off the page.
-    const lp = (window as any).__domvecHostPointer as [number, number] | undefined, r = wv.getBoundingClientRect?.();
-    const off = lp && r && (lp[0] < r.left - 30 || lp[0] > r.right + 30 || lp[1] < r.top - 30 || lp[1] > r.bottom + 30);
     // Off the page: one read a second, not none -- a pointer that jumps in leaves no host move behind.
     if (!this.pins.length && off && !(window as any).__domvecPlantHoverPollAlways) {
       if (performance.now() - this.offPollAt < 1000) return;

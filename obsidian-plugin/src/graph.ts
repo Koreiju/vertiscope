@@ -9736,6 +9736,7 @@ export class GraphView extends ItemView {
     }, { passive: true });
     host.addEventListener("pointerleave", () => this.hover3dLeave(), { passive: true });
     this.batch = new SceneBatch(graph.scene(), graph.renderer(), (src) => this.decoded(src));
+    if (this.lastGlow) this.batch.haloCrowd = this.lastGlow;     // the sky is as bright as it was before it was drawn anew
     this.unitLayer = new UnitPointLayer(graph.scene());   // 259: atlas token / patch points
     // 260: the activation atlas as patches; a patch shows its nearest chunks as previews.
     // Planted `__domvecPlantNoAtlas`: no atlas layer.
@@ -10160,9 +10161,11 @@ export class GraphView extends ItemView {
     this.detachStats.ms = Math.round((performance.now() - t0) * 10) / 10;
   }
 
+  private lastGlow: SceneBatch["haloCrowd"] | null = null;
   private stopBatch(): void {
     if (this.batchRaf) cancelAnimationFrame(this.batchRaf);
     this.batchRaf = 0;
+    if (this.batch) this.lastGlow = this.batch.haloCrowd;
     this.batch?.dispose();
     this.batch = null;
     this.unitLayer?.dispose();

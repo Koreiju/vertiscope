@@ -12062,9 +12062,12 @@ export function makeChecks(env) {
           try {
             for (const t of ["? 2D", "? 3D", "? tools"]) {
               const b = btn(t); if (!b) { out[t] = { button: false }; continue; }
-              b.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false })); await sleep(250);
+              // passed over on the way to another button, nothing opens (333); planted: at once, as before
+              const over = async () => { b.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false })); await sleep(120); const o = !!panelFor(t); b.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false })); await sleep(400); return o || !!panelFor(t); };
+              const passed = await over(); window.__domvecPlantHelpAtOnce = true; const at_once = await over(); window.__domvecPlantHelpAtOnce = false;
+              b.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false })); await sleep(550);
               const p = panelFor(t);
-              out[t] = { button: true, open: !!p, rows: rowsOf(p) };
+              out[t] = { button: true, open: !!p, passed, at_once, rows: rowsOf(p) };
               b.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false })); await sleep(400);
               out[t].closed_on_leave = !panelFor(t);
             }
@@ -12094,7 +12097,7 @@ export function makeChecks(env) {
           pass: !c.error && c["? 2D"]?.open && (c["? 2D"].rows || []).length >= 8 && c["? 2D"].closed_on_leave
                 && c["? 3D"]?.open && has("W", "forward") && has("A", "slide left") && has("D", "slide right") && has("Q", "roll left") && has("E", "roll right") && has("V", "third") && has("←", "yaw")
                 && c["? tools"]?.open && toolNames.length === (c.readme_tools || []).length && toolNames.length >= 3 && toolNames.every((n, i) => n === c.readme_tools[i])
-                && c.pinned_stays && c.unpinned
+                && c.pinned_stays && c.unpinned && ["? 2D", "? 3D", "? tools"].every((t) => c[t].passed === false && c[t].at_once)
                 && !p.error && !p["? 2D"]?.open && !p["? 3D"]?.open && !p["? tools"]?.open,
           evidence: { clean, planted },
         };
@@ -24672,6 +24675,40 @@ export function makeChecks(env) {
         })()`, { timeout: 60000 });
         const [clean, planted] = await arms(arm);
         return { pass: !!clean && clean.before === 1 && clean.graph_hidden && clean.after === 0 && !!planted && planted.before === 1 && planted.after === 1, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "HOVER-ENDS",
+      asks: "a hover on a page ends when the pointer is elsewhere, though the page never said that it left (333: seen in a film, a preview stood over the world for 20 s): a page in a notebook's browser, a piece of it hovered, the pointer seen on the window's far side: the hover is over within half a second and the world is told. Planted (`__domvecPlantHoverStays`): it stays.",
+      async run() {
+        const fixtures = await T.serveFixtures();
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), url = ${JSON.stringify(fixtures.origin)} + "/trace_form.html?h=" + Date.now().toString(36);
+          const path = "domvec-checks/hover " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md", leaf = app.workspace.getLeaf("tab"), plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab];
+          window.__domvecPlantHoverStays = ${planted};
+          try {
+            await leaf.openFile(await app.vault.create(path, ["# h", "", F + "python", "site.page", F, "<!-- nb-output hash=x count=1 status=ok format=text -->", F + "browser", url, "name: site", F, "<!-- /nb-output -->", "", "end", ""].join(NL)), { state: { mode: "source" } });
+            await sleep(800); leaf.view.editor.setCursor({ line: 3, ch: 2 }); let box = null; for (let i = 0; i < 60 && !box; i++) { await sleep(200); box = [...window.__domvecNotebookBrowsers].find((b) => leaf.view.containerEl.contains(b.containerEl))?.view?.pipebox; }
+            if (!box) return { planted: ${planted}, error: "no browser", there: [...window.__domvecNotebookBrowsers].map((b) => [b.url, !!b.view, leaf.view.containerEl.contains(b.containerEl)]), shown: leaf.view.containerEl.offsetWidth, text: leaf.view.editor.getValue().slice(0, 300) };
+            await sleep(1500);
+            const told = [], was = box.onHoverChunk; box.onHoverChunk = (cid, ...more) => { told.push(cid); };
+            const page = box.webview().getBoundingClientRect(), move = (x, y) => document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y }));
+            move(page.left + page.width / 2, page.top + 20);
+            box.pushedHover("0 10,10,90,30 /html/body", url); await sleep(400); const on = !!box.hover;
+            move(page.left > window.innerWidth / 2 ? 5 : window.innerWidth - 5, 5); await sleep(500);
+            const out = { planted: ${planted}, on, over: !box.hover, told: told[told.length - 1] };
+            box.onHoverChunk = was; box.hover = null;
+            return out;
+          } finally {
+            window.__domvecPlantHoverStays = false; leaf.detach(); await app.workspace.revealLeaf(front);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        try {
+          const [clean, planted] = await arms(arm);
+          return { pass: !!clean && clean.on && clean.over && clean.told === "" && !!planted && planted.on && !planted.over, evidence: { clean, planted } };
+        } finally { await fixtures.close?.(); }
       },
     },
     {

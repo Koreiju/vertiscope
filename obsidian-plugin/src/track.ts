@@ -29,7 +29,7 @@ export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late
 /**
  * What did not hold still or did not last, with the frame it came in:
  *   snap  a thing (the corner of it that went less: one that grows keeps a corner) went over 8 px in one frame, and four times as fast as in the frames before and after it. 
- *         A glide, a drag and a slow frame are none;
+ *         A glide, a drag and a slow frame are none. So for the page of a note, and for a glow that goes over a fifth in one frame;
  *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker;
  *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered").
  */
@@ -55,11 +55,15 @@ export function jitters(rows: Row[]): Jitter[] {
   }
   const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
   const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
-  for (let i = 1, held = 0, eye = rows[0]?.eye; i < rows.length; i++) {
-    if (far(rows[i - 1].eye, rows[i].eye) > 1e-4) held += rows[i].ms;     // ms of moving since the glow last changed
+  for (let i = 1, held = 0, moved = -1e9, eye = rows[0]?.eye; i < rows.length; i++) {
+    if (far(rows[i - 1].eye, rows[i].eye) > 1e-4) { held += rows[i].ms; moved = rows[i].at; }     // ms of moving since the glow last changed
     if (!step(i)) continue;
-    if (step(i) > 0.02 && step(i) > 4 * step(i + 1) && held > 100 && far(eye, rows[i].eye) > 0.01 && far(rows[i - 1].eye, rows[i].eye) < 0.1)   // the view itself cut to another place: the glow answered at once
-      out.push({ at: rows[i].at, key: "glow", kind: "late", what: `stood ${Math.round(held)} ms while the view moved, then went ${Math.round(100 * (Math.exp(step(i)) - 1))}% in one frame`, frame_ms: Math.round(rows[i].ms) });
+    const went = `${Math.round(100 * (Math.exp(step(i)) - 1))}% in one frame`, cut = far(rows[i - 1].eye, rows[i].eye) >= 0.1;   // the view itself cut to another place: the glow answered at once
+    if (!cut && step(i) > 4 * step(i + 1)) {
+      if (step(i) > 0.02 && held > 100 && rows[i].at - moved < 600 && far(eye, rows[i].eye) > 0.01)
+        out.push({ at: rows[i].at, key: "glow", kind: "late", what: `stood ${Math.round(held)} ms while the view moved, then went ${went}`, frame_ms: Math.round(rows[i].ms) });
+      else if (step(i) > 0.2 && step(i) > 4 * step(i - 1)) out.push({ at: rows[i].at, key: "glow", kind: "snap", what: went, frame_ms: Math.round(rows[i].ms) });
+    }
     held = 0; eye = rows[i].eye;
   }
   return out;
@@ -104,13 +108,19 @@ export function tracker(app: any) {
   // The page of each open note: where the first line in sight stands, added up from frame to frame, so a page that is thrown
   // somewhere else is a snap like any other (333: every result pulled the page back to the text cursor). The reader's own wheel and keys are not.
   let byHand = 0; const hand = () => { byHand = performance.now(); };
-  const notes = new Map<Element, { line: Element | null; top: number; scroll: number; at: number }>();
+  const notes = new Map<Element, { line: Element | null; words: string; top: number; scroll: number; at: number }>();
   const pages = (now: number, places: Record<string, number[]>) => document.querySelectorAll<HTMLElement>(".cm-scroller").forEach((s) => {
-    const box = s.getBoundingClientRect(), n = notes.get(s) || { line: null, top: 0, scroll: s.scrollTop, at: 0 };
+    const box = s.getBoundingClientRect(), n = notes.get(s) || { line: null, words: "", top: 0, scroll: s.scrollTop, at: 0 };
     if (!box.height) return;
+    // a line drawn anew is another element with the same words: the page has moved only if the words have
+    if (n.line && !n.line.isConnected && n.words) n.line = Array.from(s.querySelectorAll(".cm-content > *")).filter((l) => l.textContent === n.words)
+      .sort((a, b) => Math.abs(a.getBoundingClientRect().top - box.top - n.top) - Math.abs(b.getBoundingClientRect().top - box.top - n.top))[0] || null;
     const top = n.line?.isConnected ? n.line.getBoundingClientRect().top - box.top : null;
     if (now - byHand > 300) n.at += top === null ? n.scroll - s.scrollTop : top - n.top;
-    if (top === null || top < -400 || top > 200) n.line = Array.from(s.querySelectorAll(".cm-content > *")).find((l) => l.getBoundingClientRect().bottom > box.top + 4) || null;
+    if (top === null || top < -400 || top > 200) {
+      const seen = Array.from(s.querySelectorAll(".cm-content > *")).filter((l) => l.getBoundingClientRect().bottom > box.top + 4);
+      n.line = seen.slice(0, 12).find((l) => l.textContent?.trim()) || seen[0] || null; n.words = n.line?.textContent || "";
+    }
     n.top = n.line ? n.line.getBoundingClientRect().top - box.top : 0; n.scroll = s.scrollTop; notes.set(s, n);
     places[`page of ${s.closest<HTMLElement>(".domvec-plane-card")?.dataset.path || s.closest(".workspace-leaf-content")?.querySelector(".view-header-title")?.textContent || "a note"}`] = [0, n.at, 0, n.at];
   });

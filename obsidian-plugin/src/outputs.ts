@@ -82,7 +82,7 @@ export function putText(cm: any, next: string): void {
   while (a < before.length && a < next.length && before[a] === next[a]) a++;
   while (b < before.length - a && b < next.length - a && before[before.length - 1 - b] === next[next.length - 1 - b]) b++;
   const at = cm.coordsAtPos(cm.state.selection.main.head), page = cm.scrollDOM.getBoundingClientRect();
-  const seen = !!at && at.bottom > page.top && at.top < page.bottom;
+  const seen = !!at && at.top > page.top + 5 && at.bottom < page.bottom - 5;    // whole: one half under the edge would be pulled in
   cm.dispatch({ changes: { from: a, to: before.length - b, insert: next.slice(a, next.length - b) }, scrollIntoView: seen || !!(globalThis as any).__domvecPlantPullBack });
 }
 
