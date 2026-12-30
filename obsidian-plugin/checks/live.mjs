@@ -12275,7 +12275,7 @@ export function makeChecks(env) {
             setOld(${planted});
             hov.hovered = true;
             v.glowNear = new Map(lit.map((n, k) => [n, 1 - 0.15 * k]));
-            v.batchDirty = true; v.batchSync(); await sleep(100);
+            v.batchDirty = true; v.batchSync(); await sleep(700);
             const got = b.picturePx(cam);
             const max = (t) => Math.max(0, ...got.filter((p) => p.tier === t).map((p) => p.px));
             const min = (t) => Math.min(...got.filter((p) => p.tier === t).map((p) => p.px));
@@ -24647,6 +24647,41 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "CARD-STEADY",
+      asks: "the picture card of a page in the world does not flicker (336: in the drive-in window it was large for 80 ms, once a second): a page in a notebook's browser whose last word is that the pointer is on it, the pointer seen on the window's far side for three seconds: nothing in the world is drawn as pointed at. Planted (`__domvecPlantOldHover`): the page is believed once a second, and taken back.",
+      async run() {
+        const fixtures = await T.serveFixtures();
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), url = ${JSON.stringify(fixtures.origin)} + "/trace_form.html?h=" + Date.now().toString(36);
+          const path = "domvec-checks/card " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md", leaf = app.workspace.getLeaf("tab"), plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab];
+          window.__domvecPlantOldHover = ${planted};
+          try {
+            await leaf.openFile(await app.vault.create(path, ["# h", "", F + "python", "site.page", F, "<!-- nb-output hash=x count=1 status=ok format=text -->", F + "browser", url, "name: site", F, "<!-- /nb-output -->", "", "end", ""].join(NL)), { state: { mode: "source" } });
+            await sleep(800); leaf.view.editor.setCursor({ line: 3, ch: 2 }); let box = null; for (let i = 0; i < 60 && !box; i++) { await sleep(200); box = [...window.__domvecNotebookBrowsers].find((b) => leaf.view.containerEl.contains(b.containerEl))?.view?.pipebox; }
+            if (!box) return { planted: ${planted}, error: "no browser", there: [...window.__domvecNotebookBrowsers].map((b) => [b.url, !!b.view, leaf.view.containerEl.contains(b.containerEl)]), shown: leaf.view.containerEl.offsetWidth, text: leaf.view.editor.getValue().slice(0, 300) };
+            await sleep(1500);
+            const told = [], was = box.onHoverChunk; box.onHoverChunk = (cid, ...more) => { told.push(cid); };
+            const wv = box.webview(), page = wv.getBoundingClientRect();
+            for (let i = 0; i < 40 && !(await wv.executeJavaScript("document.querySelectorAll(':hover').length").catch(() => 0)); i++) { wv.sendInputEvent({ type: "mouseMove", x: 60 + i, y: 60 }); await sleep(150); }
+            const hovered = await wv.executeJavaScript("document.querySelectorAll(':hover').length").catch(() => 0);
+            document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: page.left > window.innerWidth / 2 ? 5 : window.innerWidth - 5, clientY: 5 }));
+            box.clearHover(); box.resetPush(); told.length = 0; await sleep(3200);
+            const out = { planted: ${planted}, hovered, told: told.map((c) => !!c) };
+            box.onHoverChunk = was; box.hover = null;
+            return out;
+          } finally {
+            window.__domvecPlantOldHover = false; leaf.detach(); await app.workspace.revealLeaf(front);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        try {
+          const [clean, planted] = await arms(arm);
+          return { pass: !!clean && clean.hovered > 0 && !clean.told.length && !!planted && planted.hovered > 0 && planted.told.some(Boolean), evidence: { clean, planted } };
+        } finally { await fixtures.close?.(); }
+      },
+    },
+    {
       id: "SCROLL-QUIET",
       asks: "a result read down under a resting pointer opens no previews (333: in a film the previews of the links that passed flashed for a quarter of a second each): a result with links to a note, the real pointer resting on it, the page scrolled past them: no preview opens; then the pointer moves by a little on the link it rests on, and its preview opens. Planted (`__domvecPlantScrollPreview`): previews open while it scrolls.",
       async run() {
@@ -24754,7 +24789,6 @@ export function makeChecks(env) {
     },
     {
       id: "LINKS-KEPT",
-      replaces: ["G-173"],
       asks: "every piece of the world hangs from its page's tree, and keeps its link when the view is drawn again (334; 249: 'full trie. as in all links are things we see'; 2026-12-05: 'zero links, 800 nodes'): the chunk view fetched and drawn twice, each piece and branch with one link, and no page a hub its pieces all hang from (2026-10-11: 'all the recursive chunks linked to their root URL node'), the tracker finding none gone. Planted `__domvecPlantDropLinks` (the ends asked by a name the server does not use, as from 2026-11-29 to 12-29): all gone, and back",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
@@ -24767,15 +24801,15 @@ export function makeChecks(env) {
           await v.reload(); const before = now(); T.start();
           try { window.__domvecPlantDropLinks = ${planted}; await v.reload(); } finally { window.__domvecPlantDropLinks = false; }
           await new Promise((r) => setTimeout(r, 500)); const drawn = now(); await v.reload(); await new Promise((r) => setTimeout(r, 500));
-          return { planted: ${planted}, level: v.level, before, drawn, after: now(), gone: T.stop().jitters.filter((j) => j.kind === "gone").map((j) => j.what) };
+          const stop = T.stop(), d = v.graph.graphData(), named = d.links.map((l) => ({ ...l, source: l.source?.id ?? l.source, target: l.target?.id ?? l.target })); window.__domvecPlantLinksById = ${planted}; let by_id = -1; try { v.graph.graphData({ nodes: d.nodes, links: named }); v.batchDirty = true; v.batchSync(); by_id = v.batch.drawnLinks.length; } finally { window.__domvecPlantLinksById = false; v.batchDirty = true; }
+          return { planted: ${planted}, level: v.level, before, drawn, after: now(), by_id, gone: stop.jitters.filter((j) => j.kind === "gone").map((j) => j.what) };
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm), whole = (x) => x && x.pieces > 50 && x.one >= 0.98 * x.pieces && x.tops < 0.1 * x.pieces;
-        return { pass: !!clean && whole(clean.before) && whole(clean.drawn) && whole(clean.after) && !clean.gone.length && !!planted && planted.drawn.links === 0 && planted.gone.length === 1, evidence: { clean, planted } };
+        return { pass: !!clean && whole(clean.before) && whole(clean.drawn) && whole(clean.after) && clean.by_id >= 0.98 * clean.after.links && !clean.gone.length && !!planted && planted.drawn.links === 0 && planted.gone.length === 1 && planted.by_id === 0, evidence: { clean, planted } };
       },
     },
     {
       id: "LINKS-SEEN",
-      replaces: ["B-240g", "B-246"],
       lagExempt: "synchronous benchmark loops",
       asks: "every link of the world is drawn, from any distance (249: 'full trie. as in all links are things we see', after 2026-11-30's 'they seem like links on empty web nodes'; until 334 a link faded out where its node drew under 3 px, so with the whole world in view all 8,900 were at nothing, and a small change of size or zoom put them all on or off): the chunk view at its full distance, each untyped link at its own strength; the camera taken in to a quarter of the way and back in 2 s, the tracker finding no change of the links; one pass over them all under 1 us a link (2 ms at least; 2026-12-01: 'massive lag'). Planted (`__domvecPlantLinksFaded`): all at nothing",
       async run() {
@@ -24802,8 +24836,65 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "WORLD-STEADY",
+      asks: "no piece of the world jumps when places change (334; the tenth film: with each page that came in the pieces jumped, by up to 928 px in one frame, the camera cut between four framings, and orbs were 3 to 50 times as large): 300 pieces given another place a tenth of the view away and back, the world drawn again (the camera carried over in the same frame), then recentred: by the tracker, no jump of the pieces or of their size, and each piece's place its own at once. Planted (`__domvecPlantPiecesJump`, `__domvecPlantCameraCuts`): the pieces are there in one frame, the camera cuts",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = window.__domvec.track; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();
+          const settled = async () => { for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); } };
+          await settled(); v.reframe(); await sleep(1800);
+          window.__domvecPlantPiecesJump = window.__domvecPlantCameraCuts = ${planted};
+          try {
+            T.start(); await sleep(200);
+            const ns = v.graph.graphData().nodes.filter((n) => !n.force && Number.isFinite(n.x)).slice(0, 300), home = ns.map((n) => [n.x, n.y, n.z || 0]), by = v.fullViewDist / 10; let at_once = 0;
+            ns.forEach((n, i) => { const to = [home[i][0] + by, home[i][1], home[i][2]]; v.glide(n, to); if (Math.abs(n.x - to[0]) < 1e-6) at_once++; }); await sleep(900);
+            ns.forEach((n, i) => v.glide(n, home[i])); await sleep(900);
+            const before = v.graph.graphData().nodes[0]; await v.reload(); for (let i = 0; i < 40 && v.graph.graphData().nodes[0] === before; i++) await sleep(250); await sleep(1500);
+            v.reframe(); await sleep(1500);
+            const t = T.stop(), j = t.jitters.filter((j) => j.key === "pieces of the world" || j.key === "size of the orbs");
+            return { planted: ${planted}, pieces: ns.length, at_once, redrawn: v.graph.graphData().nodes[0] !== before, frames: t.frames.length, jumps: j.map((x) => x.at + " " + x.key + ": " + x.what) };
+          } finally { window.__domvecPlantPiecesJump = window.__domvecPlantCameraCuts = false; }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.pieces >= 100 && clean.at_once === clean.pieces && clean.redrawn && clean.frames > 200 && !clean.jumps.length && !!planted && planted.jumps.length >= 2, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "CARDS-STEADY",
+      asks: "the pieces the pointer lights do not flicker (336: 'flickering still happening in the main obsidian plugin at a higher frequency with more billboards open'; measured there: 186 steps of picture cards in 8 s, the world drifting under a pointer at rest): the pointer put among pictures; the view turned for three seconds: cards come and go, none steps to another size; then the idle drift turns it: nothing new is lit. Planted (`__domvecPlantLightsCut`, `__domvecPlantDriftRanks`): they step, and others are lit in every second.",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, T = window.__domvec.track; if (!v?.graph) return { planted: ${planted}, error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          v.reframe(); await sleep(1200);
+          const b = v.batch, cam = v.graph.camera(), look = v.graph.controls().target.clone(), home = cam.position.clone(), after0 = v.idleDriftAfterMs, stamp0 = window.__domvecReaderAt, on0 = v.plantDriftDefaultOn;
+          const frame = () => new Promise((r) => requestAnimationFrame(r)), turn = (a) => { const o = cam.position.clone().sub(look); o.applyAxisAngle(cam.up.clone().normalize(), a); cam.position.copy(look).add(o); };
+          window.__domvecPlantLightsCut = window.__domvecPlantDriftRanks = ${planted};
+          try {
+            // where most pictures are: the pictured piece with the most others near it on the screen
+            const pic = v.graph.graphData().nodes.filter((n) => n.image?.src && n.level !== "page" && Number.isFinite(n.x)).slice(0, 1500), at = pic.map((n) => { const p = cam.position.clone().set(n.x, n.y, n.z || 0).project(cam); return [p.x, p.y]; });
+            let best = 0, most = -1; at.forEach((p, i) => { if (i % 5 || Math.abs(p[0]) > 0.8 || Math.abs(p[1]) > 0.8) return; const c = at.reduce((s, q) => s + (Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.06), 0); if (c > most) { most = c; best = i; } });
+            v.pointerNdc = at[best]; v.detailDirty = true; await sleep(2500);        // (their pictures are read meanwhile)
+            const lit = v.glowNear.size, cards = v.detail.size; T.start();
+            const shown = new Set(); let t0 = performance.now(), was = t0; while (performance.now() - t0 < 3000) { const now = performance.now(); turn(0.2 * Math.min(0.05, (now - was) / 1000)); was = now; await frame(); for (const n of v.detail) shown.add(n.id); }
+            const t = T.stop(), steps = t.jitters.filter((j) => j.key === "picture cards").map((j) => j.what);
+            v.driftInCheck = true; v.plantDriftDefaultOn = true; v.idleDriftAfterMs = 0; await sleep(400);
+            let added = 0, had = new Set(v.glowNear.keys()); const at0 = cam.position.clone(), n0 = had.size; t0 = performance.now();
+            while (performance.now() - t0 < 3000) { await frame(); for (const n of v.glowNear.keys()) if (!had.has(n)) added++; had = new Set(v.glowNear.keys()); }
+            return { planted: ${planted}, near: most, lit, cards, shown: shown.size, frames: t.frames.length, steps, drifted: Math.round(cam.position.distanceTo(at0)), drift: v.driftStats.active, lit_then: n0, added };
+          } finally { window.__domvecPlantLightsCut = window.__domvecPlantDriftRanks = false; v.driftInCheck = false; v.plantDriftDefaultOn = on0; v.idleDriftAfterMs = after0; window.__domvecReaderAt = stamp0; v.pointerNdc = [99, 99]; v.detailDirty = true; cam.position.copy(home); }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && !clean.error && clean.lit > 3 && clean.shown > clean.cards && clean.frames > 60 && !clean.steps.length && clean.drift && clean.drifted > 0 && clean.lit_then > 0 && clean.added === 0 && !!planted && planted.steps.length === 1 && planted.added > 3, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "LINKS-GO-OVER",
-      asks: "the world's links and orbs go over to a new strength and size, and shine for the pointer only while it is there (334; the ninth film: a page that came in changed the size of every orb and the reach of the pointer's glow between two frames, and the links went dark and bright with them): the orbs' size worked out twice as large and back, the tracker finding no jump; the pointer brought to the middle, nodes near it glow; taken away, none. Planted (`__domvecPlantSizeCut`, `__domvecPlantGlowStays`): both sizes at once, and the glow left behind",
+      asks: "the world's links and orbs go over to a new strength and size, and shine for the pointer only while it is there (334; the ninth film: a page that came in changed the size of every orb and the reach of the pointer's glow between two frames, and the links went dark and bright with them): the orbs' size worked out twice as large and back, the tracker finding no jump; the pointer brought to the middle, nodes near it glow; taken away, none. Planted (`__domvecPlantPiecesJump`, `__domvecPlantGlowStays`): both sizes at once, and the glow left behind",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -24811,18 +24902,19 @@ export function makeChecks(env) {
           const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim())); if (v.level !== "chunk" && unit) unit.click();
           for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const host = v.canvasEl || v.contentEl, r = host.getBoundingClientRect(), to = (type) => host.dispatchEvent(new PointerEvent(type, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: type !== "pointerleave" }));
-          window.__domvecPlantSizeCut = window.__domvecPlantGlowStays = ${planted};
+          window.__domvecPlantPiecesJump = window.__domvecPlantGlowStays = ${planted};
           try {
             const at = v.graph.graphData().nodes.find((n) => n.level === "chunk" && n.__threeObj !== null && Number.isFinite(n.x)), s = v.graph.graph2ScreenCoords(at.x, at.y, at.z);
             to("pointermove"); v.pointerNdc = [s.x / r.width * 2 - 1, 1 - s.y / r.height * 2]; v.detailDirty = true; await sleep(400); const near = v.glowNear.size;
             to("pointerleave"); await sleep(400); const left = v.glowNear.size;
             await sleep(300); T.start(); await sleep(300);
-            v.unitValAt.v *= 8; v.batchDirty = true; await sleep(1500); const big = v.batch.grown; v.unitValAt.v /= 8; v.batchDirty = true; await sleep(1500);
+            const mid = () => { const m = v.batch.glass, n = m.geo.instanceCount; return Array.from(m.size.array.slice(0, n)).sort((a, b) => a - b)[n >> 1]; }, was = mid();
+            v.unitValAt.v *= 8; v.batchDirty = true; await sleep(1500); const big = Math.round(100 * mid() / was) / 100; v.unitValAt.v /= 8; v.batchDirty = true; await sleep(1500);
             const t = T.stop(); return { planted: ${planted}, near, left, settled: big, frames: t.frames.length, jumps: t.jitters.filter((j) => j.key === "size of the orbs" || j.key === "links of world").map((j) => j.key + ": " + j.what) };
-          } finally { window.__domvecPlantSizeCut = window.__domvecPlantGlowStays = false; to("pointerleave"); }
+          } finally { window.__domvecPlantPiecesJump = window.__domvecPlantGlowStays = false; to("pointerleave"); }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        return { pass: !!clean && !clean.error && clean.near > 0 && clean.left === 0 && clean.settled === 1 && !clean.jumps.length && !!planted && planted.left > 0 && planted.jumps.length > 0, evidence: { clean, planted } };
+        return { pass: !!clean && !clean.error && clean.near > 0 && clean.left === 0 && clean.settled === 2 && !clean.jumps.length && !!planted && planted.left > 0 && planted.jumps.length > 0, evidence: { clean, planted } };
       },
     },
     {
@@ -25491,8 +25583,8 @@ export function makeChecks(env) {
           const read = () => { const i = v.batch.drawnLinks.indexOf(L), A = v.batch.lineCol.array; return { s: Math.round(A[i * 8 + 3] * 100) / 100, t: Math.round(A[i * 8 + 7] * 100) / 100 }; };
           const arm = async (planted) => {
             window.__domvecPlantLinkAlphaFixed = planted;
-            const r0 = read(); L.source.hovered = true; v.batchDirty = true; await sleep(300); const r1 = read();
-            L.source.hovered = false; v.batchDirty = true; await sleep(300); const r2 = read();
+            const r0 = read(); L.source.hovered = true; v.batchDirty = true; await sleep(700); const r1 = read();
+            L.source.hovered = false; v.batchDirty = true; await sleep(700); const r2 = read();
             window.__domvecPlantLinkAlphaFixed = false;
             return { base: Math.round(L.__a * 100) / 100, before: r0, hovered: r1, after: r2 };
           };

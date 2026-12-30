@@ -28,20 +28,26 @@ export interface Row { at: number; ms: number; down: boolean; places: Record<str
   links?: Record<string, number>; off?: Record<string, number>;
   /** How many links the world has between placed pieces: a page being read folds into itself as it is saved, and that is meant. */
   joined?: number;
-  /** How large most orbs are drawn, in the world's own measure; and that the pointer moved. */
-  orb?: number; hand?: boolean }
+  /** What the same orbs and links did since the frame before (the middle one of up to 200): px gone on the screen, times as large, times as strong. */
+  shift?: number; grew?: number; lit?: number;
+  /** How many picture cards became another size on the screen in one step, neither before nor after it on the way, and the px of the largest. */
+  cards?: number; most?: number;
+  /** The pointer moved, or is in a page (which tells nobody); the reader turned the wheel or pressed a key less than 0.3 s ago. */
+  hand?: boolean; own?: boolean }
 export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late" | "blink" | "loose" | "gone"; what: string; frame_ms: number }
 
 /**
  * What did not hold still or did not last, with the frame it came in:
  *   snap  a thing (the corner of it that went less: one that grows keeps a corner) went over 8 px in one frame, and four times as fast as in the frames before and after it. 
- *         A glide, a drag and a slow frame are none. So for the page of a note, for a glow or the size of the orbs that goes over a fifth in one frame,
- *         and for the world's links, where they are half as strong again, or as weak, in one frame and neither the pointer nor a new page is why;
- *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker;
+ *         A glide, a drag and a slow frame are none. So for the page of a note, for the pieces of the world (the same ones: thrown elsewhere, or the view
+ *         cut), for a glow or a size of the orbs that goes over a fifth in one frame, and for links that are half as strong again, or as weak, with the pointer at rest;
+ *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker. For the pieces of the world that
+ *         are drawn as pointed at, only with the pointer at rest (336: a page's picture card large for 80 ms, once a second);
  *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered");
  *   blink the links of one kind were a tenth stronger or weaker for less than 0.3 s and then as before (334: "link flickering between
  *         the 3D world and ego nodes"): one line for all of them, with how often;
  *   loose an end of a link stood more than 3 px from what it is tied to;
+ *         Picture cards that step to another size (336: "flickering card billboard") are one line too;
  *   gone  three in four of the world's links, or all, went in one frame and links came back within 10 s: a page that loses its tree and gets it again.
  */
 export function jitters(rows: Row[]): Jitter[] {
@@ -59,7 +65,7 @@ export function jitters(rows: Row[]): Jitter[] {
   const last: Record<string, { at: number; from: string; to: string }> = {};
   for (let i = 1; i < rows.length; i++) for (const k in rows[i].state) {
     const from = rows[i - 1].state[k], to = rows[i].state[k];
-    if (from === to || k === "camera" || k === "search") continue;
+    if (from === to || k === "camera" || k === "search" || (k === "pointed" && rows.slice(Math.max(0, i - 40), i + 1).some((r) => r.hand))) continue;
     const p = last[k];
     if (p && rows[i].at - p.at < 600 && p.from !== p.to) out.push({ at: rows[i].at, key: k, kind: "flip", what: `${p.from || "none"} to ${p.to || "none"} to ${to || "none"} in ${rows[i].at - p.at} ms`, frame_ms: Math.round(rows[i].ms) });
     last[k] = { at: rows[i].at, from, to };
@@ -80,6 +86,8 @@ export function jitters(rows: Row[]): Jitter[] {
     }
     if (n) out.push({ at: rows[first].at, key: k, kind: "blink", what: `${n} time${n > 1 ? "s" : ""} for a moment, ${most === 9 ? "out of nothing" : `up to ${most > 0 ? "+" : ""}${Math.round(100 * most)}% strong`}`, frame_ms: Math.round(rows[first].ms) });
   }
+  const steps = rows.filter((r) => r.cards);
+  if (steps.length) out.push({ at: steps[0].at, key: "picture cards", kind: "blink", what: `${steps.reduce((a, r) => a + r.cards!, 0)} times another size in one step, up to ${Math.round(Math.max(...steps.map((r) => r.most!)))} px`, frame_ms: Math.round(steps[0].ms) });
   for (const k of new Set(rows.flatMap((r) => Object.keys(r.off || {})))) {
     const bad = rows.filter((r) => (r.off?.[k] || 0) > 3);
     if (bad.length) out.push({ at: bad[0].at, key: k, kind: "loose", what: `an end up to ${Math.round(Math.max(...bad.map((r) => r.off![k])))} px off, in ${bad.length} frame${bad.length > 1 ? "s" : ""}`, frame_ms: Math.round(bad[0].ms) });
@@ -93,11 +101,11 @@ export function jitters(rows: Row[]): Jitter[] {
   }
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1], b = rows[i]; if (a.state.level !== b.state.level) continue;
-    const by = (x = 0, y = 0) => (x > 0 && y > 0 ? Math.abs(Math.log(y / x)) : 0), pct = (x: number, y: number) => `${Math.round(100 * (y / x - 1))}% in one frame`;
-    if (by(a.orb, b.orb) > 0.2 && by(a.orb, b.orb) > 4 * Math.max(by(rows[i - 2]?.orb, a.orb), by(b.orb, rows[i + 1]?.orb))) out.push({ at: b.at, key: "size of the orbs", kind: "snap", what: pct(a.orb!, b.orb!), frame_ms: Math.round(b.ms) });
-    const u = a.links?.["links of world"] || 0, v = b.links?.["links of world"] || 0;
-    if (a.joined !== undefined && a.joined === b.joined && Math.abs(u - v) > 1 && by(u + 0.5, v + 0.5) > 0.4 && by(v + 0.5, (rows[i + 1]?.links?.["links of world"] ?? v) + 0.5) < 0.1 && !rows.slice(Math.max(0, i - 6), i + 1).some((r) => r.hand))
-      out.push({ at: b.at, key: "links of world", kind: "snap", what: u < 0.5 ? "out of nothing" : pct(u, v), frame_ms: Math.round(b.ms) });
+    const c = rows[i + 1], by = (x?: number) => (x ? Math.abs(Math.log(x)) : 0), speed = (r?: Row) => (r ? (r.shift || 0) / Math.max(4, r.ms) : 0);
+    const told = (key: string, what: string) => out.push({ at: b.at, key, kind: "snap", what: `${what} in one frame`, frame_ms: Math.round(b.ms) }), pct = (x: number) => `${Math.round(100 * (x - 1))}%`;
+    if (!b.down && !b.own && (b.shift || 0) > 8 && speed(b) > 4 * Math.max(speed(a), speed(c))) told("pieces of the world", `${Math.round(b.shift!)} px`);
+    if (by(b.grew) > 0.2 && by(b.grew) > 4 * Math.max(by(a.grew), by(c?.grew))) told("size of the orbs", pct(b.grew!));
+    if (by(b.lit) > 0.4 && by(c?.lit) < 0.1 && !rows.slice(Math.max(0, i - 6), i + 1).some((r) => r.hand)) told("links of world", pct(b.lit!));
   }
   const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
   const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
@@ -121,16 +129,11 @@ function placesNow(app: any): Record<string, number[]> {
   const put = (key: string, el: HTMLElement | null | undefined) => { const r = el?.isConnected ? el.getBoundingClientRect() : null; if (r?.width) out[key] = [r.left, r.top, r.right, r.bottom]; };
   put(`preview ${g?.previewCid || ""}`, g?.hoverPopover?.hoverEl);
   document.querySelectorAll<HTMLElement>(".domvec-plane-card").forEach((c) => put(`card ${c.dataset.path || "?"}`, c));
+  for (const [k, e] of g?.billboards || []) put(`panel ${String(k).split("|")[0]}`, e.el);
   put("search panel", document.querySelector<HTMLElement>(".domvec-search3d"));
   const far = (g?.graph?.controls?.() as any)?.target;
   if (far) { const s = g.graph.graph2ScreenCoords(0, 0, 0); if (Number.isFinite(s?.x) && Math.abs(s.x) < 4000 && Math.abs(s.y) < 4000) out.world = [s.x, s.y, s.x, s.y]; }
   return out;
-}
-
-/** How large the middle one of the first 200 orbs is drawn. */
-function orbNow(g: any): number | undefined {
-  const m = g?.batch?.glass, n = Math.min(200, m?.geo?.instanceCount || 0); if (n < 8) return undefined;
-  return Array.from(m.size.array.slice(0, n) as Float32Array).sort((a, b) => a - b)[n >> 1] * g.batch.zoom;
 }
 
 /** The links as they were last drawn, by what draws them: the strength of all of a kind together, and how far the worst end of those
@@ -162,10 +165,11 @@ export function stateNow(app: any): Record<string, string> {
   const g: any = leaf("domvec-graph-view"), b: any = app.workspace.getLeavesOfType("domvec-browser-view").map((l: any) => l.view).find((v: any) => v?.pinnedState);
   let page = "";
   try { page = b.webview.getURL(); } catch { /* not ready */ }
-  const panels = [...(g?.billboards || [])].map(([k, e]: any) => `${String(k).split("|")[0]}:${e.form || ""}:${e.pinned ? "stuck" : "open"}`).sort();
+  const panels = [...(g?.billboards || [])].map(([k, e]: any) => `${String(k).split("|")[0]}:${e.form || ""}:${e.pinned ? "stuck" : "open"}${e.el?.offsetWidth ? "" : " unseen"}`).sort();
   const cam = g?.graph?.camera?.(), at = (g?.graph?.controls?.() as any)?.target;
   return {
     level: String(g?.level ?? ""), view: g?.atlasOn ? "atlas" : "map", page,
+    pointed: (g?.graph?.graphData?.().nodes || []).filter((n: any) => n.hovered).map((n: any) => n.id).join(" "),
     preview: g?.hoverPopover?.hoverEl?.isConnected ? String(g.previewCid || "note") : "",
     panels: panels.join(" "), pins: (b?.pinnedState?.() || []).map((p: any) => p.cid).sort().join(" "),
     cards: Array.from(document.querySelectorAll<HTMLElement>(".domvec-plane-card")).filter((c) => c.offsetWidth).map((c) => c.dataset.path || "?").sort().join(" "),
@@ -180,27 +184,60 @@ export function tracker(app: any) {
   let on = false, raf = 0, last = 0, t0 = 0, was: Record<string, string> = {}, seen = new Map<string, any>(), stamp = 0;
   let out: Tracked, rows: Row[] = [], down = false;
   let moved0 = false; const press = (e: PointerEvent) => { down = e.buttons > 0; if (e.type === "pointermove") moved0 = true; };
-  // The page of each open note: where the first line in sight stands, added up from frame to frame, so a page that is thrown
+  // The page of each open note: where what is in sight stands, added up from frame to frame, so a page that is thrown
   // somewhere else is a snap like any other (333: every result pulled the page back to the text cursor). The reader's own wheel and keys are not.
   let byHand = 0; const hand = () => { byHand = performance.now(); };
-  const notes = new Map<Element, { line: Element | null; words: string; top: number; scroll: number; at: number }>();
+  // By the line in sight that went least: when a browser goes from above a cell to below it, some have to give way, and the page was
+  // thrown only if none held. A line drawn anew is another element with the same words.
+  const notes = new Map<Element, { at: number; scroll: number; tops: Map<Element, number>; words: Map<string, number> }>();
   const pages = (now: number, places: Record<string, number[]>) => document.querySelectorAll<HTMLElement>(".cm-scroller").forEach((s) => {
-    const box = s.getBoundingClientRect(), n = notes.get(s) || { line: null, words: "", top: 0, scroll: s.scrollTop, at: 0 };
+    const box = s.getBoundingClientRect(), n = notes.get(s), tops = new Map<Element, number>(), words = new Map<string, number>();
     if (!box.height) return;
-    // a line drawn anew is another element with the same words: the page has moved only if the words have
-    if (n.line && !n.line.isConnected && n.words) n.line = Array.from(s.querySelectorAll(".cm-content > *")).filter((l) => l.textContent === n.words)
-      .sort((a, b) => Math.abs(a.getBoundingClientRect().top - box.top - n.top) - Math.abs(b.getBoundingClientRect().top - box.top - n.top))[0] || null;
-    const top = n.line?.isConnected ? n.line.getBoundingClientRect().top - box.top : null;
-    if (now - byHand > 300) n.at += top === null ? n.scroll - s.scrollTop : top - n.top;
-    if (top === null || top < 0 || top > 200) {
-      // one that begins in sight: a tall one that begins above it may shrink up there, and nothing in sight moves
-      const all = Array.from(s.querySelectorAll(".cm-content > *")).map((l) => ({ l, r: l.getBoundingClientRect() })).filter((x) => x.r.height > 8), whole = all.filter((x) => x.r.top >= box.top && x.r.top < box.bottom);
-      const seen = (whole.length ? whole : all.filter((x) => x.r.bottom > box.top + 4)).map((x) => x.l);      // (a marker has no height, and is there many times)
-      n.line = seen.slice(0, 12).find((l) => l.textContent?.trim()) || seen[0] || null; n.words = n.line?.textContent || "";
-    }
-    n.top = n.line ? n.line.getBoundingClientRect().top - box.top : 0; n.scroll = s.scrollTop; notes.set(s, n);
-    places[`page of ${s.closest<HTMLElement>(".domvec-plane-card")?.dataset.path || s.closest(".workspace-leaf-content")?.querySelector(".view-header-title")?.textContent || "a note"}`] = [0, n.at, 0, n.at];
+    const said = (l: Element) => (l.classList.contains("cm-line") ? l.textContent!.trim() : "");
+    const all = Array.from(s.querySelectorAll(".cm-content > *")).map((l) => ({ l, r: l.getBoundingClientRect() })).filter((x) => x.r.height > 8 && x.r.bottom > box.top + 4 && x.r.top < box.bottom), whole = all.filter((x) => x.r.top >= box.top);
+    for (const { l, r } of whole.length ? whole : all) { tops.set(l, r.top - box.top); const w = said(l); if (w) words.set(w, words.has(w) ? NaN : r.top - box.top); }
+    const went = n ? [...tops].map(([l, y]) => y - (n.tops.get(l) ?? n.words.get(said(l)) ?? NaN)).filter(Number.isFinite).sort((a, b) => Math.abs(a) - Math.abs(b)) : [];
+    const at = (n?.at || 0) + (!n || now - byHand < 300 ? 0 : went.length ? went[0] : n.scroll - s.scrollTop);
+    notes.set(s, { at, scroll: s.scrollTop, tops, words });
+    places[`page of ${s.closest<HTMLElement>(".domvec-plane-card")?.dataset.path || s.closest(".workspace-leaf-content")?.querySelector(".view-header-title")?.textContent || "a note"}`] = [0, at, 0, at];
   });
+  /** See `Row.shift`. A piece is watched from when it came until it goes; a link by what it joins, for a new page brings new objects. */
+  let watched = new Map<string, number[]>();
+  /** Of each picture card: its px, and what it grew by in the last two frames. A card is 0 px while its piece is an orb. */
+  let cards = new Map<any, number[]>();
+  const stepped = (g: any) => {
+    const now = new Map<any, number[]>(), cam = g?.graph?.camera?.(); let n = 0, most = 0; if (!cam || !g.batch) return {};
+    g.batch.picturePx(cam, (p: any, px: number) => now.set(p, [px, 0, 0]));
+    for (const p of new Set([...cards.keys(), ...now.keys()])) {
+      const was = cards.get(p), v = now.get(p) || (p.__bpic === false ? [0, 0, 0] : null); if (!v) continue;      // (behind the camera)
+      if (was) { v[1] = v[0] - was[0]; v[2] = was[1]; const d = Math.abs(was[1]); if (d > 12 && d > 3 * Math.max(Math.abs(was[2]), Math.abs(v[1]))) { n++; most = Math.max(most, d); } }
+      else if (seen.has(p.id)) v[1] = v[0];      // it was an orb
+      if (v[0] || v[1] || v[2]) now.set(p, v);
+    }
+    cards = now; return n ? { cards: n, most } : {};
+  };
+  const same = (g: any) => {
+    const b = g?.batch, cam = g?.graph?.camera?.(), el = g?.graph?.renderer?.()?.domElement; if (!b || !cam || !el) return {};
+    const V = cam.position.constructor, w = el.clientWidth / 2, h = el.clientHeight / 2, now = new Map<string, number[]>(), px: number[] = [], size: number[] = [], lit: number[] = [];
+    const mid = (v: number[]) => (v.length < 4 ? undefined : v.sort((x, y) => x - y)[v.length >> 1]), seen = (x: number, y: number) => Math.abs(x) < w && Math.abs(y) < h;
+    const look = (n: any) => {
+      const p = b.placeOf(n), v = new V(p.x, p.y, p.z || 0).project(cam), x = v.x * w, y = v.y * h, r = n.__bi === undefined ? 0 : b.meshOf(n.__bm).size.getX(n.__bi) * b.zoom / cam.position.distanceTo(p), was = watched.get(n.id); if (!(v.z < 1)) return;
+      if (was && !g.folding?.has(String(n.id)) && (seen(x, y) || seen(was[0], was[1]))) px.push(Math.hypot(x - was[0], y - was[1]));
+      if (was && was[2] && r) size.push(r / was[2]);
+      now.set(n.id, [x, y, r]);
+    };
+    const nodes = nodesOf();
+    for (const n of nodes) if (watched.has(n.id)) look(n);
+    for (const n of nodes) { if (now.size >= 200) break; if (!watched.has(n.id)) look(n); }
+    const A = b.lineCol?.array;
+    b.drawnLinks?.slice(0, 200).forEach((l: any, j: number) => {
+      const k = `${l.source.id} ${l.target.id}`, a = A[j * 8 + 3] + A[j * 8 + 7] + 0.005, was = watched.get(k);
+      if (was) lit.push(a / was[0]);
+      now.set(k, [a]);
+    });
+    watched = now;
+    return { shift: mid(px), grew: mid(size), lit: mid(lit) };
+  };
   const nodesOf = () => (app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view?.graph?.graphData?.().nodes || []) as any[];
   const frame = () => {
     if (!on) return;
@@ -209,7 +246,7 @@ export function tracker(app: any) {
     out.frames.push(now - last);
     const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
     const places = placesNow(app); pages(now, places);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, joined: g?.graph?.graphData?.().links.filter((l: any) => !l.force).length, orb: orbNow(g), hand: moved0 || undefined, ...linksNow(app) }); moved0 = false; last = now;
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.n ? g.batch.haloCrowd.k : undefined, joined: g?.graph?.graphData?.().links.filter((l: any) => !l.force).length, hand: moved0 || !(window as any).__domvecHostPointer || undefined, own: now - byHand < 300 || undefined, ...same(g), ...stepped(g), ...linksNow(app) }); moved0 = false; last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;
@@ -231,7 +268,7 @@ export function tracker(app: any) {
     state: () => stateNow(app),
     start(): void {
       on = true; stamp = 0; seen = new Map(); was = stateNow(app); last = t0 = performance.now();
-      rows = []; notes.clear(); for (const t of ["pointerdown", "pointerup", "pointermove"] as const) window.addEventListener(t, press, true);
+      rows = []; notes.clear(); watched = new Map(); cards = new Map(); for (const t of ["pointerdown", "pointerup", "pointermove"] as const) window.addEventListener(t, press, true);
       for (const t of ["wheel", "keydown"] as const) window.addEventListener(t, hand, true);
       out = { jitters: [], frames: [], ms: 0, moves: [], nodes: { drawn: 0, came: 0, went: 0, most_moved: 0, furthest: 0, thrown: [] }, state: was };
       cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);

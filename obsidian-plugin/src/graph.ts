@@ -45,7 +45,7 @@ const ATLAS_RADIUS = 300;
 const ATLAS_DWELL = 300;  // ms the pointer rests on an atlas cell before its note previews
 import { formatChunkFence, formatChunkFenceBody } from "./chunkcell";
 import { fitColour } from "./fitcolour";
-import { NodeLook, Picture, SceneBatch, PIC_PX } from "./scenebatch";
+import { NodeLook, Picture, SceneBatch, goOn, goOver, placeOf, PIC_PX } from "./scenebatch";
 import { flushTiny, octreeVerdict } from "./octreeguard";
 import { MotionRecorder } from "./motion";
 
@@ -369,7 +369,7 @@ export class GraphView extends ItemView {
   /** Planted (item 116): every framing aims at the origin, as before. */
   plantOriginFrame = false;
   /** Planted (G-5): the frame is fitted to the BULK of the cloud -- the
-   *  median offset on each axis, and the servo (`tighten`) reads the middle
+   *  median offset on each axis, and the servo (`framePose`) reads the middle
    *  half of the picture -- not to its extremes, so the outer nodes fall off
    *  screen. The servo is the guarantor: planting the distance alone, it
    *  corrected 1,965 back to the frame. (A vertical-fov-only plant was tried first and bit only
@@ -378,7 +378,7 @@ export class GraphView extends ItemView {
   plantFrameBulk = false;
   /**
    * Planted (G-5): the default frame is fitted ONCE and not held while the
-   * layout is still moving -- a fresh load's cloud spread after the tighten
+   * layout is still moving -- a fresh load's cloud spread after the framing
    * and left 14-206 page nodes off screen (runs 31-46).
    */
   plantNoFrameHold = false;
@@ -3893,6 +3893,10 @@ export class GraphView extends ItemView {
     // Fetched NOW, during the dwell, so the panel draws from the cache.
     void this.chunkLook(String(target.id));
     this.hoverBbTimer = window.setTimeout(async () => {
+      // In a frame that takes long the time runs out while the pointer is on its way: its moves come before the next frame, and
+      // one of them asks for something else (334: three previews in 0.4 s under a pointer that crossed the world). Planted `__domvecPlantSlowFrameRests`.
+      const mine = this.hoverBbTimer;
+      if (!(window as any).__domvecPlantSlowFrameRests) { await new Promise((r) => requestAnimationFrame(r)); if (this.hoverBbTimer !== mine || this.hoverBbPending !== target.id) return; }
       this.hoverBbPending = "";
       // `base|element` -> `base|unit`: the element's tile within the chunk.
       // A move inside one tile lands on the same unit and renews its panel.
@@ -4217,7 +4221,7 @@ export class GraphView extends ItemView {
     window.clearTimeout(this.focusTimer);
     this.focusPending = target;
     this.focusStats.asked++;
-    this.focusTimer = window.setTimeout(() => { this.focusPending = null; this.flyTo(target); }, 200);
+    this.focusTimer = window.setTimeout(() => requestAnimationFrame(() => { if (this.focusPending !== target) return; this.focusPending = null; this.flyTo(target); }), 200);      // (a frame: as for the preview)
   }
 
   private flyTo(n: any, waited = 0): void {
@@ -6379,18 +6383,36 @@ export class GraphView extends ItemView {
    * `plantSnapOnRefit` (the reframe, as before).
    */
   plantSnapOnRefit = false;
-  private priorPose: { pages: Map<string, V3>; cam: V3; target: V3; up: V3; fullViewDist: number } | null = null;
+  private camSig = () => `${this.agent.placements}|${this.agent.mode}|${this.agent.stats.flights}|${this.agent.stats.keys}|${this.camMovedAt}`;
+  /** A framing on its way: 34 ms a frame at most, so a frame that takes long is no jump; whoever takes the camera ends it. */
+  private carry: { from: number[]; to: number[]; t: number; ms: number; at: number; sig: string } | null = null;
+  private carryTick(g: any): void {
+    const m = this.carry; if (!m) return;
+    if (m.sig !== this.camSig()) { this.carry = null; return; }
+    const now = performance.now(); m.t += Math.min(34, now - m.at); m.at = now;
+    const k = Math.min(1, m.t / m.ms), e = k * k * (3 - 2 * k), v = m.from.map((x, i) => x + (m.to[i] - x) * e);
+    g.camera().position.set(v[0], v[1], v[2]); g.controls().target.set(v[3], v[4], v[5]);
+    if (k === 1) this.carry = null;
+  }
+  private drawnAsView = "";
+  private priorPose: { pages: Map<string, V3>; all: Map<string, number[]>; cam: V3; target: V3; up: V3; fullViewDist: number } | null = null;
   refitStats = { captured: 0, registered: 0, reframed: 0, rejected: 0, last_rms: 0, last_matched: 0, last_scale: 0 };
   capturePose(): void {
     const g: any = this.graph;
     if (!g) return;
     const pages = new Map<string, V3>();
+    const all = new Map<string, number[]>(), few = new Map<string, V3>();       // each piece where and how large it is drawn, the grey ones too
     for (const n of g.graphData().nodes) {
-      if (n.level === "page" && !n.force && n.url && Number.isFinite(n.x)) pages.set(String(n.url), [n.x, n.y, n.z ?? 0]);
+      if (!Number.isFinite(n.x)) continue;
+      const p = placeOf(n), at: V3 = [p.x, p.y, p.z || 0];
+      all.set(String(n.id), [...at, this.batch?.sizeOf(n) || 0]);
+      if (n.force) continue;
+      if (n.level === "page" && n.url) pages.set(String(n.url), at); else few.set(String(n.id), at);
     }
+    if (pages.size < 3) for (const [id, at] of few) pages.set(id, at);       // too few pages to turn and scale by
     const c = g.camera(), t = g.controls()?.target;
     if (!c || !t) return;
-    this.priorPose = { pages, cam: [c.position.x, c.position.y, c.position.z], target: [t.x, t.y, t.z],
+    this.priorPose = { pages, all, cam: [c.position.x, c.position.y, c.position.z], target: [t.x, t.y, t.z],
                        up: [c.up.x, c.up.y, c.up.z], fullViewDist: this.fullViewDist };
     this.refitStats.captured++;
   }
@@ -6398,11 +6420,13 @@ export class GraphView extends ItemView {
     const prior = this.priorPose;
     this.priorPose = null;
     const g: any = this.graph;
+    /** Each piece's picture starts where it was, carried into the new frame, and goes over to its new place. */
+    const from = (carry: (p: number[]) => number[]) => { for (const n of g.graphData().nodes) { const o = prior!.all.get(String(n.id)); if (o && Number.isFinite(n.x)) goOver(n, n.x, n.y, n.z ?? 0, carry(o)); } };
     if (!prior || !g || this.plantSnapOnRefit) { if (prior) this.refitStats.reframed++; return null; }
     const src: V3[] = [], dst: V3[] = [];
     for (const n of g.graphData().nodes) {
-      if (n.level !== "page" || n.force || !Number.isFinite(n.x)) continue;
-      const o = prior.pages.get(String(n.url));
+      if (n.force || !Number.isFinite(n.x)) continue;
+      const o = prior.pages.get(String(n.level === "page" && n.url ? n.url : n.id));
       if (o) { src.push([n.x, n.y, n.z ?? 0]); dst.push(o); }
     }
     const f = similarityFit(src, dst);
@@ -6425,6 +6449,7 @@ export class GraphView extends ItemView {
       const cov0 = this.screenCoverage ? this.screenCoverage() : null;
       if (!cov0 || Math.abs(cov0.dx) > 0.45 + cov0.w / 2 || Math.abs(cov0.dy) > 0.45 + cov0.h / 2) return null;
       if (prior.fullViewDist > 0) this.fullViewDist = prior.fullViewDist;
+      from((o) => [o[0] + dx, o[1] + dy, o[2] + dz, o[3]]);
       this.refitStats.registered++;
       this.refitStats.last_matched = src.length;
       this.refitStats.last_scale = 1;
@@ -6448,6 +6473,7 @@ export class GraphView extends ItemView {
     const cov1 = this.screenCoverage ? this.screenCoverage() : null;
     if (!cov1 || Math.abs(cov1.dx) > 0.45 + cov1.w / 2 || Math.abs(cov1.dy) > 0.45 + cov1.h / 2) return null;
     if (prior.fullViewDist > 0) this.fullViewDist = prior.fullViewDist / f.s;
+    from((o) => [...similarityInverse(f, o as V3), o[3] / f.s]);
     this.refitStats.registered++;
     this.refitStats.last_rms = Math.round(f.rms * 100) / 100;
     this.refitStats.last_matched = f.n;
@@ -6481,6 +6507,7 @@ export class GraphView extends ItemView {
         const dv = [page[0] - root.x, page[1] - root.y, page[2] - (root.z ?? 0)];
         for (const n of data.nodes) {
           if (!n.force || n.url !== url || n.projected || !Number.isFinite(n.x)) continue;
+          goOver(n, n.x + dv[0], n.y + dv[1], (n.z ?? 0) + dv[2]);
           n.x += dv[0]; n.y += dv[1]; n.z = (n.z ?? 0) + dv[2];
           if (n.holdAt) n.holdAt = [n.holdAt[0] + dv[0], n.holdAt[1] + dv[1], n.holdAt[2] + dv[2]];
           // PLUGIN_GOAL 251 (returning nodes; the motion audit's writer pair,
@@ -6853,6 +6880,7 @@ export class GraphView extends ItemView {
     // A MAPPED node is placed, never animated (141): one answer, no staggering.
     // Live-scan diffs not yet mapped (`n.force`) keep their forces (107).
     if (this.umapAuthority() && !n.force && !smooth) {
+      goOver(n, to[0], to[1], to[2]);
       n.x = n.fx = to[0]; n.y = n.fy = to[1]; n.z = n.fz = to[2];
       n.vx = n.vy = n.vz = 0; delete n.__glide; this.glides.delete(n);
       return;
@@ -7169,17 +7197,18 @@ export class GraphView extends ItemView {
       // opaque spheres.
       const hg = this.plantNoHoverGlow ? 0 : (n.hovered ? 1 : (this.glowNear.get(n) || 0));
       if (this.plantOpaqueOrbs) return base;
-      if (this.dimFront.has(n) && !base.picture) return { half: base.half, translucent: true, alpha: 0.12, color: base.color, glass: true };
-      if (n.hovered && !base.picture) return { half: base.half, translucent: true, alpha: 2.5, color: n.color || base.color, glass: true };
+      const rest = base.picture ? base.alpha : base.translucent ? 0.4 : 1;      // (`rest`: it goes over to its light, 336)
+      if (this.dimFront.has(n) && !base.picture) return { half: base.half, translucent: true, alpha: 0.12, color: base.color, glass: true, rest };
+      if (n.hovered && !base.picture) return { half: base.half, translucent: true, alpha: 2.5, color: n.color || base.color, glass: true, rest };
       // A REVEALED picture is the picture alone; unrevealed, the node is its
       // orb -- the old switch between node and image (2026-10-11: "we dont need
       // spheres over images ... we can switch between node and image reveals as
       // was the same as the older functionality"). A streaming node is an orb
       // with a dimmer glow, so streaming still reads (item 99: "some nodes are
       // not the same level of glass and translucent").
-      if (base.picture) return hg > 0 ? { ...base, glow: hg } : base;
-      if (base.translucent) return { half: base.half, translucent: true, alpha: 0.4 + hg, color: base.color, glass: true };
-      return { half: base.half, translucent: true, alpha: 1 + 1.5 * hg, color: base.color, glass: true };
+      if (base.picture) { base.rest = rest; if (hg > 0) base.glow = hg; return base; }
+      if (base.translucent) return { half: base.half, translucent: true, alpha: 0.4 + hg, color: base.color, glass: true, rest };
+      return { half: base.half, translucent: true, alpha: 1 + 1.5 * hg, color: base.color, glass: true, rest };
     }
     const r = st.ranks.get(String(n.id));
     if (r !== undefined && r < st.shown && fade(r, st.soft) < 0.999) {
@@ -8636,7 +8665,7 @@ export class GraphView extends ItemView {
     return this.craftIds.get(id) || null;
   }
 
-  /** Planted (G-311): the recentre's deferred tighten jumps the camera even after the agent took it. */
+  /** Planted (G-311): the recentre's second framing takes the camera even after the agent took it. */
   plantLateTighten = false;
   reframeStats = { tighten_yielded: 0 };
   agent: UserAgent = new UserAgent({
@@ -8663,7 +8692,7 @@ export class GraphView extends ItemView {
       by[what] = (by[what] || 0) + 1;
     },
   });
-  private agentAt = 0;
+  private agentAt = 0; private agentGap = 0;
   /** Planted (2026-10-29): arrows translate the view, as from 2026-10-12. */
   plantArrowPan = false;
   /** Planted (G-222): a strip item's hover flies nowhere. */
@@ -9567,7 +9596,11 @@ export class GraphView extends ItemView {
     // url would still reveal"): a node further than `revealRadius` from the
     // ray -- in world units, the normal's own length -- is outside it, however
     // few are inside. The K nearest took whatever was nearest, anywhere.
-    const R = this.revealRadius(g), R2 = R * R;
+    // The idle drift turns the world under a pointer that points at nothing new: what is lit stays so until it is twice as far away,
+    // and nothing is added. Ranked again in every frame, 12 pictures a second came and went (336). What is lit also keeps its place
+    // before one that is only a little nearer. Planted `__domvecPlantDriftRanks`.
+    const ranks = !!(window as any).__domvecPlantDriftRanks, still = !ranks && this.driftStats.active && this.glowNear.size > 0;
+    const R = this.revealRadius(g), R2 = R * R * (still ? 4 : 1);
     // **Over the batch's typed arrays, not the node objects** (2026-10-30,
     // item 44). Read off 60k megamorphic node objects every frame of the idle
     // turn, each coordinate came back a boxed double: 34.7 MB allocated in 12
@@ -9593,7 +9626,9 @@ export class GraphView extends ItemView {
         : (n.__threeObj && n.__threeObj.__proxy ? n.__threeObj.scale.x : Math.cbrt(Math.max(n.val ?? 1, 1e-9)) * rs);
       if (n2 < hr * hr) covers.add(n);
       if (!this.plantUnboundedReveal && n2 > R2) return;
-      rank(n, n2, n2 / (t * t));
+      const lit = this.glowNear.has(n);
+      if (still && !lit) return;
+      rank(n, n2, n2 / (t * t) * (lit && !ranks ? 0.6 : 1));
     };
     const rank = (n: any, n2: number, d2: number): void => {
       if (gBest.length < K) {
@@ -9605,6 +9640,7 @@ export class GraphView extends ItemView {
       }
       if (!n.image?.src || n.level === "page" || n.level === "path") return;
       candidates++;
+      if (n === this.presented && !ranks) d2 *= 0.6;
       if (best.length < K) {
         best.push(n); dist.push(d2);
         if (best.length === K) { worst = 0; for (let i = 1; i < K; i++) if (dist[i] > dist[worst]) worst = i; }
@@ -9641,13 +9677,13 @@ export class GraphView extends ItemView {
     // they are present ...)"). The picture nearest the ray is the one being
     // presented; every other node in the cylinder nearer the camera than it
     // is dimmed, its glow with it. Planted: `plantNoFrontDim`.
-    const wasDim = this.dimFront;
-    this.dimFront = new Set<any>();
+    const wasDim = this.dimFront, stays = still && pictures.has(this.presented);
+    if (!stays) this.dimFront = new Set<any>();
     // The picture being PRESENTED -- the one nearest the ray -- is what the
     // reader points at; it alone is floored to a readable size (G-208), the
     // rest of the reveal keeps its room (G-21).
-    { let k = -1; for (let i = 0; i < best.length; i++) if (k < 0 || dist[i] < dist[k]) k = i; this.presented = k >= 0 ? best[k] : null; }
-    if (best.length && !this.plantNoFrontDim) {
+    if (!stays) { let k = -1; for (let i = 0; i < best.length; i++) if (k < 0 || dist[i] < dist[k]) k = i; this.presented = k >= 0 ? best[k] : null; }
+    if (best.length && !this.plantNoFrontDim && !stays) {
       let k = 0;
       for (let i = 1; i < best.length; i++) if (dist[i] < dist[k]) k = i;
       const P = best[k];
@@ -9895,14 +9931,15 @@ export class GraphView extends ItemView {
       }
       this.holdWorld(g);
       this.stepGlides();
+      if (goOn()) this.posDirty = true;
       // A mapped newcomer appears AT its scaled place, every frame and in both
       // views -- a cool simulation does not tick, and the chunk view runs none.
       if (this.scaledMode) this.mapNewcomers(g.graphData().nodes as any[]);
       {
         // Real time, capped at half a second: an unfocused window draws a few
         // frames a second, and a 0.1 s cap ran the flight 10x slow there.
-        const dt = this.agentAt ? Math.min(0.5, (t - this.agentAt) / 1000) : 0;
-        this.agentAt = t;
+        const gap = this.agentAt ? Math.min(0.5, (t - this.agentAt) / 1000) : 0, dt = Math.min(gap, 2 * this.agentGap + 0.017);
+        this.agentAt = t; this.agentGap = gap;
         if (dt > 0) this.agent.tick(dt);
         this.drawPlan(g);
         // G-205: the retrieval artifact's handle in the world.
@@ -9974,6 +10011,7 @@ export class GraphView extends ItemView {
       // Paused while the atlas covers it; one full sync when it is shown again.
       if (this.atlasOn && !(window as any).__domvecPlantGraphUnderAtlas) { this.batchDirty = true; return; }
       this.idleDrift(g, t);
+      this.carryTick(g);
       this.sizeTick(g);
       this.zoomTick(g);
       // The pointer's glow (item 112) is not a picture: it runs with remote media
@@ -9981,6 +10019,11 @@ export class GraphView extends ItemView {
       // on media, the glow never ran for a reader with media off -- G-174 run 72:
       // 0 latencies, detail computes stuck at 2. Planted `plantGlowNeedsMedia`.
       if ((media || !this.plantGlowNeedsMedia) && !this.plantAllPictures) this.refreshDetail(g);
+      if (this.batch.lits.size) {
+        const rs = g.nodeRelSize();
+        if (this.batch.patch([...this.batch.lits], (n) => this.lookOf(n, rs, media)) > 0) this.batchDirty = true;
+        this.batch.drawLinkStrength();
+      }
       // Only when something drawn has changed (2026-10-11, measured in chunk
       // view: 4.7 s of every 5 s of script at 22.8k nodes, with nothing on
       // screen moving -- the batch rewrote and re-uploaded every node every
@@ -11355,7 +11398,7 @@ export class GraphView extends ItemView {
         // 70 returning nodes while hovering (2026-12-05). Planted
         // `__domvecPlantRelaxKeepsGlide`.
         if (n.__glide && !(window as any).__domvecPlantRelaxKeepsGlide) { delete n.__glide; this.glides.delete(n); }
-        if (!this.haloHolds(n, x, y, z)) { n.x = n.fx = x; n.y = n.fy = y; n.z = n.fz = z; }
+        if (!this.haloHolds(n, x, y, z)) { goOver(n, x, y, z); n.x = n.fx = x; n.y = n.fy = y; n.z = n.fz = z; }
         n.relaxHalf = H[i];                 // the radius the leash was measured in
       });
       // The end, spread over frames (2026-10-30, G-170 live: one 566 ms
@@ -11536,7 +11579,7 @@ export class GraphView extends ItemView {
     if (!(window as any).__domvecPlantSizeCut) f = this.zoomScale + (to - this.zoomScale) * (1 - Math.exp(-Math.min(34, now - this.zoomAt) / 120));
     if (Math.abs(to - f) < 2e-3) f = to;
     this.zoomAt = now;
-    this.batch.setZoom(f * this.batch.grown);
+    this.batch.setZoom(f);
     if (Math.abs(f - this.zoomScale) < 1e-3) return;
     // Picking follows what is drawn: the proxies refit early on a real change.
     if (Math.abs(f - this.zoomScale) > 0.1 * this.zoomScale) this.fitProxyAt = 0;
@@ -11544,19 +11587,14 @@ export class GraphView extends ItemView {
   }
 
   private zoomAt = 0;
-  private sized = { by: 0, level: "", at: 0 };
-  /** The size the orbs share is worked out again when pieces come in or the view is drawn again (`unitVal`, the layout's own
-   *  spacing), and each time all of them jumped (334). They go over to it in about a
-   *  second. DISPLAY only, as the zoom's. Planted `__domvecPlantSizeCut`: at once. */
+  private sizedBy = 0;
+  /** The orbs' size is worked out again when pieces come in or the view is drawn again (`unitVal`, the layout's own spacing): drawn
+   *  with it at once, not at the next full pass, and each piece goes over to it (`sizeOf` in scenebatch.ts). */
   private sizeTick(g: any): void {
     if (!this.batch) return;
-    const b = this.batch, w = this.sized, now = performance.now();
     const by = g.nodeRelSize() * (this.level === "chunk" && !this.plantSizedInChunkView ? Math.cbrt(Math.max(this.unitVal(), 1e-9)) : 1);
-    if (w.level !== this.level || (window as any).__domvecPlantSizeCut) b.grown = 1;       // another view's orbs are other things
-    else if (by !== w.by) { b.grown = Math.min(8, Math.max(1 / 8, b.grown * w.by / by)); this.batchDirty = true; }
-    else if (b.grown !== 1) b.grown = Math.abs(Math.log(b.grown)) < 0.01 ? 1 : b.grown ** Math.exp(-Math.min(34, now - w.at) / 200);
-    Object.assign(w, { by, level: this.level, at: now });
-    if (b.linksGoOver) b.drawLinkStrength();
+    if (by !== this.sizedBy) { this.sizedBy = by; this.batchDirty = true; }
+    if (this.batch.linksGoOver) this.batch.drawLinkStrength();
   }
 
   private driftAt = 0;
@@ -12393,6 +12431,9 @@ export class GraphView extends ItemView {
     // new one (`viewStale`). Planted `__domvecPlantNewView`: a new view at every draw, as before.
     const had: any = this.graph && !this.viewStale && this.drawnMedia === this.media() && !(window as any).__domvecPlantNewView ? this.graph : null;
     this.viewStale = false;
+    const asView = `${this.level}|${this.space}`;
+    if (had && asView === this.drawnAsView && !this.priorPose) this.capturePose();
+    this.drawnAsView = asView;
     if (!had) { this.resizeObserver?.disconnect(); this.resizeObserver = null; this.stopBatch(); }
     // What the layout does not hold survives the redraw (2026-11-07:
     // "switching from page to chunk view closes all nodes ... when they
@@ -13004,6 +13045,7 @@ export class GraphView extends ItemView {
       const orig = (graph as any).cameraPosition.bind(graph);
       (graph as any).cameraPosition = (p?: any, t?: any, ms?: number) => {
         if (p === undefined) return orig();
+        this.carry = null;
         const lim = ((graph as any).controls()?.maxDistance || 50000) * 20;
         const bad = (v: any) => !!v && ["x", "y", "z"].some((k) => v[k] !== undefined && !(Number.isFinite(v[k]) && Math.abs(v[k]) <= lim));
         if (!(window as any).__domvecPlantCameraAnyWhere && (bad(p) || bad(t))) {
@@ -13121,26 +13163,21 @@ export class GraphView extends ItemView {
     let placed: { x: number; y: number; z: number } | null = null;
     // Who has had the camera: the frame hold (G-5) acts only while this is
     // what it was when the frame was placed.
-    const camSig = () => `${this.agent.placements}|${this.agent.mode}|${this.agent.stats.flights}|${this.agent.stats.keys}|${this.camMovedAt}`;
+    const camSig = this.camSig;
     let placedAt = 0, placedSig = "";
     const initialMoveAt = this.camMovedAt;
     const initialFlights = this.agent.stats.flights;
     const initialKeys = this.agent.stats.keys;
-    const place = () => {
-      try {
-        const c = centre();
-        const z = c.z + frameDistance(c);
-        graph.cameraPosition({ x: c.x, y: c.y, z }, c, 0);
-        placed = { x: c.x, y: c.y, z };
-        placedAt = performance.now(); placedSig = camSig();
-        this.fullViewDist = z - c.z;
-      } catch {
-        /* an empty scene has nothing to fit */
-      }
+    /** The camera to the front view of the world: in half a second (`carryTick`), or at once where nothing was seen before. */
+    const go = ({ c, d }: { c: { x: number; y: number; z: number }; d: number }, ms = 500) => {
+      const to = { x: c.x, y: c.y, z: c.z + d }, cam: any = graph.camera(), t: any = (graph.controls() as any).target, from = [...cam.position.toArray(), ...t.toArray()];
+      graph.cameraPosition(ms && !(window as any).__domvecPlantCameraCuts ? { x: from[0], y: from[1], z: from[2] } : to, ms && !(window as any).__domvecPlantCameraCuts ? { x: from[3], y: from[4], z: from[5] } : c, 0);   // (ends a flight under way)
+      placed = to; placedAt = performance.now(); placedSig = camSig(); this.fullViewDist = d;
+      if (ms && !(window as any).__domvecPlantCameraCuts) this.carry = { from, to: [to.x, to.y, to.z, c.x, c.y, c.z], t: 0, ms, at: placedAt, sig: placedSig };
     };
     const untouched = () => {
       if (this.camMovedAt > initialMoveAt || this.agent.stats.flights > initialFlights || this.agent.stats.keys > initialKeys) return false;
-      if (!placed) return true;
+      if (!placed || this.carry) return true;
       const c: any = graph.cameraPosition();
       return Math.abs((c?.x ?? 0) - placed.x) < 1
           && Math.abs((c?.y ?? 0) - placed.y) < 1
@@ -13182,7 +13219,7 @@ export class GraphView extends ItemView {
       // have laid out, so the box that matters usually arrives AFTER it --
       // and re-framing a view someone has orbited into would take their
       // position away every time a sidebar moved.
-      if (untouched()) place();
+      if (untouched() && canvas.clientWidth > 2) go(framePose(), placed ? 500 : 0);
     });
     observer.observe(canvas);
     this.resizeObserver = observer;
@@ -13397,62 +13434,46 @@ export class GraphView extends ItemView {
     this.screenCoverage = screenCoverage;
 
     /**
-     * Close the gap between the framing the formula predicted and the
-     * picture it produced.
-     *
-     * `target` is how much of the smaller canvas dimension the cloud should
-     * fill. Not 1.0: a node is drawn with a radius the projection does not
-     * know about, and a billboard is drawn wider still.
+     * The front view of the whole world, `target` of the smaller side of the pane filled: not 1, for a node is drawn with a
+     * radius the projection does not know about. `frameDistance` is a first guess; the picture itself is measured on the camera,
+     * four times at most, and the camera put back, so nothing is seen of it. (Until 334 the guess was shown, corrected 120 ms
+     * later, guessed again when the pane's bar grew a line and corrected again: 264, 587, 264, 587 away within 0.4 s.)
      */
-    const tighten = (target = 0.88, steps = 2, recentre = false) => {
-      const g: any = graph;
-      for (let i = 0; i < steps; i++) {
+    const madeAt = performance.now(); let far = false;
+    const framePose = (target = 0.88) => {
+      const cam: any = graph.camera(), c = centre(), was = [cam.position.clone(), cam.quaternion.clone()];
+      let front = 0;                                            // **Never inside the cloud**: the pane went empty once
+      for (const n of graph.graphData().nodes as any[]) front = Math.max(front, (n.z ?? 0) - c.z);
+      // Grey pieces alone are a page being read: its map comes in a moment, ten times as wide, and before a camera close to them they
+      // shot out of the view (600 px in one frame, 334). For the first seconds they are seen from where one mapped page is.
+      far = performance.now() - madeAt < 2500 && (graph.graphData().nodes as any[]).every((n) => n.force);
+      const floor = Math.max(front + Math.max(20, front * 0.15), far ? 600 : 0);
+      let d = Math.max(floor, frameDistance(c));
+      for (let i = 0; i < 4; i++) {
+        cam.position.set(c.x, c.y, c.z + d); cam.lookAt(c.x, c.y, c.z);
         const cover = screenCoverage();
-        if (!cover) return;
-        // Measured from the PANE's middle to the furthest node, not the
-        // picture's width: under perspective the near side of the cloud draws
-        // larger, the picture sits off centre, and a picture 0.88 wide can
-        // still cross an edge (G-5: 14 of 1,008 off at a "fitted" frame).
-        const filled = this.plantFrameBulk ? Math.max(cover.w, cover.h)
-          : Math.max(cover.w + 2 * Math.abs(cover.dx), cover.h + 2 * Math.abs(cover.dy));
-        if (!(filled > 0.01)) return;
-        const ratio = filled / target;
-        // Already close enough; another step would only jitter the camera.
-        if (ratio > 0.92 && ratio < 1.08 && !(recentre && i === 0)) return;
-        const cam: any = g.cameraPosition();
-        const c = centre();
-        const d = Math.hypot((cam.x ?? 0) - c.x, (cam.y ?? 0) - c.y, (cam.z ?? 0) - c.z);
-        if (!(d > 0)) return;
-        // Screen span goes as 1/d, so scaling the distance by the shortfall
-        // is the step that lands on target.
-        let next = d * Math.min(1.6, Math.max(0.55, ratio));
-        // **Never inside the cloud.** This is the guard the previous attempt
-        // at this did not have, and it is why the pane went empty.
-        const pts = g.graphData().nodes as any[];
-        let frontmost = 0;
-        for (const n of pts) frontmost = Math.max(frontmost, (n.z ?? 0) - c.z);
-        const floor = frontmost + Math.max(20, frontmost * 0.15);
-        if (next < floor) next = floor;
-        g.cameraPosition({ x: c.x, y: c.y, z: c.z + next }, c, 0);
-        placed = { x: c.x, y: c.y, z: c.z + next };
-        placedAt = performance.now();
-        this.fullViewDist = next;
-        if (!holding) placedSig = camSig();
+        // Measured from the PANE's middle to the furthest node, not the picture's width: under perspective the near side of the
+        // cloud draws larger, the picture sits off centre, and one 0.88 wide can still cross an edge (G-5: 14 of 1,008 off).
+        const filled = !cover ? 0 : this.plantFrameBulk ? Math.max(cover.w, cover.h) : Math.max(cover.w + 2 * Math.abs(cover.dx), cover.h + 2 * Math.abs(cover.dy));
+        if (!(filled > 0.01) || Math.abs(filled / target - 1) < 0.03) break;
+        d = Math.max(floor, d * Math.min(1.6, Math.max(0.55, filled / target)));      // the span on the screen goes as 1/d
       }
+      cam.position.copy(was[0]); cam.quaternion.copy(was[1]); cam.updateMatrixWorld();
+      return { c, d };
     };
 
-    // **The frame is HELD while the layout settles (G-5).** The tighten
+    // **The frame is HELD while the layout settles (G-5).** A framing
     // fits the cloud as it is at that instant, and on a fresh load that
     // instant is mid-spread: the reframe's own reheat (and the load's
     // first ticks) keep pushing the outer pages out, and runs 31-46 found
     // 14-206 of ~1,050 page nodes off screen 1.5 s later. For a few seconds
     // after a frame, while the camera is still exactly where the frame put
     // it -- nobody (reader, agent, flight) has taken it -- a tick that finds
-    // the picture overflowing the pane re-tightens on the cloud as it is
+    // the picture overflowing the pane frames the cloud again as it is
     // now. A camera anyone has moved is never touched.
-    let heldAt = 0, holding = false;
+    let heldAt = 0;
     this.frameHold = () => {
-      if (this.plantNoFrameHold || !placed) return;
+      if (this.plantNoFrameHold || !placed || this.carry) return;
       const now = performance.now();
       if (now - placedAt > 10000 || now - heldAt < 250) return;
       heldAt = now;
@@ -13466,29 +13487,32 @@ export class GraphView extends ItemView {
       const cover = screenCoverage();
       if (!cover) return;
       const edge = Math.max(Math.abs(cover.dx) + cover.w / 2, Math.abs(cover.dy) + cover.h / 2);
-      if (Math.max(cover.w, cover.h) > 0.95 || edge > 0.48) {
+      if (Math.max(cover.w, cover.h) > 0.95 || edge > 0.48 || (far && now - madeAt > 2500)) {
         this.frameHoldStats.holds++;
-        holding = true;
-        try { tighten(0.88, 2, true); } finally { holding = false; }
+        go(framePose());
       }
     };
 
     // A refit comes back where the reader was looking (G-194), registered by
     // the url nodes; a first draw, or no usable registration, frames anew.
-    this.afterDraw = (first) => window.setTimeout(() => {
+    const framed = (first: boolean) => {
       // Sized to their room BEFORE the first frame is fitted, in the page
       // view: its places are known at once (stored, or the fit), and waiting
       // for the simulation to settle drew ~7 s of full-size pages on top of
       // one another after every rebuild -- 662 to 774 of 789 touching, then
       // 22 (2026-10-30). Planted `plantSpacingOnSettleOnly`: as before.
       if (this.level !== "chunk" && !this.plantSpacingOnSettleOnly) this.fitRadiiToSpacing();
-      const at = this.registeredPose();
-      if (at) { placed = at; return; }
+      const free = untouched(), going = !!this.carry, at = this.registeredPose();
+      // nothing of it was there before (a page just read, for the grey tree of its reading): a view nobody took shows all of it
+      if (at && (this.refitStats.last_matched || !free)) { placed = at; if (going) go(framePose()); return; }
       // The view is the same one: the camera stays where it is while the cloud is in sight of it.
-      const c = first ? null : screenCoverage();
+      const c = first || at ? null : screenCoverage();
       if (c && Math.abs(c.dx) < 0.45 + c.w / 2 && Math.abs(c.dy) < 0.45 + c.h / 2) return;
-      place(); window.setTimeout(tighten, 120);
-    }, 250);
+      go(framePose(), first && !placed ? 0 : 500);
+    };
+    // Drawn again: in the frame that shows the new places, or every piece jumps and the camera follows it a quarter of a second
+    // later (334: 928 px, then 464 back). The first time the canvas has no size yet. Planted `__domvecPlantCameraCuts`: later.
+    this.afterDraw = (first) => { if (first && this.scaledMode) this.mapNewcomers(graph.graphData().nodes as any[]); if (first && canvas.clientWidth > 2 && (graph.graphData().nodes as any[]).length) go(framePose(), 0); if (first || (window as any).__domvecPlantCameraCuts) window.setTimeout(() => framed(first), 250); else framed(false); };
     this.afterDraw(true);
 
     // The same thing, on demand. A reader who has orbited into the middle of
@@ -13538,7 +13562,8 @@ export class GraphView extends ItemView {
     this.reframe = () => {
       placed = null;              // an explicit reframe is always wanted
       let c = centre();
-      this.fullViewDist = frameDistance(c);
+      const front = framePose();
+      this.fullViewDist = front.d;
       // Third person (PLUGIN_GOAL 68): the map view frames the world AND the
       // craft beside it, side by side -- the camera aims between them from
       // across the line joining them (looking along it, the craft sat on top of
@@ -13566,15 +13591,14 @@ export class GraphView extends ItemView {
         this.fullViewDist += gap * 0.6;
         eye = { x: c.x + w.x * this.fullViewDist, y: c.y, z: c.z + w.z * this.fullViewDist };
       }
-      graph.cameraPosition(eye, c, 400);
-      // The tighten below JUMPS the camera to the world's framing; once the
+      if (k) graph.cameraPosition(eye, c, 400); else go(front);
+      // The framing below takes the camera to the world; once the
       // agent has placed it since (V, the chase, the cockpit) or left the map
       // view, the frame is no longer this one's -- it threw a chase sample to
       // 2,012 and a cockpit 533 units off its vehicle (G-311). Planted
       // `plantLateTighten`: it jumps regardless, as before.
       const placed0 = this.agent.placements, mode0 = this.agent.mode;
-      // After the flight, not during it: the camera is animating for 400ms
-      // and a measurement taken mid-flight frames the halfway point.
+      // After the flight: the discs and the simulation change what is to be framed.
       window.setTimeout(() => {
         // Open pages' discs face the camera again (G-94).
         const d: any = graph.graphData();
@@ -13585,11 +13609,11 @@ export class GraphView extends ItemView {
         const ours = this.agent.placements === placed0 && this.agent.mode === mode0;
         if (!ours) this.reframeStats.tighten_yielded++;
         if (!k && (ours || this.plantLateTighten)) {
-          tighten();
-          // Already on target: the frame is still this one, and is held.
-          if (!placed) { const p: any = graph.cameraPosition(); placed = { x: p.x, y: p.y, z: p.z }; placedAt = performance.now(); placedSig = camSig(); }
+          const now = framePose(), p: any = graph.cameraPosition();
+          if (Math.hypot(p.x - now.c.x, p.y - now.c.y, p.z - now.c.z - now.d) > 0.08 * now.d) go(now);
+          else { placed = { x: p.x, y: p.y, z: p.z }; placedAt = performance.now(); placedSig = camSig(); }      // the frame is still this one, and is held
         }
-      }, 450);
+      }, 650);
     };
     this.keepBillboards(canvas);
   }

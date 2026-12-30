@@ -29,6 +29,18 @@ test("a state that comes back at once, or goes through a third value, is a flip;
   assert.deepEqual(jitters(rows(200, () => 0, { s: (i) => (i < 30 ? "a" : i < 120 ? "b" : "a") })), []);
 });
 
+test("a piece drawn as pointed at for a moment, with the pointer at rest, is a flip; one the pointer passes over is not", () => {
+  const card = (hand) => rows(200, () => 0).map((r, i) => ({ ...r, hand, state: { ...r.state, pointed: i % 64 > 58 ? "page W" : "" } }));
+  assert.deepEqual(jitters(card()).map((j) => [j.key, j.kind]), Array(3).fill(["pointed", "flip"]));      // planted: as the drive-in window showed it
+  assert.deepEqual(jitters(card(true)), []);
+});
+
+test("picture cards that step to another size are told, all in one line", () => {
+  const cards = (f) => rows(100, () => 0).map((r, i) => ({ ...r, ...f(i) }));
+  assert.deepEqual(jitters(cards(() => ({}))), []);
+  assert.deepEqual(jitters(cards((i) => (i % 40 === 5 ? { cards: 2, most: 18 + i } : {}))).map((j) => [j.key, j.kind, j.what]), [["picture cards", "blink", "6 times another size in one step, up to 103 px"]]);
+});
+
 test("links that are stronger for one frame blink; links that grow, or are gone for good, do not", () => {
   const links = (f, off) => rows(120, () => 0).map((r, i) => ({ ...r, links: { "links of world": f(i) }, off: { rays: off ? off(i) : 0 } }));
   assert.deepEqual(jitters(links((i) => 10 + 0.01 * i)), []);
@@ -48,14 +60,16 @@ test("a page that loses its links and gets them again is told; one that is close
   assert.deepEqual(jitters(world((i) => (i < 100 ? 1193 : i < 200 ? 0 : 500), (i) => (i < 100 ? "chunk" : ""))), []);
 });
 
-test("orbs and links that jump in one frame are told; those that go over, or follow the pointer or a new page, are not", () => {
-  const world = (orb, links, more = () => ({})) => rows(200, () => 0).map((r, i) => ({ ...r, orb: orb(i), joined: 300, links: { "links of world": links(i) }, state: { ...r.state, level: "chunk" }, ...more(i) }));
-  const over = (a, b) => (i) => b + (a - b) * Math.exp(-Math.max(0, i - 100) / 12), at = (a, b) => (i) => (i < 100 ? a : b);
-  assert.deepEqual(jitters(world(over(1, 3), over(8, 40))), []);
-  assert.deepEqual(jitters(world(at(1, 3), at(8, 40))).map((j) => [j.key, j.kind, j.what]), [["size of the orbs", "snap", "200% in one frame"], ["links of world", "snap", "400% in one frame"]]);   // planted: the ninth film at 40.3 s
-  assert.deepEqual(jitters(world(() => 1, at(8, 40), (i) => ({ hand: i === 98 }))), []);
-  assert.deepEqual(jitters(world(() => 1, at(8, 40), (i) => ({ joined: i < 100 ? 300 : 600 }))), []);
-  assert.deepEqual(jitters(world(at(1, 3), () => 8, (i) => ({ state: { level: i < 100 ? "" : "chunk" } }))), []);
+test("pieces, orbs and links of the world that jump in one frame are told; those that go over, or follow the reader, are not", () => {
+  const world = (more) => rows(200, () => 0).map((r, i) => ({ ...r, state: { ...r.state, level: "chunk" }, ...more(i) })), once = (x, els = 1) => (i) => (i === 100 ? x : els);
+  const ease = (i) => Math.exp((i < 100 ? 0 : Math.exp(-(i - 100) / 12)) / 12);                // three times as large in half a second
+  assert.deepEqual(jitters(world((i) => ({ grew: ease(i), lit: ease(i), shift: i < 100 ? 0 : 60 * Math.sin(Math.min(Math.PI, (i - 99) / 20)) }))), []);
+  // planted: the ninth and tenth films: another size of every orb, the links dark, and a small world laid out anew under the reader's eyes
+  assert.deepEqual(jitters(world((i) => ({ grew: once(3)(i), lit: once(0.2)(i), shift: once(140, 0.4)(i) }))).map((j) => [j.key, j.kind, j.what]),
+    [["pieces of the world", "snap", "140 px in one frame"], ["size of the orbs", "snap", "200% in one frame"], ["links of world", "snap", "-80% in one frame"]]);
+  assert.deepEqual(jitters(world((i) => ({ lit: once(5)(i), hand: i === 98 }))), []);
+  assert.deepEqual(jitters(world((i) => ({ shift: once(140, 0)(i), own: i > 95 && i < 110 }))), []);         // the wheel
+  assert.deepEqual(jitters(world((i) => ({ grew: once(3)(i), shift: once(140, 0)(i), state: { level: i < 100 ? "" : "chunk" } }))), []);
 });
 
 test("a glow that waits for a zoom to end is late; one that goes with it, or a view that stands, is not", () => {

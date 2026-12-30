@@ -72,16 +72,17 @@ void main() {
     // - presented, 3: the hovered picture, uMinPicPx..uMaxShownPx;
     // - lit, 2: a shown search result or a hover's neighbour, uLitMinPx..uLitPx
     //   (the midpoint: a band, so a lit picture reads as lit);
-    // - every other picture, 1: at most uMaxPicPx.
+    // - every other picture, 1: at most uMaxPicPx;
+    // - 0: at its own size, as its orb is. In between: on its way.
     // Before 161 "presented" was any picture with glow (iColor.r > 1.05), so
     // every lit picture drew in the presented range. Planted uOldTiers: as before.
     float px = uOldTiers > 0.5 ? vDepth * uPxView : 0.5 * vDepth * uPxView;
-    bool shown = uOldTiers > 0.5 ? iColor.r > 1.05 : iColor.g > 2.5;
-    bool lit = uOldTiers < 0.5 && iColor.g > 1.5 && !shown;
-    if (shown && uMinPicPx > 0.0) s = clamp(s, uMinPicPx * px, max(uMaxShownPx, uMinPicPx) * px);
-    else if (lit && uLitPx > 0.0) s = clamp(s, uLitMinPx * px, max(uLitPx, uLitMinPx) * px);
+    float g = uOldTiers > 0.5 ? (iColor.r > 1.05 ? 3.0 : 1.0) : iColor.g;
     // A resting picture keeps a readable floor (2026-12-12: "a lot of chunk nodes are very small": far pictures shrank to 2 px specks).
-    else if (uMaxPicPx > 0.0) s = clamp(s, uRestMinPx * px, max(uMaxPicPx, uRestMinPx) * px);
+    float s1 = uMaxPicPx > 0.0 ? clamp(s, uRestMinPx * px, max(uMaxPicPx, uRestMinPx) * px) : s;
+    float s2 = uLitPx > 0.0 ? clamp(s, uLitMinPx * px, max(uLitPx, uLitMinPx) * px) : s1;
+    float s3 = uMinPicPx > 0.0 ? clamp(s, uMinPicPx * px, max(uMaxShownPx, uMinPicPx) * px) : s2;
+    s = g < 1.0 ? mix(s, s1, g) : g < 2.0 ? mix(s1, s2, g - 1.0) : mix(s2, s3, min(g, 3.0) - 2.0);
   }
   mv.xy += position.xy * s;
   gl_Position = projectionMatrix * mv;
@@ -334,7 +335,59 @@ export interface NodeLook {
   glass?: boolean;
   /** A search result's own brightness, 0..1 (item 88). */
   glow?: number;
+  /** Its alpha with no pointer near: given, it goes over to its light (`SceneBatch.lit`). */
+  rest?: number;
+  /** How far a picture is shown, 0..3: `picTier`, or on its way there. */
+  tier?: number;
 }
+
+/**
+ * A piece has ONE place, given at once (PLUGIN_GOAL 141, 145: "one correct answer"): where the fit and the spacing pass put it. Its
+ * picture was there in the same frame, and with every page that came in the world jumped, by up to 928 px (334). Now the picture
+ * goes over to the place in 0.45 s: `goOver` before the place is written, `placeOf` wherever a piece is drawn, `goOn` once a frame.
+ * Its size likewise (`sizeOf`): a new spacing, or a page's own, made orbs 3 to 50 times as large in one frame.
+ * On a clock of its own, 34 ms a frame at most, so a frame that takes long is no jump. Planted `__domvecPlantPiecesJump`.
+ */
+const over = new Set<any>();
+let clock = 0, clockAt = 0;
+type Place = { x: number; y: number; z: number };
+/** How much of the way is left for what began then. */
+const left = (since: number) => { const e = Math.min(1, (clock - since) / 450); return 1 - e * e * (3 - 2 * e); };
+export function placeOf(n: any): Place {
+  const o = n.__off; if (!o) return n;
+  const w = left(o[3]);
+  return { x: n.x + o[0] * w, y: n.y + o[1] * w, z: (n.z || 0) + o[2] * w };
+}
+/** How large it is drawn now; `to`: how large it is to be. */
+function sizeOf(n: any, to?: number): number {
+  const s = n.__size, now = s ? s[0] + (s[1] - s[0]) * left(s[2]) : to ?? 0;             // [to, from, since]
+  if (to === undefined || (s && Math.abs(to - s[0]) <= 0.01 * s[0])) return now;
+  const at = !!s && !(globalThis as any).__domvecPlantPiecesJump;
+  n.__size = [to, at ? now : to, clock]; if (at) over.add(n);
+  return at ? now : to;
+}
+/** Before it is given another place. `from`: where and how large it was drawn as a node of the layout before this one. */
+export function goOver(n: any, x: number, y: number, z: number, from?: number[]): void {
+  if ((!from && n.__bi === undefined) || (globalThis as any).__domvecPlantPiecesJump) return;      // not drawn yet: it appears there
+  const p = placeOf(n), d = from ? [from[0] - x, from[1] - y, from[2] - z] : [p.x - x, p.y - y, (p.z || 0) - z];
+  if (!d.every(Number.isFinite)) return;
+  if (from && from[3] > 0) n.__size = [from[3], from[3], clock];
+  if (Math.hypot(d[0], d[1], d[2]) < 1e-6) { n.__off = undefined; return; }
+  n.__off = [...d, clock]; over.add(n);
+}
+/** True while a picture is on its way: the pieces are to be drawn again. */
+export function goOn(): boolean {
+  const now = performance.now(), going = over.size > 0; clock += Math.min(34, now - clockAt); clockAt = now;
+  for (const n of over) {
+    if (n.__off && clock - n.__off[3] >= 450) n.__off = undefined;
+    if (!n.__off && !(n.__size && clock - n.__size[2] < 450)) over.delete(n);
+  }
+  return going;
+}
+
+/** What the pointer lights, shows or darkens: alpha, glow and tier, where they go and where they came from. */
+interface Lit { to: number[]; from: number[]; at: number; rest: number }
+const litNow = (s: Lit): number[] => { const w = Math.exp(-(clock - s.at) / 70); return s.to.map((x, i) => x + (s.from[i] - x) * w); };
 
 export class SceneBatch {
   private opaque: Mesh;
@@ -383,17 +436,44 @@ export class SceneBatch {
   undrawnLinkSkips = 0;
   /** Some links are on their way to another strength. */
   linksGoOver = false; private linksAt = 0;
+  /** (For the tracker, which imports nothing.) */
+  placeOf = placeOf;
+  sizeOf = sizeOf;
+  /** Pieces whose light is on its way: the view draws them again each frame. */
+  lits = new Set<any>();
+  /**
+   * The look as it is drawn now. What the pointer lights goes over in about 0.2 s: with the world drifting under it, the pieces near
+   * it changed many times a second, and each change was a step from 10 px to 28, from orb to picture, from lit to dark (336: "at a
+   * higher frequency with more billboards open"). A picture comes out of its orb and goes back into it.
+   * Planted `__domvecPlantLightsCut`: at once.
+   */
+  private lit(n: any, lk: NodeLook): NodeLook {
+    let s: Lit | undefined = n.__lit;
+    if (lk.rest === undefined || n.__bi === undefined || (globalThis as any).__domvecPlantLightsCut) { n.__lit = n.__look = undefined; this.lits.delete(n); return lk; }
+    const pic = lk.picture, glow = lk.glow || 0;
+    if (!s && !n.hovered && !glow && lk.alpha === lk.rest && !pic === !n.__bpic) return lk;           // as it was, and is
+    const to = [lk.alpha, glow, pic && this.cells.has(pic) ? picTier(n, glow) : 0], from = s ? litNow(s) : [lk.rest, 0, n.__bpic ? 1 : 0];
+    if (!s || to.some((x, i) => Math.abs(x - s!.to[i]) > 0.01)) s = n.__lit = { to, from, at: clock, rest: lk.rest };
+    let now = litNow(s!);
+    if (now.some((x, i) => Math.abs(x - to[i]) > 0.02)) this.lits.add(n);
+    else { now = to; this.lits.delete(n); if (!glow && lk.alpha === lk.rest && to[2] < 2) n.__lit = undefined; }
+    if (pic) { n.__look = lk; return { ...lk, alpha: now[0], glow: now[1], tier: now[2] }; }
+    if (n.__look && n.__bpic && now[2] > 0.1) return { ...n.__look, glow: now[1], tier: now[2] };
+    n.__look = undefined;
+    return { ...lk, alpha: now[0] };
+  }
   /** Every link's strength: its own, and more at an end whose node glows (row 69), whatever the view (249: "all links are things we
    *  see"). One whose node drew under 3 px was faded out until 334: with the whole world in view all 8,900 were, and a small change
    *  of size or zoom put them all on or off. One with a new strength (a search dims the rest) goes over to it. */
   drawLinkStrength(): void {
     const lc = this.lineCol.array as Float32Array, glow = (globalThis as any).__domvecPlantLinkAlphaFixed ? null : this.glowOf, faded = !!(globalThis as any).__domvecPlantLinksFaded;
     const now = performance.now(), share = 1 - Math.exp(-Math.min(34, now - this.linksAt) / 150); this.linksAt = now; this.linksGoOver = false;
+    const at = (n: any) => { if (!n.__lit) return Math.min(1, glow!(n)); const v = litNow(n.__lit); return Math.min(1, Math.max(0, v[1], (v[0] - n.__lit.rest) / 1.5)); };
     this.drawnLinks.forEach((l: any, j) => {
       if (l.color || typeof l.memory === "boolean") return;       // a strength of its own
       if (l.__a !== l.__want) { l.__a += (l.__want - l.__a) * share; if (Math.abs(l.__want - l.__a) < 2e-4) l.__a = l.__want; else this.linksGoOver = true; }
       const a = faded ? 0 : l.__a, q = j * 8;
-      lc[q + 3] = glow ? a + (1 - a) * Math.min(1, glow(l.source)) : a; lc[q + 7] = glow ? a + (1 - a) * Math.min(1, glow(l.target)) : a;
+      lc[q + 3] = glow ? a + (1 - a) * at(l.source) : a; lc[q + 7] = glow ? a + (1 - a) * at(l.target) : a;
     });
     this.lineCol.needsUpdate = true;
   }
@@ -550,7 +630,7 @@ export class SceneBatch {
    * and instance data. It is a mirror, so it must change WITH the shader: a
    * change to one is a change to both.
    */
-  picturePx(camera: THREE.Camera): { tier: number; px: number; id: string }[] {
+  picturePx(camera: THREE.Camera, each?: (n: any, px: number) => void): { tier: number; px: number; id: string }[] {
     const out: { tier: number; px: number; id: string }[] = [];
     const v = new THREE.Vector3();
     for (const [k, m] of [[0, this.opaque], [1, this.clear]] as [number, Mesh][]) {
@@ -566,12 +646,12 @@ export class SceneBatch {
         const nk = near > 0 ? Math.min(1, Math.max(nmin, Math.pow(Math.max(-v.z / (near * Math.max(size, 1e-3)), 0), npow))) : 1;
         let s = size * nk;
         const depth = Math.max(-v.z, 0.1), px = (old ? 1 : 0.5) * depth * pxv;
-        const r = m.color.getX(i), g = m.color.getY(i);
-        const shown = old ? r > 1.05 : g > 2.5, lit = !old && g > 1.5 && !shown;
-        if (shown && u.uMinPicPx.value > 0) s = Math.min(Math.max(s, u.uMinPicPx.value * px), Math.max(u.uMaxShownPx.value, u.uMinPicPx.value) * px);
-        else if (lit && u.uLitPx.value > 0) s = Math.min(Math.max(s, u.uLitMinPx.value * px), Math.max(u.uLitPx.value, u.uLitMinPx.value) * px);
-        else if (u.uMaxPicPx.value > 0) { const lo = u.uRestMinPx ? u.uRestMinPx.value : 0; s = Math.min(Math.max(s, lo * px), Math.max(u.uMaxPicPx.value, lo) * px); }
+        const g = old ? (m.color.getX(i) > 1.05 ? 3 : 1) : m.color.getY(i), shown = g > 2.5, lit = g > 1.5 && !shown;
+        const within = (lo: number, hi: number, or: number) => (hi > 0 ? Math.min(Math.max(s, lo * px), Math.max(hi, lo) * px) : or);
+        const s1 = within(u.uRestMinPx ? u.uRestMinPx.value : 0, u.uMaxPicPx.value, s), s2 = within(u.uLitMinPx.value, u.uLitPx.value, s1), s3 = within(u.uMinPicPx.value, u.uMaxShownPx.value, s2);
+        s = g < 1 ? s + (s1 - s) * g : g < 2 ? s1 + (s2 - s1) * (g - 1) : s2 + (s3 - s2) * (Math.min(g, 3) - 2);
         const n = this.slots[k][i];
+        if (n) each?.(n, 2 * s / (depth * pxv));
         out.push({ tier: shown ? 3 : lit ? 2 : 1, px: Math.round(2 * s / (depth * pxv)), id: n ? String(n.id).slice(0, 24) : "" });
       }
     }
@@ -864,7 +944,7 @@ export class SceneBatch {
     let no = 0, nt = 0, ng = 0, spheres = 0, pendingPics = 0;
     this.slots = [[], [], []];
     // A full sync rewrites every slot: the holder counts start again.
-    this.holdGen++; this.holders.clear();
+    this.holdGen++; this.holders.clear(); this.lits.clear();
     this.syncedNodes = nodes; this.syncedCount = nodes.length;
     const drawn: any[] = [];
     // 2026-11-30 ("they seem like links on empty web nodes"): a node the look
@@ -874,8 +954,9 @@ export class SceneBatch {
     const drawnNodes = new Set<any>(); let undrawnSkip = 0;
     for (const n of nodes) {
       if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
-      const lk = look(n);
-      if (!lk) continue;
+      const as = look(n);
+      if (!as) continue;
+      const lk = this.lit(n, as);
       let cell: number | undefined;
       if (lk.picture) cell = this.cellOf(lk.picture);
       // A picture not in the atlas yet (or never: it failed) is the node's
@@ -890,8 +971,8 @@ export class SceneBatch {
       this.hold(n, cell !== undefined ? lk.picture : undefined);
       this.slots[n.__bm][i] = n;
       drawnNodes.add(n);
-      m.offset.setXYZ(i, n.x, n.y, n.z || 0);
-      m.size.setX(i, lk.half);
+      { const p = placeOf(n); m.offset.setXYZ(i, p.x, p.y, p.z || 0); }
+      m.size.setX(i, sizeOf(n, lk.half));
       const col = this.colour(lk.color);
       if (pending) { pendingPics++; { const [my, mw] = matPack(n); m.uv.setXYZW(i, 0, my, -1, mw); } m.color.setXYZW(i, col.r, col.g, col.b, 1); continue; }
       if (!toGlass && !lk.translucent && cell === undefined) spheres++;     // the old opaque material
@@ -900,7 +981,7 @@ export class SceneBatch {
         // Row 0 of the atlas is the picture's top: the quad's top corner reads v0.
         m.uv.setXYZW(i, u0, v0 + 1 / PER_ROW, u0 + 1 / PER_ROW, v0);
         const pg = lk.glow || 0;
-        m.color.setXYZW(i, 1 + pg, picTier(n, pg), 1, lk.alpha);
+        m.color.setXYZW(i, 1 + pg, lk.tier ?? picTier(n, pg), 1, lk.alpha);
         n.imgLoaded = true;
       } else {
         { const [my, mw] = matPack(n); m.uv.setXYZW(i, lk.glow || 0, my, -1, mw); }
@@ -921,22 +1002,26 @@ export class SceneBatch {
       this.lineCol = this.lines.geometry.getAttribute("color") as THREE.BufferAttribute;
       this.lineCap = cap;
     }
-    let nl = 0;
+    let nl = 0, ids: Map<any, any> | null = null;
+    // A link just made names its ends by id until the engine has looked them up, some frames later. Left out until then, the tree of
+    // a page was gone for a quarter of a second at each redraw, and came back (334, 336). Planted `__domvecPlantLinksById`.
+    const end = (x: any) => (typeof x === "object" || (globalThis as any).__domvecPlantLinksById ? x : (ids ??= new Map(nodes.map((n) => [n.id, n]))).get(x) ?? x);
     for (const l of links) {
-      const s = l.source, t = l.target;
+      const s = l.source = end(l.source), t = l.target = end(l.target);
       if (typeof s !== "object" || typeof t !== "object" || !s || !t) continue;
       if (!Number.isFinite(s.x) || !Number.isFinite(t.x)) continue;
       if (!(globalThis as any).__domvecPlantLinksToUndrawn && (!drawnNodes.has(s) || !drawnNodes.has(t))) { undrawnSkip++; continue; }
       drawn.push(l);
-      this.linePos.setXYZ(nl * 2, s.x, s.y, s.z || 0);
+      const sp = placeOf(s), tp = placeOf(t);
+      this.linePos.setXYZ(nl * 2, sp.x, sp.y, sp.z || 0);
       // The same hidden state the per-frame pass keeps: this path wrote long
       // links in full and the next frame collapsed them -- a blink every
       // sync (2026-11-07, "a TON of flickering links").
       const hid = !(globalThis as any).__domvecPlantSyncUncapped && ((l as any).__long
         || (Number.isFinite(this.maxLinkLen) && (t.x - s.x) ** 2 + (t.y - s.y) ** 2 + ((t.z || 0) - (s.z || 0)) ** 2 > this.maxLinkLen ** 2));
       if (hid) (l as any).__long = true;
-      if (hid) this.linePos.setXYZ(nl * 2 + 1, s.x, s.y, s.z || 0);
-      else this.linePos.setXYZ(nl * 2 + 1, t.x, t.y, t.z || 0);
+      if (hid) this.linePos.setXYZ(nl * 2 + 1, sp.x, sp.y, sp.z || 0);
+      else this.linePos.setXYZ(nl * 2 + 1, tp.x, tp.y, tp.z || 0);
       // 3d-force-graph's own link colour (#f0f0f0) at the pane's linkOpacity;
       // during a search, the pane says how much of an edge to draw (item 88).
       // A MEMORY link (PLUGIN_GOAL 135(d): "Solid computational links can be
@@ -1011,14 +1096,16 @@ export class SceneBatch {
     // Straight into the typed arrays: `setXYZ` is a checked call per vertex,
     // and at 60k nodes and 50k edges it cost 26.7 ms of the pass.
     const off = [this.opaque.offset.array, this.clear.offset.array, this.glass.offset.array] as Float32Array[];
-    const slots = this.slots;
+    const slots = this.slots, sizes = [this.opaque, this.clear, this.glass].map((m) => m.size.array as Float32Array);
+    let sized = false;
     for (let j = 0; j < nodes.length; j++) {
       const n = nodes[j], bm = n.__bm, bi = n.__bi;
       if (bi === undefined || slots[bm]?.[bi] !== n) continue;
-      const x = n.x, y = n.y;
+      const p = placeOf(n), x = p.x, y = p.y;
       if (!Number.isFinite(x) || !Number.isFinite(y)) { this.positionStats.refused++; return false; }
       const a = off[bm], o = bi * 3;
-      a[o] = x; a[o + 1] = y; a[o + 2] = n.z || 0;
+      a[o] = x; a[o + 1] = y; a[o + 2] = p.z || 0;
+      if (n.__size && clock - n.__size[2] < 600) { sizes[bm][bi] = sizeOf(n); sized = true; }      // (a little longer: the last frame draws it whole)
       k++;
     }
     const lp = this.linePos.array as Float32Array, links = this.drawnLinks;
@@ -1032,7 +1119,7 @@ export class SceneBatch {
     const gradient = !(globalThis as any).__domvecPlantFlatLinks && !(globalThis as any).__domvecPlantSyncOnlyColours;
     let recoloured = false;
     for (let j = 0, o = 0; j < links.length; j++, o += 6) {
-      const s = links[j].source, t = links[j].target;
+      const s = placeOf(links[j].source), t = placeOf(links[j].target);
       const dx = t.x - s.x, dy = t.y - s.y, dz = (t.z || 0) - (s.z || 0);
       lp[o] = s.x; lp[o + 1] = s.y; lp[o + 2] = s.z || 0;
       // Hysteresis (2026-11-07: "a TON of flickering links"): hidden past the
@@ -1047,8 +1134,9 @@ export class SceneBatch {
       else { lp[o + 3] = t.x; lp[o + 4] = t.y; lp[o + 5] = t.z || 0; }
       // 230 b: the gradient follows its ends' colours every frame, not only
       // at a sync. Alpha is kept as the sync set it. An untyped link only.
-      if (gradient && !L.color && (s.color || t.color)) {
-        const cs = this.colour(s.color || t.color), ct = this.colour(t.color || s.color), q = j * 8;
+      const a = L.source.color, b = L.target.color;
+      if (gradient && !L.color && (a || b)) {
+        const cs = this.colour(a || b), ct = this.colour(b || a), q = j * 8;
         lc[q] = cs.r; lc[q + 1] = cs.g; lc[q + 2] = cs.b;
         lc[q + 4] = ct.r; lc[q + 5] = ct.g; lc[q + 6] = ct.b;
         recoloured = true;
@@ -1056,7 +1144,7 @@ export class SceneBatch {
     }
     if (recoloured) this.lineCol.needsUpdate = true;
     this.linkStats = { drawn: links.length - hidden, hidden, cap: Math.round(cap * 10) / 10 };
-    for (const m of [this.opaque, this.clear, this.glass]) this.full(m.offset);
+    for (const m of [this.opaque, this.clear, this.glass]) { this.full(m.offset); if (sized) this.full(m.size); }
     this.linePos.needsUpdate = true;
     this.positionStats = { runs: this.positionStats.runs + 1, refused: this.positionStats.refused, nodes: k,
                            last_ms: Math.round((performance.now() - t0) * 100) / 100 };
@@ -1083,10 +1171,8 @@ export class SceneBatch {
     this.lightStats = { lights: use.length, fall: Math.round(fall * 10) / 10 };
   }
 
-  /** Display-only size factor with the camera's distance (G-206), and `grown` with it. */
+  /** Display-only size factor with the camera's distance (G-206). */
   zoom = 1;
-  /** The orbs' size as drawn over the size worked out last, while they go over to it (`sizeTick`). */
-  grown = 1;
   setZoom(f: number): void {
     if (Math.abs(f - this.zoom) < 1e-4) return;
     this.zoom = f;
@@ -1118,12 +1204,12 @@ export class SceneBatch {
   private meshOf(k: number): Mesh { return k === 2 ? this.glass : k === 1 ? this.clear : this.opaque; }
   /** Write one node's look into slot `i` of `m`. */
   private writeSlot(m: Mesh, i: number, n: any, lk: NodeLook, cell: number | undefined, pending: boolean): void {
-    m.offset.setXYZ(i, n.x, n.y, n.z || 0);
-    m.size.setX(i, lk.half);
+    { const p = placeOf(n); m.offset.setXYZ(i, p.x, p.y, p.z || 0); }
+    m.size.setX(i, sizeOf(n, lk.half));
     if (cell !== undefined) {
       const u0 = (cell % PER_ROW) / PER_ROW, v0 = Math.floor(cell / PER_ROW) / PER_ROW;
       m.uv.setXYZW(i, u0, v0 + 1 / PER_ROW, u0 + 1 / PER_ROW, v0);
-      m.color.setXYZW(i, 1 + (lk.glow || 0), picTier(n, lk.glow || 0), 1, lk.alpha);
+      m.color.setXYZW(i, 1 + (lk.glow || 0), lk.tier ?? picTier(n, lk.glow || 0), 1, lk.alpha);
     } else {
       const col = this.colour(lk.color);
       { const [my, mw] = matPack(n); m.uv.setXYZW(i, pending ? 0 : (lk.glow || 0), my, -1, mw); }
@@ -1166,8 +1252,9 @@ export class SceneBatch {
     this.dirty = new Map();
     for (const n of nodes) {
       if (n.__bi === undefined) { deferred++; continue; }
-      const lk = look(n);
-      if (!lk) { deferred++; continue; }
+      const as = look(n);
+      if (!as) { deferred++; continue; }
+      const lk = this.lit(n, as);
       // `cellOf`, not `cells.get` (G-145, 2026-11-16): a picture revealed by
       // the hover reaches the batch only through this patch, and `cells.get`
       // never queues its decode -- a trusted 40-move sweep at 65,132 nodes

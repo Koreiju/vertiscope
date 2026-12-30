@@ -148,7 +148,9 @@ const plugin = ViewPlugin.fromClass(class {
       const top = () => this.view.coordsAtPos(this.view.state.doc.line(closeLine + 1).from)?.top, page = this.view.scrollDOM.getBoundingClientRect(), at0 = top();
       const held = (window as any).__domvecPlantHoldUnseen || (!(this.running && this.follows) && at0 !== undefined && at0 > page.top && at0 < page.bottom), before = held ? at0 : undefined;
       this.view.dispatch({ effects: setPlace.of({ at, names }) });
-      this.view.requestMeasure({ read: () => top(), write: (now) => { if (before !== undefined && now !== undefined && Math.abs(now - before) > 1) this.view.scrollDOM.scrollTop += (now as number) - before; } });
+      // After the editor's own correction for what went or came above the page, in the same frame: it counts from where the page stood
+      // before ours, and took ours back (a browser above the cell went, and the cell stood 102 px higher, 334).
+      this.view.requestMeasure({ read: () => 0, write: () => queueMicrotask(() => { const now = before === undefined ? undefined : top(); if (now !== undefined && Math.abs(now - before!) > 1) this.view.scrollDOM.scrollTop += now - before!; }) });
       placeStats.placed++; placeStats.last = { line: closeLine, names };
     }
     this.follow();

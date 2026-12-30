@@ -13,6 +13,7 @@
  * rays join trie reads (the results) to the trie's addresses as drawn.
  */
 import * as THREE from "three";
+import { placeOf } from "./scenebatch";
 
 export class BrowseCentroid {
   group: any = null;
@@ -50,7 +51,7 @@ export class BrowseCentroid {
       const u = String(h.url || n?.url || "");
       const orb = toOrb && u.startsWith("vault://") ? this.orbAt!(u) : null;
       if (orb) { tied.push({ at: () => this.orbAt!(u), orb: true }); cols.push(n?.color || "#a882ff"); }
-      else if (n && Number.isFinite(n.x)) { tied.push({ at: () => [n.x, n.y, n.z || 0], orb: false }); cols.push(n.color || "#ffd166"); }
+      else if (n && Number.isFinite(n.x)) { tied.push({ at: () => { const p = placeOf(n); return [p.x, p.y, p.z || 0]; }, orb: false }); cols.push(n.color || "#ffd166"); }
       else unplaced++;
     }
     this.tied = tied;

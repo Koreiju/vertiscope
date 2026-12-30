@@ -277,7 +277,7 @@ export class PipelineBox {
       // chunk the sensor draws it in, and that chunk's box (D-35). It needs
       // no store, so the overlay works on a page the store has not seen and
       // in the seconds after a navigation, when the store's map is not in.
-      const got: { chain: string[]; at: { id: number; box: number[] | null; depth: number } | null } | null =
+      const got: { chain: string[]; pushes: boolean; at: { id: number; box: number[] | null; depth: number } | null } | null =
         await within(wv.executeJavaScript(
         // One walk up: every ancestor's xpath is a prefix of the leaf's. The
         // old per-ancestor walk was depth^2 x siblings and ran 0.9-2.1 s on
@@ -290,7 +290,7 @@ export class PipelineBox {
         "parts.unshift(k>1?t+'['+k+']':t);n=n.parentElement;}" +
         "for(var i=parts.length;i>0;i--)out.push('/'+parts.slice(0,i).join('/'));" +
         "var h=window[" + JSON.stringify(SENSOR_HANDLE) + "];" +
-        "return {chain:out,at:(h&&h.at)?h.at(leaf):null};})()"), 400);
+        "return {chain:out,pushes:!!(h&&h.at),at:(h&&h.at)?h.at(leaf):null};})()"), 400);
       const readMs = performance.now() - t0;
       this.hoverReadMs.push(Math.round(readMs)); this.hoverReadMs.splice(0, Math.max(0, this.hoverReadMs.length - 50));
       // A slow read means the page is busy: stop asking for 2 s rather than queue behind it.
@@ -303,6 +303,10 @@ export class PipelineBox {
       // retargeted 4 times on one hover and the panel flickered (2026-10-07).
       // The stored chunk is resolved from the pushed one (`storedCidFor`).
       if (this.pushedAt && !this.plantPollFights) return;
+      // The pointer is elsewhere, and a page keeps its last `:hover` for as long as nobody moves over it. Believed here once a
+      // second and taken back 80 ms later by the rule above, it made the page's picture card flicker in the world (336). A page
+      // with the sensor in it pushes when the pointer does come. Planted `__domvecPlantOldHover`.
+      if (off && got?.pushes && !(window as any).__domvecPlantOldHover) { this.clearHover(); return; }
       if (!chain || !chain.length) { this.clearHover(); return; }
       const url = this.url();
       // In memory: the same nearest-ancestor walk `/resolve` does in the store.
