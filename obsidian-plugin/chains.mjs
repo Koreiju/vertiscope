@@ -122,7 +122,7 @@ async function step(name) {
   if (name === "scan" && got.ok && !(got.pages && got.chunks)) got.problems = ["the page was scanned and the store holds no chunk of it"];
   const fr = (tr?.frames || []).slice(1).sort((a, b) => a - b), at = (x) => (fr.length ? Math.round(fr[Math.min(fr.length - 1, Math.floor(fr.length * x))]) : null);
   const strays = stray.map((k) => `${name} moved ${k}: ${JSON.stringify(before[k]).slice(0, 90)} to ${JSON.stringify(tr.state[k]).slice(0, 90)}`);
-  return { name, took: did?.ms ?? null, frame: { n: fr.length, p50: at(0.5), p95: at(0.95), worst: at(1), over100: fr.filter((f) => f > 100).length }, moves: tr?.moves || [], nodes: tr?.nodes, state: tr?.state, places: tr?.places, long: tr?.long || [], strays, ms: Date.now() - t0, asked, first, healedMs: first.length && got.ok ? Date.now() - asking : 0, did: JSON.stringify(did || {}).slice(0, 160), problems: got.problems, pages: got.pages, chunks: got.chunks, drawn: got.drawn, mapped: got.mapped };
+  return { name, took: did?.ms ?? null, frame: { n: fr.length, p50: at(0.5), p95: at(0.95), worst: at(1), over100: fr.filter((f) => f > 100).length }, moves: tr?.moves || [], nodes: tr?.nodes, state: tr?.state, places: tr?.places, long: tr?.long || [], jitters: tr?.jitters || [], strays, ms: Date.now() - t0, asked, first, healedMs: first.length && got.ok ? Date.now() - asking : 0, did: JSON.stringify(did || {}).slice(0, 160), problems: got.problems, pages: got.pages, chunks: got.chunks, drawn: got.drawn, mapped: got.mapped };
 }
 
 /** Every ordered pair once: a closed walk through the complete graph on 13 gestures, loops included (Hierholzer). */
@@ -163,6 +163,7 @@ async function run(label, chain, stopAtFault = null) {
       return { url, pid: h.pid, up: h.uptime_s ?? h.launch?.started, map: short(b.pipebox.map.cids()), store: short([...held]), drawn: nodes.filter((n) => n.url === url).map((n) => [String(n.id).slice(0, 6), String(n.md || n.name || n.title || "").slice(0, 30)]) }; })()`, { timeout: 30000 }).catch(String)));
     for (const x of s.strays) console.log(`  ${label} step ${steps.length} STATE ${x}`);
     for (const x of s.nodes?.thrown || []) console.log(`  ${label} step ${steps.length} THROWN ${JSON.stringify(x)}`);
+    for (const x of s.jitters) console.log(`  ${label} step ${steps.length} ${name} JITTER ${x.kind} ${x.key} at ${x.at} ms: ${x.what} (frame ${x.frame_ms} ms)`);
     for (const x of s.long) console.log(`  ${label} step ${steps.length} ${name} ${String(s.state?.page).slice(0, 60)} LONG ${x.ms} ms (render ${x.render_ms}): ${x.scripts.map((k) => `${k.ms} ${k.inv} ${k.src}${k.layout_ms ? " layout " + k.layout_ms : ""}`).join("; ") || "no script"}`);
     if (stopAtFault && stopAtFault(s)) break;
   }

@@ -1075,8 +1075,16 @@ export class GraphView extends ItemView {
       if (t) return String(t).slice(0, 60);
       try { const u = new URL(h.url); return (u.hostname + u.pathname).slice(0, 60); } catch { return h.url.slice(0, 60); }
     };
+    // Passed over on the way to somewhere else is not hovered: crossing the list opened three panels in 0.3 s and closed the
+    // answer's (330). Planted `__domvecPlantStripNoRest`: each at once, as before.
+    let rest = 0, hovering = false;
     this.searchField.onHoverHit = (h) => {
       this.stripHovered = h;
+      window.clearTimeout(rest);
+      if (h && !hovering && !(window as any).__domvecPlantStripNoRest) { rest = window.setTimeout(() => { hovering = true; hoverHit(h); }, 150); return; }
+      if (h || hovering || (window as any).__domvecPlantStripNoRest) { hovering = !!h; hoverHit(h); }
+    };
+    const hoverHit = (h: FieldHit | null) => {
       if (!h) { this.focusOn(null); this.hoverPanel(null); this.unspread(); return; }
       this.searchStats.strip_hovers++;
       this.spreadUrl(h.url);
@@ -3852,7 +3860,7 @@ export class GraphView extends ItemView {
     this.hoverLight.distance = 18 * STREAM.RADIUS; this.hoverLight.intensity = 6;
     this.hoverLightStats.lit++;
   }
-  private hoverPanel(target: any): void {
+  private hoverPanel(target: any, dwell = this.hoverDwellMs): void {
     this.lightHover(target);
     if (this.plantNoFocus) return;
     if (this.panelsOn === "rightclick") { this.panelModeStats.hover_skipped++; return; }
@@ -3868,7 +3876,9 @@ export class GraphView extends ItemView {
     };
     if (!isChunk) {
       if (!this.plantHoverBillboard && !this.atlasHover) this.leavePreview();   // an atlas cell owns the preview
-      if (this.hoverBbPending === "-" || !this.hoverBb) return;
+      // One left before its panel came opens none; a search's answer is not a hover, and still comes.
+      if (this.hoverBbPending && this.hoverBbPending !== "-" && this.hoverBbPending !== this.flightOpened) { window.clearTimeout(this.hoverBbTimer); this.hoverBbPending = ""; }
+      if (this.hoverBbPending || !this.hoverBb) return;
       window.clearTimeout(this.hoverBbTimer);
       this.hoverBbPending = "-";
       this.hoverBbTimer = window.setTimeout(() => { this.hoverBbPending = ""; close(); }, 250);
@@ -3943,7 +3953,7 @@ export class GraphView extends ItemView {
       const e: any = this.billboards.get(target.id);
       if (e) e.hoverAt = performance.now();
       this.expireHoverPanels();
-    }, this.hoverDwellMs);
+    }, dwell);
   }
 
   /**
@@ -7642,7 +7652,8 @@ export class GraphView extends ItemView {
       this.flightOpened = this.billboards.has(String(top.id)) ? "" : String(top.id);
       this.frontFlown = 0;
       this.focusOn(top);
-      if (top.level !== "page" && top.level !== "path") this.hoverPanel(top);
+      // with the flight, once the top holds: the pages answer one by one, and the first one's panel stood for 85 ms (330)
+      if (top.level !== "page" && top.level !== "path") this.hoverPanel(top, 200);
     } else {
       this.flyToScrollFront(soft);
     }
@@ -7726,7 +7737,9 @@ export class GraphView extends ItemView {
     window.clearInterval(this.webTimer);
     this.webTimer = 0;
     this.followQuery = "";
+    const answered = !!this.flightOpened && this.previewAsked === this.flightOpened.split("|")[0];
     this.flownFor = ""; this.flownTop = ""; this.flightOpened = "";
+    if (answered) this.leavePreview();
     this.searchState = null;
     this.webInputFor = "";
     this.searchLinks.stop();
@@ -9272,11 +9285,11 @@ export class GraphView extends ItemView {
   async previewNode(target: any): Promise<void> {
     const cid = String(target.id).split("|")[0];
     if (cid.startsWith("f:")) return;
-    if (cid === this.previewCid && this.hoverPopover?.hoverEl?.isConnected) return;
+    if (cid === this.previewCid && this.hoverPopover?.hoverEl?.isConnected) { this.previewSeq++; this.previewAsked = cid; return; }   // and one on its way in its place is not wanted
     // Planted: the reported defect -- a second hover while a preview is open changes nothing.
     if (this.plantPreviewSticks && this.hoverPopover?.hoverEl?.isConnected) return;
-    if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
     const seq = ++this.previewSeq, t0 = performance.now();
+    this.previewAsked = cid;
     // A stored chunk is drawn here, from what is stored: no note written, no page preview of Obsidian's waited for, no
     // browser asked for a picture (326: "showing just the web chunk without needing a browser ... much lower latency").
     // Planted `__domvecPlantPreviewByNote`: through the chunk's note, as from 2026-12-11.
@@ -9284,6 +9297,8 @@ export class GraphView extends ItemView {
     if (seq !== this.previewSeq) { drawn?.remove(); return; }
     const path = drawn ? "" : target.notePath || await this.chunkNotePath(cid, String(target.text || ""));
     if (seq !== this.previewSeq) return;   // the pointer moved on while the note was being made
+    // The one before stands until this one can take its place: closed first, every change of node blinked (330).
+    if (!this.plantPreviewSticks) { try { this.hoverPopover?.hide?.(); } catch { /* gone */ } this.hoverPopover = null; }
     // A chunk hovered in the browser may come before any pointer over the graph.
     const ev = this.lastPointerEvent || new PointerEvent("pointermove", { pointerType: "mouse", clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
     // Obsidian places the popover beside `targetEl`: the whole canvas put it at the
@@ -9379,21 +9394,24 @@ export class GraphView extends ItemView {
    * "poorly placed chunk previews"). It was put once, at the pointer's last place over the
    * graph: a chunk hovered in the browser opened it wherever the pointer had left the graph,
    * and a flight carried the node away from it. While the camera flies it goes along; at rest
-   * a node must move 3 px to move it, so the forces' wobble does not. Held still under the
+   * the forces' wobble is smoothed away. Held still under the
    * pointer or once dragged. An ego orb or atlas cell has no graph node: by the pointer.
    * Planted `__domvecPlantPreviewAtPointer`: once, at the pointer.
+   * Its edge beside the node stays put while its text and pictures come in, and it glides (330: "a lot of jagged snapping"):
+   * it stood centred on the node, so a picture arriving threw it 45 to 100 px in one frame, and it went after a drifting node in
+   * steps of 3 px. Planted `__domvecPlantPreviewJumps`: as it was.
    */
   private keepPreviewBy(hel: HTMLElement, target: any, ev: PointerEvent | null): void {
     const pane = this.canvasEl || this.contentEl;
-    let w = 0, h = 0, px = NaN, py = NaN;
-    const old = !!(window as any).__domvecPlantPreviewAtPointer;
+    let w = 0, h = 0, px = NaN, py = NaN, X = NaN, Y = NaN, was = 0, side = 0, foot: boolean | null = null, put = "";
+    const old = !!(window as any).__domvecPlantPreviewAtPointer, jumps = old || !!(window as any).__domvecPlantPreviewJumps;
     const size = new ResizeObserver(() => { w = hel.offsetWidth; h = hel.offsetHeight; px = NaN; });
     size.observe(hel);
     // The class pins it to the corner whatever Obsidian writes: it places the note again when its text
     // arrives, and pins the foot too, which stretched it.
     if (!old) hel.addClass("domvec-by-node");
     w = hel.offsetWidth; h = hel.offsetHeight;
-    const id = target ? String(target.id).split("|")[0] : "";
+    const id = target ? String(target.id).split("|")[0] : "", asks = this.contentEl.querySelector(".domvec-search3d.is-panel");
     const step = () => {
       if (this.closed || !hel.isConnected || this.hoverPopover?.hoverEl !== hel || hel.dataset.held) { size.disconnect(); return; }
       const r = pane.getBoundingClientRect();
@@ -9406,17 +9424,31 @@ export class GraphView extends ItemView {
       // Behind the camera, the flight will bring it to the middle.
       const at = n ? this.discOnScreen(r)(n) : null;
       const q = at || (n || (!inPane && !old) || !ev ? { x: r.left + r.width / 2, y: r.top + r.height / 2, rad: 6 } : { x: ev.clientX, y: ev.clientY, rad: 6 });
-      const still = Math.hypot(q.x - px, q.y - py) < (this.agent?.target ? 0.5 : 3);
-      if (still) return;
+      if (jumps && Math.hypot(q.x - px, q.y - py) < (this.agent?.target ? 0.5 : 3)) return;
       px = q.x; py = q.y;
       const fits = r.width >= w + 8 && !old, L = fits ? r.left : 0, R = fits ? r.right : window.innerWidth;
       const T = fits ? Math.max(0, r.top) : 0, B = fits ? Math.min(r.bottom, window.innerHeight) : window.innerHeight;
       const gap = Math.min(q.rad, 120) + 18;
-      const x = q.x + gap + w > R - 4 && q.x - gap - w >= L + 4 ? q.x - gap - w : q.x + gap;
-      const X = Math.round(Math.max(L + 4, Math.min(R - w - 4, x))), Y = Math.round(Math.max(T + 4, Math.min(B - h - 4, q.y - h / 2)));
+      // In the pane's upper half it hangs from its top edge, in the lower it stands on its foot, with room for all it can grow to (400 px).
+      foot ??= q.y > (T + B) / 2;
+      const H = Math.min(400, B - T - 8), clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+      const y = jumps ? Math.max(T + 4, Math.min(B - h - 4, q.y - h / 2)) : foot ? clamp(q.y + 40, T + 4 + H, B - 4) : clamp(q.y - 40, T + 4, B - 4 - H);
+      // The side it opened on is kept while it fits there: at the pane's edge it changed sides at every pixel. Beside the open search
+      // panel, not over it: an answer stood on the words that asked for it (330). On a flight it is chosen for the middle, where the node will be.
+      const flown = !!id && [this.agent?.target, this.focusPending].some((t: any) => t && String(t.id).split("|")[0] === id), mid = flown ? (r.left + r.right) / 2 : q.x;
+      const S = jumps ? null : asks?.getBoundingClientRect(), top = foot ? y - H : y;
+      const free = (a: number) => a >= L + 4 && a + w <= R - 4 && !(S && S.width && a < S.right && a + w > S.left && top < S.bottom && top + H > S.top);
+      const okR = free(mid + gap), okL = free(mid - gap - w);
+      if (jumps || !side || (side > 0 ? !okR && okL : !okL && okR)) side = okR ? 1 : okL ? -1 : S?.width && S.left > (L + R) / 2 ? -1 : 1;
+      const x = Math.max(L + 4, Math.min(R - w - 4, side > 0 ? q.x + gap : q.x - gap - w));
+      const now = performance.now(), k = jumps || Number.isNaN(X) ? 1 : 1 - Math.exp((was - now) / 90), dot = jumps ? 1 : window.devicePixelRatio || 1;
+      X = k === 1 ? x : X + (x - X) * k; Y = k === 1 ? y : Y + (y - Y) * k; was = now;
+      const at2 = [X, Y].map((v) => `${Math.round(v * dot) / dot}px`), said = at2.join() + foot;
+      if (said === put) return;
+      put = said;
       // By transform: moved by left/top, the note was laid out and painted again every frame of a flight.
-      if (old) Object.assign(hel.style, { left: `${X}px`, top: `${Y}px` });
-      else hel.style.transform = `translate(${X}px, ${Y}px)`;
+      if (old) Object.assign(hel.style, { left: at2[0], top: at2[1] });
+      else hel.style.transform = jumps || !foot ? `translate(${at2[0]}, ${at2[1]})` : `translate(${at2[0]}, calc(${at2[1]} - 100%))`;
       this.previewPlace.moves++; this.previewPlace.by = at ? "node" : n ? "middle" : "pointer";
     };
     step();
@@ -9434,17 +9466,21 @@ export class GraphView extends ItemView {
       const b = this.hoverPopover?.hoverEl?.getBoundingClientRect?.(), e = this.lastPointerEvent;
       return b && e ? Math.hypot(Math.max(b.left - e.clientX, 0, e.clientX - b.right), Math.max(b.top - e.clientY, 0, e.clientY - b.bottom)) : 0;
     };
-    const from = away();
+    const from = away(), at = this.lastPointerEvent;
     this.previewLeaveTimer = window.setTimeout(() => {
+      // A search's answer stays to be read (157): it goes for another node, another search or its ×, not for a moved pointer.
+      // Planted `__domvecPlantAnswerCloses`: the pointer moving after Enter closed it.
+      if (this.flightOpened && this.previewAsked === this.flightOpened.split("|")[0] && !(window as any).__domvecPlantAnswerCloses) return;
       this.previewSeq++;   // one still being made is not wanted either
       const pop = this.hoverPopover, hel: HTMLElement | undefined = pop?.hoverEl;
       if (!pop || !hel || hel.matches(":hover") || hel.hasClass("is-minimised")) return;
-      if (away() < from - 24) { this.leavePreview(); return; }
+      if (at !== this.lastPointerEvent && away() < from - 24) { this.leavePreview(); return; }   // the pointer came nearer, not the panel
       pop.hide?.(); this.hoverPopover = null; this.previewCid = "";
       this.hoverPreviewStats.left = (this.hoverPreviewStats.left || 0) + 1;
     }, 400);
   }
   private previewLeaveTimer = 0;
+  private previewAsked = "";
   /** Planted (G-174): the pointer glow runs only with remote media on, as before. */
   plantGlowNeedsMedia = false;
   plantAllPictures = false;

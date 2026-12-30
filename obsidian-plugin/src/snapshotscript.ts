@@ -105,7 +105,9 @@ export function snapshotScript(xpaths: string[],
   function pseudo(el, which) {
     var cs = getComputedStyle(el, which), c = cs.getPropertyValue("content");
     if (!c || c === "none" || c === "normal" || !/^["']/.test(c)) return "";
-    var text = c.slice(1, -1);
+    // Several strings may follow each other, and after a "/" comes what is read aloud instead: Wikipedia's bracket is "[" / "".
+    var parts = c.match(/"(?:[^"\\\\]|\\\\.)*"|[/]/g) || [], end = parts.indexOf("/");
+    var text = (end < 0 ? parts : parts.slice(0, end)).map(function (p) { return p.slice(1, -1); }).join("");
     if (!text.trim()) return "";
     return '<span style="' + attr(styleOf(el, cs)) + '">' + esc(text) + "</span>";
   }

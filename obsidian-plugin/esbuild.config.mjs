@@ -137,7 +137,10 @@ const ctx = await esbuild.context({
   treeShaking: true,
   // Where the repo is, for live checks that read its own files (README.md): the
   // vault a reader opens is not the repo (2026-12-06, G-348). A local path, kept local.
-  define: { __DOMVEC_REPO_ROOT__: JSON.stringify(resolve(HERE, "..")) },
+  define: { __DOMVEC_REPO_ROOT__: JSON.stringify(resolve(HERE, "..")),
+            // every drawing loop on one even beat, the graph library's too (src/pace.ts)
+            ...Object.fromEntries(["", "window."].flatMap((w) => [[w + "requestAnimationFrame", "pacedFrame"], [w + "cancelAnimationFrame", "cancelPacedFrame"]])) },
+  inject: ["src/pace.ts"],
   outfile: "main.js",
   plugins: [{
     // three-forcegraph walks EVERY link on every frame to move link particles

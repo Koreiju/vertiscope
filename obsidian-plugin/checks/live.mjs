@@ -24519,7 +24519,7 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         const placed = (a) => a.node.samples > 5 && a.node.worst_px <= 60 && a.node.inside && !!a.browser && a.browser.px <= 60 && a.browser.inside;
         const ok = !!clean && !clean.error && placed(clean) && clean.node.kept_open && clean.node.new_flights === 0 && clean.both.notes === 1 && clean.both.second && !clean.noticed.length;
-        const caught = !!planted && !planted.error && !placed(planted) && planted.noticed.some((s) => / px from its node/.test(s));
+        const caught = !!planted && !planted.error && !placed(planted) && planted.noticed.some((s) => / px from its node|outside the window/.test(s));
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },
@@ -24535,7 +24535,7 @@ export function makeChecks(env) {
           for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const all = v.graph.graphData().nodes.filter((n) => !n.force && n.level !== "page" && n.level !== "path" && /^[0-9a-f]{16}$/.test(String(n.id)) && !app.vault.getAbstractFileByPath("domvec/chunks/" + n.id + ".md"));
           const ns = Array.from({ length: 6 }, (_, i) => all[Math.floor((i + ${planted ? 0.75 : 0.25}) * all.length / 6)]).filter(Boolean);
-          const clear = () => { document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = ""; };
+          const clear = () => { v.dropPreview(); document.querySelectorAll(".hover-popover").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = ""; };
           const said = (el) => { let t = el.innerText || ""; el.querySelectorAll("*").forEach((x) => { if (x.shadowRoot) t += " " + (x.shadowRoot.textContent || ""); if (x.tagName === "IFRAME") t += " " + (x.contentDocument?.body?.innerText || ""); }); return t.replace(/similar|ego|minimise|[–×✓]/g, "").trim().length + (el.querySelector("img") ? 9 : 0); };
           const made0 = v.hoverPreviewStats.notes_made, ms = [], tools = []; let webviews = 0;
           window.__domvecPlantPreviewByNote = ${planted};
@@ -24638,7 +24638,7 @@ export function makeChecks(env) {
             v.hoverPanel(null);
             let closed = false;
             for (let k = 0; k < 10; k++) { await sleep(100); if (![...document.querySelectorAll(".hover-popover")].some((p) => p.offsetWidth > 0)) { closed = true; break; } }
-            return { planted: ${planted}, visible: shown.length, first_gone: !!first && !first.isConnected,
+            return { planted: ${planted}, visible: shown.length, which: shown.map((p) => p.className + " " + (p.querySelector("[data-path]")?.dataset.path || "")), first_gone: !!first && !first.isConnected,
                      on_second: path.includes(String(ns[1].id)), tools,
                      by_node: !!b && (Math.hypot(Math.max(b.left - at.x, 0, at.x - b.right), Math.max(b.top - at.y, 0, at.y - b.bottom)) < Math.min(120, at.rad) + 60 || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom),
                      bar_is_row: !!bar && bar.height < 40 && bar.width > 100, closed_on_leave: closed };
@@ -24652,6 +24652,48 @@ export function makeChecks(env) {
         const ok = !clean.error && clean.visible === 1 && clean.first_gone && clean.on_second
           && /similar/.test(clean.tools) && /ego/.test(clean.tools) && clean.by_node && clean.bar_is_row && clean.closed_on_leave;
         const caught = !planted.error && !planted.on_second;
+        return { pass: ok && caught, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "NO-JITTER",
+      asks: "nothing jumps or flickers while a search is asked, its answer read and the results passed over (330: 'seeing a lot of jagged snapping'; 'time profiling that detects unexpected jitters in state persistence'): followed frame by frame (src/track.ts), a search's answer opens its panel and keeps it while the pointer moves and crosses the results list; a result rested on opens its own; no panel or card goes over 8 px in one frame, none comes and goes within 0.6 s; planted (__domvecPlantPreviewJumps, __domvecPlantStripNoRest, __domvecPlantAnswerCloses): it jumps, flickers and is closed",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          await window.__domvec.act("open", "graph"); await sleep(500);
+          const v = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view, f = v && v.searchField, T = window.__domvec.track;
+          if (!f || !v.graph) return { error: "no graph" };
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const up = () => (v.hoverPopover?.hoverEl?.isConnected ? v.previewCid : ""), panels = v.panelsOn, asked = f.input.value;
+          for (const k of ["PreviewJumps", "StripNoRest", "AnswerCloses"]) window["__domvecPlant" + k] = ${planted};
+          v.setPanelsOn("flyto"); v.dropPreview();
+          try {
+            T.start();
+            f.input.value = "history of the first pictures"; f.k = 12; await f.run();
+            for (let i = 0; i < 80 && !up(); i++) await sleep(100);
+            await sleep(1500);   // the search streams in: its last top is the answer
+            const st = v.searchState, answer = up(), cid = (n) => String(n?.id || "").split("|")[0], others = st.hits.filter((h, i) => st.targets[i] && cid(st.targets[i]) !== answer).slice(0, 5);
+            v.hoverPanel(null); await sleep(700);                                  // the pointer moves over the empty world
+            const kept_moving = up() === answer;
+            for (const h of others) { f.onHoverHit(h); await sleep(90); } f.onHoverHit(null); await sleep(900);   // and across the list
+            const kept_crossing = up() === answer;
+            f.onHoverHit(others[0]); for (let i = 0; i < 40 && (!up() || up() === answer); i++) await sleep(50);
+            const rested = !!up() && up() !== answer; await sleep(1500);
+            f.onHoverHit(null); await sleep(700);
+            const gone = !up() || v.hoverPopover.hoverEl.matches(":hover"), t = T.stop(), seen = t.jitters.filter((j) => j.key !== "world");
+            const fr = t.frames.slice(1).sort((a, b) => a - b);
+            return { planted: ${planted}, answer, crossed: others.length, kept_moving, kept_crossing, rested, gone, snaps: seen.filter((j) => j.kind === "snap"), flips: seen.filter((j) => j.kind === "flip"), frames: { n: fr.length, p50: Math.round(fr[fr.length >> 1]), p95: Math.round(fr[Math.floor(fr.length * 0.95)]) } };
+          } finally {
+            for (const k of ["PreviewJumps", "StripNoRest", "AnswerCloses"]) delete window["__domvecPlant" + k];
+            T.stop(); f.onHoverHit(null); v.dropPreview(); v.setPanelsOn(panels); f.input.value = asked; await f.run();
+          }
+        })()`, { timeout: 90000 });
+        const [clean, planted] = await arms(arm);
+        const ok = !!clean && !clean.error && !!clean.answer && clean.crossed >= 3 && clean.kept_moving && clean.kept_crossing && clean.rested && clean.gone && !clean.snaps.length && !clean.flips.length;
+        const caught = !!planted && !planted.error && !!planted.answer && !planted.kept_moving && planted.snaps.length > 0 && planted.flips.length > 0;
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },
