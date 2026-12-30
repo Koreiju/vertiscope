@@ -35,6 +35,7 @@ inside 60 s.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -425,8 +426,9 @@ def _rmtree(root: Path) -> None:
     import stat
 
     def clear(func, path, *_):
-        os.chmod(path, stat.S_IWRITE)
-        func(path)
+        with contextlib.suppress(FileNotFoundError):    # Windows ends a deletion late: gone by now is what was asked
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
     for _ in range(3):
         if not root.exists():
             return
