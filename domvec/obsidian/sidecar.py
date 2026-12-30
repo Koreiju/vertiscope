@@ -5102,9 +5102,9 @@ class _Handler(BaseHTTPRequestHandler):
         return in_vault
 
     def _names_made(self, note: str) -> Optional[List[str]]:
-        """The names the cells of a note have made so far; None where nobody can say (no kernel, or it is busy)."""
-        kernel = self.kernel_pool._kernels.get(note) if self.kernel_pool else None
-        if kernel is None or kernel.lock.locked():
+        """The names the cells of a note have made so far; None where nobody can say. A busy kernel is waited for, as the cells
+        that follow must wait for it too: read as "nobody can say", it ran them all (the twelfth take of the journals film)."""
+        if not self.kernel_pool or note not in self.kernel_pool._kernels:
             return None
         said = str(self.kernel_pool.run(note, "import domvec.fence_api as _dfa\nprint('__DV__' + ' '.join({n for _, m in _dfa._MADE.values() for n in m}))").get("stdout") or "")
         return said.split("__DV__", 1)[1].split() if "__DV__" in said else None

@@ -169,6 +169,22 @@ def test_nor_does_it_run_while_the_app_opens_a_page(vault):
     assert vault("import domvec.fence_api as f\nprint(f._domvec_live({'go': 'https://a.org/'}, timeout=20)['said'])") == "opened"
 
 
+def test_a_reader_waits_for_an_unplayed_cell_though_the_kernel_is_busy(vault):
+    """333, take 12: a helper was asking the kernel at that moment, so nobody could say what was made, and a red NameError came."""
+    import threading
+    import time
+    vault("a = 1")
+    busy = threading.Thread(target=vault.pool.run, args=("mine.md", "import time; time.sleep(1.5)"))
+    busy.start()
+    time.sleep(0.3)
+    assert vault.pool._kernels["mine.md"].lock.locked()
+    text = cell("a = 1") + "\n" + cell("def short():\n    return 2") + "\n" + cell("b = a + short()")
+    req = urllib.request.Request(vault.at + "dataflow", headers={"Content-Type": "application/json"}, data=json.dumps({"note": "mine.md", "line": 0, "markdown": text}).encode())
+    plan = json.load(urllib.request.urlopen(req, timeout=60))
+    busy.join()
+    assert plan["rerun"] == [] and [w["needs"] for w in plan["waits"]] == [["short"]]
+
+
 def test_a_cell_writes_a_notebook_that_another_reads(vault, tmp_path):
     say = "ego.note('new/Venues', 'Venues', rows=[{'Journal': 'Acta', 'n': 1}], best='Acta')"
     vault(say)
