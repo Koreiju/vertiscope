@@ -28,6 +28,15 @@ def test_mixed_chunks_score_between():
     assert 0.5 < s < 1.0
 
 
+def test_a_footnote_counts_less_than_what_the_page_says(monkeypatch):
+    """330: "where stars are born" gave "[Jump up] ... Comets 'are born of fire and ice'" before the article on star formation."""
+    note = "[Jump up](#cite_ref-180)\n  - Rincon, Paul (14 March 2006). Comets are born of fire and ice.\n  - . BBC News . Retrieved 7 September 2013 ."
+    assert 0 < content_share(note) <= 0.7 and content_share("1. [x](/a#fnref3) A note, said in full.") <= 0.7
+    assert content_share("[[ 52 ]](#cite_note-SC-52) and ice giants, as was said before, are found further out.") > 0.8   # a sentence that cites
+    monkeypatch.setattr("domvec.search.PLANT_FOOTNOTE_WHOLE", [True])
+    assert content_share(note) > 0.7
+
+
 def test_nothing_is_not_boilerplate():
     assert content_share("") == 1.0
 

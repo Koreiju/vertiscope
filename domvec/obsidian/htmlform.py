@@ -385,6 +385,24 @@ def _one_picture_per_element(lines: List[Dict]) -> List[Dict]:
     return out
 
 
+#: Planted (330): a linked picture's address drawn as text above it, as before.
+PLANT_PICTURE_ADDRESS = False
+
+
+def _linked_pictures(lines: List[Dict]) -> List[Dict]:
+    """A link that holds only a picture has no words, so its line says its own address. The page shows the picture alone:
+    the picture takes the link, and the line's address with it."""
+    out: List[Dict] = []
+    for line in lines:
+        said = _LINK.match(str(out[-1].get("text") or "").strip()) if out and not PLANT_PICTURE_ADDRESS else None
+        if (said and said.group(1).strip() == said.group(2) and not said.group(3) and _MEDIA.match(str(line.get("text") or "").strip())
+                and _related(_xpath_of(str(out[-1].get("key") or "")), _xpath_of(str(line.get("key") or "")))):
+            link = out.pop()
+            line = dict(line, link=said.group(2), also=" ".join(filter(None, [str(line.get("also") or ""), str(link.get("key") or "")])))
+        out.append(line)
+    return out
+
+
 def _xpath_of(key: str) -> str:
     """The element part of an address, without the accessor."""
     parts = (key or "").split("|")
@@ -790,7 +808,7 @@ def render_lines(lines: List[Dict], *, base: str = "") -> str:
     addresses, used twice.
     """
     builder = _Builder()
-    kept = _fold_repeats(_one_picture_per_element(lines))
+    kept = _fold_repeats(_linked_pictures(_one_picture_per_element(lines)))
     said = _captions_to_drop(kept)
     for item in _listbox_runs(kept):
         if isinstance(item, tuple):
@@ -833,9 +851,11 @@ def _element(text: str, line: Dict, base: str,
 
     media = _MEDIA.match(body)
     if media:
-        return _media(media.group(1),
-                      _absolute(_safe_url(media.group(2) or target), base),
-                      media.group(3), addr, said)
+        figure = _media(media.group(1),
+                        _absolute(_safe_url(media.group(2) or target), base),
+                        media.group(3), addr, said)
+        href = _absolute(_safe_url(str(line.get("link") or "")), base)
+        return '<a class="dv-a" href="%s" rel="noreferrer noopener">%s</a>' % (_esc(href), figure) if href else figure
     placeholder = _MEDIA_BARE.match(body)
     if placeholder:
         return _media(placeholder.group(1), _absolute(_safe_url(target), base),
@@ -1003,8 +1023,9 @@ def _media(alt: str, src: str, rest: str,
         return ('<figure class="dv-fig dv-fig-off"%s><div class="dv-noimg">%s'
                 '</div><figcaption>%s%s</figcaption></figure>'
                 % (_attrs(addr), _NO_IMAGE, caption, tail))
-    figcaption = ("" if repeated and not tail.strip()
-                  else '<figcaption>%s%s</figcaption>' % (caption, tail))
+    # A picture without words of its own has none on the page either.
+    figcaption = ("" if (repeated or not alt) and not tail.strip()
+                  else '<figcaption>%s%s</figcaption>' % (caption if alt else "", tail))
     return ('<figure class="dv-fig"%s><img class="dv-img" src="%s" alt="%s" '
             'loading="lazy" referrerpolicy="no-referrer">%s</figure>'
             % (_attrs(addr), _esc(src), caption, figcaption))

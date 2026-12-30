@@ -360,6 +360,37 @@ def test_a_table_row_has_its_cells_in_either_wording(monkeypatch):
     assert len(f.Page(U).find_all("tr")[1].find_all("td")) == 1
 
 
+def test_a_printed_footnote_and_a_linked_picture_are_drawn_as_the_page_shows_them(monkeypatch):
+    """330: "[[ 58 ]](url)" drew as a link to a note called 58, and a picture had its address as text before it."""
+    pic = "https://x.test/wiki/File:M_(42).jpg"
+    store(monkeypatch, U, {"c1": [("/html/body/p/a", "Seen in 1610 [[ 58 ]](/wiki/M#cite-58)"), ("/html/body/div/a", "[%s](%s) ![](https://x.test/m42.jpg)" % (pic, pic))]})
+    p = f.Page(U)
+    assert f._as_md(p.find("p")) == "Seen in 1610 [\\[58\\]](https://x.test/wiki/M#cite-58)"
+    assert f._as_md(p.find("div")) == "[![](https://x.test/m42.jpg)](%s)" % pic
+    assert "[[ 58 ]](" in p.find("p").md      # what code reads is as it was
+    assert f._as_md([{"when": p.find("p"), "seen": p.find("div")}]).endswith("(https://x.test/wiki/M#cite-58) | [![](https://x.test/m42.jpg)](%s) |" % pic)
+    monkeypatch.setattr(f, "_md_shown", lambda t: t.md)      # planted: shown as it is stored
+    assert "[[ 58 ]](" in f._as_md(p.find("p"))
+
+
+def test_a_table_whose_head_is_a_piece_of_its_own_still_has_its_columns(monkeypatch):
+    """330: Wikipedia's Messier table, stored with its heading cells a line each, breaks inside their words, and a sorting
+    label on some. Its rows came as one cell each, so the user's own `r["Country"] == "Peru"` (320) found no column."""
+    H, R = "/html/body/table/thead/tr/th[%d]%s", "/html/body/table/tbody/tr[%d]/th/a"
+    head = [(H % (1, ""), "Sort ascending Mes \xad sier"), (H % (1, "/abbr/text()[1]"), "no."), (H % (2, "/text()[1]"), "Common name"),
+            (H % (4, "/a"), "[Constellation Con \xad stel \xad la \xad tion](/wiki/Constellation)")]
+    drawn = "no.: [Orion Nebula M%d](/wiki/M%d) · Common name: Great %d · Constellation Con \xad stel \xad la \xad tion: [%s](/wiki/%s)"
+    store(monkeypatch, U, {"c1": head, "c2": [(R % 1, drawn % (42, 42, 42, "Orion", "Orion"))], "c3": [(R % 2, drawn % (31, 31, 31, "Andromeda", "Andromeda"))]})
+    t = f.Page(U).find("table")
+    assert t.columns == ["Messier no.", "Common name", "", "Constellation"]
+    assert [r["Common name"].text for r in t.rows if r["Constellation"] == "Orion"] == ["Great 42"]
+    assert t.rows[1]["Constellation"].find("a")["href"] == "https://x.test/wiki/Andromeda"
+    shown = f._as_md(t).split("\n")      # printed whole, its names are its head, not a line each above it
+    assert shown[0] == "| Messier no. | Common name |  | Constellation |" and shown[1].startswith("| ---") and len(shown) == 4
+    monkeypatch.setattr(f, "_standing_heads", lambda lines, have: {})      # planted: the names are never learned
+    assert len(f.Page(U).find("table").rows[0].find_all(["td", "th"])) == 1
+
+
 def test_rows_of_elements_show_as_a_table_with_links_to_their_chunks(monkeypatch):
     """312 e: the journal index. Rows with no page element in them stay the plain list they are."""
     store(monkeypatch, U, {"c1": [("/html/body/p/text()[1]", "A | b"), ("/html/body/a/text()[1]", "[Site](/s)")]})

@@ -160,6 +160,10 @@ _SENTENCE = _re.compile(r"[.!?;:,]\s*$")
 
 _TARGET = _re.compile(r"\]\([^)]*\)")
 _WORD = _re.compile(r"[^\W_]+")
+#: A footnote: it opens with the link back to where the page cites it ("[Jump up ^](#cite_ref-58)", "[<-](#fnref3)").
+_FOOTNOTE = _re.compile(r"\s*(?:[-*+]\s+|\d+\.\s+)?\[[^\]]*\]\([^)#]*#(?:cite_ref|fnref|footnote-?ref|noteref)", _re.I)
+#: Planted (330): a footnote counts whole, as before.
+PLANT_FOOTNOTE_WHOLE = [False]
 #: Planted (PLUGIN_GOAL 313): a link inside a sentence is a menu's, as before.
 PLANT_LINK_IS_MENU = [False]
 
@@ -187,6 +191,10 @@ def content_share(md: str, at: Optional[Dict[int, str]] = None) -> float:
     a line that is prose by the rule above, and words enough beside the
     links' (PLUGIN_GOAL 313). A menu's links have a block of their own. A link
     weighs its words; its address is nothing the page says.
+
+    A footnote names what another page says: it counts 0.7 (330), under what this one says and still found by its words. Of
+    0.5 to 1: from 0.6 up a search for a cited paper has it first, 10 of 10 (7 at 0.5); up to 0.8 no question asked has a
+    footnote first, 0 of 12 (4 at 1).
     """
     from .markdown import _flow_owner
     at = {} if PLANT_LINK_IS_MENU[0] else at or {}
@@ -213,7 +221,8 @@ def content_share(md: str, at: Optional[Dict[int, str]] = None) -> float:
             prose += size
         else:
             boiler += size
-    return 1.0 if prose + boiler == 0 else prose / (prose + boiler)
+    whole = 0.7 if _FOOTNOTE.match(md or "") and not PLANT_FOOTNOTE_WHOLE[0] else 1.0
+    return whole if prose + boiler == 0 else whole * prose / (prose + boiler)
 
 
 @dataclass
@@ -364,7 +373,7 @@ class ThreeFormIndex:
         base = _P(base)
         npz, meta = base.with_suffix(".npz"), base.with_suffix(".json")
         tnpz, tmeta = base.with_suffix(".tmp.npz"), base.with_suffix(".json.tmp")
-        np.savez(tnpz, ranks=snap["ranks"], live=snap["live"], share=snap["content"])
+        np.savez(tnpz, ranks=snap["ranks"], live=snap["live"], said=snap["content"])
         tmeta.write_text(_json.dumps({"n": snap["n"], "meta": snap["meta"], "digests": snap["digests"],
                                       "cids": snap.get("cids")}), encoding="utf-8")
         _os.replace(tnpz, npz)
@@ -387,7 +396,7 @@ class ThreeFormIndex:
         try:
             info = _json.loads(meta.read_text(encoding="utf-8"))
             arr = np.load(npz, allow_pickle=False)
-            ranks, live, content = arr["ranks"].copy(), arr["live"].copy(), arr["share"].copy()   # "content" before PLUGIN_GOAL 313: another rule's
+            ranks, live, content = arr["ranks"].copy(), arr["live"].copy(), arr["said"].copy()   # "content" before PLUGIN_GOAL 313, "share" before 330: another rule's
         except (OSError, ValueError, KeyError):
             return None, None
         n_saved = int(info.get("n") or 0)

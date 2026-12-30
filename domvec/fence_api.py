@@ -1325,7 +1325,13 @@ class Tag:
     def columns(self):
         """A table's column names."""
         trs, at = self._head()
-        return [] if at is None else [" ".join(c.text.split()) for c in trs[at]._cells()]
+        out = []
+        for c in trs[at]._cells() if at is not None else ():
+            n = _gym_re.search(r"/th(?:\[(\d+)\])?$", c.xpath)  # a heading without words has no line: the next keeps its place
+            out += [""] * (int(n.group(1) or 1) - 1 - len(out)) if n else []
+            # "Sort ascending" is what a heading's sorting button says of itself, not the column's name
+            out.append(_gym_re.sub(r"^Sort (?:a|de)scending (?=.)", "", " ".join(c.text.split())))
+        return out
 
     @property
     def _row_names(self):
@@ -1703,6 +1709,36 @@ def _top_down(chunks, lines=None):
 _ROW = _gym_re.compile(r"((.*/table(?:\[\d+\])?)/(?:[^/]+/)?tr(?:\[\d+\])?)/(td|th)(?:\[|/|\||$)")
 
 
+#: A word's hidden break points, "Con-stel-la-tion": the page shows none of them, and its pieces come apart around them.
+_SHY = _gym_re.compile(r"\s*\xad\s*")
+
+
+def _drawn(cell):
+    """A column's name as its rows are drawn with it: a link or a picture by its words."""
+    return _gym_re.sub(r"!?\[([^\]]*)\](\([^)]*\)|<[^>]*>)", r"\1", " ".join(cell.split()))
+
+
+def _standing_heads(lines, have):
+    """The column names of a table whose heading cells stand each on lines of their own (its head is a piece by itself), by
+    the drawing side's rule (`markdown._table_layouts`): a cell's content, and its own label ("Sort ascending") only where
+    it has none. {table: names}; a table in `have` is known already."""
+    rows = {}
+    for l in lines:
+        x = str(l.get("key") or "").partition("|")[2].partition("|")[0]
+        m = _ROW.match(x)
+        if m and m.group(2) not in have:
+            step, _, rest = x[len(m.group(1)) + 1:].partition("/")
+            rows.setdefault(m.group(2), {}).setdefault(m.group(1), {}).setdefault(step, []).append((rest, str(l.get("text") or "")))
+    out = {}
+    for table, trs in rows.items():
+        head = next((r for r in trs.values() if len(r) > 1 and all(s.startswith("th") for s in r)), None)
+        if head:
+            nth = {int((_gym_re.search(r"\d+", s) or [1])[0]) - 1: ls for s, ls in head.items()}
+            said = {i: [w for rest, w in ls if rest] or [w for _, w in ls] for i, ls in nth.items()}
+            out[table] = [_drawn(" ".join(said.get(i, ()))) for i in range(max(nth) + 1)]
+    return out
+
+
 def _wiki(text):
     """[[note|words]] as the link it is, so soup(link) opens the note. The bar is escaped inside a table."""
     # shortcut: a link by a note's bare name is taken as a path from the top of the vault; look it up if notes use those
@@ -1794,10 +1830,12 @@ class Page(Tag):
         lines, cells, heads = self._read() if lines is None else lines, {}, {}
         # two pieces of one page may hold the same line (a page read again, or under a second address that leads to it): it is said once
         lines = list({(str(l.get("key") or "").partition("|")[2] or i, l.get("text")): l for i, l in reversed(list(enumerate(lines)))}.values())[::-1]
+        lines = [dict(l, text=_SHY.sub("", l["text"])) if "\xad" in str(l.get("text")) else l for l in lines]
         for l in lines:
             m = _ROW.match(str(l.get("key") or "").partition("|")[2])
             if m and str(l.get("text") or "").startswith("| "):
-                heads.setdefault(m.group(2), [_plain(c) for c in _cells(l["text"], ())])
+                heads.setdefault(m.group(2), [_drawn(c) for c in _cells(l["text"], ())])
+        heads.update(_standing_heads(lines, heads))
         for l in lines:
             parts = str(l.get("key") or "").split("|")
             if len(parts) > 1 and parts[1].startswith("/"):
@@ -2459,6 +2497,19 @@ def _ruled(rows):
     return "\n".join(out)
 
 
+#: A picture's link, drawn as its own address in front of it.
+_PICTURED = _gym_re.compile(r"\[(https?://[^\s\]]+)\]\(<?\1>?\)\s*(!\[[^\]]*\]\([^)]*\))")
+
+
+def _md_shown(t):
+    """An element's markdown as Obsidian must read it to draw what the page shows (330): a footnote's "[58]" is not a link to
+    a note called 58, and a linked picture is a picture. A note's own markdown stays as written."""
+    if t.page._src:
+        return t.md
+    md = _gym_re.sub(r"\[\[ ?([^\[\]]*?) ?\]\](?=\()", r"[\\[\1\\]]", t.md)
+    return _PICTURED.sub(r"[\2](\1)", md)
+
+
 def _as_md(x):
     """What a cell shows for page elements: one as its markdown, several as a numbered list, rows of them (dicts) as a
     table. None for anything else."""
@@ -2470,19 +2521,23 @@ def _as_md(x):
             names = list(dict.fromkeys(k for r in x for k in r))
             # a search's result stands in a table as its title, a link; whole, it filled the table with its passage and its site's icon
             brief = lambda s: s.split("\n")[0] if _gym_re.match(r"\[[^\n]*\]\(\S+\)\n", s) else s
-            cell = lambda v: "" if v is None else " ".join((brief(str(v).strip()) if isinstance(v, Tag) else str(v)).split()).replace("|", "\\|")
+            cell = lambda v: "" if v is None else " ".join((brief(_md_shown(v).strip()) if isinstance(v, Tag) else str(v)).split()).replace("|", "\\|")
             rows = [names, ["---"] * len(names)] + [[cell(r.get(k)) for k in names] for r in x[:500]]
             return "\n".join("| " + " | ".join(map(str, r)) + " |" for r in rows) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
         if not isinstance(x, (list, tuple, set, frozenset)) or not x or not all(isinstance(t, Tag) for t in x):
             return None
         table = x[0].find_parent("table") if isinstance(x, (list, tuple)) and all(t.name == "tr" and t.md.startswith("|") for t in x) else None
         if table is not None and all(t.find_parent("table") is table and len(_GAP.split(t.md)) == len(table.columns) + 2 for t in x):  # rows of one table: that table, shorter
-            return _ruled(["| " + " | ".join(table.columns) + " |"] + [t.md for t in x[:500]]) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
+            return _ruled(["| " + " | ".join(table.columns) + " |"] + [_md_shown(t) for t in x[:500]]) + ("\n\n%d more" % (len(x) - 500) if len(x) > 500 else "")
         rows = [_as_md(t) + ("\n*from <%s>*" % t.page.url.replace(" ", "%20") if t.hit else "") for t in list(x)[:50]]
         return "\n".join("%d. %s" % (i + 1, r.replace("\n", "\n   ")) for i, r in enumerate(rows)) + (
             "\n\n%d more" % (len(x) - 50) if len(x) > 50 else "")
+    if x.name == "table" and any(x.columns) and not x.md.startswith("|"):  # its head is stored by itself: drawn as its first row (330)
+        whole = _as_md(list(x.rows)) or ""
+        if whole.startswith("|"):
+            return whole
     # an image with no words is the page's decoration (a site's icon, full width in a note): shown only where it is all there is
-    rows = x.md.split("\n")
+    rows = _md_shown(x).split("\n")
     rows = [r for r in rows if not _gym_re.fullmatch(r"!\[\]\([^)]*\)", r)] or rows
     # shown, not run: a printed cell is not a cell of this note, and a comment would end the note's own output block
     rows = [_gym_re.sub(r"^(\s*)(`{3,}|~{3,})\s*[^\s`].*$", r"\1\2text", r) for r in rows if not r.lstrip().startswith("<!--")]

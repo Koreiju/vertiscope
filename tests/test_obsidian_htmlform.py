@@ -106,6 +106,21 @@ def test_an_image_line_becomes_a_figure_with_its_caption():
     assert 'referrerpolicy="no-referrer"' in html
 
 
+def test_a_linked_picture_is_the_picture_not_its_address(monkeypatch):
+    """330: over every Wikipedia picture a panel printed "https://en.wikipedia.org/wiki/File:Auv0175.png", and "image" under it."""
+    from domvec.obsidian import htmlform
+    u = "https://x.test/wiki/File:M_(1).png"
+    a, b = "https://x.test|/html/body/figure/a|1|link|href%7Clink.anchor/link", "https://x.test|/html/body/figure/a/img|2|image|src%7Cmedia.images/img"
+    rows = [dict(line("[%s](%s)" % (u, u), cls="link"), key=a), dict(line("![](//c.test/m.png)", cls="image"), key=b)]
+    html = render_lines(rows, base="https://x.test/")
+    assert ">https://" not in html and "figcaption" not in html and a in html      # its address is still there to be reached
+    assert html.count('href="%s"' % u) == 1 and html.index("<a ") < html.index("<img")
+    apart = [rows[0], dict(rows[1], key=b.replace("/figure/a/img", "/p/img"))]     # a link and a picture that only stand together
+    assert ">https://" in render_lines(apart, base="https://x.test/")
+    monkeypatch.setattr(htmlform, "PLANT_PICTURE_ADDRESS", True)
+    assert ">https://" in render_lines(rows, base="https://x.test/")
+
+
 def test_an_image_with_no_source_still_says_what_it_was():
     """A picture the distiller found but could not locate is not nothing."""
     html = render_lines([line("![A Book]", cls="image")])
