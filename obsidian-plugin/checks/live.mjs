@@ -16696,7 +16696,8 @@ export function makeChecks(env) {
           const a = v.agent, cam = v.graph.camera(), ctl = v.graph.controls();
           const el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
           const save = { p: cam.position.clone(), t: ctl.target.clone(), u: cam.up.clone(), mode: a.mode };
-          const wheel = (dy) => el.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+          // off the ego's own box: over it the wheel is the ego plane's zoom (239)
+          const wheel = (dy) => { const [x, y] = [[0.5, 0.5], [0.06, 0.06], [0.94, 0.06], [0.06, 0.94], [0.94, 0.94], [0.5, 0.04], [0.5, 0.96]].map(([a, b]) => [r.left + a * r.width, r.top + b * r.height]).find(([x, y]) => !v.craft?.regionAt(x, y)) || [r.left + 4, r.top + 4]; el.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, clientX: x, clientY: y, bubbles: true, cancelable: true })); };
           v.plantNoZoomThrough = ${planted};
           const out = { planted: ${planted} };
           try {
@@ -24789,6 +24790,7 @@ export function makeChecks(env) {
     },
     {
       id: "LINKS-KEPT",
+      lagExempt: "it fetches and draws the whole world again three times in each arm",
       asks: "every piece of the world hangs from its page's tree, and keeps its link when the view is drawn again (334; 249: 'full trie. as in all links are things we see'; 2026-12-05: 'zero links, 800 nodes'): the chunk view fetched and drawn twice, each piece and branch with one link, and no page a hub its pieces all hang from (2026-10-11: 'all the recursive chunks linked to their root URL node'), the tracker finding none gone. Planted `__domvecPlantDropLinks` (the ends asked by a name the server does not use, as from 2026-11-29 to 12-29): all gone, and back",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
@@ -24837,6 +24839,7 @@ export function makeChecks(env) {
     },
     {
       id: "WORLD-STEADY",
+      worldExempt: "it sends 300 pieces away and back itself; the tracker judges every step of them",
       asks: "no piece of the world jumps when places change (334; the tenth film: with each page that came in the pieces jumped, by up to 928 px in one frame, the camera cut between four framings, and orbs were 3 to 50 times as large): 300 pieces given another place a tenth of the view away and back, the world drawn again (the camera carried over in the same frame), then recentred: by the tracker, no jump of the pieces or of their size, and each piece's place its own at once. Planted (`__domvecPlantPiecesJump`, `__domvecPlantCameraCuts`): the pieces are there in one frame, the camera cuts",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
