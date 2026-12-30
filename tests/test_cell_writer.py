@@ -254,7 +254,11 @@ def test_jev_is_silent_when_unsure_and_may_decline_a_word_that_is_not_there(monk
     monkeypatch.undo()
     says("find(", 0.86)
     assert w.pick(None, "```python\nx", there) == "find("
-    says("links", 0.3)
+    says("links", 0.51)
+    assert w.pick(None, "```python\nx", gone) == "links"
+    says("links", 0.37)
+    assert w.pick(None, "```python\nx", gone) is None                                   # the cell stops and offers what there is
+    monkeypatch.setattr(w, "SURE_MISS", 0.0)                                           # planted: "h5-index" for the names of the venues
     assert w.pick(None, "```python\nx", gone) == "links"
     says("none", 0.9)
     assert w.pick(None, "```python\nx", gone) is None

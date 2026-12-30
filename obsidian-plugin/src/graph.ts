@@ -3187,6 +3187,7 @@ export class GraphView extends ItemView {
     }
     this.relaxSeq++;
     this.closed = true;
+    this.dropPreview();
     this.graph?._destructor?.();
     this.graph = null;
   }
@@ -9395,9 +9396,10 @@ export class GraphView extends ItemView {
     const id = target ? String(target.id).split("|")[0] : "";
     const step = () => {
       if (this.closed || !hel.isConnected || this.hoverPopover?.hoverEl !== hel || hel.dataset.held) { size.disconnect(); return; }
+      const r = pane.getBoundingClientRect();
+      if (!r.width && !(window as any).__domvecPlantPreviewStays) { this.dropPreview(); return; }   // the graph went behind another tab
       if (!old) window.requestAnimationFrame(step);
       if (!Number.isNaN(px) && hel.matches(":hover")) return;
-      const r = pane.getBoundingClientRect();
       const live = id && !old ? this.fastLookupNode(id) || target.base || target : null;
       const n = live && Number.isFinite(live.x) ? live : null;
       const inPane = !!ev && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
@@ -9418,6 +9420,12 @@ export class GraphView extends ItemView {
       this.previewPlace.moves++; this.previewPlace.by = at ? "node" : n ? "middle" : "pointer";
     };
     step();
+  }
+  /** The preview goes with its graph: one left by a closed view, or by a graph behind another tab, stood over the reader's note (2026-12-29). */
+  private dropPreview(): void {
+    this.previewSeq++;
+    try { this.hoverPopover?.hide?.(); } catch { /* gone */ }
+    this.hoverPopover = null; this.previewCid = "";
   }
   /** Hover-off: the preview closes after a short grace unless the pointer is on it, or on its way to it. */
   private leavePreview(): void {
@@ -9821,6 +9829,7 @@ export class GraphView extends ItemView {
         (window as any).__domvecOrphanStops = ((window as any).__domvecOrphanStops || 0) + 1;
         this.stopBatch();
         this.closed = true;
+        this.dropPreview();
         try { this.graph?._destructor?.(); } catch { /* already gone */ }
         this.graph = null;
         return;

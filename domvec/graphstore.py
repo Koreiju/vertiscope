@@ -710,6 +710,11 @@ class GraphStore:
         # first one started locked the second out of its own workspace.
         # Asking for the weaker mode is therefore not a precaution here; it
         # is the thing that makes them coexist.
+        #: The nodes given a link since the last fold, by key (`_execute`), and whether there are
+        #: links whose nodes are not known: a log left behind may hold some.
+        self._fresh: set = set()
+        self._fresh_unknown = Path(str(self.path) + ".wal").exists()
+        self.fold_stats = {"folds": 0, "ms": 0.0}
         try:
             self.db = kuzu.Database(str(self.path),
                                     read_only=self.read_only,
@@ -1715,15 +1720,81 @@ class GraphStore:
         for start in range(0, len(rows), size):
             self._execute(query, {"rows": list(rows[start:start + size])})
 
+    #: A statement that writes a link: `CREATE`/`MERGE` ... `(a)-[:X]->(b)`.
+    _LINK_WRITE = re.compile(r"\b(?:CREATE|MERGE)\b.*\)\s*<?-\s*\[", re.S)
+    _DETACH = re.compile(r"DETACH DELETE (\w+)")
+    _KEYS = {"Page": "url", "Chunk": "cid", "Address": "aid", "Cell": "key", "CodeNode": "key", "Run": "rid"}
+    #: Planted: a deletion does not fold first, as before 2026-12-29.
+    PLANT_DELETE_UNFOLDED = [os.environ.get("DOMVEC_PLANT_DELETE_UNFOLDED") == "1"]
+
+    @staticmethod
+    def _strings(params: Optional[dict]) -> set:
+        """Every string a statement is given: its own, and those of its rows and lists."""
+        out = set()
+        for v in (params or {}).values():
+            for x in v if isinstance(v, (list, tuple)) else [v]:
+                out.update(y for y in (x.values() if isinstance(x, dict) else [x]) if isinstance(y, str))
+        return out
+
+    def _note_links(self, query: str, params: Optional[dict]) -> None:
+        if self._LINK_WRITE.search(query):
+            if ":Cpg" in query:                     # its ends are found by name
+                self._fresh_unknown = True
+            self._fresh |= self._strings(params)
+
+    def _takes_fresh_link(self, query: str, params: Optional[dict]) -> bool:
+        """Whether a deletion takes away a link written since the last fold. Called under both locks."""
+        gone = self._DETACH.search(query)
+        if not (gone or "]-" in query):
+            return False                            # a node without links
+        if self._fresh_unknown:
+            return True
+        if not self._fresh:
+            return False
+        if self._fresh & self._strings(params):
+            return True
+        if not gone:
+            return False
+        label = re.search(r"\(%s:(\w+)" % gone[1], query)
+        key = self._KEYS.get(label[1]) if label else None
+        if key is None:
+            return True
+        got = self.conn.execute(query[:gone.start()] + "RETURN %s.%s" % (gone[1], key), params or {})
+        hit = False
+        while got.has_next():
+            hit = got.get_next()[0] in self._fresh or hit
+        _close(got)
+        return hit
+
     # -- reads -------------------------------------------------------------
     def _execute(self, query: str, params: Optional[dict] = None):
         """Every statement this store runs, serialised (`D-23`).
 
         The one place the connection is touched, so that "is this safe from
         another thread" has a single answer instead of twelve.
+
+        **A link is folded into the file before it is deleted.** Deleting one written
+        since the last CHECKPOINT corrupts kuzu's memory, and the next CHECKPOINT, COPY,
+        link write or read ends the process (0xC0000005: 17 times on 2026-12-28;
+        `analytics/store_crash.py`, `pages_purge*`). Only then: a fold rewrites the
+        vectors' column, and one before every deletion grew the store 1 GB in seven
+        minutes. The readers' lock comes first, the order `checkpoint` takes them in.
         """
+        if "DELETE" in query and not self.PLANT_DELETE_UNFOLDED[0]:
+            with self._read_lock, self._db_lock:
+                self._guard()
+                if self._takes_fresh_link(query, params):
+                    t0 = time.perf_counter()
+                    self._run("CHECKPOINT")
+                    self.fold_stats["folds"] += 1
+                    self.fold_stats["ms"] += round((time.perf_counter() - t0) * 1000, 1)
+                return self._run(query, params)
+        return self._run(query, params)
+
+    def _run(self, query: str, params: Optional[dict] = None):
         with self._db_lock:
             self._guard()
+            self._note_links(query, params)
             self._breadcrumb(query, params)
             try:
                 result = self.conn.execute(query, params or {})
@@ -1738,6 +1809,8 @@ class GraphStore:
             # exactly one Python thread in kuzu, which a destructor racing it
             # from C would explain. No caller used the result.
             _close(result)
+            if query == "CHECKPOINT":
+                self._fresh, self._fresh_unknown = set(), False
             return None
 
     #: Planted: anchors created by the two-lookup statement, as before.
@@ -1811,7 +1884,8 @@ class GraphStore:
                 rl.acquire()
             try:
                 with self._db_lock:
-                    self._breadcrumb("COPY %s FROM df" % table, {"rows": list(rows[:1])})
+                    self._breadcrumb("COPY %s FROM df" % table, {"rows": list(rows[:1]), "columns": columns})
+                    self._fresh |= self._strings(columns)
                     _close(self.conn.execute("COPY %s FROM df" % table))
             finally:
                 if rl is not None:
@@ -1909,6 +1983,7 @@ class GraphStore:
         # destructor reason given in `_execute`.
         with self._db_lock:
             self._guard()
+            self._note_links(query, params)
             self._breadcrumb(query, params)
             try:
                 result = self.conn.execute(query, params or {})

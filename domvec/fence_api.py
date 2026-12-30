@@ -589,7 +589,7 @@ class _WebBrowser:
         u = _url(url or self.url)
         if not u:
             return []
-        with _ur.urlopen(self._base + "/page_map?url=" + _up.quote(u, safe=""), timeout=60) as r:
+        with _ur.urlopen(self._base + "/page_map?own=1&url=" + _up.quote(u, safe=""), timeout=60) as r:
             return _top_down((_json.load(r) or {}).get("chunks") or {})
 
     def pin(self, xpath):
@@ -936,7 +936,7 @@ class _ChunkCollection:
             if not u:
                 self._cids_cache = []
             else:
-                got = _domvec_get("/page_map?url=" + _up.quote(u, safe=""), missing={}) or {}
+                got = _domvec_get("/page_map?own=1&url=" + _up.quote(u, safe=""), missing={}) or {}
                 self._cids_cache = _top_down(got.get("chunks") or {})
         return self._cids_cache
 

@@ -264,6 +264,33 @@ def jupyter_available() -> bool:
     return True
 
 
+#: Run once in every new kernel. On Windows a stop reached a cell only between two steps of Python: one asleep, or waiting for a page
+#: or a model, went on to the end of its wait (seen live 2026-12-29: 20 s). Now a stop is a true signal, which ends a sleep, and an
+#: answer from the network is waited for in turns of 0.2 s, whichever library asks.
+STOPPABLE = """
+def _stoppable():
+    import signal, sys
+    if sys.platform != "win32":
+        return
+    import select, socket, threading, time
+    import ipykernel.parentpoller as poller
+    poller.interrupt_main = lambda: signal.raise_signal(signal.SIGINT)
+    read = socket.SocketIO.readinto
+    def readinto(self, b):
+        s = self._sock
+        most = s.gettimeout()
+        if most != 0 and threading.current_thread() is threading.main_thread() and not getattr(s, "pending", int)():
+            end = time.monotonic() + (most or 1e9)
+            while not select.select([s], [], [], 0.2)[0]:
+                if time.monotonic() > end:
+                    self._timeout_occurred = True
+                    raise TimeoutError("timed out")
+        return read(self, b)
+    socket.SocketIO.readinto = readinto
+_stoppable(); del _stoppable
+"""
+
+
 class _JupyterKernel:
     """One REAL Jupyter kernel (P-N1; PLUGIN_GOAL item 49, 2026-11-01: "Yes,
     install them"), driven over the Jupyter messaging protocol by
@@ -295,6 +322,8 @@ class _JupyterKernel:
             self.kc = self.km.client()
             self.kc.start_channels()
             self.kc.wait_for_ready(timeout=60)
+            if kernel_name == "python3":
+                self.kc.execute(STOPPABLE, silent=True, store_history=False)
         except Exception as exc:                # noqa: BLE001
             raise KernelError(f"could not start the {kernel_name} Jupyter kernel: {exc}") from exc
         # G-408, the comm bridge (spec 13e): ONE reader of iopub, always on.

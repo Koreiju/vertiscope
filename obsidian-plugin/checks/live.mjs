@@ -13567,6 +13567,39 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "SHOWN-EDITOR",
+      asks: "a cell's browser opens where the reader looks (2026-12-29: Journals and Publications, open in a hidden tab too, stopped on its card with 'no browser named scholar is open'): a note open in a hidden tab and on its 2D card opens its page on the card; and a note played in a tab goes on when another tab is brought in front; planted (__domvecPlantHiddenEditor): both stop with that error",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [];
+          const pl = app.plugins.getPlugin("domvec-bridge"), d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/shown " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# s", "", F + "python", "import time; time.sleep(1.5)", F, "", F + "python", "books = web.browser('https://books.toscrape.com/')", "print('read', len(books.page.find_all('h3')))", F, "", "end", ""].join(NL)); };
+          const play = async (path) => { const rc = pl.runControl(path, null), t0 = Date.now(); void rc.play(); await sleep(600); return async () => { while (rc.state === "playing" && Date.now() - t0 < 60000) await sleep(250); await sleep(400);
+            const t = await app.vault.read(app.vault.getAbstractFileByPath(path)), v = pl.editorOf(path)?.editor?.getValue() || t; return { read: /^read [1-9]/m.test(v), none: /no browser named/.test(v), s: Math.round((Date.now() - t0) / 100) / 10 }; }; };
+          try {
+            window.__domvecPlantHiddenEditor = ${planted};
+            const f = await make("both"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            await app.workspace.revealLeaf(plane); await sleep(500); await d.open(f); await sleep(1500);
+            out.card = await (await play(f.path))();
+            d.closePath(f.path);
+            const g = await make("left"); await leaf.openFile(g, { state: { mode: "source" } }); await app.workspace.revealLeaf(leaf); await sleep(1200);
+            const end = await play(g.path); await app.workspace.revealLeaf(plane);
+            out.left = await end();
+            return out;
+          } finally {
+            window.__domvecPlantHiddenEditor = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { await pl.sidecar.restartKernel(q).catch(() => 0); const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 170000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean?.card?.read && !!clean.left?.read && !!planted?.card?.none && !!planted.left?.none, evidence: { clean, planted } };
+      },
+    },
+    {
       id: "CALLED",
       asks: "what a cell calls stands directly below it while it is active (PLUGIN_GOAL 324 f: 'a neat way of playing out the interactions of interfaces'): a cell that reads a name of another notebook has that notebook right below it, scrolled to the cell that makes the name; the cursor in a cell that uses a model puts the model there and the notebook away; what the called notebook makes comes back; no second live browser is drawn with it; on a tab and on a 2D card; planted (__domvecPlantNoCalled) nothing stands there",
       async run() {
@@ -13731,6 +13764,142 @@ export function makeChecks(env) {
         const good = (g) => !!g && g.marks.length === 2 && g.marks[0] === "papers over found in many = len(found)" && !g.moved && g.one && g.left === 1 && g.two && g.own && g.back && g.again.length === 1 && g.put_away;
         const ok = !!clean && good(clean.tab) && good(clean.card);
         return { pass: ok && !!planted && [planted.tab, planted.card].every((g) => g && !g.marks.length), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "SNAPS",
+      asks: "near-misses are put right after writing, each listed and undone by itself (goal of 324, 4; 324 d: 'snap may change what either wrote, listed, with undo'): a cell with a misspelt name and a column that is not there is played; both are mended, both stand behind the cell as was, now, and it runs with its answer; a press puts the first back and leaves the second; undo brings it in again; on a tab and on a 2D card; planted (the snaps kept from the cell): it stops and nothing is listed",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36);
+          const pl = app.plugins.getPlugin("domvec-bridge"), py = (...c) => [F + "python", ...c, F, ""], other = "domvec-checks/snaps table " + tok + ".md", paths = [];
+          await app.vault.create(other, ["# t", "", "| Country | Seats |", "| --- | --- |", "| Peru | 130 |", "| Romania | 331 |", ""].join(NL));
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/snaps " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# s", "", ...py("table = soup('" + other + "').find('table')"), ...py("seats = [int(r['Seets']) for r in tabel.rows]", "print(sum(seats))"), "end", ""].join(NL)); };
+          const look = async (view, path) => {
+            const ed = view.editor, cm = ed.cm, got = {}, lineOf = (w) => ed.getValue().split(NL).findIndex((l) => l.startsWith(w)), code = () => ed.getLine(lineOf("seats ="));
+            ed.setCursor({ line: ed.lastLine(), ch: 0 });
+            await pl.playFence(cm, path, lineOf("table =") - 1); await pl.playFence(cm, path, lineOf("seats =") - 1); await sleep(500);
+            const chips = () => [...cm.dom.querySelectorAll(".domvec-snaps button")];
+            got.code = code(); got.listed = chips().map((b) => b.textContent); got.why = chips().every((b) => b.title.length > 10);
+            got.answer = ed.getValue().includes(NL + "461" + NL);
+            const one = chips().find((b) => b.textContent.startsWith("tabel")); if (one) { one.click(); await sleep(250); }
+            got.back = code(); got.left = chips().map((b) => b.textContent);
+            if (one) { ed.undo(); await sleep(250); } got.again = code();
+            return got;
+          };
+          try {
+            if (${planted}) pl.sidecar.snapCell = async () => ({ reads: true, changes: [] });
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view, f.path);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path), g.path);
+            return out;
+          } finally {
+            delete pl.sidecar.snapCell;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of [...paths, other]) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        const right = (c) => c.includes("Seats") && c.includes("in table.rows");
+        const good = (v) => !!v && right(v.code) && v.listed.length === 2 && v.why && v.answer && v.back.includes("in tabel.rows") && v.back.includes("Seats") && v.left.length === 1 && right(v.again);
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && [planted.tab, planted.card].every((v) => v && !v.listed.length && !v.answer), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "OUT-WINDOW",
+      asks: "a cell's web objects show as markdown in a window (PLUGIN_GOAL 312 d: 'in a scrollable window that we can expand into the full notebook or minimize into a scrollable markdown window, also with the ability to hide/minimize'): sixty links (fifty drawn, the rest counted) scroll in place; expand gives them their full length, minimize takes it back, hide leaves one line, and it comes again; the cell run again keeps the reader's choice; on a tab and on a 2D card; planted (__domvecPlantNoOutputWindow): no window",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36);
+          const pl = app.plugins.getPlugin("domvec-bridge"), other = "domvec-checks/window list " + tok + ".md", paths = [];
+          await app.vault.create(other, ["# t", "", ...Array.from({ length: 60 }, (_, i) => "- [place " + i + "](https://example.com/" + i + ")"), ""].join(NL));
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/window " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# w", "", F + "python", "soup('" + other + "').find_all('a')", F, "", "end", ""].join(NL)); };
+          const look = async (view, path) => {
+            const ed = view.editor, cm = ed.cm, got = {}, win = () => cm.dom.querySelector(".domvec-out"), run = () => pl.onRunFence({ lang: "python", code: "soup('" + other + "').find_all('a')", line: 2, path, quiet: true });
+            ed.setCursor({ line: ed.lastLine(), ch: 0 }); await run(); ed.setCursor({ line: ed.lastLine(), ch: 0 });
+            for (let i = 0; i < 25 && !(win() && win().querySelectorAll("a").length > 10); i++) await sleep(200);
+            await sleep(500); got.links = win() ? win().querySelectorAll("a").length : 0; got.more = win() ? win().textContent.includes("10 more") : false;   // a list shows its first fifty and says how many follow
+            if (!win()) return got;
+            const box = () => win().querySelector(".domvec-out-md"), at = () => ({ view: win().dataset.view, h: Math.round(win().getBoundingClientRect().height), scrolls: !!box() && box().scrollHeight > box().clientHeight + 2 });
+            const press = async (w) => { [...win().querySelectorAll(".domvec-out-bar button")].find((b) => b.textContent.startsWith(w))?.click(); await sleep(700); return at(); };
+            got.first = at(); got.full = await press("expand"); got.small = await press("minimize"); got.hidden = await press("hide");
+            await run(); await sleep(700); got.kept = at(); got.shown = await press("show output");
+            return got;
+          };
+          try {
+            window.__domvecPlantNoOutputWindow = ${planted};
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view, f.path);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path), g.path);
+            return out;
+          } finally {
+            window.__domvecPlantNoOutputWindow = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of [...paths, other]) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        const good = (v) => !!v && v.links === 50 && v.more && v.first.view === "window" && v.first.scrolls && v.full.view === "full" && v.full.h > v.first.h * 2 && v.small.view === "window" && Math.abs(v.small.h - v.first.h) < 12
+          && v.hidden.view === "hidden" && v.hidden.h < 40 && v.kept.view === "hidden" && v.shown.view === "window";
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.links === 0 && planted.card?.links === 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "PLAY-PAUSE",
+      asks: "a notebook is played, paused and played on, and stopped, from its own header (PLUGIN_GOAL 276: 'a play, pause, and stop button on notebook runs (full) and per-cell'): play runs the first of three cells, the same button pauses, the cell in flight ends and nothing after it starts; pressed again the rest runs; stop interrupts a long cell; on a tab and on a 2D card; planted (__domvecPlantNoTabPlay): a tab has no such buttons",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [];
+          const pl = app.plugins.getPlugin("domvec-bridge"), py = (...c) => [F + "python", ...c, F, ""];
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/pause " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# p", "", ...py("import time; time.sleep(2)", "print('one')"), ...py("print('two')"), ...py("time.sleep(25)", "print('three')"), "end", ""].join(NL)); };
+          const look = async (view, path, head) => {
+            const ed = view.editor, got = {}, b = (c) => head.querySelector("." + c), has = (w) => ed.getValue().split(NL).includes(w), rc = pl.runControl(path, null);
+            const until = async (f, n) => { for (let i = 0; i < n && !f(); i++) await sleep(200); return f(); };
+            await until(() => b("domvec-nbplay"), 10); got.buttons = [!!b("domvec-nbplay"), !!b("domvec-nbstop")];
+            if (!got.buttons[0]) return got;
+            const sign = () => b("domvec-nbplay").querySelector("svg")?.getAttribute("class") || b("domvec-nbplay").textContent, glyph = sign();
+            b("domvec-nbplay").click(); await sleep(900); got.playing = [rc.state, sign() !== glyph];
+            b("domvec-nbplay").click(); await until(() => rc.state === "paused", 40); await sleep(800);
+            got.paused = [rc.state, has("one"), has("two"), sign() === glyph];
+            b("domvec-nbplay").click(); await until(() => has("two"), 40); await sleep(1500); got.on = [rc.state, has("two"), has("three")];
+            b("domvec-nbstop").click(); await until(() => rc.state === "idle", 40); await sleep(600); got.stopped = [rc.state, ed.getValue().includes("KeyboardInterrupt"), has("three")];
+            return got;
+          };
+          try {
+            window.__domvecPlantNoTabPlay = ${planted};
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1500);
+            out.tab = await look(leaf.view, f.path, leaf.view.containerEl);
+            if (${planted}) return out;
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            const v = d.viewOf(g.path); out.card = await look(v, g.path, v.containerEl.closest(".domvec-panel-card"));
+            return out;
+          } finally {
+            window.__domvecPlantNoTabPlay = false;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { await pl.sidecar.restartKernel(q).catch(() => 0); const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 150000 });
+        const [clean, planted] = await arms(arm);
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const good = (v) => !!v && same(v.buttons, [true, true]) && same(v.playing, ["playing", true]) && same(v.paused, ["paused", true, false, true]) && same(v.on, ["playing", true, false]) && same(v.stopped, ["idle", true, false]);
+        return { pass: !!clean && good(clean.tab) && good(clean.card) && !!planted && planted.tab?.buttons[0] === false, evidence: { clean, planted } };
       },
     },
     {
@@ -24388,6 +24557,51 @@ export function makeChecks(env) {
         const [clean, planted] = await arms(arm);
         return { pass: clean.n === 6 && clean.median <= 120 && clean.worst <= 400 && clean.notes_made === 0 && clean.webviews === 0 && clean.tools
           && planted.median > 2 * clean.median && planted.notes_made > 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "OWN-PIECES",
+      asks: "a page read by a cell holds its own pieces only (seen 2026-12-29: a search result held two others, taken from an earlier search with the same results, at that page's addresses): over the stored pages, /page_map?own=1 lists no piece that is not the page's; planted: the pane's fuller answer for the same pages, which draws a repeated piece as the copy stored from another page",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const at = app.plugins.getPlugin("domvec-bridge").sidecar.base().replace(/[/]+$/, ""), ask = async (p) => (await fetch(at + p)).json(), out = { planted: ${planted}, pages: 0, pieces: 0, foreign: 0, on: 0 };
+          const urls = (await ask("/pages")).urls.filter((u) => /^https?:/.test(u)).slice(0, 60);
+          for (const u of urls) {
+            const q = "url=" + encodeURIComponent(u), own = new Set((await ask("/page_status?cids=1&" + q)).cids || []), got = Object.keys((await ask("/page_map?${planted ? "" : "own=1&"}" + q)).chunks || {});
+            const f = got.filter((c) => !own.has(c)).length;
+            out.pages++; out.pieces += got.length; out.foreign += f; out.on += f ? 1 : 0;
+          }
+          return out;
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && clean.pages >= 10 && clean.pieces > 0 && clean.foreign === 0 && !!planted && planted.foreign > 0, evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "PREVIEW-AWAY",
+      asks: "a hover preview goes with its graph (seen 2026-12-29: one stood over a note in another tab): a chunk is previewed by its node, a note's tab is brought in front of the graph, and within a second no preview is left on screen; planted (__domvecPlantPreviewStays): it stays over the note",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const gl = app.workspace.getLeavesOfType("domvec-graph-view")[0], v = gl.view, front = gl.parent.children[gl.parent.currentTab], up = () => [...document.querySelectorAll(".domvec-pop-chunk")].filter((e) => e.offsetHeight > 0).length;
+          app.workspace.setActiveLeaf(gl); await app.workspace.revealLeaf(gl); await sleep(500);
+          const unit = [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /^(pages|chunks)$/.test(b.textContent.trim()));
+          if (v.level !== "chunk" && unit) unit.click();
+          for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
+          const n = v.graph.graphData().nodes.find((x) => !x.force && x.level !== "page" && x.level !== "path" && /^[0-9a-f]{16}$/.test(String(x.id))); let leaf = null;   // opened later: a new tab hides the graph
+          const f = await app.vault.create("domvec-checks/preview away " + Date.now().toString(36) + ".md", "# a note");
+          window.__domvecPlantPreviewStays = ${planted};
+          try {
+            await v.previewNode(n); for (let i = 0; i < 40 && !up(); i++) await sleep(100); const before = up();   // its text is read first
+            leaf = app.workspace.getLeaf("tab"); await leaf.openFile(f); await app.workspace.revealLeaf(leaf); await sleep(1000);
+            return { planted: ${planted}, before, graph_hidden: !v.containerEl.isShown(), after: up() };
+          } finally {
+            window.__domvecPlantPreviewStays = false; document.querySelectorAll(".domvec-pop-chunk").forEach((p) => p.remove()); v.hoverPopover = null; v.previewCid = "";
+            leaf?.detach(); await app.workspace.revealLeaf(front); await app.vault.delete(f).catch(() => 0);
+          }
+        })()`, { timeout: 60000 });
+        const [clean, planted] = await arms(arm);
+        return { pass: !!clean && clean.before === 1 && clean.graph_hidden && clean.after === 0 && !!planted && planted.before === 1 && planted.after === 1, evidence: { clean, planted } };
       },
     },
     {

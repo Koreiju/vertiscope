@@ -337,8 +337,11 @@ def seen(before: str) -> str:
 
 
 #: How certain JEV must be for its choice to be written over a word that is there (328: "Silent when unsure"); below it the writer's
-#: own stays. Where the word is not there, JEV may say "none of these".
+#: own stays. Where the word is not there, JEV may say "none of these", and its choice must be more likely than all else together:
+#: at 0.37 it wrote "h5-index" for the names of the venues, a quiet wrong answer where the cell would have stopped and offered
+#: the columns there are (2026-12-29).
 SURE = 0.85
+SURE_MISS = 0.5
 
 
 def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
@@ -351,7 +354,7 @@ def pick(jev, before: str, at: Dict[str, Any]) -> Optional[str]:
     got = models.run_jev(before, {"q": {"type": "choice", "instructions": ask, "criteria": {**at["options"], **({"none": LEAVE} if miss else {})}}}, llm=jev)
     got = got.value["answers"]["q"]
     at.update(meant=got["choice"], sure=got["confidence"])
-    return None if got["choice"] == "none" or not miss and got["confidence"] < SURE else got["choice"]
+    return None if got["choice"] == "none" or got["confidence"] < (SURE_MISS if miss else SURE) else got["choice"]
 
 
 def _over(cell: str, begun: int, lines: int) -> Optional[int]:

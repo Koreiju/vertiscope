@@ -38,6 +38,7 @@ import {
   Modal,
   Menu,
   SuggestModal,
+  setIcon,
 } from "obsidian";
 
 import { installHarness } from "./harness";
@@ -1633,9 +1634,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       };
       rc = new RunControl(host, note, line);
       rc.onChange = (st) => {
-        const glyph = st === "playing" ? "\u23f8" : "\u23ef";
         const sel = line === null ? `.domvec-nbplay[data-note="${CSS.escape(note)}"]` : `.domvec-cellplay-fence[data-note="${CSS.escape(note)}"][data-line="${line}"]`;
-        document.querySelectorAll(sel).forEach((b) => { (b as HTMLElement).textContent = glyph; (b as HTMLElement).classList.toggle("is-playing", st === "playing"); });
+        document.querySelectorAll(sel).forEach((b) => {
+          setIcon(b as HTMLElement, st === "playing" ? "pause" : "play");
+          (b as HTMLElement).classList.toggle("is-playing", st === "playing");
+        });
       };
       this.runControls.set(key, rc);
     }
@@ -1699,7 +1702,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const ready0 = (view: any) => { try { return typeof view?.webview?.getURL() === "string"; } catch { return false; } };
     // 324 f: in an open editor there is one live browser of that name, and it stands below the cell that asks.
     const cm = (window as any).__domvecPlantBrowserEach ? undefined : this.editorOf(run.note)?.editor?.cm, boxes = placeIn(cm);
-    if (cm && boxes) {
+    // Off screen (another tab is in front) a page put there does not load: a browser already there goes on, a new one runs out of sight.
+    if (cm && boxes && (cm.dom.offsetWidth > 0 || boxes.boxes.get(name) || (window as any).__domvecPlantHiddenEditor)) {
       const text: string = cm.state.doc.toString(), cell = cellOf(text), had = boxes.boxes.get(name);
       if (!ask) { run.browser = had?.view || null; return; }
       if (!cell) return;
@@ -2021,6 +2025,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     // many reloads held 1.9 GB and stopped 1.3 s at each collection).
     const w = window as any;
     if (w.__domvecRealFetch && w.__domvecFetchWrapped) { w.fetch = w.__domvecRealFetch; delete w.__domvecFetchWrapped; }
+    document.querySelectorAll(".view-actions > :is(.domvec-nbplay, .domvec-nbstop)").forEach((b) => b.remove());   // they call this instance
     this.cockpit?.unload();
     this.desk?.unload();
     this.surfaces.clear();
@@ -2159,11 +2164,11 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
   }
 
   pull: PullApart = new PullApart(this.app, () => this.desk || null);
-  /** The editor a note is open in: a tab, the focused one first, or its 2D card. */
+  /** The editor a note is open in, a tab or its 2D card: the focused one first, then one on screen. A note open in a
+   *  hidden tab too had its cells' browser put there, where no page loads (2026-12-29). Planted `__domvecPlantHiddenEditor`. */
   editorOf(path: string): any {
-    const at = this.markdownLeaves().map((l: any) => l.view).filter((v: any) => v?.file?.path === path && v.getMode?.() === "source");
-    const card = this.desk?.viewOf(path) as any;
-    return at.find((v: any) => v.editor?.hasFocus?.()) || at[0] || (card?.getMode?.() === "source" ? card : null);
+    const at = [...this.markdownLeaves().map((l: any) => l.view), this.desk?.viewOf(path) as any].filter((v: any) => v?.file?.path === path && v.getMode?.() === "source");
+    return at.find((v: any) => v.editor?.hasFocus?.()) || (!(window as any).__domvecPlantHiddenEditor && at.find((v: any) => v.containerEl.offsetWidth > 0)) || at[0] || null;
   }
   /** 324 d: a cell whose fence has closed. A wish is written first; near-misses are put right, each listed; then it runs. */
   async playFence(view: any, path: string, line: number): Promise<any> {
@@ -2381,12 +2386,26 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     return out;
   }
 
+  /** 276: a notebook's play / pause and stop in a tab's header, the two its 2D card has. Planted `__domvecPlantNoTabPlay`: none. */
+  private playInHeader(view: any): void {
+    if (view.containerEl.closest(".domvec-panel-card")) return;
+    const path = view.file.path, have = view.containerEl.querySelectorAll(".view-actions > :is(.domvec-nbplay, .domvec-nbstop)");
+    const wanted = !(window as any).__domvecPlantNoTabPlay && /^```py/m.test(view.data || "");
+    if (wanted && have[0]?.dataset.note === path) return;
+    have.forEach((b: HTMLElement) => b.remove());
+    if (!wanted) return;
+    const add = (cls: string, icon: string, tip: string, act: () => void) => { const b = view.addAction(icon, tip, act); b.addClass(cls); b.dataset.note = path; };
+    add("domvec-nbstop", "square", "Stop this notebook", () => this.stopNotebook(path));
+    add("domvec-nbplay", this.runControl(path, null).state === "playing" ? "pause" : "play", "Play or pause this notebook", () => this.playNotebook(path));
+  }
+
   applyCellBars(): void {
     const on = !(window as any).__domvecPlantNoCellBar;
     let placed = 0;
     for (const leaf of this.markdownLeaves()) {
       const view = leaf.view as MarkdownView;
       if (view?.file && ensureCellBar(view, this, on)) placed++;
+      if (view?.file) this.playInHeader(view);
     }
     this.cellBarStats.placed = placed;
   }

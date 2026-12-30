@@ -30,6 +30,20 @@ process dying. Arms:
   newpage, newpage_rows -- a page stored for the first time, as `ingest` writes it: its containment links by COPY, which
               forces a checkpoint, then two hyperlinks merged (the statement of all four crashes of 2026-12-28 20:25 to
               22:46, each on the first new page after a start); the control: the same links by statement
+  fold      -- the copy with its log, folded at once: is the file itself what crashes?
+  pages, pages_copy -- whole pages scanned and written through `GraphStore.ingest`, in parts as a capture is, their vectors
+              set, the log folded after each page (all crashes of 2026-12-29); `_copy`: a start's first links by COPY, as
+              before 2026-12-28 23:00
+  pages_busy -- `pages` beside four threads of the app's own reads (a page's layout, lines, levels, links), as the graph and the
+              browser ask them: the second crash of 2026-12-29 was such a read, 2 s after a fold
+  pages_purge -- `pages`, and every second page is deleted again by the app's own call, as a live check does with its page
+              (crashed in 8 s, 2026-12-29); `_addr`, `_chunk`, `_page`: only that part of it is deleted; `_old`: a page that was
+              folded in before; `_fold`: folded, deleted, folded; `_edges`: the links first by name, then the nodes;
+              `_links`: the page's anchor links alone; `_lone`: a node with no links; `_one`: one chunk of the page
+  pages_live -- as the sidecar works: no fold after a page, only the store's own before a deletion; pages removed just after they
+              were written and later, and written again with less in them; `_purge`, `_old`, `_again`: one of these alone; `_small`: pages of a note's size
+  replay, replay_old -- a server writes and deletes pages and is stopped with its log unfolded, and the next one opens it and works as
+              `pages_live`; `_old`: the first ran without the rule of `GraphStore._execute` (2026-12-29 18:19)
   planted  -- the child dereferences a null pointer: the harness must call
               THIS a native crash, or it cannot see one (non-vacuity)
 
@@ -89,6 +103,85 @@ def _child(store_path: str, seconds: float, arm: str, seed: int) -> None:
     chunk_arm = arm in ("chunk", "chunk_md")
     counts["address_rows"] = 0
     counts["chunk_rows"] = 0
+    if arm == "fold":
+        print(json.dumps({"event": "checkpoint", "before_mb": 0, "after_mb": 0, "ms": gs.checkpoint(), **counts}), flush=True)
+        t_end = 0
+    if arm == "pages_copy":
+        gs._rel_cost["copy_ms"] = None
+
+    def asks(k):
+        r = np.random.default_rng(seed + 10 + k)
+        while not stop.is_set():
+            u = urls[int(r.integers(len(urls)))]
+            try:
+                [lambda: gs.contains_within(u), lambda: gs.chunks(u), gs.anchor_levels, lambda: gs.signal_edges(2000),
+                 lambda: gs.anchors_by_line([c.cid for c in gs.chunks(u)][:1][0])][int(r.integers(5))]()
+                counts["reads"] += 1
+            except Exception:           # noqa: BLE001
+                counts["read_errors"] += 1
+
+    for k in range(4 if arm == "pages_busy" else 0):
+        threading.Thread(target=asks, args=(k,), daemon=True).start()
+    while arm.startswith("pages") and time.time() < t_end:
+        from domvec.stream import StreamingScan
+        u, n = "https://new.test/%d/%d" % (seed, counts["writes"]), int(rng.integers(5, 60)) if "small" not in arm else int(rng.integers(0, 4))
+        scan, held = StreamingScan(u, context_window=1200), ""
+        for part in range(1, 4):       # the page grows as it is read
+            body = "".join("<h2>part %d</h2><p>words %d of page %s, and <a href='%s'>a page</a></p><ul>%s</ul>" % (
+                k, k, u, urls[int(rng.integers(len(urls)))], "".join("<li><a href='/l/%d/%d'>line %d</a> says %d</li>" % (k, j, j, rng.integers(9999)) for j in range(6)))
+                for k in range(n * part // 3 + 1))
+            up = scan.push("<html><head><title>t</title></head><body><main>%s</main></body></html>" % body)
+            dirty = scan.dirty_chunks(up)
+            gs.ingest(u, [(l.address, l.text, "") for c in dirty for l in c.lines if l.address is not None], dirty, title="t", complete=False)
+            gs._batch("UNWIND $rows AS r MATCH (c:Chunk {cid: r.cid}) SET c.embedding = r.emb",
+                      [{"cid": c.cid, "emb": rng.normal(size=EMBED_DIM).astype("float32").tolist()} for c in dirty])
+        if arm.startswith("pages_purge") and counts["writes"] % 2:
+            how, q = arm[len("pages_purge"):].strip("_"), {"url": u if arm != "pages_purge_old" else "https://new.test/%d/%d" % (seed, counts["writes"] - 1)}
+            if how == "fold":
+                gs.checkpoint()
+            if how == "links":
+                gs._execute("MATCH (:Chunk {url: $url})-[e:Anchors]->(:Address) DELETE e", q)
+            if how == "lone":
+                gs._execute("MERGE (p:Page {url: $url})", {"url": q["url"] + "#lone"})
+                gs._execute("MATCH (p:Page {url: $url}) DELETE p", {"url": q["url"] + "#lone"})
+            if how == "one":
+                gs._execute("MATCH (c:Chunk {cid: $c}) DETACH DELETE c", {"c": dirty[-1].cid})
+            if how == "edges":
+                for m in ("(:Chunk {url: $url})-[e:Anchors]->(:Address)", "(:Page {url: $url})-[e:HasChunk]->(:Chunk)", "(:Chunk {url: $url})-[e:Contains]->(:Chunk)",
+                          "(:Chunk)-[e:Contains]->(:Chunk {url: $url})", "(:Chunk {url: $url})-[e:LinksTo]->(:Page)", "(:Chunk)-[e:LinksTo]->(:Page {url: $url})"):
+                    gs._execute("MATCH %s DELETE e" % m, q)
+            if how in ("addr", "edges"):
+                gs._execute("MATCH (a:Address {url: $url}) DETACH DELETE a", q)
+            if how in ("chunk", "edges"):
+                gs._execute("MATCH (c:Chunk {url: $url}) DETACH DELETE c", q)
+            if how in ("page", "edges"):
+                gs._execute("MATCH (p:Page {url: $url}) DETACH DELETE p", q)
+            if how in ("", "old", "fold"):
+                gs.purge_page(q["url"])
+        counts["writes"] += 1
+        before = db.stat().st_size
+        if arm.startswith("pages_live"):
+            how, old = arm[len("pages_live"):].replace("small", "").strip("_"), "https://new.test/%d/%d" % (seed, max(0, counts["writes"] - 3))
+            if how in ("", "purge") and counts["writes"] % 2 == 0:
+                gs.purge_page(u)
+            if how in ("", "old") and counts["writes"] % 3 == 0:
+                gs.purge_page(old)
+            if how in ("", "again") and counts["writes"] % 3 == 1:
+                less = StreamingScan(u, context_window=1200)
+                up = less.push("<html><body><main><p>changed %d</p>%s</main></body></html>" % (counts["writes"], body[:len(body) // 2]))
+                part = less.dirty_chunks(up)
+                gs.ingest(u, [(l.address, l.text, "") for c in part for l in c.lines if l.address is not None], part, title="t", complete=True)
+            print(json.dumps({"event": "checkpoint", "before_mb": before / 1e6, "after_mb": db.stat().st_size / 1e6, "ms": 0,
+                              "folds": gs.fold_stats, **counts}), flush=True)
+            continue
+        if arm == "pages_purge_leave":
+            if counts["writes"] == 6:
+                print(json.dumps({"event": "done", "folds": gs.fold_stats, **counts}), flush=True)
+                os._exit(0)             # as a server that is stopped: its log stays
+            continue
+        ms = gs.checkpoint()
+        counts["checkpoints"] += 1
+        print(json.dumps({"event": "checkpoint", "before_mb": before / 1e6, "after_mb": db.stat().st_size / 1e6, "ms": ms, **counts}), flush=True)
     while arm.startswith("newpage") and time.time() < t_end:
         n = counts["writes"]
         u = "https://new.test/%d/%d" % (seed, n)
@@ -169,7 +262,7 @@ def _child(store_path: str, seconds: float, arm: str, seed: int) -> None:
     gs.close()
 
 
-def _copy(source: Path, dest: Path) -> None:
+def _copy(source: Path, dest: Path, log: bool = False) -> None:
     if dest.exists():
         dest.unlink()
     for side in (Path(str(dest) + ".wal"),):
@@ -178,21 +271,30 @@ def _copy(source: Path, dest: Path) -> None:
     shutil.copyfile(source, dest)
     wal = Path(str(source) + ".wal")
     if wal.exists() and wal.stat().st_size:
-        raise SystemExit("source has a WAL (%s): copy a CLOSED store" % wal)
+        if not log:
+            raise SystemExit("source has a WAL (%s): copy a CLOSED store" % wal)
+        shutil.copyfile(wal, Path(str(dest) + ".wal"))
 
 
 def run_arm(source: Path, scratch: Path, arm: str, seconds: float, seed: int = 0) -> dict:
     dest = scratch / ("crash_%s.kuzu" % arm)
     if arm != "planted":
-        _copy(source, dest)
+        _copy(source, dest, log=arm == "fold")
     env = dict(os.environ)
     env.pop("DOMVEC_SHARED_READS", None)
     if arm.endswith("shared"):
         env["DOMVEC_SHARED_READS"] = "1"
     started = time.time()
-    p = subprocess.run([sys.executable, "-X", "faulthandler", "-m", "domvec.analytics.store_crash", "--child",
-                        "--store", str(dest), "--seconds", str(seconds), "--arm", arm, "--seed", str(seed)],
-                       capture_output=True, text=True, env=env, timeout=seconds + 600)
+    run = lambda name, sd, env: subprocess.run(      # noqa: E731
+        [sys.executable, "-X", "faulthandler", "-m", "domvec.analytics.store_crash", "--child", "--store", str(dest),
+         "--seconds", str(seconds), "--arm", name, "--seed", str(sd)], capture_output=True, text=True, env=env, timeout=seconds + 600)
+    if arm.startswith("replay"):        # a server that left its log, then one that opens it
+        left = run("pages_purge_leave", seed + 1, dict(env, DOMVEC_PLANT_DELETE_UNFOLDED="1" if arm == "replay_old" else ""))
+        wal = Path(str(dest) + ".wal")
+        print(json.dumps({"left": left.returncode, "log_kb": round(wal.stat().st_size / 1000, 1) if wal.exists() else 0}), flush=True)
+        p = run("pages_live", seed, env)
+    else:
+        p = run(arm, seed, env)
     events = []
     for line in p.stdout.splitlines():
         try:

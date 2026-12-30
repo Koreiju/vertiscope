@@ -28,7 +28,7 @@ import { TERMINAL_VIEW } from "./terminal";
  * it (mortegon N.13) -- the note to Obsidian's trash, recoverable -- and a
  * click on the craft's node closes the panel back into the node.
  */
-import { App, Component, MarkdownRenderer, MarkdownView, TFile } from "obsidian";
+import { App, Component, MarkdownRenderer, MarkdownView, TFile, setIcon } from "obsidian";
 import { compileNote } from "./compilenote";
 import { chunkNoteState, clampToPlane, fitMayResize, fitToContent, makeDraggable, type PlaceStats } from "./planecard";
 import { edgeResizable } from "./edgeresize";
@@ -431,9 +431,11 @@ export class PlaneDesk {
         // 276: the notebook scope's play/pause and stop (cells carry their own).
         const P: any = (window as any).app?.plugins?.plugins?.["domvec-bridge"];
         if (P?.playNotebook) {
-          tool("\u23ef", "domvec-nbplay", () => P.playNotebook(file.path));
+          tool("", "domvec-nbplay", () => P.playNotebook(file.path));
           head!.lastElementChild?.setAttribute("data-note", file.path);
-          tool("\u25a0", "domvec-nbstop", () => P.stopNotebook(file.path));
+          setIcon(head!.lastElementChild as HTMLElement, P.runControl(file.path, null).state === "playing" ? "pause" : "play");
+          tool("", "domvec-nbstop", () => P.stopNotebook(file.path));
+          setIcon(head!.lastElementChild as HTMLElement, "square");
         }
         tool("‹ sooner", "is-sooner", () => { void this.fan(file.path, -1); });
         tool("later ›", "is-later", () => { void this.fan(file.path, 1); });

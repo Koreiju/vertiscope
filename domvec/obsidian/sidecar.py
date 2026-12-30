@@ -7059,6 +7059,16 @@ class _Handler(BaseHTTPRequestHandler):
                 if cid and xpath:
                     chunks.setdefault(cid, []).append((at or 0, xpath))
             chunks = {c: [x for _, x in sorted(xs, key=lambda p: p[0])] for c, xs in chunks.items()}  # in line order
+            # A READER of the page gets its own pieces: `own=1`, and with their text `lines=1` (312 e: in this one answer;
+            # a request a chunk took a cell 8 s on a long page). What follows is the pane's: it draws a repeated piece as
+            # the copy stored from another page, whose lines stand at THAT page's addresses. Read as this page's, a search
+            # result held two others (2026-12-29: 10 of 24 pieces were another search's).
+            asked = parse_qs(parts.query)
+            if asked.get("own") or asked.get("lines"):
+                lines = {c: (chunk_payload(self.workspace, c) or {}).get("lines") or [] for c in chunks} if asked.get("lines") else None
+                self._send(200, {"url": url, "chunks": chunks, "ms": round((time.perf_counter() - _t0) * 1000, 1),
+                                 **({} if lines is None else {"lines": lines})})
+                return
             # **And where the projector already has them** (S-1). Landing on
             # a stored page used to draw nothing for 3-4 s: its chunks came
             # through the placement queue, behind the page's first capture
@@ -7199,10 +7209,7 @@ class _Handler(BaseHTTPRequestHandler):
             _profile("page_map", {"url": url[-60:], "chunks": len(chunks),
                                   "addresses": len(rows), "nodes": len(nodes),
                                   "edges": len(edges), "ms": ms})
-            # `lines=1` (312 e): the page's text in this one answer; a request a chunk took a cell 8 s on a long page.
-            want = (parse_qs(parts.query).get("lines") or [""])[0]
-            lines = {c: (chunk_payload(self.workspace, c) or {}).get("lines") or [] for c in chunks} if want else {}
-            self._send(200, {"url": url, "chunks": chunks, "ms": ms, **({"lines": lines} if want else {}),
+            self._send(200, {"url": url, "chunks": chunks, "ms": ms,
                              "nodes": nodes + ([page_node] if page_node else []),
                              "edges": edges})
             return
