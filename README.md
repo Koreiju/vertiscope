@@ -1,5 +1,7 @@
-# Mortegon (*mort-* “death” from Latin *mortis*, *-gon* “shape, form” from Greek *-γών* “angle, corner”)  
-**Pronunciation:** /ˈmɔːr.tɪˌɡɒn/
+# Mortegon 
+
+#### (*mort-* “death” from Latin *mortis*, *-gon* “shape, form” from Greek *-γών* “angle, corner”)  
+#### **Pronunciation:** /ˈmɔːr.tɪˌɡɒn/
 
 An **Obsidian plugin** that turns the web you browse into a navigable 3D
 *interactive ai organism per your intelligent design, all on your laptop GPU,* with an "ego" that sits at the centre of view: a compact,
