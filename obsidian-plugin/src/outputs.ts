@@ -69,6 +69,23 @@ function parseAttrs(raw: string): Record<string, string> {
  * id in the marker would have to survive the reader copying a cell, at which
  * point two cells would claim one output. Position cannot be duplicated.
  */
+/**
+ * A note's text made into `next` in its open editor, as one change of what differs, so the cursor and undo survive. The page
+ * stays where the reader has it: Obsidian's own `replaceRange` pulls it back to the text cursor, wherever that was left, at
+ * every result (seen in the first film of a whole notebook, 333). A cursor that is on the screen is kept there. Planted
+ * `__domvecPlantPullBack`.
+ */
+export function putText(cm: any, next: string): void {
+  const before: string = cm.state.doc.toString();
+  if (next === before) return;
+  let a = 0, b = 0;
+  while (a < before.length && a < next.length && before[a] === next[a]) a++;
+  while (b < before.length - a && b < next.length - a && before[before.length - 1 - b] === next[next.length - 1 - b]) b++;
+  const at = cm.coordsAtPos(cm.state.selection.main.head), page = cm.scrollDOM.getBoundingClientRect();
+  const seen = !!at && at.bottom > page.top && at.top < page.bottom;
+  cm.dispatch({ changes: { from: a, to: before.length - b, insert: next.slice(a, next.length - b) }, scrollIntoView: seen || !!(globalThis as any).__domvecPlantPullBack });
+}
+
 export function outputAfter(lines: string[], afterLine: number): OutputBlock | null {
   let i = afterLine + 1;
   while (i < lines.length && lines[i].trim() === "") i++;

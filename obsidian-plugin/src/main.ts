@@ -54,7 +54,7 @@ import { ChunkSpan, chunkGutter, setChunkSpans } from "./chunkgutter";
 import { EditorView } from "@codemirror/view";
 import { bodyHidden, chunkHalves, setBodyHidden } from "./chunkhalves";
 import { ensureCellBar } from "./cellbar";
-import { browserFences, browsersOf, browserUnder, withBranch, withBrowser, withBrowserPage, type Opened, hashCell, outputAfter, renderOutput, withOutput } from "./outputs";
+import { browserFences, browsersOf, browserUnder, withBranch, withBrowser, withBrowserPage, type Opened, hashCell, outputAfter, putText, renderOutput, withOutput } from "./outputs";
 import { BROWSER_VIEW, BrowserView } from "./browser";
 import type { ActRecord } from "./panelact";
 import { GRAPH_VIEW, GraphView } from "./graph";
@@ -1126,7 +1126,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
     const text = v?.editor ? v.editor.getValue() : await this.app.vault.read(f);
     const next = port.startsWith("trait:") ? setTraitDefault(text, node, port.slice(6), lit) : setDefault(text, node, port, lit);
     if (next === null || next === text) return false;
-    if (v?.editor && v.getMode() === "source") { v.editor.setValue(next); await v.save(); }
+    if (v?.editor && v.getMode() === "source") { putText((v.editor as any).cm, next); await v.save(); }
     else await this.app.vault.modify(f, next);
     this.nodeEdits.written++; this.nodeEdits.last = `${node}.${port} = ${lit}`;
     // The cell that defines the node runs again, so the kernel holds the new
@@ -1975,18 +1975,8 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       : this.markdownLeaves().map((l) => l.view as MarkdownView)
           .find((v) => v?.file?.path === file.path && v.getMode() === "source");
     if (open) {
-      const ed = open.editor;
-      const before = ed.getValue();
-      const after = place(before);
-      if (after !== before) {
-        let a = 0;
-        while (a < before.length && a < after.length && before[a] === after[a]) a++;
-        let b = 0;
-        while (b < before.length - a && b < after.length - a
-               && before[before.length - 1 - b] === after[after.length - 1 - b]) b++;
-        ed.replaceRange(after.slice(a, after.length - b), ed.offsetToPos(a), ed.offsetToPos(before.length - b));
-        await open.save();
-      }
+      const before = open.editor.getValue(), after = place(before);
+      if (after !== before) { putText((open.editor as any).cm, after); await open.save(); }
       return;
     }
     // `process` is read-modify-write under one lock. `read` then `modify`
@@ -2214,11 +2204,7 @@ export default class DomvecPlugin extends Plugin implements SurfaceHost, RunHost
       if (!(f instanceof TFile)) continue;
       const openV = views.find((v) => v?.file?.path === path && v.getMode() === "source");
       if (openV?.editor) {
-        const cur = openV.editor.getValue();
-        if (cur !== nextText) {
-          openV.editor.setValue(nextText);
-          await openV.save();
-        }
+        if (openV.editor.getValue() !== nextText) { putText((openV.editor as any).cm, nextText); await openV.save(); }
       } else {
         await this.app.vault.modify(f, nextText);
       }

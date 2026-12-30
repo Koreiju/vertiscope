@@ -19,6 +19,7 @@
  */
 import { TFile, type App } from "obsidian";
 import { cellSource, findFences } from "./fences";
+import { putText } from "./outputs";
 import type { PlaneDesk } from "./planepanels";
 
 export interface RowsHost { app: App; desk: PlaneDesk; settings: { sidecar: string } }
@@ -180,11 +181,9 @@ export class CodeRows {
     // (the fence lines kept), else in the file.
     const now = (await this.fenceAt(target))!;
     const body = String(got.source).replace(/\n+$/, "");
-    if (now.ed) now.ed.replaceRange(body + NL, { line: now.from, ch: 0 }, { line: now.to, ch: 0 });
-    else {
-      const f = this.host.app.vault.getAbstractFileByPath(path) as TFile;
-      await this.host.app.vault.process(f, (t) => { const L = t.split(NL); L.splice(now.from, now.to - now.from, ...body.split(NL)); return L.join(NL); });
-    }
+    const put = (t: string) => { const L = t.split(NL); L.splice(now.from, now.to - now.from, ...body.split(NL)); return L.join(NL); };
+    if (now.ed) putText((now.ed as any).cm, put(now.ed.getValue()));
+    else await this.host.app.vault.process(this.host.app.vault.getAbstractFileByPath(path) as TFile, put);
     this.stats.edits++;
     this.stats.last = { path, op, name, value };
     return true;

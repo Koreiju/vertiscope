@@ -28,3 +28,14 @@ test("a state that comes back at once, or goes through a third value, is a flip;
   assert.equal(jitters(rows(100, () => 0, { s: (i) => (i < 30 ? "" : i < 40 ? "a" : i < 50 ? "b" : "c") })).length, 2);
   assert.deepEqual(jitters(rows(200, () => 0, { s: (i) => (i < 30 ? "a" : i < 120 ? "b" : "a") })), []);
 });
+
+test("a glow that waits for a zoom to end is late; one that goes with it, or a view that stands, is not", () => {
+  const zoom = (glow, eye = (i) => 1000 - 10 * Math.min(i, 60)) => rows(90, () => 0).map((r, i) => ({ ...r, eye: [0, 0, eye(i)], glow: glow(i) }));
+  const goes = (i) => 0.2 + 0.01 * Math.min(i, 60);
+  assert.deepEqual(jitters(zoom(goes)), []);
+  const late = jitters(zoom((i) => goes(Math.floor(i / 30) * 30)));        // planted: twice a second, as it was
+  assert.deepEqual(late.map((j) => [j.key, j.kind]), [["glow", "late"], ["glow", "late"]]);
+  assert.match(late[0].what, /^stood 480 ms while the view moved, then went 150% in one frame$/);
+  assert.deepEqual(jitters(zoom((i) => (i < 30 ? 0.2 : 0.4), () => 1000)), []);   // new pieces came: the view did not move
+  assert.deepEqual(jitters(zoom((i) => (i < 30 ? 1 : 0.6), (i) => 1000 - i + (i < 30 ? 0 : 400))), []);   // recentre: the view is cut, the glow with it
+});

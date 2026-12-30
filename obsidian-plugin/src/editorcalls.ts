@@ -20,6 +20,7 @@
  */
 import { Notice, TFile, type App } from "obsidian";
 import { cellSource, findFences } from "./fences";
+import { putText } from "./outputs";
 import { PLANE_FOLDER, type PlaneDesk } from "./planepanels";
 import type { RunRequest } from "./runbutton";
 
@@ -85,16 +86,13 @@ export class EditorCalls {
   plantFileAppend = false;
   stats_append = { editor: 0, file: 0 };
   private async append(f: TFile, block: string): Promise<void> {
-    const v = this.plantFileAppend ? null : this.host.desk.viewOf(f.path);
+    const v = this.plantFileAppend ? null : this.host.desk.viewOf(f.path), put = (t: string) => t.replace(/\s*$/, "") + NL + NL + block + NL;
     if (v && v.editor && v.getMode() === "source") {
-      const ed = v.editor, text = ed.getValue();
-      const keep = text.replace(/\s*$/, "");
-      const from = ed.offsetToPos(keep.length), to = ed.offsetToPos(text.length);
-      ed.replaceRange(NL + NL + block + NL, from, to);
+      putText((v.editor as any).cm, put(v.editor.getValue()));
       this.stats_append.editor++;
       return;
     }
-    await this.host.app.vault.process(f, (t) => t.replace(/\s*$/, "") + NL + NL + block + NL);
+    await this.host.app.vault.process(f, put);
     this.stats_append.file++;
   }
 

@@ -16,17 +16,22 @@ export interface Tracked {
   /** What ran in each frame over 150 ms (the lag recorder's long animation frames). */
   long?: any[];
   jitters: Jitter[];
+  /** Every frame: when, how far the camera is, how strong the glow. */
+  view?: number[][];
 }
 
 /** One frame: when, how long it took, whether a mouse button was down, where each thing stood on the screen (left, top, right, bottom), what each state element was. */
-export interface Row { at: number; ms: number; down: boolean; places: Record<string, number[]>; state: Record<string, string> }
-export interface Jitter { at: number; key: string; kind: "snap" | "flip"; what: string; frame_ms: number }
+export interface Row { at: number; ms: number; down: boolean; places: Record<string, number[]>; state: Record<string, string>;
+  /** Where the camera is, and the strength of the glow, which goes with what the camera sees. */
+  eye?: number[]; glow?: number }
+export interface Jitter { at: number; key: string; kind: "snap" | "flip" | "late"; what: string; frame_ms: number }
 
 /**
  * What did not hold still or did not last, with the frame it came in:
  *   snap  a thing (the corner of it that went less: one that grows keeps a corner) went over 8 px in one frame, and four times as fast as in the frames before and after it. 
  *         A glide, a drag and a slow frame are none;
- *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker.
+ *   flip  a state element left its value and was back within 0.6 s, or had a third one: seen as a flicker;
+ *   late  what goes with the view stood still while the view moved, and caught up in one frame (331: "zoom and glow are staggered").
  */
 export function jitters(rows: Row[]): Jitter[] {
   const out: Jitter[] = [], went = (a: Row, b: Row, k: string) => {
@@ -47,6 +52,15 @@ export function jitters(rows: Row[]): Jitter[] {
     const p = last[k];
     if (p && rows[i].at - p.at < 600 && p.from !== p.to) out.push({ at: rows[i].at, key: k, kind: "flip", what: `${p.from || "none"} to ${p.to || "none"} to ${to || "none"} in ${rows[i].at - p.at} ms`, frame_ms: Math.round(rows[i].ms) });
     last[k] = { at: rows[i].at, from, to };
+  }
+  const step = (j: number) => (rows[j]?.glow && rows[j - 1]?.glow ? Math.abs(Math.log(rows[j].glow! / rows[j - 1].glow!)) : 0);
+  const far = (a?: number[], b?: number[]) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(...a) : 0);
+  for (let i = 1, held = 0, eye = rows[0]?.eye; i < rows.length; i++) {
+    if (far(rows[i - 1].eye, rows[i].eye) > 1e-4) held += rows[i].ms;     // ms of moving since the glow last changed
+    if (!step(i)) continue;
+    if (step(i) > 0.02 && step(i) > 4 * step(i + 1) && held > 100 && far(eye, rows[i].eye) > 0.01 && far(rows[i - 1].eye, rows[i].eye) < 0.1)   // the view itself cut to another place: the glow answered at once
+      out.push({ at: rows[i].at, key: "glow", kind: "late", what: `stood ${Math.round(held)} ms while the view moved, then went ${Math.round(100 * (Math.exp(step(i)) - 1))}% in one frame`, frame_ms: Math.round(rows[i].ms) });
+    held = 0; eye = rows[i].eye;
   }
   return out;
 }
@@ -87,13 +101,28 @@ export function tracker(app: any) {
   let on = false, raf = 0, last = 0, t0 = 0, was: Record<string, string> = {}, seen = new Map<string, any>(), stamp = 0;
   let out: Tracked, rows: Row[] = [], down = false;
   const press = (e: PointerEvent) => { down = e.buttons > 0; };
+  // The page of each open note: where the first line in sight stands, added up from frame to frame, so a page that is thrown
+  // somewhere else is a snap like any other (333: every result pulled the page back to the text cursor). The reader's own wheel and keys are not.
+  let byHand = 0; const hand = () => { byHand = performance.now(); };
+  const notes = new Map<Element, { line: Element | null; top: number; scroll: number; at: number }>();
+  const pages = (now: number, places: Record<string, number[]>) => document.querySelectorAll<HTMLElement>(".cm-scroller").forEach((s) => {
+    const box = s.getBoundingClientRect(), n = notes.get(s) || { line: null, top: 0, scroll: s.scrollTop, at: 0 };
+    if (!box.height) return;
+    const top = n.line?.isConnected ? n.line.getBoundingClientRect().top - box.top : null;
+    if (now - byHand > 300) n.at += top === null ? n.scroll - s.scrollTop : top - n.top;
+    if (top === null || top < -400 || top > 200) n.line = Array.from(s.querySelectorAll(".cm-content > *")).find((l) => l.getBoundingClientRect().bottom > box.top + 4) || null;
+    n.top = n.line ? n.line.getBoundingClientRect().top - box.top : 0; n.scroll = s.scrollTop; notes.set(s, n);
+    places[`page of ${s.closest<HTMLElement>(".domvec-plane-card")?.dataset.path || s.closest(".workspace-leaf-content")?.querySelector(".view-header-title")?.textContent || "a note"}`] = [0, n.at, 0, n.at];
+  });
   const nodesOf = () => (app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view?.graph?.graphData?.().nodes || []) as any[];
   const frame = () => {
     if (!on) return;
     const now = performance.now();
     const s = stateNow(app);
     out.frames.push(now - last);
-    rows.push({ at: Math.round(now - t0), ms: now - last, down, places: placesNow(app), state: s }); last = now;
+    const g = app.workspace.getLeavesOfType("domvec-graph-view")[0]?.view;
+    const places = placesNow(app); pages(now, places);
+    rows.push({ at: Math.round(now - t0), ms: now - last, down, places, state: s, eye: g?.graph?.camera?.()?.position?.toArray?.(), glow: g?.batch?.haloCrowd?.k }); last = now;
     for (const k in s) if (s[k] !== was[k] && k !== "camera") out.moves.push({ at: Math.round(now - t0), key: k, from: was[k], to: s[k] });
     was = s; stamp++;
     let moved = 0;
@@ -115,7 +144,8 @@ export function tracker(app: any) {
     state: () => stateNow(app),
     start(): void {
       on = true; stamp = 0; seen = new Map(); was = stateNow(app); last = t0 = performance.now();
-      rows = []; for (const t of ["pointerdown", "pointerup"] as const) window.addEventListener(t, press, true);
+      rows = []; notes.clear(); for (const t of ["pointerdown", "pointerup"] as const) window.addEventListener(t, press, true);
+      for (const t of ["wheel", "keydown"] as const) window.addEventListener(t, hand, true);
       out = { jitters: [], frames: [], ms: 0, moves: [], nodes: { drawn: 0, came: 0, went: 0, most_moved: 0, furthest: 0, thrown: [] }, state: was };
       cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
     },
@@ -123,8 +153,9 @@ export function tracker(app: any) {
     stop(places = false): Tracked & { places?: Record<string, number[]> } {
       on = false; cancelAnimationFrame(raf);
       for (const t of ["pointerdown", "pointerup"] as const) window.removeEventListener(t, press, true);
+      for (const t of ["wheel", "keydown"] as const) window.removeEventListener(t, hand, true);
       const ns = nodesOf();
-      return { ...out, jitters: jitters(rows), ms: Math.round(performance.now() - t0), state: stateNow(app), nodes: { ...out.nodes, drawn: ns.length },
+      return { ...out, jitters: jitters(rows), view: rows.filter((r) => r.eye && r.glow != null).map((r) => [r.at, Math.round(Math.hypot(...r.eye!)), r.glow!]), ms: Math.round(performance.now() - t0), state: stateNow(app), nodes: { ...out.nodes, drawn: ns.length },
                long: ((window as any).__domvecLoaf || []).filter((x: any) => x.at + x.ms >= performance.timeOrigin + t0),
                ...(places ? { places: Object.fromEntries(ns.map((n) => [n.id, [n.x, n.y, n.z].map((x) => Math.round(x * 10) / 10)])) } : {}) };
     },

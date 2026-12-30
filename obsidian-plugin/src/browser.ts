@@ -4017,6 +4017,9 @@ export class BrowserView extends ItemView {
       } catch (e) {
         return fail(`drain ${passes} failed: ${String(e).slice(0, 100)}`);
       }
+      // the stream never stores a site's check or its error page (G-249); a cell that asked for the page is told which it got
+      const gate = this.gateOf(payload, this.webview?.getTitle() || "");
+      if (gate.why) return fail(gate.kind === "check" ? "a robot check. Answer it in the browser, then play this cell again" : `the site answered with ${gate.why}`);
       const reply = await this.sidecar.capture(
         url, { payload, title: this.webview?.getTitle() || "" });
       if (!reply || reply.error) {

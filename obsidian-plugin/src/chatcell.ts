@@ -21,7 +21,7 @@ import type { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { DEFAULT_EGO_SYSTEM_PROMPT } from "./cockpit";
 import { findFences } from "./fences";
-import { hashCell, inOutput, outputAfter } from "./outputs";
+import { hashCell, inOutput, outputAfter, putText } from "./outputs";
 
 const NL = String.fromCharCode(10);
 /** Context sent with a turn, from the foot of the note above the cell. */
@@ -196,11 +196,12 @@ async function goOn(app: App, f: TFile, prompt: string, steps: Step[], host: Cha
       return { ask: [shown, below, got.said, got.last && ANSWER].filter(Boolean).join(NL + NL), heard: got.said, last: got.last };
     }
     const cell = cells[at], now = cell.body.trimEnd(), gone = steps.slice(at + 1), notes = now.split(NL).filter((l) => /^#/.test(l)).join(NL);
-    if (gone.length) ed.replaceRange("", { line: under(cell), ch: 0 }, { line: under(cells[steps.length - 1]), ch: 0 });
+    const cut = (from: number, to: number, ...put: string[]) => { const L = ed.getValue().split(NL); L.splice(from, to - from, ...put); putText(ed.cm, L.join(NL)); };
+    if (gone.length) cut(under(cell), under(cells[steps.length - 1]));
     steps.length = at + 1;
     const heard = [...gone.map((s) => s.heard), got.said].filter(Boolean).join(NL);
     if (notes && codeOf(now) === codeOf(steps[at].code)) {   // only the comment: the cell is written again from it
-      ed.replaceRange(notes + NL, { line: cell.openLine + 1, ch: 0 }, { line: cell.closeLine, ch: 0 });
+      cut(cell.openLine + 1, cell.closeLine, ...notes.split(NL));
       const code = await host.write!(f.path, cell.openLine, { session, said: steps[at].said, back: { steps: gone.length } }, signal);
       if (!code?.trim()) return null;
       steps[at].code = code;
@@ -535,11 +536,7 @@ export async function writeTurnAboveChatFence(
     const before = ed.getValue();
     const { next, ok } = patch(before);
     if (ok && next !== before) {
-      let a = 0;
-      while (a < before.length && a < next.length && before[a] === next[a]) a++;
-      let b = 0;
-      while (b < before.length - a && b < next.length - a && before[before.length - 1 - b] === next[next.length - 1 - b]) b++;
-      ed.replaceRange(next.slice(a, next.length - b), ed.offsetToPos(a), ed.offsetToPos(before.length - b));
+      putText(ed.cm, next);
       if (typeof openView.save === "function") await openView.save();
       return true;
     }

@@ -1196,6 +1196,7 @@ export class GraphView extends ItemView {
         status.setText(this.layoutMode === "force"
           ? `${forceText()} · the projector has nothing to place yet`
           : (layout.note || "nothing to place yet"));
+        canvas.querySelector<HTMLElement>(".domvec-graph-wait")?.setText("Nothing here yet. Open a web page, and its pieces appear.");
         // Ask again: a fresh store gets its first fit once enough chunks
         // have vectors, and nothing else would bring the pane to it. Slow:
         // an empty store polled every 3 s kept the projector busy for nothing.
@@ -11473,12 +11474,14 @@ export class GraphView extends ItemView {
     const cam0 = g.camera();
     if (this.canvasEl && cam0?.projectionMatrix) {
       const W = this.canvasEl.clientWidth, H = this.canvasEl.clientHeight;
-      // The area the cloud COVERS on screen, twice a second (137(6), seen
+      // The area the cloud COVERS on screen, at every drawn frame, so that the
+      // glow goes with a zoom (331: "glowing updates only at the end of zooming";
+      // planted `__domvecPlantLateGlow`: twice a second, as before) (137(6), seen
       // 2026-11-08 at 931 nodes): the glow was divided by halos per pixel of
       // the whole canvas, but a few hundred nodes in a small region stack far
       // deeper there and summed to a white mass. The 10-90% box of a sample's
       // projections, floored at 5% of the canvas. Planted `plantCanvasHaloArea`.
-      if (performance.now() - this.cloudAreaAt > 500) {
+      if (!(window as any).__domvecPlantLateGlow || performance.now() - this.cloudAreaAt > 500) {
         this.cloudAreaAt = performance.now();
         const ns = g.graphData().nodes as any[];
         const step = Math.max(1, Math.floor(ns.length / 300));

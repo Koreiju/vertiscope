@@ -13812,6 +13812,76 @@ export function makeChecks(env) {
       },
     },
     {
+      id: "PAGE-STAYS",
+      asks: "a result does not pull the page away (333: each result of the first filmed notebook threw it back to the text cursor, left at its top): the cursor on the first line, the page scrolled to a cell far below, the cell run: its result is written and the page stands where it was, by the tracker (330) and by the eye's measure; a chat answer likewise goes through the same writer (`putText`). On a 2D card and in a tab. Planted (`__domvecPlantPullBack`: Obsidian's own replaceRange, which scrolls to the cursor): the page is thrown, and the tracker says so.",
+      async run() {
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), out = { planted: ${planted} }, tok = (${planted} ? "p" : "c") + Date.now().toString(36), paths = [], pl = app.plugins.getPlugin("domvec-bridge");
+          const d = window.__domvecPlane, plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab], leaf = app.workspace.getLeaf("tab");
+          const make = async (n) => { const p = "domvec-checks/stays " + n + " " + tok + ".md"; paths.push(p); return app.vault.create(p, ["# s", "", ...Array.from({ length: 90 }, (_, i) => "line " + i + NL), F + "python", "'came ' + 'here'", F, "", ...Array.from({ length: 40 }, (_, i) => "after " + i + NL)].join(NL)); };
+          const look = async (view, path) => {
+            const ed = view.editor, cm = ed.cm, line = ed.getValue().split(NL).indexOf(F + "python");
+            ed.setCursor({ line: 0, ch: 0 }); await sleep(200);
+            for (let i = 0; i < 6; i++) { cm.scrollDOM.scrollTop = cm.lineBlockAt(cm.state.doc.line(line + 1).from).top - 60; await sleep(250); }
+            const at = () => { const c = cm.coordsAtPos(cm.state.doc.line(line + 1).from), b = cm.scrollDOM.getBoundingClientRect(); return c ? Math.round(c.top - b.top) : null; };
+            const T = window.__domvec.track, was = at();
+            T.start(); await sleep(400);
+            await pl.onRunFence({ lang: "python", code: "'came ' + 'here'", line, path, quiet: true });
+            await sleep(900); const t = T.stop();
+            return { was, now: at(), wrote: ed.getValue().includes("came here"), thrown: t.jitters.filter((j) => j.key.startsWith("page of")).map((j) => j.key.slice(0, 40) + ": " + j.what) };
+          };
+          try {
+            window.__domvecPlantPullBack = ${planted};
+            const f = await make("tab"); await leaf.openFile(f, { state: { mode: "source" } }); await sleep(1200);
+            out.tab = await look(leaf.view, f.path);
+            leaf.detach(); await app.workspace.revealLeaf(plane); await sleep(600);
+            const g = await make("card"); await d.open(g); await sleep(1500);
+            out.card = await look(d.viewOf(g.path), g.path);
+            return out;
+          } finally {
+            delete window.__domvecPlantPullBack;
+            try { leaf.detach(); } catch {}
+            for (const p of paths) try { d.closePath(p); } catch {}
+            await app.workspace.revealLeaf(front);
+            for (const q of paths) { const g = app.vault.getAbstractFileByPath(q); if (g) await app.vault.delete(g).catch(() => 0); }
+          }
+        })()`, { timeout: 120000 });
+        const [clean, planted] = await arms(arm);
+        const stood = (v) => !!v && v.wrote && v.was !== null && v.now !== null && Math.abs(v.now - v.was) <= 4 && !v.thrown.length;
+        const pulled = (v) => !!v && v.wrote && (v.now === null || Math.abs(v.now - v.was) > 100) && v.thrown.length > 0;
+        return { pass: !!clean && stood(clean.tab) && stood(clean.card) && !!planted && pulled(planted.tab) && pulled(planted.card), evidence: { clean, planted } };
+      },
+    },
+    {
+      id: "GATE-SAID",
+      asks: "a cell that opens a page and gets the site's robot check is told so (333: Google Scholar's check read 'was opened but not saved: the sidecar wants the page again'): the cell stops with words that say a person is asked for and what to do, and the check is not stored as the page. Planted (`store-gates`): the check is taken for the page and nothing is said.",
+      async run() {
+        const fixtures = await T.serveFixtures();
+        const arm = (planted) => evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
+          const F = String.fromCharCode(96).repeat(3), NL = String.fromCharCode(10), url = ${JSON.stringify(fixtures.origin)} + "/robot_check.html?n=" + Date.now().toString(36), code = "site = web.browser(" + JSON.stringify(url) + ")";
+          const pl = app.plugins.getPlugin("domvec-bridge"), path = "domvec-checks/gate " + (${planted} ? "p" : "c") + Date.now().toString(36) + ".md", leaf = app.workspace.getLeaf("tab");
+          const plane = app.workspace.getLeavesOfType("domvec-graph-view")[0], front = plane.parent.children[plane.parent.currentTab];
+          let watch = 0;
+          try {
+            await leaf.openFile(await app.vault.create(path, [F + "python", code, F, ""].join(NL)), { state: { mode: "source" } }); await sleep(800);
+            if (${planted}) watch = window.setInterval(() => [...window.__domvecNotebookBrowsers].forEach((b) => b.view?.plant?.add("store-gates")), 30);
+            await pl.onRunFence({ lang: "python", code, line: 0, path, quiet: true });
+            const text = leaf.view.editor.getValue();
+            return { planted: ${planted}, status: (/status=([a-z]+)/.exec(text) || [])[1] || "", said: (/RuntimeError.*/.exec(text) || [""])[0].replace(url, "<page>") };
+          } finally {
+            window.clearInterval(watch); leaf.detach(); await app.workspace.revealLeaf(front);
+            const g = app.vault.getAbstractFileByPath(path); if (g) await app.vault.delete(g).catch(() => 0);
+          }
+        })()`, { timeout: 90000 });
+        try {
+          const [clean, planted] = await arms(arm);
+          return { pass: clean?.status === "error" && clean.said.endsWith("a robot check. Answer it in the browser, then play this cell again") && planted?.status === "ok", evidence: { clean, planted } };
+        } finally { await fixtures.close?.(); }
+      },
+    },
+    {
       id: "OUT-WINDOW",
       asks: "a cell's web objects show as markdown in a window (PLUGIN_GOAL 312 d: 'in a scrollable window that we can expand into the full notebook or minimize into a scrollable markdown window, also with the ability to hide/minimize'): sixty links (fifty drawn, the rest counted) scroll in place; expand gives them their full length, minimize takes it back, hide leaves one line, and it comes again; the cell run again keeps the reader's choice; on a tab and on a 2D card; planted (__domvecPlantNoOutputWindow): no window",
       async run() {
@@ -24657,7 +24727,7 @@ export function makeChecks(env) {
     },
     {
       id: "NO-JITTER",
-      asks: "nothing jumps or flickers while a search is asked, its answer read and the results passed over (330: 'seeing a lot of jagged snapping'; 'time profiling that detects unexpected jitters in state persistence'): followed frame by frame (src/track.ts), a search's answer opens its panel and keeps it while the pointer moves and crosses the results list; a result rested on opens its own; no panel or card goes over 8 px in one frame, none comes and goes within 0.6 s; planted (__domvecPlantPreviewJumps, __domvecPlantStripNoRest, __domvecPlantAnswerCloses): it jumps, flickers and is closed",
+      asks: "nothing jumps or flickers while a search is asked, its answer read and the results passed over (330: 'seeing a lot of jagged snapping'; 'time profiling that detects unexpected jitters in state persistence'): followed frame by frame (src/track.ts), a search's answer opens its panel and keeps it while the pointer moves and crosses the results list; a result rested on opens its own; no panel or card goes over 8 px in one frame, none comes and goes within 0.6 s, and the glow goes with a zoom (331: 'zoom and glow are staggered'); planted (__domvecPlantPreviewJumps, __domvecPlantStripNoRest, __domvecPlantAnswerCloses, __domvecPlantLateGlow): it jumps, flickers, is closed, and the glow comes after",
       async run() {
         const arm = (planted) => evaluate(`(async () => {
           const sleep = (ms) => new Promise((r, j) => (window.__domvecRunStopped ? j(new Error("run stopped")) : (window.__domvecSlept = (window.__domvecSlept || 0) + ms, setTimeout(r, ms))));
@@ -24668,7 +24738,8 @@ export function makeChecks(env) {
           if (v.level !== "chunk" && unit) unit.click();
           for (let i = 0, same = 0, was = null; i < 160 && same < 8; i++) { const ns = v.graph.graphData().nodes; same = ns[0] === was && ns.length > 200 && v.level === "chunk" ? same + 1 : 0; was = ns[0]; await sleep(250); }
           const up = () => (v.hoverPopover?.hoverEl?.isConnected ? v.previewCid : ""), panels = v.panelsOn, asked = f.input.value;
-          for (const k of ["PreviewJumps", "StripNoRest", "AnswerCloses"]) window["__domvecPlant" + k] = ${planted};
+          const plants = ["PreviewJumps", "StripNoRest", "AnswerCloses", "LateGlow"];
+          for (const k of plants) window["__domvecPlant" + k] = ${planted};
           v.setPanelsOn("flyto"); v.dropPreview();
           try {
             T.start();
@@ -24683,17 +24754,23 @@ export function makeChecks(env) {
             f.onHoverHit(others[0]); for (let i = 0; i < 40 && (!up() || up() === answer); i++) await sleep(50);
             const rested = !!up() && up() !== answer; await sleep(1500);
             f.onHoverHit(null); await sleep(700);
-            const gone = !up() || v.hoverPopover.hoverEl.matches(":hover"), t = T.stop(), seen = t.jitters.filter((j) => j.key !== "world");
+            const gone = !up() || v.hoverPopover.hoverEl.matches(":hover"), el = v.graph.renderer().domElement, r = el.getBoundingClientRect();
+            [...v.containerEl.querySelectorAll(".domvec-graph-bar button")].find((b) => /recentre/.test(b.textContent)).click(); await sleep(2500);
+            for (const dy of [-60, 60]) {                                        // in from the whole world and out again: the glow goes with it (331)
+              for (let i = 0; i < 40; i++) { el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); await sleep(30); }
+              await sleep(1000);
+            }
+            const t = T.stop(), seen = t.jitters.filter((j) => j.key !== "world"), glows = t.view.map((x) => x[2]);
             const fr = t.frames.slice(1).sort((a, b) => a - b);
-            return { planted: ${planted}, answer, crossed: others.length, kept_moving, kept_crossing, rested, gone, snaps: seen.filter((j) => j.kind === "snap"), flips: seen.filter((j) => j.kind === "flip"), frames: { n: fr.length, p50: Math.round(fr[fr.length >> 1]), p95: Math.round(fr[Math.floor(fr.length * 0.95)]) } };
+            return { planted: ${planted}, answer, crossed: others.length, kept_moving, kept_crossing, rested, gone, snaps: seen.filter((j) => j.kind === "snap"), flips: seen.filter((j) => j.kind === "flip"), late: seen.filter((j) => j.kind === "late"), glow: [Math.min(...glows), Math.max(...glows)], frames: { n: fr.length, p50: Math.round(fr[fr.length >> 1]), p95: Math.round(fr[Math.floor(fr.length * 0.95)]) } };
           } finally {
-            for (const k of ["PreviewJumps", "StripNoRest", "AnswerCloses"]) delete window["__domvecPlant" + k];
+            for (const k of plants) delete window["__domvecPlant" + k];
             T.stop(); f.onHoverHit(null); v.dropPreview(); v.setPanelsOn(panels); f.input.value = asked; await f.run();
           }
         })()`, { timeout: 90000 });
         const [clean, planted] = await arms(arm);
-        const ok = !!clean && !clean.error && !!clean.answer && clean.crossed >= 3 && clean.kept_moving && clean.kept_crossing && clean.rested && clean.gone && !clean.snaps.length && !clean.flips.length;
-        const caught = !!planted && !planted.error && !!planted.answer && !planted.kept_moving && planted.snaps.length > 0 && planted.flips.length > 0;
+        const ok = !!clean && !clean.error && !!clean.answer && clean.crossed >= 3 && clean.kept_moving && clean.kept_crossing && clean.rested && clean.gone && !clean.snaps.length && !clean.flips.length && !clean.late.length && clean.glow[1] > 1.5 * clean.glow[0];
+        const caught = !!planted && !planted.error && !!planted.answer && !planted.kept_moving && planted.snaps.length > 0 && planted.flips.length > 0 && planted.late.length > 0;
         return { pass: ok && caught, evidence: { clean, planted } };
       },
     },
