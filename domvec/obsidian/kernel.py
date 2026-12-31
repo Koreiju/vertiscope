@@ -591,7 +591,8 @@ class KernelPool:
         try:
             if place:
                 self._aside(kernel, "_dfa._stand(%r)" % place["seen"])
-            return kernel.run(code, timeout, history=False)
+            got = kernel.run(code, timeout, history=False)
+            return got if time.time() < kernel.deadline else None   # stopped at its limit: given up
         except (TimeoutError, KernelError):
             try:
                 kernel.run("0", 5, history=False)  # takes up the interrupt, so that the reader's next cell does not
