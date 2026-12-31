@@ -20,7 +20,23 @@ Everything is driven by one data structure: a **patricia trie keyed on
 `url : xpath : markdown line : content`**, built in-page by a recursive,
 shadow-DOM-aware MutationObserver fold, and streamed in O(Δ) time as diffs into the graph.
 
-**[What you do with it](#what-you-do-with-it)** · **[Install](#install)** · **[Use](#use)** · **[Behind an app of your own](#the-web-tools-as-a-backend)** · **[Developing](#developing)** · **[The distiller underneath](#the-distiller-underneath)**
+**[Films](#films)** · **[What you do with it](#what-you-do-with-it)** · **[Install](#install)** · **[Use](#use)** · **[Behind an app of your own](#the-web-tools-as-a-backend)** · **[Developing](#developing)** · **[The distiller underneath](#the-distiller-underneath)**
+
+## Films
+
+What is new is shown as a film: a notebook played in the running plugin with a real pointer, in an empty vault, while every frame is watched for jumps, lag and flicker. What the filming finds wrong is mended, and filmed again. Newest first.
+
+- **Journals, start to end** (2026-12-30). *"A search for and an automatic collection of all possible sources of reputable literature."* Twelve cells of one to five lines: the web is asked for lists of journals, a small decision model on the laptop keeps the real ones, the tables on the pages are read as Python objects, and out comes an index that links each journal to its website and to the saved passage it was described from. Cells that read what an earlier cell made run by themselves. [The whole film, 2½ minutes](docs/media/journals-start-to-end.mp4).
+
+  ![The journals notebook played from an empty vault: search results become pieces in the 3D world, a table is read from a web page, the journals' own pages are saved one after another, and the finished index is scrolled through](docs/media/journals-start-to-end.gif)
+
+  It took thirteen takes. Found by filming it, and mended: every result threw the page back to the text cursor; a cell over its minute lost every variable of the notebook; the links blinked at each full redraw, 800 times in one film; a cell nobody had played yet put a red error under one nobody had touched. Still to do: when a long page lands, the orbs change size in one frame.
+
+- **The glow goes with the zoom** (2026-12-29). The same zoom filmed twice, as it was and as it is, with the glow measured in every frame under each: six jumps before, none now.
+
+  ![Two zooms side by side; under the left one the glow's line jumps, under the right one it follows the distance](docs/media/real-case-glow.gif)
+
+- **The plugin in use** (2026-12-29): the film at the top of this page.
 
 ## The plugin
 
